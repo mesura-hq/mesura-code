@@ -622,30 +622,33 @@ const program = Effect.gen(function* () {
     }
   });
 
+  const emitAdvertisedCommands = (targetSessionId: string) => {
+    if (advertisedCommandNames.length === 0) return Effect.void;
+    return agent.client.sessionUpdate({
+      sessionId: targetSessionId,
+      update: {
+        sessionUpdate: "available_commands_update",
+        availableCommands: advertisedCommandNames.map((name) => ({
+          name,
+          description: `${name} command`,
+        })),
+      },
+    });
+  };
+
   yield* agent.handleCreateSession((request) =>
     Effect.gen(function* () {
       yield* requireAuthentication();
       if (newSessionErrorData !== undefined) {
         return yield* AcpError.AcpRequestError.internalError("Internal error", newSessionErrorData);
       }
-      if (antigravityProfile) {
+      if (antigravityProfile && advertisedCommandNames.length === 0) {
         yield* publishAntigravityCommands(sessionId);
       }
       if (writeGrokSession) {
         writeGrokSessionTranscript(request.cwd);
       }
-      if (advertisedCommandNames.length > 0) {
-        yield* agent.client.sessionUpdate({
-          sessionId,
-          update: {
-            sessionUpdate: "available_commands_update",
-            availableCommands: advertisedCommandNames.map((name) => ({
-              name,
-              description: `${name} command`,
-            })),
-          },
-        });
-      }
+      yield* emitAdvertisedCommands(sessionId);
       return {
         sessionId,
         configOptions: configOptions(),
@@ -663,9 +666,10 @@ const program = Effect.gen(function* () {
           content: { type: "text", text: "native-resume-started" },
         },
       });
-      if (antigravityProfile) {
+      if (antigravityProfile && advertisedCommandNames.length === 0) {
         yield* publishAntigravityCommands(request.sessionId);
       }
+      yield* emitAdvertisedCommands(request.sessionId);
       return {
         modes: modeState(),
         models: modelState(),
