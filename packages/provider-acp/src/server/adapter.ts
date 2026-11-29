@@ -2105,6 +2105,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           ReadonlySet<string> | undefined,
         ];
         interface AdvertisedCommandsState {
+          readonly closed: boolean;
           readonly generation: number;
           readonly bySession: ReadonlyMap<string, ReadonlySet<string>>;
           readonly timedOutSessions: ReadonlySet<string>;
@@ -2112,8 +2113,16 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         }
         type CommandLookupDecision =
           | { readonly _tag: "Done"; readonly value: ReadonlySet<string> | undefined }
-          | { readonly _tag: "Wait"; readonly stale: ReadonlyArray<CommandWaiterResolution> };
-        const emptyAdvertisedCommandsState = (generation: number): AdvertisedCommandsState => ({
+          | {
+              readonly _tag: "Wait";
+              readonly waiter: AdvertisedCommandWaiter;
+              readonly stale: ReadonlyArray<CommandWaiterResolution>;
+            };
+        const emptyAdvertisedCommandsState = (
+          generation: number,
+          closed = false,
+        ): AdvertisedCommandsState => ({
+          closed,
           generation,
           bySession: new Map(),
           timedOutSessions: new Set(),
@@ -2134,7 +2143,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             (
               current,
             ): readonly [ReadonlyArray<CommandWaiterResolution>, AdvertisedCommandsState] =>
-              current.generation >= generation
+              current.closed || current.generation >= generation
                 ? [[], current]
                 : [
                     [...current.waiters.values()]
@@ -2145,21 +2154,40 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
           );
           yield* resolveCommandWaiters(stale);
         });
-        const failAdvertisedCommandWaitersForGeneration = Effect.fn(
-          "AcpAdapterV2.failAdvertisedCommandWaiters",
+        const closeAdvertisedCommands = Effect.fn("AcpAdapterV2.closeAdvertisedCommands")(
+          function* () {
+            const pending = yield* Ref.modify(
+              advertisedCommandNames,
+              (
+                current,
+              ): readonly [ReadonlyArray<CommandWaiterResolution>, AdvertisedCommandsState] =>
+                current.closed
+                  ? [[], current]
+                  : [
+                      [...current.waiters.values()]
+                        .flat()
+                        .map((waiter): CommandWaiterResolution => [waiter, undefined]),
+                      emptyAdvertisedCommandsState(current.generation, true),
+                    ],
+            );
+            yield* resolveCommandWaiters(pending);
+          },
+        );
+        const invalidateAdvertisedCommandsForGeneration = Effect.fn(
+          "AcpAdapterV2.invalidateAdvertisedCommands",
         )(function* (generation: number) {
           const pending = yield* Ref.modify(
             advertisedCommandNames,
             (
               current,
             ): readonly [ReadonlyArray<CommandWaiterResolution>, AdvertisedCommandsState] =>
-              current.generation !== generation || current.waiters.size === 0
+              current.closed || current.generation !== generation
                 ? [[], current]
                 : [
                     [...current.waiters.values()]
                       .flat()
                       .map((waiter): CommandWaiterResolution => [waiter, undefined]),
-                    { ...current, waiters: new Map() },
+                    emptyAdvertisedCommandsState(generation),
                   ],
           );
           yield* resolveCommandWaiters(pending);
@@ -2178,7 +2206,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               (
                 current,
               ): readonly [ReadonlyArray<CommandWaiterResolution>, AdvertisedCommandsState] => {
-                if (handlerGeneration < current.generation) {
+                if (current.closed || handlerGeneration < current.generation) {
                   return [[], current];
                 }
                 const sameGeneration = current.generation === handlerGeneration;
@@ -2195,7 +2223,13 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     ...matching.map((waiter): CommandWaiterResolution => [waiter, commandSet]),
                     ...stale.map((waiter): CommandWaiterResolution => [waiter, undefined]),
                   ],
-                  { generation: handlerGeneration, bySession, timedOutSessions, waiters },
+                  {
+                    closed: false,
+                    generation: handlerGeneration,
+                    bySession,
+                    timedOutSessions,
+                    waiters,
+                  },
                 ];
               },
             );
@@ -2220,87 +2254,132 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         );
         const hasAdvertisedCompactCommand = Effect.fn("AcpAdapterV2.hasAdvertisedCompactCommand")(
           function* (sessionId: string) {
-            const currentGeneration = yield* Ref.get(runtimeCallbackGeneration);
-            const current = yield* Ref.get(advertisedCommandNames);
-            if (current.generation === currentGeneration) {
-              const known = current.bySession.get(sessionId);
-              if (known !== undefined) return known.has("compact");
-              if (current.timedOutSessions.has(sessionId)) return false;
-            }
-            if (yield* Ref.get(runtimeRestartRequired)) {
-              return false;
-            }
-            const waiter = yield* Deferred.make<ReadonlySet<string> | undefined>();
-            const decision = yield* Ref.modify(
-              advertisedCommandNames,
-              (state): readonly [CommandLookupDecision, AdvertisedCommandsState] => {
-                if (state.generation > currentGeneration) {
-                  return [{ _tag: "Done", value: undefined }, state];
-                }
-                if (state.generation === currentGeneration) {
-                  const known = state.bySession.get(sessionId);
-                  if (known !== undefined) {
-                    return [{ _tag: "Done", value: known }, state];
-                  }
-                  if (state.timedOutSessions.has(sessionId)) {
-                    return [{ _tag: "Done", value: undefined }, state];
-                  }
-                  const waiters = new Map(state.waiters);
-                  waiters.set(sessionId, [...(waiters.get(sessionId) ?? []), waiter]);
-                  return [
-                    { _tag: "Wait", stale: [] },
-                    { ...state, waiters },
-                  ];
-                }
-                const stale = [...state.waiters.values()]
-                  .flat()
-                  .map((entry): CommandWaiterResolution => [entry, undefined]);
-                return [
-                  { _tag: "Wait", stale },
-                  {
-                    ...emptyAdvertisedCommandsState(currentGeneration),
-                    waiters: new Map([[sessionId, [waiter]]]),
-                  },
-                ];
-              },
-            );
-            if (decision._tag === "Done") {
-              return decision.value?.has("compact") === true;
-            }
-            const removeWaiter = Ref.update(advertisedCommandNames, (state) => {
-              if (state.generation !== currentGeneration) return state;
-              const list = state.waiters.get(sessionId);
-              if (list === undefined || !list.includes(waiter)) return state;
-              const next = list.filter((entry) => entry !== waiter);
-              const waiters = new Map(state.waiters);
-              if (next.length === 0) waiters.delete(sessionId);
-              else waiters.set(sessionId, next);
-              return { ...state, waiters };
-            });
-            return yield* Effect.gen(function* () {
-              yield* resolveCommandWaiters(decision.stale);
+            const confirmActiveCompact = Effect.fn("AcpAdapterV2.confirmActiveCompact")(function* (
+              expectedGeneration: number,
+            ) {
               if (
                 (yield* Ref.get(runtimeRestartRequired)) ||
-                (yield* Ref.get(runtimeCallbackGeneration)) !== currentGeneration
+                (yield* Ref.get(runtimeCallbackGeneration)) !== expectedGeneration
               ) {
                 return false;
               }
-              const observed = yield* Deferred.await(waiter).pipe(
-                Effect.timeoutOption(ACP_ADVERTISED_COMMANDS_WAIT_TIMEOUT),
+              const latest = yield* Ref.get(advertisedCommandNames);
+              return (
+                !latest.closed &&
+                latest.generation === expectedGeneration &&
+                latest.bySession.get(sessionId)?.has("compact") === true
               );
-              if (Option.isNone(observed)) {
-                yield* Ref.update(advertisedCommandNames, (state) => {
-                  if (state.generation !== currentGeneration || state.bySession.has(sessionId)) {
-                    return state;
-                  }
-                  const timedOutSessions = new Set(state.timedOutSessions);
-                  timedOutSessions.add(sessionId);
-                  return { ...state, timedOutSessions };
-                });
-                return false;
+            });
+            if (yield* Ref.get(runtimeRestartRequired)) {
+              return false;
+            }
+            const currentGeneration = yield* Ref.get(runtimeCallbackGeneration);
+            const current = yield* Ref.get(advertisedCommandNames);
+            if (current.closed) {
+              return false;
+            }
+            if (current.generation === currentGeneration) {
+              const known = current.bySession.get(sessionId);
+              if (known !== undefined) {
+                return known.has("compact")
+                  ? yield* confirmActiveCompact(currentGeneration)
+                  : false;
               }
-              return observed.value?.has("compact") === true;
-            }).pipe(Effect.ensuring(removeWaiter));
+              if (current.timedOutSessions.has(sessionId)) return false;
+            }
+            return yield* Effect.acquireUseRelease(
+              Effect.gen(function* () {
+                if (
+                  (yield* Ref.get(runtimeRestartRequired)) ||
+                  (yield* Ref.get(runtimeCallbackGeneration)) !== currentGeneration
+                ) {
+                  return { _tag: "Done", value: undefined } satisfies CommandLookupDecision;
+                }
+                const waiter = yield* Deferred.make<ReadonlySet<string> | undefined>();
+                return yield* Ref.modify(
+                  advertisedCommandNames,
+                  (state): readonly [CommandLookupDecision, AdvertisedCommandsState] => {
+                    if (state.closed || state.generation > currentGeneration) {
+                      return [{ _tag: "Done", value: undefined }, state];
+                    }
+                    if (state.generation === currentGeneration) {
+                      const known = state.bySession.get(sessionId);
+                      if (known !== undefined) {
+                        return [{ _tag: "Done", value: known }, state];
+                      }
+                      if (state.timedOutSessions.has(sessionId)) {
+                        return [{ _tag: "Done", value: undefined }, state];
+                      }
+                      const waiters = new Map(state.waiters);
+                      waiters.set(sessionId, [...(waiters.get(sessionId) ?? []), waiter]);
+                      return [
+                        { _tag: "Wait", waiter, stale: [] },
+                        { ...state, waiters },
+                      ];
+                    }
+                    const stale = [...state.waiters.values()]
+                      .flat()
+                      .map((entry): CommandWaiterResolution => [entry, undefined]);
+                    return [
+                      { _tag: "Wait", waiter, stale },
+                      {
+                        ...emptyAdvertisedCommandsState(currentGeneration),
+                        waiters: new Map([[sessionId, [waiter]]]),
+                      },
+                    ];
+                  },
+                );
+              }),
+              (decision) =>
+                Effect.gen(function* () {
+                  if (decision._tag === "Done") {
+                    return decision.value?.has("compact") === true
+                      ? yield* confirmActiveCompact(currentGeneration)
+                      : false;
+                  }
+                  yield* resolveCommandWaiters(decision.stale);
+                  if (
+                    (yield* Ref.get(runtimeRestartRequired)) ||
+                    (yield* Ref.get(runtimeCallbackGeneration)) !== currentGeneration
+                  ) {
+                    return false;
+                  }
+                  const observed = yield* Deferred.await(decision.waiter).pipe(
+                    Effect.timeoutOption(ACP_ADVERTISED_COMMANDS_WAIT_TIMEOUT),
+                  );
+                  if (Option.isNone(observed)) {
+                    yield* Ref.update(advertisedCommandNames, (state) => {
+                      if (
+                        state.closed ||
+                        state.generation !== currentGeneration ||
+                        state.bySession.has(sessionId)
+                      ) {
+                        return state;
+                      }
+                      const timedOutSessions = new Set(state.timedOutSessions);
+                      timedOutSessions.add(sessionId);
+                      return { ...state, timedOutSessions };
+                    });
+                    return false;
+                  }
+                  return observed.value?.has("compact") === true
+                    ? yield* confirmActiveCompact(currentGeneration)
+                    : false;
+                }),
+              (decision) =>
+                decision._tag !== "Wait"
+                  ? Effect.void
+                  : Ref.update(advertisedCommandNames, (state) => {
+                      if (state.generation !== currentGeneration) return state;
+                      const list = state.waiters.get(sessionId);
+                      if (list === undefined || !list.includes(decision.waiter)) return state;
+                      const next = list.filter((entry) => entry !== decision.waiter);
+                      const waiters = new Map(state.waiters);
+                      if (next.length === 0) waiters.delete(sessionId);
+                      else waiters.set(sessionId, next);
+                      return { ...state, waiters };
+                    }),
+            );
           },
         );
         const runtimeCallbackPermit = yield* Semaphore.make(1);
@@ -2494,6 +2573,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         });
         const closeNativeTransport = runtimeCallbackPermit.withPermit(
           Effect.gen(function* () {
+            yield* closeAdvertisedCommands();
             yield* advanceRuntimeCallbackGeneration;
             const acknowledgements = yield* Ref.getAndSet(
               nativeResponseAcknowledgements,
@@ -2668,7 +2748,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             runtimeGeneration,
             Effect.gen(function* () {
               yield* Ref.set(runtimeRestartRequired, true);
-              yield* failAdvertisedCommandWaitersForGeneration(runtimeGeneration);
+              yield* invalidateAdvertisedCommandsForGeneration(runtimeGeneration);
               if (!followsAgentWorkState) return;
               agentWork = { sessionUpdate: "state_update", state: "idle", stopReason: "error" };
               for (const child of nativeChildren.values()) {

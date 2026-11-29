@@ -496,6 +496,13 @@ describe("AntigravityAdapterV2 compaction", () => {
           interactionMode: "default",
           cwd: process.cwd(),
         });
+        const releaseCommands = yield* Deferred.make<void>();
+        const pendingCommands = yield* Ref.make<ReadonlyArray<EffectAcpSchema.SessionNotification>>(
+          [],
+        );
+        let deliverUpdate:
+          | ((notification: EffectAcpSchema.SessionNotification) => Effect.Effect<void>)
+          | undefined;
         const adapter = yield* makeAntigravityAdapterV2({
           instanceId,
           selfInvocation: yield* resolveSelfInvocation(),
@@ -510,10 +517,22 @@ describe("AntigravityAdapterV2 compaction", () => {
                 env: {
                   T3_ACP_ANTIGRAVITY: "1",
                   T3_ACP_AVAILABLE_COMMANDS: "compact",
-                  T3_ACP_AVAILABLE_COMMANDS_DELAY_MS: "80",
                 },
               },
-            }).pipe(Effect.provideService(SecureRandom.SecureRandom, crypto)),
+            }).pipe(
+              Effect.provideService(SecureRandom.SecureRandom, crypto),
+              Effect.map((runtime) => ({
+                ...runtime,
+                handleSessionUpdate: (handler) => {
+                  deliverUpdate = (notification) => handler(notification).pipe(Effect.ignore);
+                  return runtime.handleSessionUpdate((notification) =>
+                    notification.update.sessionUpdate === "available_commands_update"
+                      ? Ref.update(pendingCommands, (current) => [...current, notification])
+                      : handler(notification),
+                  );
+                },
+              })),
+            ),
           withProcess: (_stop, task) => task,
           defaultModel: Effect.undefined,
         });
@@ -529,8 +548,18 @@ describe("AntigravityAdapterV2 compaction", () => {
           modelSelection,
           runtimePolicy,
         });
+        const held = yield* Ref.get(pendingCommands);
+        assert.isAbove(held.length, 0);
+        yield* Deferred.await(releaseCommands).pipe(
+          Effect.andThen(
+            Effect.forEach(held, (notification) => deliverUpdate!(notification), {
+              discard: true,
+            }),
+          ),
+          Effect.forkScoped,
+        );
         const now = yield* DateTime.now;
-        yield* session.compactThread!({
+        const compactFiber = yield* session.compactThread!({
           appThread: {
             createdBy: "user",
             creationSource: "web",
@@ -570,7 +599,11 @@ describe("AntigravityAdapterV2 compaction", () => {
           },
           modelSelection,
           runtimePolicy,
-        });
+        }).pipe(Effect.forkScoped);
+        yield* Effect.yieldNow;
+        assert.isUndefined(compactFiber.pollUnsafe());
+        yield* Deferred.succeed(releaseCommands, undefined);
+        yield* Fiber.join(compactFiber);
         const events = [
           ...(yield* session.events.pipe(
             Stream.takeUntil((event) => event.type === "turn.terminal"),
