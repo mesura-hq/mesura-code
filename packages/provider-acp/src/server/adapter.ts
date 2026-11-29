@@ -2097,10 +2097,111 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             new Map(current).set(sessionId, Symbol()),
           );
         });
-        const advertisedCommandNames = yield* Ref.make<{
+        // Antigravity ACP emits available_commands_update briefly after session/new and session/resume.
+        const ACP_ADVERTISED_COMMANDS_WAIT_TIMEOUT = "2 seconds";
+        type AdvertisedCommandWaiter = Deferred.Deferred<ReadonlySet<string> | undefined>;
+        type CommandWaiterResolution = readonly [
+          AdvertisedCommandWaiter,
+          ReadonlySet<string> | undefined,
+        ];
+        interface AdvertisedCommandsState {
           readonly generation: number;
           readonly bySession: ReadonlyMap<string, ReadonlySet<string>>;
-        }>({ generation: 0, bySession: new Map() });
+          readonly timedOutSessions: ReadonlySet<string>;
+          readonly waiters: ReadonlyMap<string, ReadonlyArray<AdvertisedCommandWaiter>>;
+        }
+        type CommandLookupDecision =
+          | { readonly _tag: "Done"; readonly value: ReadonlySet<string> | undefined }
+          | { readonly _tag: "Wait"; readonly stale: ReadonlyArray<CommandWaiterResolution> };
+        const emptyAdvertisedCommandsState = (generation: number): AdvertisedCommandsState => ({
+          generation,
+          bySession: new Map(),
+          timedOutSessions: new Set(),
+          waiters: new Map(),
+        });
+        const advertisedCommandNames = yield* Ref.make<AdvertisedCommandsState>(
+          emptyAdvertisedCommandsState(0),
+        );
+        const resolveCommandWaiters = (entries: ReadonlyArray<CommandWaiterResolution>) =>
+          Effect.forEach(entries, ([waiter, value]) => Deferred.succeed(waiter, value), {
+            discard: true,
+          });
+        const resetAdvertisedCommandsForGeneration = Effect.fn(
+          "AcpAdapterV2.resetAdvertisedCommands",
+        )(function* (generation: number) {
+          const stale = yield* Ref.modify(
+            advertisedCommandNames,
+            (
+              current,
+            ): readonly [ReadonlyArray<CommandWaiterResolution>, AdvertisedCommandsState] =>
+              current.generation >= generation
+                ? [[], current]
+                : [
+                    [...current.waiters.values()]
+                      .flat()
+                      .map((waiter): CommandWaiterResolution => [waiter, undefined]),
+                    emptyAdvertisedCommandsState(generation),
+                  ],
+          );
+          yield* resolveCommandWaiters(stale);
+        });
+        const failAdvertisedCommandWaitersForGeneration = Effect.fn(
+          "AcpAdapterV2.failAdvertisedCommandWaiters",
+        )(function* (generation: number) {
+          const pending = yield* Ref.modify(
+            advertisedCommandNames,
+            (
+              current,
+            ): readonly [ReadonlyArray<CommandWaiterResolution>, AdvertisedCommandsState] =>
+              current.generation !== generation || current.waiters.size === 0
+                ? [[], current]
+                : [
+                    [...current.waiters.values()]
+                      .flat()
+                      .map((waiter): CommandWaiterResolution => [waiter, undefined]),
+                    { ...current, waiters: new Map() },
+                  ],
+          );
+          yield* resolveCommandWaiters(pending);
+        });
+        const recordAdvertisedCommands = Effect.fn("AcpAdapterV2.recordAdvertisedCommands")(
+          function* (
+            handlerGeneration: number,
+            sessionId: string,
+            commands: ReadonlyArray<EffectAcpSchema.AvailableCommand>,
+          ) {
+            const commandSet: ReadonlySet<string> = new Set(
+              commands.map((command) => command.name.trim().toLowerCase()),
+            );
+            const resolutions = yield* Ref.modify(
+              advertisedCommandNames,
+              (
+                current,
+              ): readonly [ReadonlyArray<CommandWaiterResolution>, AdvertisedCommandsState] => {
+                if (handlerGeneration < current.generation) {
+                  return [[], current];
+                }
+                const sameGeneration = current.generation === handlerGeneration;
+                const bySession = new Map(sameGeneration ? current.bySession : []);
+                bySession.set(sessionId, commandSet);
+                const timedOutSessions = new Set(sameGeneration ? current.timedOutSessions : []);
+                timedOutSessions.delete(sessionId);
+                const waiters = new Map(sameGeneration ? current.waiters : []);
+                const matching = sameGeneration ? (waiters.get(sessionId) ?? []) : [];
+                waiters.delete(sessionId);
+                const stale = sameGeneration ? [] : [...current.waiters.values()].flat();
+                return [
+                  [
+                    ...matching.map((waiter): CommandWaiterResolution => [waiter, commandSet]),
+                    ...stale.map((waiter): CommandWaiterResolution => [waiter, undefined]),
+                  ],
+                  { generation: handlerGeneration, bySession, timedOutSessions, waiters },
+                ];
+              },
+            );
+            yield* resolveCommandWaiters(resolutions);
+          },
+        );
         const compactsContext =
           flavor.supportsCompaction === true ||
           flavor.compactSession !== undefined ||
@@ -2115,6 +2216,92 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         );
         const advanceRuntimeCallbackGeneration = allocateRuntimeCallbackGeneration.pipe(
           Effect.tap((generation) => Ref.set(runtimeCallbackGeneration, generation)),
+          Effect.tap((generation) => resetAdvertisedCommandsForGeneration(generation)),
+        );
+        const hasAdvertisedCompactCommand = Effect.fn("AcpAdapterV2.hasAdvertisedCompactCommand")(
+          function* (sessionId: string) {
+            const currentGeneration = yield* Ref.get(runtimeCallbackGeneration);
+            const current = yield* Ref.get(advertisedCommandNames);
+            if (current.generation === currentGeneration) {
+              const known = current.bySession.get(sessionId);
+              if (known !== undefined) return known.has("compact");
+              if (current.timedOutSessions.has(sessionId)) return false;
+            }
+            if (yield* Ref.get(runtimeRestartRequired)) {
+              return false;
+            }
+            const waiter = yield* Deferred.make<ReadonlySet<string> | undefined>();
+            const decision = yield* Ref.modify(
+              advertisedCommandNames,
+              (state): readonly [CommandLookupDecision, AdvertisedCommandsState] => {
+                if (state.generation > currentGeneration) {
+                  return [{ _tag: "Done", value: undefined }, state];
+                }
+                if (state.generation === currentGeneration) {
+                  const known = state.bySession.get(sessionId);
+                  if (known !== undefined) {
+                    return [{ _tag: "Done", value: known }, state];
+                  }
+                  if (state.timedOutSessions.has(sessionId)) {
+                    return [{ _tag: "Done", value: undefined }, state];
+                  }
+                  const waiters = new Map(state.waiters);
+                  waiters.set(sessionId, [...(waiters.get(sessionId) ?? []), waiter]);
+                  return [
+                    { _tag: "Wait", stale: [] },
+                    { ...state, waiters },
+                  ];
+                }
+                const stale = [...state.waiters.values()]
+                  .flat()
+                  .map((entry): CommandWaiterResolution => [entry, undefined]);
+                return [
+                  { _tag: "Wait", stale },
+                  {
+                    ...emptyAdvertisedCommandsState(currentGeneration),
+                    waiters: new Map([[sessionId, [waiter]]]),
+                  },
+                ];
+              },
+            );
+            if (decision._tag === "Done") {
+              return decision.value?.has("compact") === true;
+            }
+            const removeWaiter = Ref.update(advertisedCommandNames, (state) => {
+              if (state.generation !== currentGeneration) return state;
+              const list = state.waiters.get(sessionId);
+              if (list === undefined || !list.includes(waiter)) return state;
+              const next = list.filter((entry) => entry !== waiter);
+              const waiters = new Map(state.waiters);
+              if (next.length === 0) waiters.delete(sessionId);
+              else waiters.set(sessionId, next);
+              return { ...state, waiters };
+            });
+            return yield* Effect.gen(function* () {
+              yield* resolveCommandWaiters(decision.stale);
+              if (
+                (yield* Ref.get(runtimeRestartRequired)) ||
+                (yield* Ref.get(runtimeCallbackGeneration)) !== currentGeneration
+              ) {
+                return false;
+              }
+              const observed = yield* Deferred.await(waiter).pipe(
+                Effect.timeoutOption(ACP_ADVERTISED_COMMANDS_WAIT_TIMEOUT),
+              );
+              if (Option.isNone(observed)) {
+                yield* Ref.update(advertisedCommandNames, (state) => {
+                  if (state.generation !== currentGeneration || state.bySession.has(sessionId)) {
+                    return state;
+                  }
+                  const timedOutSessions = new Set(state.timedOutSessions);
+                  timedOutSessions.add(sessionId);
+                  return { ...state, timedOutSessions };
+                });
+                return false;
+              }
+              return observed.value?.has("compact") === true;
+            }).pipe(Effect.ensuring(removeWaiter));
+          },
         );
         const runtimeCallbackPermit = yield* Semaphore.make(1);
         const runtimeTransitionPermit = yield* Semaphore.make(1);
@@ -2481,6 +2668,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             runtimeGeneration,
             Effect.gen(function* () {
               yield* Ref.set(runtimeRestartRequired, true);
+              yield* failAdvertisedCommandWaitersForGeneration(runtimeGeneration);
               if (!followsAgentWorkState) return;
               agentWork = { sessionUpdate: "state_update", state: "idle", stopReason: "error" };
               for (const child of nativeChildren.values()) {
@@ -6565,16 +6753,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
               if (notification.update.sessionUpdate === "available_commands_update") {
                 const sessionId = rawNotification.sessionId;
                 const advertisedCommands = notification.update.availableCommands;
-                yield* Ref.update(advertisedCommandNames, (current) => {
-                  const bySession = new Map(
-                    current.generation === handlerGeneration ? current.bySession : [],
-                  );
-                  bySession.set(
-                    sessionId,
-                    new Set(advertisedCommands.map((command) => command.name.trim().toLowerCase())),
-                  );
-                  return { generation: handlerGeneration, bySession };
-                });
+                yield* recordAdvertisedCommands(handlerGeneration, sessionId, advertisedCommands);
                 yield* flavor.onAvailableCommandsUpdate?.(advertisedCommands) ?? Effect.void;
               }
               if (
@@ -7317,6 +7496,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   runtimeMcpBridge = replacementMcpBridge;
                   openAgentRequests = replacementAgentRequests;
                   yield* Ref.set(runtimeCallbackGeneration, replacementGeneration);
+                  yield* resetAdvertisedCommandsForGeneration(replacementGeneration);
                   prepareTerminalEnvironment(
                     yield* readMcpContext(threadId),
                     replacementExit.value.started.sessionId,
@@ -8436,13 +8616,10 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
             }
             // Checked after activation: a loaded session advertises its own commands.
             const compactionSetup = yield* Ref.get(activeSessionSetup);
-            const advertised = yield* Ref.get(advertisedCommandNames);
-            const currentGeneration = yield* Ref.get(runtimeCallbackGeneration);
             if (
               isCompactionMessage(turnInput.message) &&
               ((flavor.compactViaAdvertisedCommand === true &&
-                (advertised.generation !== currentGeneration ||
-                  advertised.bySession.get(requestedSessionId)?.has("compact") !== true)) ||
+                !(yield* hasAdvertisedCompactCommand(requestedSessionId))) ||
                 (flavor.compactSession !== undefined &&
                   (compactionSetup === null ||
                     !flavor.compactSession.supported(compactionSetup.initializeResult))))
@@ -9146,12 +9323,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   if (flavor.compactViaAdvertisedCommand === true) {
                     const requestedSessionId = providerThread.nativeThreadRef?.nativeId ?? null;
                     if (requestedSessionId === null) return false;
-                    const advertised = yield* Ref.get(advertisedCommandNames);
-                    const currentGeneration = yield* Ref.get(runtimeCallbackGeneration);
-                    return (
-                      advertised.generation === currentGeneration &&
-                      advertised.bySession.get(requestedSessionId)?.has("compact") === true
-                    );
+                    return yield* hasAdvertisedCompactCommand(requestedSessionId);
                   }
                   if (flavor.compactSession !== undefined) {
                     const setup = yield* Ref.get(activeSessionSetup);

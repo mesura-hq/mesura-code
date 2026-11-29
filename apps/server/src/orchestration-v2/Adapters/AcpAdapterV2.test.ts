@@ -1606,6 +1606,105 @@ describe("AcpAdapterV2", () => {
         assert.isTrue(yield* session.canCompactThread!(providerThread));
       }).pipe(Effect.provide(layerTest)),
   );
+  it.live(
+    "waits for post-setup available_commands_update before deciding advertised compaction",
+    () =>
+      Effect.gen(function* () {
+        const childProcessSpawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+        const mockAgentPath = yield* bundledMockAgentPath;
+        const selfInvocation = yield* resolveSelfInvocation();
+        const runtimePolicy = ProviderAdapter.ProviderAdapterV2RuntimePolicy.make({
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          cwd: process.cwd(),
+        });
+
+        const allowedInstanceId = ProviderInstanceId.make("acp-test-delayed-compact-allowed");
+        const allowedThreadId = ThreadId.make("thread-acp-delayed-compact-allowed");
+        const allowedModel = { instanceId: allowedInstanceId, model: "default" } as const;
+        const allowedAdapter = yield* makeAcpAdapterV2({
+          instanceId: allowedInstanceId,
+          selfInvocation,
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            compactViaAdvertisedCommand: true,
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner,
+              mockAgentPath,
+              environment: {
+                T3_ACP_AVAILABLE_COMMANDS: "compact",
+                T3_ACP_AVAILABLE_COMMANDS_DELAY_MS: "80",
+              },
+            }),
+          },
+        });
+        const allowedSession = yield* allowedAdapter.openSession({
+          threadId: allowedThreadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-delayed-compact-ok"),
+          modelSelection: allowedModel,
+          runtimePolicy,
+        });
+        const allowedProviderThread = yield* allowedSession.ensureThread({
+          threadId: allowedThreadId,
+          modelSelection: allowedModel,
+          runtimePolicy,
+        });
+        // Call compactThread immediately without waiting for available_commands_update.
+        const allowedExit = yield* Effect.exit(
+          allowedSession.compactThread!(
+            makeTurnInput({
+              threadId: allowedThreadId,
+              providerThread: allowedProviderThread,
+              instanceId: allowedInstanceId,
+              runtimePolicy,
+              now: yield* DateTime.now,
+              ordinal: 1,
+              messageText: "/compact",
+            }),
+          ),
+        );
+        assert.isTrue(Exit.isSuccess(allowedExit));
+        yield* allowedSession.events.pipe(
+          Stream.takeUntil((event) => event.type === "turn.terminal"),
+          Stream.runDrain,
+        );
+        assert.isTrue(yield* allowedSession.canCompactThread!(allowedProviderThread));
+
+        const deniedInstanceId = ProviderInstanceId.make("acp-test-delayed-compact-denied");
+        const deniedThreadId = ThreadId.make("thread-acp-delayed-compact-denied");
+        const deniedModel = { instanceId: deniedInstanceId, model: "default" } as const;
+        const deniedAdapter = yield* makeAcpAdapterV2({
+          instanceId: deniedInstanceId,
+          selfInvocation,
+          flavor: {
+            driver: ACP_TEST_DRIVER,
+            capabilities: AcpProviderCapabilitiesV2,
+            compactViaAdvertisedCommand: true,
+            makeRuntime: makeMockRuntime({
+              childProcessSpawner,
+              mockAgentPath,
+              environment: {
+                T3_ACP_AVAILABLE_COMMANDS: "plan",
+                T3_ACP_AVAILABLE_COMMANDS_DELAY_MS: "80",
+              },
+            }),
+          },
+        });
+        const deniedSession = yield* deniedAdapter.openSession({
+          threadId: deniedThreadId,
+          providerSessionId: ProviderSessionId.make("provider-session-acp-delayed-compact-no"),
+          modelSelection: deniedModel,
+          runtimePolicy,
+        });
+        const deniedProviderThread = yield* deniedSession.ensureThread({
+          threadId: deniedThreadId,
+          modelSelection: deniedModel,
+          runtimePolicy,
+        });
+        assert.isFalse(yield* deniedSession.canCompactThread!(deniedProviderThread));
+      }).pipe(Effect.provide(layerTest)),
+  );
   it.live("retains returned usage when Stop finalizes before the prompt callback", () =>
     Effect.gen(function* () {
       const instanceId = ProviderInstanceId.make("acp-test-prompt-usage-stop");

@@ -28,6 +28,7 @@ const advertisedCommandNames = (process.env.T3_ACP_AVAILABLE_COMMANDS ?? "")
   .split(",")
   .map((name) => name.trim())
   .filter((name) => name.length > 0);
+const advertisedCommandsDelayMs = Number(process.env.T3_ACP_AVAILABLE_COMMANDS_DELAY_MS ?? "0");
 const loadedCommandNames = process.env.T3_ACP_LOADED_COMMANDS?.split(",").filter(Boolean);
 const emitToolCalls = process.env.T3_ACP_EMIT_TOOL_CALLS === "1";
 const emitInterleavedAssistantToolCalls =
@@ -622,30 +623,42 @@ const program = Effect.gen(function* () {
     }
   });
 
+  const emitAdvertisedCommands = (targetSessionId: string) => {
+    if (advertisedCommandNames.length === 0) return Effect.void;
+    const send = agent.client.sessionUpdate({
+      sessionId: targetSessionId,
+      update: {
+        sessionUpdate: "available_commands_update",
+        availableCommands: advertisedCommandNames.map((name) => ({
+          name,
+          description: `${name} command`,
+        })),
+      },
+    });
+    if (Number.isFinite(advertisedCommandsDelayMs) && advertisedCommandsDelayMs > 0) {
+      return Effect.sleep(`${advertisedCommandsDelayMs} millis`).pipe(
+        Effect.andThen(send),
+        Effect.ignore,
+        Effect.forkDetach,
+        Effect.asVoid,
+      );
+    }
+    return send;
+  };
+
   yield* agent.handleCreateSession((request) =>
     Effect.gen(function* () {
       yield* requireAuthentication();
       if (newSessionErrorData !== undefined) {
         return yield* AcpError.AcpRequestError.internalError("Internal error", newSessionErrorData);
       }
-      if (antigravityProfile) {
+      if (antigravityProfile && advertisedCommandNames.length === 0) {
         yield* publishAntigravityCommands(sessionId);
       }
       if (writeGrokSession) {
         writeGrokSessionTranscript(request.cwd);
       }
-      if (advertisedCommandNames.length > 0) {
-        yield* agent.client.sessionUpdate({
-          sessionId,
-          update: {
-            sessionUpdate: "available_commands_update",
-            availableCommands: advertisedCommandNames.map((name) => ({
-              name,
-              description: `${name} command`,
-            })),
-          },
-        });
-      }
+      yield* emitAdvertisedCommands(sessionId);
       return {
         sessionId,
         configOptions: configOptions(),
@@ -663,9 +676,10 @@ const program = Effect.gen(function* () {
           content: { type: "text", text: "native-resume-started" },
         },
       });
-      if (antigravityProfile) {
+      if (antigravityProfile && advertisedCommandNames.length === 0) {
         yield* publishAntigravityCommands(request.sessionId);
       }
+      yield* emitAdvertisedCommands(request.sessionId);
       return {
         modes: modeState(),
         models: modelState(),
