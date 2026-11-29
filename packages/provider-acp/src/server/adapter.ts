@@ -2113,11 +2113,7 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
         }
         type CommandLookupDecision =
           | { readonly _tag: "Done"; readonly value: ReadonlySet<string> | undefined }
-          | {
-              readonly _tag: "Wait";
-              readonly waiter: AdvertisedCommandWaiter;
-              readonly stale: ReadonlyArray<CommandWaiterResolution>;
-            };
+          | { readonly _tag: "Wait"; readonly waiter: AdvertisedCommandWaiter };
         const emptyAdvertisedCommandsState = (
           generation: number,
           closed = false,
@@ -2296,32 +2292,34 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                   return { _tag: "Done", value: undefined } satisfies CommandLookupDecision;
                 }
                 const waiter = yield* Deferred.make<ReadonlySet<string> | undefined>();
-                return yield* Ref.modify(
+                const [decision, stale] = yield* Ref.modify(
                   advertisedCommandNames,
-                  (state): readonly [CommandLookupDecision, AdvertisedCommandsState] => {
+                  (
+                    state,
+                  ): readonly [
+                    readonly [CommandLookupDecision, ReadonlyArray<CommandWaiterResolution>],
+                    AdvertisedCommandsState,
+                  ] => {
                     if (state.closed || state.generation > currentGeneration) {
-                      return [{ _tag: "Done", value: undefined }, state];
+                      return [[{ _tag: "Done", value: undefined }, []], state];
                     }
                     if (state.generation === currentGeneration) {
                       const known = state.bySession.get(sessionId);
                       if (known !== undefined) {
-                        return [{ _tag: "Done", value: known }, state];
+                        return [[{ _tag: "Done", value: known }, []], state];
                       }
                       if (state.timedOutSessions.has(sessionId)) {
-                        return [{ _tag: "Done", value: undefined }, state];
+                        return [[{ _tag: "Done", value: undefined }, []], state];
                       }
                       const waiters = new Map(state.waiters);
                       waiters.set(sessionId, [...(waiters.get(sessionId) ?? []), waiter]);
-                      return [
-                        { _tag: "Wait", waiter, stale: [] },
-                        { ...state, waiters },
-                      ];
+                      return [[{ _tag: "Wait", waiter }, []], { ...state, waiters }];
                     }
-                    const stale = [...state.waiters.values()]
+                    const retired = [...state.waiters.values()]
                       .flat()
                       .map((entry): CommandWaiterResolution => [entry, undefined]);
                     return [
-                      { _tag: "Wait", waiter, stale },
+                      [{ _tag: "Wait", waiter }, retired],
                       {
                         ...emptyAdvertisedCommandsState(currentGeneration),
                         waiters: new Map([[sessionId, [waiter]]]),
@@ -2329,6 +2327,9 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                     ];
                   },
                 );
+                // Resolve retired-generation waiters uninterruptibly before yielding to the wait.
+                yield* resolveCommandWaiters(stale);
+                return decision;
               }),
               (decision) =>
                 Effect.gen(function* () {
@@ -2337,7 +2338,6 @@ export const makeAcpAdapterV2 = Effect.fn("makeAcpAdapterV2")(function* (
                       ? yield* confirmActiveCompact(currentGeneration)
                       : false;
                   }
-                  yield* resolveCommandWaiters(decision.stale);
                   if (
                     (yield* Ref.get(runtimeRestartRequired)) ||
                     (yield* Ref.get(runtimeCallbackGeneration)) !== currentGeneration
