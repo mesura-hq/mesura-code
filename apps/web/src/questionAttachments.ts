@@ -140,18 +140,18 @@ export function clearQuestionAttachmentDraft(
   });
 }
 
-/** Clears the thread's question attachment drafts for every request outside `pendingRequestIds`. */
+/** Clears the thread's question attachment drafts for explicitly resolved requests or a deleted thread. */
 function pruneResolvedQuestionAttachmentDrafts(
   environmentId: EnvironmentId,
   threadId: ThreadId,
-  pendingRequestIds: ReadonlyArray<string>,
+  resolvedRequestIds: ReadonlyArray<string> | "deleted",
 ): void {
   const keys = new Set([
     ...Object.keys(useComposerDraftStore.getState().draftsByThreadKey),
     ...Object.keys(useQuestionAttachmentPreparation.getState().counts),
   ]);
   const prefix = questionAttachmentDraftPrefix(environmentId, threadId);
-  for (const key of resolvedQuestionDraftKeys(keys, prefix, pendingRequestIds)) {
+  for (const key of resolvedQuestionDraftKeys(keys, prefix, resolvedRequestIds)) {
     clearQuestionAttachmentDraft(DraftId.make(key));
   }
 }
@@ -248,14 +248,14 @@ function returnUnsentAnswersToThreadDraft(
   const target = scopeThreadRef(environmentId, threadId);
   const threadPrefix = questionAttachmentDraftPrefix(environmentId, threadId);
   const preparingKeys = Object.keys(useQuestionAttachmentPreparation.getState().counts);
-  const otherRequestKeys = new Set(
+  const unansweredKeys = new Set(
     resolvedQuestionDraftKeys(
       [...preparingKeys, ...Object.keys(store.draftsByThreadKey)],
       threadPrefix,
       unansweredRequestIds,
     ),
   );
-  const wasUnanswered = (key: string) => key.startsWith(threadPrefix) && !otherRequestKeys.has(key);
+  const wasUnanswered = (key: string) => unansweredKeys.has(key);
   for (const key of preparingKeys.filter(wasUnanswered)) {
     movePreparingComposerImagesToThread(key, target);
   }
@@ -310,18 +310,19 @@ export function appendUnsentAnswersToThreadDraft(
 // ending, or a reload over drafts for requests resolved meanwhile. One listener,
 // so unsent answers and their chips are read before their drafts are pruned.
 onThreadRequestsResolved((event) => {
-  const { environmentId, threadId, pendingRequestIds, unansweredRequestIds } = event;
+  const { environmentId, threadId, unansweredRequestIds } = event;
+  const resolvedRequestIds = event.deleted ? "deleted" : event.resolvedRequestIds;
   beforeQuestionDraftsPruned(event);
   returnUnsentAnswersToThreadDraft(environmentId, threadId, unansweredRequestIds);
   usePendingUserInputAnswers.setState(
     (existing) =>
-      pruneResolvedUserInputDrafts(existing, environmentId, threadId, pendingRequestIds),
+      pruneResolvedUserInputDrafts(existing, environmentId, threadId, resolvedRequestIds),
     true,
   );
   usePendingUserInputQuestionIndex.setState(
     (existing) =>
-      pruneResolvedUserInputDrafts(existing, environmentId, threadId, pendingRequestIds),
+      pruneResolvedUserInputDrafts(existing, environmentId, threadId, resolvedRequestIds),
     true,
   );
-  pruneResolvedQuestionAttachmentDrafts(environmentId, threadId, pendingRequestIds);
+  pruneResolvedQuestionAttachmentDrafts(environmentId, threadId, resolvedRequestIds);
 });

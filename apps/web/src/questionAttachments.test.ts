@@ -143,12 +143,13 @@ it("clears attachment drafts for requests the thread resolved, wherever they wer
     [userInputDraftKey(environmentId, threadId, resolved)]: { first: { customAnswer: "Sent" } },
   });
 
-  // The thread's projection synchronizes with only `pending` left, e.g. after
-  // `resolved` was answered on another device while no composer showed it.
-  makeThreadRequestsResolvedAnnouncer(
-    environmentId,
-    threadId,
-  )([
+  const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+  announce([{ id: pending, status: "pending" }]);
+  expect(store.getComposerDraft(drop)?.prompt).toBe("Answer context");
+  expect(
+    usePendingUserInputAnswers.getState()[userInputDraftKey(environmentId, threadId, resolved)],
+  ).toBeDefined();
+  announce([
     { id: pending, status: "pending" },
     { id: resolved, status: "resolved" },
   ]);

@@ -1,3 +1,4 @@
+import { draftReviewReply } from "@t3tools/contracts";
 import {
   serializeAssistantCitation,
   expandAssistantCitationsForProvider,
@@ -3637,6 +3638,25 @@ effectIt.effect.each(["not_loaded", "error"] as const)(
         projection.providerThreads.find((thread) => thread.id === "new-provider-thread")?.status,
       ).toBe(providerThreadStatus);
     }),
+);
+
+effectIt.effect("delivers a confirmed draft with literal composer references to the provider", () =>
+  Effect.gen(function* () {
+    const draft = {
+      title: "Draft",
+      channel: "text",
+      fields: [],
+      body: "  [file](t3-context://v1/file/abc)\n",
+    };
+    const harness = makeLocalCommandHarness({
+      text: draftReviewReply(draft),
+      previousTurn: { runStatus: "completed", turnStatus: "completed" },
+      previousNativeSession: true,
+    });
+    yield* harness.start;
+    const text = harness.startRootRun.mock.calls[0]![0].message.text;
+    expect(JSON.parse(text.slice(text.indexOf("\n") + 1))).toEqual(draft);
+  }),
 );
 
 // Mesura: a spoken request keeps its raw text in the thread; only the provider input carries the

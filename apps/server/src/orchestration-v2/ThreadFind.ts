@@ -1,3 +1,4 @@
+import { isDraftReviewDelivery } from "@t3tools/contracts";
 import {
   OrchestrationV2TurnItemJson,
   type OrchestrationV2ProjectedTurnItem,
@@ -423,9 +424,28 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           );
         // Answers rendered inside question cards must not appear as separate matches.
         const foldedAnswerRunIds = new Map<string, OrchestrationV2TurnItem["runId"]>();
+        const draftSegments = new Map<number, string[]>();
         for (const payload of payloads) {
           if (payload.type !== "user_input_request") continue;
           const { item } = yield* decode(payload);
+          if (
+            item.type === "user_input_request" &&
+            item.draftReview &&
+            (item.status === "completed" || item.status === "cancelled")
+          ) {
+            const answers = item.questionAnswer?.answers;
+            draftSegments.set(payload.position, [
+              item.title ?? item.draftReview.title,
+              ...(item.status === "cancelled"
+                ? []
+                : [
+                    ...item.draftReview.fields.map((field) =>
+                      String(answers?.[`field:${field.id}`] ?? field.value),
+                    ),
+                    String(answers?.body ?? item.draftReview.body),
+                  ]),
+            ]);
+          }
           if (item.type === "user_input_request" && item.questionAnswer)
             foldedAnswerRunIds.set(`async-answer:${item.questionAnswer.requestId}`, item.runId);
         }
@@ -444,8 +464,12 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
           data.rendered ??
           payloads.filter(
             (row) =>
-              row.type !== "user_input_request" &&
-              !(row.type === "user_message" && foldedAnswerRunIds.get(row.entryId) === row.runId),
+              (row.type !== "user_input_request" || draftSegments.has(row.position)) &&
+              !(
+                row.type === "user_message" &&
+                (isDraftReviewDelivery(row.entryId) ||
+                  foldedAnswerRunIds.get(row.entryId) === row.runId)
+              ),
           );
         const documents = new Map<number, FindDocument & RenderedDocument>();
         const count = Effect.fnUntraced(function* (row: FindPayload | RenderedDocument) {
@@ -458,14 +482,15 @@ export const makeThreadFind = Effect.fn("makeThreadFind")(function* (
             const decoded = yield* decode(row);
             const key = textKey(decoded.item, cwd, input.skills ?? [], input.theme);
             const segments =
-              decoded.item.type === "assistant_message" &&
+              draftSegments.get(row.position) ??
+              (decoded.item.type === "assistant_message" &&
               decoded.item.text === "" &&
               embeddedResultRunIds.has(decoded.item.runId)
                 ? []
                 : yield* Cache.get(
                     key.text.length <= 32_768 ? textCache.text : textCache.largeText,
                     key,
-                  );
+                  ));
             rendered = { ...documentFor(decoded, 0), segments, sourceLength: key.text.length };
           }
           const document = {

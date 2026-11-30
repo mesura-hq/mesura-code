@@ -271,7 +271,7 @@ export function useMesuraPendingThreadRequests(input: {
   // Mesura: the in-feed question cards' shared state (ADR-007). A request that cannot be
   // resumed, or a scope that no longer allows operating the thread, makes them read-only.
   const inlinePendingUserInput = (() =>
-    activeThreadId && pendingUserInputs.length > 0
+    activeThreadId
       ? {
           environmentId,
           threadId: activeThreadId,

@@ -1051,6 +1051,9 @@ export function summarizeT3ToolCalls(
           );
       break;
     }
+    case "draft-review":
+      label = done ? resolve(msg("Presented a draft")) : resolve(msg("Tried to present a draft"));
+      break;
     case "question-list": {
       const count = selected.length;
       label = done

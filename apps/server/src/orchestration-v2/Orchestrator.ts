@@ -1,3 +1,6 @@
+import * as NodeUtil from "node:util";
+import { isDraftReviewDelivery, draftReviewReply, reviewedDraft } from "@t3tools/contracts";
+import { planDraftReview } from "./DraftReviews.ts";
 import type {
   OrchestrationV2ThreadLinkMetadata,
   GuestShareId,
@@ -735,6 +738,8 @@ function commandThreadId(command: OrchestrationV2ServerCommand): ThreadId {
     case "queued-run.edit":
     case "runtime-request.respond":
     case "runtime-request.delivery.fail":
+    case "draft-review.present":
+    case "draft-review.reopen":
     case "thread.user-input.dismiss":
     case "checkpoint.rollback":
     case "checkpoint.rollback.fail":
@@ -11959,6 +11964,36 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     },
   );
 
+  // Mesura: editable drafts share the persisted runtime request lifecycle.
+  const dispatchDraftReview = Effect.fn("orchestrationV2.dispatchDraftReview")(function* (
+    command: Extract<
+      OrchestrationV2Command,
+      { type: "draft-review.present" | "draft-review.reopen" }
+    >,
+    events: Ref.Ref<Array<OrchestrationV2DomainEvent>>,
+  ) {
+    const projection = yield* projectionStore
+      .getThreadRecords(command.threadId, ["turnItems", "runtimeRequests"], {
+        turnItemTypes: ["user_input_request"],
+        messageRoles: [],
+      })
+      .pipe(mapDispatchError(command));
+    const now = yield* DateTime.now;
+    const ordinal = yield* projectionStore
+      .getNextTurnItemOrdinal(command.threadId)
+      .pipe(mapDispatchError(command));
+    const planned = yield* Effect.try({
+      try: () => planDraftReview(command, projection, ordinal, now),
+      catch: (cause) =>
+        new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause,
+        }),
+    });
+    for (const event of planned) yield* emit(events, command)(event);
+  });
+
   /**
    * Mesura: records or updates a Software Factory card. The decision lives in
    * `FactoryCards.ts`; this reads the thread and emits what it returns.
@@ -12266,6 +12301,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         });
       }
       if (runtimeRequest.status !== "pending") {
+        // A lost acknowledgement can retry with a new command ID. Only the committed payload is a replay.
+        if (
+          runtimeRequest.status === "resolved" &&
+          context.item?.type === "user_input_request" &&
+          context.item.draftReview &&
+          command.decision === runtimeRequest.decision &&
+          NodeUtil.isDeepStrictEqual(command.answers, runtimeRequest.answers) &&
+          !command.feedback &&
+          !command.attachmentsByQuestionId
+        )
+          return;
         return yield* new OrchestratorDispatchError({
           commandId: command.commandId,
           commandType: command.type,
@@ -12381,7 +12427,28 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             cause: "Answer each question before sending.",
           });
         }
-        for (const question of approvalTurnItem.questions) {
+        if (approvalTurnItem.draftReview) {
+          const definition = approvalTurnItem.draftReview;
+          const draft = yield* Effect.try({
+            try: () => reviewedDraft(definition, answers ?? {}),
+            catch: (cause) =>
+              new OrchestratorDispatchError({
+                commandId: command.commandId,
+                commandType: command.type,
+                cause,
+              }),
+          });
+          const reply = draftReviewReply(draft);
+          if (reply.length > PROVIDER_SEND_TURN_MAX_INPUT_CHARS)
+            return yield* new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause:
+                "Shorten the draft before confirming. The formatted review exceeds the provider message limit.",
+            });
+          replies.push(reply);
+        }
+        for (const question of approvalTurnItem.draftReview ? [] : approvalTurnItem.questions) {
           const answer = answers?.[question.id];
           if (
             question.multiSelect === true &&
@@ -12418,6 +12485,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         }
       }
 
+      if (
+        context.item?.type === "user_input_request" &&
+        context.item.draftReview &&
+        command.decision === "cancel" &&
+        answers !== undefined
+      ) {
+        const definition = context.item.draftReview;
+        yield* Effect.try({
+          try: () => reviewedDraft(definition, answers, command.decision === "cancel"),
+          catch: (cause) =>
+            new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause,
+            }),
+        });
+      }
       const now = yield* DateTime.now;
       const resolvedRequest = {
         ...runtimeRequest,
@@ -13265,6 +13349,12 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
     }
     // The agent text and the shown text of a guest message must stay the guest's words.
+    if (isDraftReviewDelivery(queuedMessage.id))
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Reopen the draft card to revise confirmed text.",
+      });
     if (queuedMessage.context?.guest !== undefined) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -16968,6 +17058,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       case "prepared-run.retry":
         yield* dispatchPreparedRunRetry(command, events);
         break;
+      case "draft-review.present":
+      case "draft-review.reopen":
+        yield* dispatchDraftReview(command, events);
+        break;
       case "runtime-request.respond":
         yield* dispatchRuntimeRequestRespond(command, events, effects);
         break;
@@ -17316,6 +17410,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         (planned) =>
           planned.events.length > 0 ||
           isUnobservedAcknowledgement(command) ||
+          (command.type === "runtime-request.respond" && command.requestId.startsWith("draft:")) ||
+          command.type === "draft-review.present" ||
+          command.type === "draft-review.reopen" ||
           command.type === "thread.background-work.settle" ||
           // A stale visit changes no read state.
           command.type === "thread.visit" ||

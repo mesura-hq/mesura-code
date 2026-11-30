@@ -1522,7 +1522,7 @@ const secondQuestionRequestId = RuntimeRequestId.make("dictation-phase-five-seco
 
 function withRequestStatus(
   thread: OrchestrationV2ThreadProjection,
-  status: "cancelled" | "expired",
+  status: "cancelled" | "expired" | "resolved",
 ): OrchestrationV2ThreadProjection {
   return {
     ...thread,
@@ -3030,8 +3030,16 @@ describe("dictation phase 5 rework regressions", () => {
     await settle();
     expect(questionAnswerText()).toBe("Keep this answer");
 
-    // The live thread without the question is what closes it.
+    // Even a synchronized history window can omit the question.
     await act(async () => publishFenceThreadProjection(makeThreadProjection(), environmentId));
+    await settle();
+    expect(questionAnswerText()).toBe("Keep this answer");
+    await act(async () =>
+      publishFenceThreadProjection(
+        withRequestStatus(fixture.projection!, "resolved"),
+        environmentId,
+      ),
+    );
     await settle();
     expect(questionAnswerText()).toBe("");
   });

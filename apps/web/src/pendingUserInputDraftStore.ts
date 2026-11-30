@@ -1,5 +1,5 @@
 import { create } from "zustand";
-import { persist } from "zustand/middleware";
+import { createJSONStorage, persist } from "zustand/middleware";
 import {
   onThreadRequestsResolved,
   type ThreadRequestsResolved,
@@ -68,77 +68,94 @@ function durableRequests(requests: Record<string, RequestDraft>) {
 }
 
 /** Request drafts outlive virtualized rows, thread navigation, and reconnects. */
-export const usePendingUserInputDraftStore = create(
-  persist<
-    {
-      requests: Record<string, RequestDraft>;
-      update: (
-        key: string,
-        question: UserInputQuestion,
-        update: { text: string } | { option: string },
-      ) => void;
-      clear: (key: string) => void;
-      setError: (key: string, error: PendingUserInputError | null) => void;
-    },
-    [],
-    [],
-    { requests: Record<string, RequestDraft> }
-  >(
-    (set) => ({
-      requests: {},
-      update: (key, question, update) =>
-        set((state) => {
-          const current = state.requests[key] ?? { answers: {}, version: 0 };
-          const answer =
-            "text" in update
-              ? setPendingUserInputCustomAnswer(question, current.answers[question.id], update.text)
-              : togglePendingUserInputOptionSelection(
-                  question,
-                  current.answers[question.id],
-                  update.option,
-                );
-          return {
+function createRequestDraftStore(name: string, getStorage: () => Storage) {
+  return create(
+    persist<
+      {
+        requests: Record<string, RequestDraft>;
+        update: (
+          key: string,
+          question: UserInputQuestion,
+          update: { text: string } | { option: string },
+        ) => void;
+        clear: (key: string) => void;
+        setError: (key: string, error: PendingUserInputError | null) => void;
+      },
+      [],
+      [],
+      { requests: Record<string, RequestDraft> }
+    >(
+      (set) => ({
+        requests: {},
+        update: (key, question, update) =>
+          set((state) => {
+            const current = state.requests[key] ?? { answers: {}, version: 0 };
+            const answer =
+              "text" in update
+                ? setPendingUserInputCustomAnswer(
+                    question,
+                    current.answers[question.id],
+                    update.text,
+                  )
+                : togglePendingUserInputOptionSelection(
+                    question,
+                    current.answers[question.id],
+                    update.option,
+                  );
+            return {
+              requests: {
+                ...state.requests,
+                [key]: {
+                  ...current,
+                  answers: { ...current.answers, [question.id]: answer },
+                  version: current.version + 1,
+                },
+              },
+            };
+          }),
+        setError: (key, error) =>
+          set((state) => ({
             requests: {
               ...state.requests,
               [key]: {
-                ...current,
-                answers: { ...current.answers, [question.id]: answer },
-                version: current.version + 1,
+                answers: {},
+                version: 0,
+                ...state.requests[key],
+                error,
               },
             },
-          };
-        }),
-      setError: (key, error) =>
-        set((state) => ({
-          requests: {
-            ...state.requests,
-            [key]: {
-              answers: {},
-              version: 0,
-              ...state.requests[key],
-              error,
-            },
-          },
-        })),
-      clear: (key) =>
-        set((state) => {
-          if (!(key in state.requests)) return state;
-          const requests = { ...state.requests };
-          delete requests[key];
-          return { requests };
-        }),
-    }),
-    {
-      name: "mesura-pending-question-drafts",
-      version: 3,
-      partialize: (state) => ({ requests: durableRequests(state.requests) }),
-      migrate: (persisted) => {
-        const state = persisted as { requests?: Record<string, RequestDraft> };
-        return { ...state, requests: durableRequests(state.requests ?? {}) };
+          })),
+        clear: (key) =>
+          set((state) => {
+            if (!(key in state.requests)) return state;
+            const requests = { ...state.requests };
+            delete requests[key];
+            return { requests };
+          }),
+      }),
+      {
+        name,
+        storage: createJSONStorage(getStorage),
+        version: 3,
+        partialize: (state) => ({ requests: durableRequests(state.requests) }),
+        migrate: (persisted) => {
+          const state = persisted as { requests?: Record<string, RequestDraft> };
+          return { ...state, requests: durableRequests(state.requests ?? {}) };
+        },
       },
-    },
-  ),
+    ),
+  );
+}
+
+export const usePendingUserInputDraftStore = createRequestDraftStore(
+  "mesura-pending-question-drafts",
+  () => localStorage,
 );
+// Each tab owns its unconfirmed review, including after a reload.
+export function createDraftReviewStore(tab: Pick<Window, "sessionStorage">) {
+  return createRequestDraftStore("mesura-draft-reviews", () => tab.sessionStorage);
+}
+export const useDraftReviewStore = createDraftReviewStore(globalThis);
 
 /**
  * Rewrites one question's typed answer; `edit` returns `null` to leave it alone. Used for
@@ -386,23 +403,49 @@ function recoverThreadAnswers(
   defer();
 }
 
+// A card belongs to this tab. Another tab may confirm different text for the same request.
+onThreadRequestsResolved(({ environmentId, threadId, deleted, resolvedAnswers }) => {
+  const { requests } = useDraftReviewStore.getState();
+  if (deleted) {
+    const remaining = pruneResolvedUserInputDrafts(requests, environmentId, threadId, "deleted");
+    if (remaining !== requests) useDraftReviewStore.setState({ requests: remaining });
+    return;
+  }
+  let remaining = requests;
+  for (const { id, answers } of resolvedAnswers ?? []) {
+    const key = userInputDraftKey(environmentId, threadId, id);
+    const draft = requests[key];
+    if (
+      draft &&
+      Object.entries(draft.answers).every(([id, answer]) => answer.customAnswer === answers[id])
+    ) {
+      if (remaining === requests) remaining = { ...requests };
+      delete remaining[key];
+    }
+  }
+  if (remaining !== requests) useDraftReviewStore.setState({ requests: remaining });
+});
+
 // Announced from a synchronized projection only, and on deletion, so a cached snapshot that
 // predates a question never prunes its answer.
 onThreadRequestsResolved((event) => {
-  const { environmentId, threadId, pendingRequestIds, unansweredRequestIds, deleted } = event;
+  const { environmentId, threadId, resolvedRequestIds, unansweredRequestIds, deleted } = event;
   reloadPersistedAnswerDrafts();
   const { requests } = usePendingUserInputDraftStore.getState();
   if (deleted) {
-    const pruned = pruneResolvedUserInputDrafts(requests, environmentId, threadId, []);
+    const pruned = pruneResolvedUserInputDrafts(requests, environmentId, threadId, "deleted");
     if (pruned !== requests) usePendingUserInputDraftStore.setState({ requests: pruned });
     return;
   }
   // Answers to return, including ones that waited: their request may have left the projection.
   const candidates = recoveryCandidates(environmentId, threadId, unansweredRequestIds);
-  const pruned = pruneResolvedUserInputDrafts(requests, environmentId, threadId, [
-    ...pendingRequestIds,
-    ...candidates,
-  ]);
+  const recovering = new Set(candidates);
+  const pruned = pruneResolvedUserInputDrafts(
+    requests,
+    environmentId,
+    threadId,
+    resolvedRequestIds.filter((id) => !recovering.has(id)),
+  );
   if (pruned !== requests) usePendingUserInputDraftStore.setState({ requests: pruned });
   if (candidates.length > 0)
     recoverThreadAnswersOneTabAtATime(

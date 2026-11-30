@@ -1,3 +1,4 @@
+import { isDraftReviewDelivery } from "@t3tools/contracts";
 import type { ThreadStructure, ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
 import { msg } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
@@ -687,7 +688,8 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     if (
       item.type === "user_message" &&
-      foldedAnswerRunIdByMessageId.get(item.messageId) === item.runId
+      (isDraftReviewDelivery(item.messageId) ||
+        foldedAnswerRunIdByMessageId.get(item.messageId) === item.runId)
     )
       continue;
     const createdAt = projectedItemCreatedAt(row);
@@ -848,7 +850,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
     ...foldedAnswerRunIdByMessageId.keys(),
   ]);
   for (const message of input.anchoredMessages ?? []) {
-    if (retainedMessageIds.has(message.id)) continue;
+    if (isDraftReviewDelivery(message.id) || retainedMessageIds.has(message.id)) continue;
     retainedMessageIds.add(message.id);
     const entry: TimelineEntry = {
       id: message.id,

@@ -534,7 +534,21 @@ it("readThread includes completed user input answers in activity text", async ()
       updatedAt: now,
     },
   });
+  const discarded = item(TurnItemId.make("discarded-draft"), {
+    requestId,
+    answers: { body: "Private discarded edits" },
+    attachmentsByQuestionId: {},
+  });
   const rows = [
+    {
+      ...discarded,
+      position: 3,
+      item: {
+        ...discarded.item,
+        status: "cancelled",
+        draftReview: { title: "Draft", channel: "text", fields: [], body: "" },
+      },
+    },
     item(pendingItemId),
     item(completedItemId, {
       requestId,
@@ -600,6 +614,13 @@ it("readThread includes completed user input answers in activity text", async ()
       maxCharsPerItem: 5_000,
     });
     expect(pending.items[0]?.text).toBe(JSON.stringify(questions, null, 2));
+    const discardedResult = yield* service.readThread(makeScope(), {
+      threadId: parentThreadId,
+      view: "activity",
+      itemId: discarded.sourceItemId,
+      maxCharsPerItem: 5000,
+    });
+    expect(discardedResult.items[0]?.text).toBe(JSON.stringify(questions, null, 2));
 
     const completed = yield* service.readThread(makeScope(), {
       threadId: parentThreadId,

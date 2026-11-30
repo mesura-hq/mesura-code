@@ -1,3 +1,4 @@
+import type { DraftReviewDefinition } from "@t3tools/contracts";
 import type {
   EnvironmentId,
   ScopedThreadRef,
@@ -343,6 +344,7 @@ export interface ThreadPendingUserInput {
   readonly questions: ReadonlyArray<ThreadUserInputQuestion>;
   readonly responseCapability: OrchestrationV2RuntimeRequest["responseCapability"]["type"];
   readonly responseMode?: "message";
+  readonly draftReview?: DraftReviewDefinition;
   readonly dismissible: boolean;
 }
 
@@ -377,56 +379,52 @@ export function userInputDraftKey(
   return JSON.stringify([environmentId, threadId, requestId]);
 }
 
-/**
- * Drops the thread's drafts for requests outside `pendingRequestIds`, leaving
- * other threads alone. Returns the input itself when nothing is dropped.
- */
+/** A bounded projection can omit an old request. Only its terminal record authorizes pruning. */
 export function pruneResolvedUserInputDrafts<T>(
   draftsByRequestKey: Record<string, T>,
   environmentId: string,
   threadId: string,
-  pendingRequestIds: ReadonlyArray<string>,
+  resolvedRequestIds: ReadonlyArray<string> | "deleted",
 ): Record<string, T> {
   const threadPrefix = JSON.stringify([environmentId, threadId]).slice(0, -1);
-  const pendingKeys = new Set(
-    pendingRequestIds.map((requestId) => userInputDraftKey(environmentId, threadId, requestId)),
-  );
-  const retained = Object.entries(draftsByRequestKey).filter(
-    ([key]) => !key.startsWith(threadPrefix) || pendingKeys.has(key),
-  );
-  return retained.length === Object.keys(draftsByRequestKey).length
-    ? draftsByRequestKey
-    : Object.fromEntries(retained);
+  const keys =
+    resolvedRequestIds === "deleted"
+      ? Object.keys(draftsByRequestKey).filter((key) => key.startsWith(threadPrefix))
+      : resolvedRequestIds.map((id) => userInputDraftKey(environmentId, threadId, id));
+  let remaining = draftsByRequestKey;
+  for (const key of keys) {
+    if (!(key in remaining)) continue;
+    if (remaining === draftsByRequestKey) remaining = { ...draftsByRequestKey };
+    delete remaining[key];
+  }
+  return remaining;
 }
 
-/**
- * Question attachment drafts are keyed `<thread prefix><encoded [requestId, questionId]>`.
- * Returns the keys under `threadPrefix` whose request is outside `pendingRequestIds`.
- */
+/** Selects attachment drafts for the listed requests, or for the whole deleted thread. */
 export function resolvedQuestionDraftKeys(
   keys: Iterable<string>,
   threadPrefix: string,
-  pendingRequestIds: ReadonlyArray<string>,
+  resolvedRequestIds: ReadonlyArray<string> | "deleted",
 ): string[] {
-  // encodeURIComponent is per character, so an encoded JSON prefix prefixes the encoded key.
-  const pendingPrefixes = pendingRequestIds.map(
-    (requestId) =>
-      `${threadPrefix}${encodeURIComponent(`${JSON.stringify([requestId]).slice(0, -1)},`)}`,
-  );
-  const resolved: string[] = [];
-  for (const key of keys) {
-    if (key.startsWith(threadPrefix) && !pendingPrefixes.some((prefix) => key.startsWith(prefix)))
-      resolved.push(key);
-  }
-  return resolved;
+  const prefixes =
+    resolvedRequestIds === "deleted"
+      ? [threadPrefix]
+      : resolvedRequestIds.map(
+          (id) => `${threadPrefix}${encodeURIComponent(`${JSON.stringify([id]).slice(0, -1)},`)}`,
+        );
+  return Array.from(keys).filter((key) => prefixes.some((prefix) => key.startsWith(prefix)));
 }
 
 export interface ThreadRequestsResolved {
   readonly deleted?: true;
+  readonly resolvedAnswers?: ReadonlyArray<{
+    readonly id: RuntimeRequestId;
+    readonly answers: NonNullable<OrchestrationV2RuntimeRequest["answers"]>;
+  }>;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
-  /** Every request the thread still waits on; drafts for any other request are stale. */
-  readonly pendingRequestIds: ReadonlyArray<RuntimeRequestId>;
+  /** Requests with an explicit terminal status in this projection. */
+  readonly resolvedRequestIds: ReadonlyArray<RuntimeRequestId>;
   /** Requests that closed without an answer (cancelled or expired), so typed drafts were never sent. */
   readonly unansweredRequestIds: ReadonlyArray<RuntimeRequestId>;
 }
@@ -459,9 +457,9 @@ function notifyThreadRequestsResolved(event: ThreadRequestsResolved): void {
 }
 
 /**
- * Tracks one thread's announced pending requests. Feed it the runtime requests
+ * Tracks one thread’s terminal requests. Feed it the runtime requests
  * of each authoritative projection; it notifies on the first one and whenever an
- * announced request is no longer pending. New requests alone stay quiet.
+ * explicit terminal record first appears. Pending requests alone stay quiet.
  */
 export function makeThreadRequestsResolvedAnnouncer(
   environmentId: EnvironmentId,
@@ -471,7 +469,10 @@ export function makeThreadRequestsResolvedAnnouncer(
   return (
     runtimeRequests:
       | ReadonlyArray<
-          Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status">
+          Pick<
+            OrchestrationV2ThreadProjection["runtimeRequests"][number],
+            "id" | "status" | "answers"
+          >
         >
       | "deleted",
   ) => {
@@ -482,29 +483,33 @@ export function makeThreadRequestsResolvedAnnouncer(
           environmentId,
           threadId,
           deleted: true,
-          pendingRequestIds: [],
+          resolvedRequestIds: [],
           unansweredRequestIds: [],
         });
       }
       return;
     }
-    const pendingRequestIds = runtimeRequests.flatMap((request) =>
-      request.status === "pending" ? [request.id] : [],
+    const resolvedRequestIds = runtimeRequests.flatMap((request) =>
+      request.status !== "pending" ? [request.id] : [],
     );
-    const pending = new Set(pendingRequestIds);
+    const previous = announced;
     const resolvedSome =
-      announced === null ||
-      announced === "deleted" ||
-      [...announced].some((id) => !pending.has(id));
-    announced = pending;
+      previous === null ||
+      previous === "deleted" ||
+      resolvedRequestIds.some((id) => !previous.has(id));
+    announced = new Set(resolvedRequestIds);
     if (!resolvedSome) return;
     const unansweredRequestIds = runtimeRequests.flatMap((request) =>
       request.status === "cancelled" || request.status === "expired" ? [request.id] : [],
     );
+    const resolvedAnswers = runtimeRequests.flatMap(({ id, status, answers }) =>
+      status !== "pending" && answers ? [{ id, answers }] : [],
+    );
     notifyThreadRequestsResolved({
       environmentId,
       threadId,
-      pendingRequestIds,
+      ...(resolvedAnswers.length ? { resolvedAnswers } : {}),
+      resolvedRequestIds,
       unansweredRequestIds,
     });
   };
@@ -533,6 +538,7 @@ export function derivePendingThreadRequests(
           multiSelect: question.multiSelect ?? false,
         })),
         responseCapability,
+        ...(item.draftReview ? { draftReview: item.draftReview } : {}),
         dismissible: item.responseMode === "message" || responseCapability === "message",
         ...(item.responseMode === "message" || responseCapability === "message"
           ? { responseMode: "message" as const }

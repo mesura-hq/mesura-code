@@ -9,6 +9,19 @@ On a phone, open Mesura Code in your browser. The phone uses the same web app as
 - **Message length**: Up to 120,000 characters.
 - **Large pastes**: Pasting 32 KiB+ of text (or any paste that would exceed the message limit) turns it into a text-file attachment so it doesn't bloat the prompt. Use `Cmd+Shift+V` (Apple) or `Ctrl+Shift+V` (Windows/Linux) to paste inline instead.
 
+## Review a draft
+
+Ask the agent to present an editable draft with `t3_draft_review`. The draft stays
+below the conversation beside pending questions. Edit its text and metadata in
+place. Email, WhatsApp and Slack have channel icons. Other channels use the same
+editor with custom fields.
+
+Confirming gives the agent the exact edited version. It does not send or publish
+the message. Each tab keeps its edits across reloads. If another tab confirms first, expand “Unconfirmed edits from this tab” to recover your text. A confirmed version
+stays in the conversation. Reopen it to create a new revision without changing
+the version the agent already received. Discarding keeps the draft available to
+reopen and does not deliver its text to the agent.
+
 ## Formatting
 
 The composer renders Markdown live as you type and reveals raw markers when your cursor enters styled text. The agent receives the exact Markdown you typed.
