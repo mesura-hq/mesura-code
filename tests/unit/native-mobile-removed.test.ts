@@ -7,6 +7,7 @@ import { assert, it } from "vite-plus/test";
 
 import {
   REMOVED_NATIVE_MOBILE_PREFIXES,
+  isNativeMobileScenario,
   isRemovedNativeMobilePath,
   pruneNativeMobileJobNeeds,
   pruneNativeMobileBuilds,
@@ -62,7 +63,15 @@ it("tracks no file under a removed native mobile path", () => {
   })
     .split("\0")
     .filter((path) => path.length > 0);
-  const returned = tracked.filter(isRemovedNativeMobilePath);
+  const returned = tracked.filter(
+    (path) =>
+      isRemovedNativeMobilePath(path) ||
+      (path.startsWith("scripts/scenarios/") &&
+        isNativeMobileScenario(
+          path,
+          NodeFS.readFileSync(NodePath.join(repositoryRoot, path), "utf8"),
+        )),
+  );
   assert.deepEqual(
     returned.slice(0, 20),
     [],
@@ -77,6 +86,19 @@ it("matches by prefix, so files upstream adds under a removed directory are caug
   assert.isFalse(isRemovedNativeMobilePath("apps/web/src/mobile-layout.ts"));
   assert.isFalse(isRemovedNativeMobilePath("scripts/lib/native-mobile-removal.ts"));
   assert.isAbove(REMOVED_NATIVE_MOBILE_PREFIXES.length, 0);
+});
+
+it("matches a scenario by its import of the removed iOS harness, not by its name", () => {
+  const iosScenario =
+    'import { expect } from "e2e";\n\nimport { IOS, test } from "./t3-mobile.ts";\n';
+  assert.isTrue(isNativeMobileScenario("scripts/scenarios/any-name.e2e.ts", iosScenario));
+  assert.isFalse(
+    isNativeMobileScenario(
+      "scripts/scenarios/any-name.e2e.ts",
+      'import { test } from "./t3.ts";\n// Unlike t3-mobile.ts, this runs on the web.\n',
+    ),
+  );
+  assert.isFalse(isNativeMobileScenario("apps/web/src/any-name.ts", iosScenario));
 });
 
 it("keeps no patch entry for a package only the native apps used", () => {

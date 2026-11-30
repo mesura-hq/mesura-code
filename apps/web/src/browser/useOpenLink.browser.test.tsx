@@ -60,6 +60,10 @@ vi.mock("~/state/use-atom-command", () => ({
 vi.mock("~/localApi", () => ({
   readLocalApi: () => ({ shell: { openExternal: state.external } }),
 }));
+// The system-browser hook reads environment presentation atoms this fixture does not install.
+vi.mock("./useOpenInSystemBrowser", () => ({
+  useOpenInSystemBrowser: () => (url: string) => state.external(url),
+}));
 vi.mock("~/browserHistoryStore", () => ({ recordVisitForThread: state.visit }));
 vi.mock("~/assets/assetUrls", () => ({ resolveAssetUrl: vi.fn() }));
 vi.mock("./browserDefaults", () => ({

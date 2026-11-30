@@ -1,6 +1,7 @@
 // Mesura: agent thread search reads on the V2 projection tables. The lexical
 // guard at the end pins the behavior of upstream's ThreadSearch that the picker
 // depends on, which the evidence API must leave unchanged.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   EventId,
@@ -40,7 +41,7 @@ const layerTest = Layer.mergeAll(
   ThreadSearch.layer,
   ProjectionStore.layer,
   ProjectStore.layer,
-).pipe(Layer.provideMerge(SqlitePersistence.layerMemory));
+).pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provideMerge(SqlitePersistence.layerMemory));
 
 type TestServices = Layer.Success<typeof layerTest>;
 

@@ -75,8 +75,11 @@ vi.mock("./state/entities", async (original) => {
       return read();
     }).pipe(Atom.setIdleTTL(0)),
   );
+  // One atom, as the production family keeps one per environment.
+  const connectedPhaseAtom = Atom.make("connected" as const);
   const shells = createEnvironmentThreadShellAtoms({
     catalogValueAtom,
+    connectionPhaseAtom: () => connectedPhaseAtom,
     snapshotAtom,
     hiddenThreadTagsAtom: () => Atom.make(null),
   });
@@ -160,9 +163,6 @@ vi.mock("./hooks/useThreadActions", async () => {
     }),
   };
 });
-vi.mock("./components/preview/PreviewAutomationHosts", async () =>
-  (await fenceMocks()).mockRendersNothing("PreviewAutomationHosts"),
-);
 vi.mock("./browser/ElectronBrowserHost", async () =>
   (await fenceMocks()).mockRendersNothing("ElectronBrowserHost"),
 );
@@ -506,7 +506,9 @@ function sidebarLandmarks(): string[] {
 
 /** Picks a project in the sidebar's own filter, as a pointer user does. */
 async function chooseProjectInFilter(title: string): Promise<void> {
-  const trigger = document.querySelector<HTMLElement>('[aria-label^="Filter threads by project"]');
+  const trigger = document.querySelector<HTMLElement>(
+    '[aria-label="Projects"], [aria-label^="Projects: "]',
+  );
   expect(trigger, "the sidebar's project filter trigger").not.toBeNull();
   await userEvent.click(trigger!);
   const option = await vi.waitFor(() => {

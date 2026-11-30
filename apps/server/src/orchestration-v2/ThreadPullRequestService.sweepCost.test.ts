@@ -56,12 +56,9 @@ describe("PR sweep process cost", () => {
 
           yield* harness.start;
           yield* harness.sweeps(WARM_UP_SWEEPS);
-          // The fixture is what it claims: every group's lookup failed for want of a provider.
-          expect(
-            harness.logs.some((log) =>
-              log.message.includes("No github source control provider is registered."),
-            ),
-          ).toBe(true);
+          // The fixture is what it claims: no group's lookup found a pull request. Upstream's
+          // sweep no longer logs the unregistered-provider failure, so the commands are the witness.
+          expect(harness.dispatched).toHaveLength(0);
           const before = spawned.length;
           yield* harness.sweeps(MEASURED_SWEEPS);
           const perSweep = (spawned.length - before) / MEASURED_SWEEPS;

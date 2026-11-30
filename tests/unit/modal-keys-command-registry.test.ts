@@ -77,10 +77,39 @@ function closingToken(tokens: readonly string[], open: number): number {
   assert.fail("a command registration expression never closes");
 }
 
+/** `[question, colon]` of a top-level `test ? whenTrue : whenFalse`, or undefined. */
+function conditionalSplit(tokens: readonly string[]): readonly [number, number] | undefined {
+  let depth = 0;
+  let question = -1;
+  let pending = 0;
+  for (let index = 0; index < tokens.length; index += 1) {
+    const token = tokens[index]!;
+    if (["(", "[", "{"].includes(token)) depth += 1;
+    if ([")", "]", "}"].includes(token)) depth -= 1;
+    if (depth !== 0) continue;
+    // `?.` and `??` tokenize as single `?` characters; neither opens a conditional.
+    const isConditional =
+      token === "?" && ![".", "?"].includes(tokens[index + 1]!) && tokens[index - 1] !== "?";
+    if (isConditional) {
+      if (question === -1) question = index;
+      pending += 1;
+    } else if (token === ":" && question !== -1 && --pending === 0) {
+      return [question, index];
+    }
+  }
+  return undefined;
+}
+
 function registeredCommands(source: string): Set<string> {
   const tokens = sourceTokens(source);
   const commands = new Set<string>();
   const visitMap = (map: readonly string[], visited = new Set<string>()): void => {
+    const conditional = conditionalSplit(map);
+    if (conditional !== undefined) {
+      visitMap(map.slice(conditional[0] + 1, conditional[1]), visited);
+      visitMap(map.slice(conditional[1] + 1), visited);
+      return;
+    }
     if (map[0] === "{") {
       for (const property of expressionParts(map.slice(1, closingToken(map, 0)))) {
         if (/^["']/.test(property[0]!) && property[1] === ":" && property[2] !== "undefined") {
@@ -161,6 +190,7 @@ it("modal keys registry scanner follows registered maps and mapped command pairs
     const shared = { "thread.pin": pin };
     useCommandHandlers({ ...shared, "thread.rename": rename });
     registerCommandHandlers({ "thread.next": next });
+    useCommandHandlers(background ? {} : { "thread.stop": stop });
     useCommandHandlers(Object.fromEntries([
       ["filePicker.toggle", "files"],
       ["threadSearch.toggle", "threads"],
@@ -168,7 +198,14 @@ it("modal keys registry scanner follows registered maps and mapped command pairs
   `;
   assert.deepEqual(
     commandsWithoutOwner(
-      ["thread.pin", "thread.rename", "thread.next", "filePicker.toggle", "threadSearch.toggle"],
+      [
+        "thread.pin",
+        "thread.rename",
+        "thread.next",
+        "thread.stop",
+        "filePicker.toggle",
+        "threadSearch.toggle",
+      ],
       [source],
     ),
     [],

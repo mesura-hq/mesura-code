@@ -173,9 +173,6 @@ vi.mock("./hooks/useSettings", async (original) => (await fenceMocks()).mockSett
 vi.mock("./hooks/useHandleNewThread", async () => (await fenceMocks()).mockHandleNewThread());
 vi.mock("./hooks/useThreadActions", async () => (await fenceMocks()).mockThreadActions());
 vi.mock("./components/Sidebar", async () => (await fenceMocks()).mockSidebar());
-vi.mock("./components/preview/PreviewAutomationHosts", async () =>
-  (await fenceMocks()).mockRendersNothing("PreviewAutomationHosts"),
-);
 vi.mock("./browser/ElectronBrowserHost", async () =>
   (await fenceMocks()).mockRendersNothing("ElectronBrowserHost"),
 );
@@ -246,6 +243,7 @@ vi.mock("./state/device", async (original) => ({
 vi.mock("./components/DiffWorkerPoolProvider", () => ({
   DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => children,
   useDiffWorkerPool: () => undefined,
+  useDiffWorkerPoolReady: () => true,
 }));
 const assetBoundary = vi.hoisted(() => {
   const imageUrl = `data:image/svg+xml,${encodeURIComponent('<svg xmlns="http://www.w3.org/2000/svg" width="64" height="64"><rect width="64" height="64" fill="navy"/></svg>')}`;
@@ -729,14 +727,14 @@ describe("panel surface entry fence: returning to a pull request surface", () =>
     await nextTab();
     await vi.waitFor(() =>
       expect(document.querySelector(ACTIVE_TAB_TITLE_SELECTOR)?.textContent).toContain(
-        "Pull requests",
+        "Linked items",
       ),
     );
     await vi.waitFor(() =>
       expect(surfaceContent().textContent).toContain("No linked pull requests"),
     );
     expect(document.querySelector(ACTIVE_TAB_TITLE_SELECTOR)?.textContent).toContain(
-      "Pull requests",
+      "Linked items",
     );
     expect(surfaceContent().textContent).toContain("No linked pull requests");
     await expectFocusInSurfaceContent();
@@ -905,21 +903,17 @@ describe("panel surface entry fence: the phone's +", () => {
     await vi.waitFor(() => expect(document.querySelector(LAUNCHER_SELECTOR)).not.toBeNull());
     expect(isTextEntry(document.activeElement), `focus is on ${describeFocus()}`).toBe(false);
 
-    for (const label of ["Software Factory", "Linked pull requests", "Files"]) {
+    for (const label of ["Software Factory", "Linked items", "Files"]) {
       await tap(launcherRow(label));
       await vi.waitFor(() => {
         expect(
           document.querySelector(LAUNCHER_SELECTOR),
           `${label} closed the launcher`,
         ).toBeNull();
-        expect(document.querySelector(ACTIVE_TAB_TITLE_SELECTOR)?.textContent).toContain(
-          label === "Linked pull requests" ? "Pull requests" : label,
-        );
+        expect(document.querySelector(ACTIVE_TAB_TITLE_SELECTOR)?.textContent).toContain(label);
       });
       expect(document.querySelector(LAUNCHER_SELECTOR), `${label} closed the launcher`).toBeNull();
-      expect(document.querySelector(ACTIVE_TAB_TITLE_SELECTOR)?.textContent).toContain(
-        label === "Linked pull requests" ? "Pull requests" : label,
-      );
+      expect(document.querySelector(ACTIVE_TAB_TITLE_SELECTOR)?.textContent).toContain(label);
       expect(isTextEntry(document.activeElement), `focus is on ${describeFocus()}`).toBe(false);
       await tap(document.querySelector<HTMLElement>('[aria-label="Add panel surface"]')!);
       await vi.waitFor(() => expect(document.querySelector(LAUNCHER_SELECTOR)).not.toBeNull());

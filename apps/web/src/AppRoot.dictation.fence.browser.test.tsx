@@ -148,22 +148,30 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => ({
   runAtomCommand: (_registry: unknown, command: unknown, value: unknown) =>
     dispatchCommand(command, value),
 }));
-vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@t3tools/client-runtime/state/attachments")>()),
-  runAttachmentUploadCycle: async (input: { upload: unknown }) => {
-    fixture.uploads.push({ upload: input.upload, promptAtUpload: fixture.readPromptAtUpload() });
-    if (fixture.failingUploads > 0) {
-      fixture.failingUploads -= 1;
-      return { status: "failed", error: new Error("The upload failed.") };
-    }
-    return { status: "uploaded", attachmentId: `dictation-audio-${fixture.uploads.length}` };
-  },
-  // A draft file uploaded before is checked against the server before it is sent.
-  verifyPersistedAttachmentUpload: async () => {
-    await fixture.verifyGate;
-    return { status: "verified" };
-  },
-}));
+vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => {
+  const Effect = await import("effect/Effect");
+  return {
+    ...(await importOriginal<typeof import("@t3tools/client-runtime/state/attachments")>()),
+    runAttachmentUploadCycle: (input: { upload: unknown }) =>
+      Effect.sync(() => {
+        fixture.uploads.push({
+          upload: input.upload,
+          promptAtUpload: fixture.readPromptAtUpload(),
+        });
+        if (fixture.failingUploads > 0) {
+          fixture.failingUploads -= 1;
+          return { status: "failed", error: new Error("The upload failed.") };
+        }
+        return { status: "uploaded", attachmentId: `dictation-audio-${fixture.uploads.length}` };
+      }),
+    // A draft file uploaded before is checked against the server before it is sent.
+    verifyPersistedAttachmentUpload: () =>
+      Effect.promise(async () => {
+        await fixture.verifyGate;
+        return { status: "verified" };
+      }),
+  };
+});
 // The toggle ships unbound; this fixture binds it the way a user's keybindings file would.
 vi.mock("./state/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./state/server")>();
@@ -207,9 +215,6 @@ vi.mock("./speech/useEnvironmentSpeechInput", async (importOriginal) => {
 vi.mock("./hooks/useHandleNewThread", async () => (await fenceMocks()).mockHandleNewThread());
 vi.mock("./hooks/useThreadActions", async () => (await fenceMocks()).mockThreadActions());
 vi.mock("./components/Sidebar", () => ({ default: () => null }));
-vi.mock("./components/preview/PreviewAutomationHosts", () => ({
-  PreviewAutomationHosts: () => null,
-}));
 vi.mock("./browser/ElectronBrowserHost", () => ({ ElectronBrowserHost: () => null }));
 vi.mock("./components/QuitHoldOverlay", () => ({ QuitHoldOverlay: () => null }));
 vi.mock("./components/chat/ChatHeader", () => ({ ChatHeader: () => null }));

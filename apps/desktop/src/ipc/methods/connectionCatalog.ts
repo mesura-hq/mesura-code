@@ -2,6 +2,7 @@ import { GENERIC_SECURE_STORAGE_UNAVAILABLE_MESSAGE } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Electron from "electron";
 
 import * as DesktopConnectionCatalogStore from "../../app/DesktopConnectionCatalogStore.ts";
 import * as DesktopEnvironment from "../../app/DesktopEnvironment.ts";
@@ -10,6 +11,7 @@ import { resolveLinuxSecretStorageUnavailableMessage } from "../../linuxSecretSt
 import * as DesktopAppSettings from "../../settings/DesktopAppSettings.ts";
 import * as IpcChannels from "../channels.ts";
 import * as DesktopIpc from "../DesktopIpc.ts";
+import * as SshOnboardingClaims from "../SshOnboardingClaims.ts";
 
 export const getConnectionCatalog = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.GET_CONNECTION_CATALOG_CHANNEL,
@@ -23,11 +25,18 @@ export const getConnectionCatalog = DesktopIpc.makeIpcMethod({
 
 export const setConnectionCatalog = DesktopIpc.makeIpcMethod({
   channel: IpcChannels.SET_CONNECTION_CATALOG_CHANNEL,
-  payload: Schema.String,
+  payload: Schema.Union([
+    Schema.String,
+    Schema.Struct({ catalog: Schema.String, sshTunnelClaim: Schema.String }),
+  ]),
   result: Schema.Boolean,
-  handler: Effect.fn("desktop.ipc.connectionCatalog.set")(function* (catalog) {
+  handler: Effect.fn("desktop.ipc.connectionCatalog.set")(function* (input, event) {
     const store = yield* DesktopConnectionCatalogStore.DesktopConnectionCatalogStore;
-    return yield* store.set(catalog);
+    if (typeof input === "string") return yield* store.set(input);
+    const renderer = event === undefined ? undefined : Electron.webContents.fromId(event.sender.id);
+    return renderer === undefined
+      ? false
+      : yield* SshOnboardingClaims.save(renderer, input.sshTunnelClaim, store.set(input.catalog));
   }),
 });
 

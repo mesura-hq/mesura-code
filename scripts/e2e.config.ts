@@ -1,4 +1,4 @@
-// Scenarios: e2e tests that run against the real dev stack. See docs/operations/scenarios.md.
+// Scenarios: e2e tests that run against the real dev stack. See docs/internals/15_testing.md#scenarios.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { web } from "@e2e-dev/web";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -46,6 +46,8 @@ export default {
       engine: web({ viewport: { width: 1280, height: 800 } }),
       app: {
         url: `http://${LOOPBACK}:0`,
+        // Lets a scenario put an image on the clipboard for a real keyboard paste.
+        permissions: { "clipboard-write": "grant" },
         // Vite answers before the server does; this path is proxied to the server.
         readyUrl: `http://${LOOPBACK}:{port}/.well-known/t3/environment`,
         command: {

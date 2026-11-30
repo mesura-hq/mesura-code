@@ -14,7 +14,7 @@ import { Input } from "../ui/input";
 import { Switch } from "../ui/switch";
 import { Textarea } from "../ui/textarea";
 import { SettingsPageContainer, SettingsRow, SettingsSection } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 
 /** One hint per line; blank lines and surrounding spaces are dropped. */
 function parseVocabularyHints(text: string): string[] {
@@ -34,6 +34,7 @@ export function DictationSettingsPanel({
 }: {
   readonly environmentId: EnvironmentId;
 }) {
+  const searchableSetting = useSearchableSetting();
   const dictation = useEnvironmentSettings(environmentId, (settings) => settings.dictation);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const keyConfigured = dictation.openAiApiKey === SECRET_SETTING_REDACTION_MARKER;

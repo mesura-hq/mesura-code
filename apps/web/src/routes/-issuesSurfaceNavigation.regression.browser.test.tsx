@@ -33,6 +33,12 @@ vi.mock("~/state/environments", async (importOriginal) => ({
     environments: fixture.environments,
     presentationById: new Map(),
   }),
+  // Upstream's PullRequestsPage reads issue support from the environment summary atom.
+  useIssuesSupported: () =>
+    fixture.environments.some(({ serverConfig }) => {
+      const capabilities = serverConfig.environment.capabilities;
+      return "issues" in capabilities && capabilities.issues === true;
+    }),
 }));
 vi.mock("~/state/entities", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/state/entities")>()),

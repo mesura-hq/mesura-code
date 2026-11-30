@@ -207,11 +207,17 @@ vi.mock("../state/entities", () => ({
   readProject: () => state.project,
   readProjects: () => [state.project],
   readThreadShell: () => null,
+  readThreadShells: () => [],
   useProjects: () => [state.project],
   useThread: () => null,
   useQuietThreadShell: () => null,
   useVisibleThreadShells: () => [],
   useAllEnvironmentShellsBootstrapped: () => true,
+}));
+// Upstream's first-thread rule counts unloaded threads through atoms this fixture's registry fakes.
+vi.mock("../state/olderSettledShelf", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/olderSettledShelf")>()),
+  readUnloadedThreadCount: () => 0,
 }));
 vi.mock("../state/environments", () => ({
   useEnvironments: () => ({ environments: [], isReady: true }),

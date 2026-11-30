@@ -56,7 +56,6 @@ vi.mock("./SidebarUpdatePill", () => ({
   SidebarUpdateArchitectureWarning: () => null,
 }));
 vi.mock("./SidebarProviderUpdatePill", () => ({ SidebarProviderUpdatePill: () => null }));
-vi.mock("../preview/PreviewAutomationHosts", () => ({ PreviewAutomationHosts: () => null }));
 vi.mock("../../browser/ElectronBrowserHost", () => ({ ElectronBrowserHost: () => null }));
 vi.mock("../QuitHoldOverlay", () => ({ QuitHoldOverlay: () => null }));
 

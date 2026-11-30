@@ -153,9 +153,6 @@ vi.mock("./hooks/useThreadActions", () => ({
     confirmAndUnpinThread: fixture.noopCommand,
   }),
 }));
-vi.mock("./components/preview/PreviewAutomationHosts", () => ({
-  PreviewAutomationHosts: () => null,
-}));
 vi.mock("./browser/ElectronBrowserHost", () => ({ ElectronBrowserHost: () => null }));
 vi.mock("./components/QuitHoldOverlay", () => ({ QuitHoldOverlay: () => null }));
 

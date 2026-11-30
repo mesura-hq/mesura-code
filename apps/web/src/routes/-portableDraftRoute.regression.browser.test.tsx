@@ -296,6 +296,7 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { environmentPresentations } from "../state/presentation";
+import { I18nProvider } from "../i18n/I18nProvider";
 const { Suspense } = await import("react");
 const { ThreadRouteView } = await import("../components/ThreadRouteView");
 
@@ -323,12 +324,16 @@ async function renderRoute() {
     appAtomRegistry.refresh(environmentServerConfigsAtom);
     appAtomRegistry.refresh(serverEnvironment.configValueAtom(environmentId));
     appAtomRegistry.refresh(environmentPresentations.presentationAtom(environmentId));
+    // AppRoot's GTProvider: without it useMessages() changes every render and ChatView's
+    // render-phase timeline state never settles.
     await root.rerender(
-      <AppAtomRegistryProvider>
-        <Suspense>
-          <ThreadRouteView target={{ kind: "draft", draftId }} />
-        </Suspense>
-      </AppAtomRegistryProvider>,
+      <I18nProvider>
+        <AppAtomRegistryProvider>
+          <Suspense>
+            <ThreadRouteView target={{ kind: "draft", draftId }} />
+          </Suspense>
+        </AppAtomRegistryProvider>
+      </I18nProvider>,
     );
   });
 }

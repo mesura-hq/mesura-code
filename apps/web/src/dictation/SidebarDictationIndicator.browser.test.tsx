@@ -34,13 +34,18 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => ({
     return { _tag: "Success", value: { id: input.jobId, epoch: "server-run-1", revision: 1 } };
   },
 }));
-vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@t3tools/client-runtime/state/attachments")>()),
-  runAttachmentUploadCycle: async () => ({ status: "uploaded", attachmentId: "dictation-audio" }),
-}));
+vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => {
+  const Effect = await import("effect/Effect");
+  return {
+    ...(await importOriginal<typeof import("@t3tools/client-runtime/state/attachments")>()),
+    runAttachmentUploadCycle: () =>
+      Effect.succeed({ status: "uploaded", attachmentId: "dictation-audio" }),
+  };
+});
 
 import { act, render } from "../../test/render";
 import { UnsortableThreadRow } from "~/components/sidebar/SidebarThreadRow";
+import { DEFAULT_SIDEBAR_ROW_LAYOUT } from "@t3tools/client-runtime/thread-row-layout";
 import { makeThreadFixture } from "~/test-fixtures";
 import "~/index.css";
 import { useComposerDraftStore } from "~/composerDraftStore";
@@ -129,6 +134,7 @@ function threadRow(variant: "card" | "slim", width = 280) {
       <UnsortableThreadRow
         thread={thread}
         variant={variant}
+        layout={DEFAULT_SIDEBAR_ROW_LAYOUT}
         variantAction="settle"
         sortableId="dictation-row"
         sortableDisabled
@@ -146,10 +152,8 @@ function threadRow(variant: "card" | "slim", width = 280) {
         isRouteThread
         readOpensPullRequestsInRightPanel={() => false}
         jumpLabel={null}
-        currentEnvironmentId={environmentId}
         environmentLabel="Desktop"
         environmentMachine="desktop"
-        scratchMachineLabel={null}
         project={null}
         projectDisplayName="Mesura Code"
         providerEntryByInstanceId={
@@ -181,6 +185,7 @@ function threadRow(variant: "card" | "slim", width = 280) {
         onUnsettle={() => {}}
         onSnooze={() => {}}
         onUnsnooze={() => {}}
+        onPin={() => {}}
         onUnpin={() => {}}
         onAcknowledgeWoke={() => {}}
       />

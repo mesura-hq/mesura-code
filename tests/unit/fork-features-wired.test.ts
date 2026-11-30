@@ -71,21 +71,37 @@ it("handles the attach shortcut in the composer that owns the file input", () =>
     "the normal chord listener no longer reaches the composer's attach command",
   );
   const claim = dispatch.indexOf("event.preventDefault()");
-  const run = dispatch.indexOf("if (!run || run({ event, terminalFocusOwner }) === false) return;");
-  assert.isAbove(run, -1, "an unavailable shortcut must return before claiming the event");
+  const missing = dispatch.indexOf("if (!run) return;");
+  const declined = dispatch.search(/if \(\s*handled === false &&[\s\S]*?\)\s*return;/);
+  assert.isAbove(missing, -1, "a shortcut without a handler must return before claiming the event");
+  assert.isAbove(
+    declined,
+    missing,
+    "an unavailable shortcut must return before claiming the event",
+  );
+  assert.include(
+    dispatch,
+    "const handled = run({ event, terminalFocusOwner });",
+    "the chord listener no longer reads whether the command ran",
+  );
   assert.isAbove(
     claim,
-    run,
+    declined,
     "the attach shortcut claims alt+a before deciding whether the picker opens",
+  );
+  assert.match(
+    shortcuts,
+    /const target:[^=]*= embedded\s*\?[\s\S]*?:\s*window;/,
+    "the main chat's chord handler no longer listens on the window",
   );
   assert.include(
     shortcuts,
-    'window.addEventListener("keydown", onKeyDownCapture, true);',
+    'target.addEventListener("keydown", onKeyDownCapture, true);',
     "the chat chord handler no longer listens for normal keyboard input",
   );
   assert.include(
     shortcuts,
-    'window.removeEventListener("keydown", onKeyDownCapture, true);',
+    'target.removeEventListener("keydown", onKeyDownCapture, true);',
     "the chat chord handler no longer releases its listener",
   );
   const command = between(commands, '"composer.attachFiles":', '"modelPicker.toggle":');
@@ -132,8 +148,8 @@ it("handles the attach shortcut in the composer that owns the file input", () =>
   assert.include(picker, "return false;", "an unavailable picker must leave the chord unclaimed");
   assert.match(
     picker,
-    /composerFormRef\.current\?\.querySelector<HTMLButtonElement>\(\s*'\[aria-label="Attach files"\]'/,
-    "the attach shortcut no longer reaches the visible upstream attach button",
+    /composerFormRef\.current\?\.querySelector<HTMLButtonElement>\(\s*"\[data-composer-attach-button\]"/,
+    "the attach shortcut no longer reaches the visible upstream attach button by its attribute",
   );
   const availability = picker.indexOf("if (!button || button.disabled) return false;");
   const click = picker.indexOf("button.click();");
@@ -157,43 +173,47 @@ it("handles the attach shortcut in the composer that owns the file input", () =>
   // chord are insufficient if either stops reaching the one real file input.
   assert.match(
     composer,
-    /const composerAttachButton =\s*showComposerAttachAction && !dictationTakesFooter \? \(\s*<ComposerAttachButton\s+addComposerAttachments=\{addComposerAttachments\}\s+focusComposer=\{focusComposer\}\s*\/>\s*\) : null;/,
-    "the composer no longer mounts upstream's attach button with the shared attachment intake",
+    /const composerAttachButton =\s*showComposerAttachAction && !dictationTakesFooter \? \(\s*<ComposerAttachButton\s+onOpenPicker=\{\(\) => composerAttachInputRef\.current\?\.click\(\)\}\s+onOpenMediaPicker=\{\(\) => composerAttachMediaInputRef\.current\?\.click\(\)\}/,
+    "the composer's attach button no longer opens the composer's own file and photo inputs",
+  );
+  assert.match(
+    composer,
+    /<ComposerAttachInput\s+ref=\{composerAttachInputRef\}\s+mediaRef=\{composerAttachMediaInputRef\}\s+addComposerAttachments=\{addComposerAttachments\}/,
+    "the composer no longer mounts the file inputs with the shared attachment intake",
   );
   const buttonStart = attachButton.indexOf("export function ComposerAttachButton(");
   assert.isAbove(buttonStart, -1, "the extracted attachment button owner is gone");
   const button = attachButton.slice(buttonStart);
+  // Both triggers (the plain button and the Files / Folder / Photos menu) are what the chord presses.
+  assert.equal(
+    button.split('data-composer-attach-button=""').length - 1,
+    2,
+    "a trigger of the attach button lost the attribute the shortcut presses",
+  );
+  const input = between(
+    attachButton,
+    "export function ComposerAttachInput(",
+    "export function ComposerAttachButton(",
+  );
   assert.match(
-    button,
-    /<AttachmentPicker\s+label="Attach files"/,
-    "the attach button no longer renders the shared picker under the label the shortcut presses",
+    input,
+    /<input ref=\{ref\} type="file" multiple/,
+    "the attach input no longer owns upstream's multiple-file input",
+  );
+  assert.match(
+    input,
+    /<input\s+ref=\{mediaRef\}\s+type="file"\s+accept="image\/\*,video\/\*"/,
+    "the phone photo picker input no longer accepts only images and videos",
   );
   assert.include(
-    button,
+    input,
     "void addComposerAttachments(files)",
     "the picked files no longer reach the composer's attachment intake",
   );
-  // The shared picker owns the one real file input; the phone menu adds a Photos input beside it.
-  const attachmentPicker = read("apps/web/src/components/chat/AttachmentPicker.tsx");
-  assert.include(
-    attachmentPicker,
-    "const fileInputRef = useRef<HTMLInputElement>(null);",
-    "the attach picker loses its file input ref",
-  );
-  assert.match(
-    attachmentPicker,
-    /<input\s+ref=\{fileInputRef\}\s+type="file"\s+multiple/,
-    "the attach picker no longer owns upstream's multiple-file input",
-  );
-  assert.match(
-    attachmentPicker,
-    /aria-label=\{label\}\s+onPointerDown=\{[^\n]*\}\s+onClick=\{\(\) => fileInputRef\.current\?\.click\(\)\}/,
-    "the labelled desktop trigger no longer clicks that same file input",
-  );
-  assert.include(
-    attachmentPicker,
-    "onFilesPicked(takePickedFiles(event.currentTarget))",
-    "the file input no longer hands its selected files to the picker's owner",
+  assert.equal(
+    input.split("onChange={onChange}").length - 1,
+    2,
+    "one of the attach inputs no longer hands its files to the shared intake",
   );
 });
 

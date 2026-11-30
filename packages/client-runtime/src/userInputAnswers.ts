@@ -115,14 +115,18 @@ export function togglePendingUserInputOptionSelection(
 }
 
 export function buildPendingUserInputAnswers(
-  questions: ReadonlyArray<UserInputQuestion>,
+  // V2 questions carry `required`; the provider-runtime shape does not.
+  questions: ReadonlyArray<UserInputQuestion & { readonly required?: boolean | undefined }>,
   draftAnswers: Record<string, PendingUserInputDraftAnswer>,
 ): Record<string, string | string[]> | null {
   const answers: Record<string, string | string[]> = {};
 
   for (const question of questions) {
-    const answer = resolvePendingUserInputAnswer(question, draftAnswers[question.id]);
+    const draft = draftAnswers[question.id];
+    const answer = resolvePendingUserInputAnswer(question, draft);
     if (answer === null) {
+      // Upstream 147028a265: an optional question left unanswered is skipped.
+      if (question.required === false && !draft?.attachmentsBlocked) continue;
       return null;
     }
     answers[question.id] = answer;

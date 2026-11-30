@@ -66,7 +66,8 @@ describe("composer Vim over rich text", () => {
   });
 
   it("dd on a list item removes the item, and on the last item removes the list", async () => {
-    await using fixture = await mountVimComposer(`${LIST}\n\nAfter the list.`);
+    // Upstream 3e1b7c4e93: one blank line only separates a list from the next paragraph.
+    await using fixture = await mountVimComposer(`${LIST}\n\n\nAfter the list.`);
     expect(vimText(fixture)).toBe("Read alpha beta.\nReview gamma delta.\n\nAfter the list.");
     await fixture.keys("<Esc>", "g", "g", "d", "d");
     expect(vimText(fixture)).toBe("Review gamma delta.\n\nAfter the list.");

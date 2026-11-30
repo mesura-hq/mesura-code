@@ -1,5 +1,6 @@
 // Entry points: LegacyV1ThreadImporter.reconcileShells and OrchestratorV2.dispatch.
 // The production command, event sink, event store and projections use synthetic SQLite rows.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
   CommandId,
@@ -37,6 +38,7 @@ const runtime = ProviderReplayHarness.layerWithRegistry(
   { databaseLayer: database, runEffectWorker: false },
 );
 const stores = Layer.mergeAll(ProjectionStore.layer, EventStore.layer, FactoryCardQuery.layer).pipe(
+  Layer.provide(NodeCrypto.layerDigest),
   Layer.provideMerge(database),
 );
 const testLayer = Layer.mergeAll(
@@ -134,6 +136,7 @@ it.layer(testLayer)("Mesura Factory lifecycle through the orchestrator", (it) =>
               Layer.provide(
                 Layer.succeed(FactoryRunShellSummaries.FactoryRunShellSummaries, summaries),
               ),
+              Layer.provide(NodeCrypto.layerDigest),
             ),
           ),
         );

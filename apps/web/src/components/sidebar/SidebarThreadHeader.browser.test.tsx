@@ -33,7 +33,6 @@ function SearchHarness({
       <SidebarThreadHeader
         hasProjects={false}
         projectScope={null}
-        onNewProject={() => {}}
         onNewThread={() => {}}
         newThreadDisabled
         newThreadShortcutLabel={null}

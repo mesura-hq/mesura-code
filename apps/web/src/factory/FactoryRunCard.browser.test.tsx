@@ -1257,7 +1257,8 @@ it("report card opens a video capture in the app's media viewer", async () => {
   const play = row.querySelector('button[aria-label="Play The export downloading."]');
   expect(play).not.toBeNull();
   await click(play!);
-  expect(document.querySelector('[aria-label="Back, close video preview"]')).not.toBeNull();
+  // Upstream 6f6b978667: the preview closes with an × labelled "Close video preview".
+  expect(document.querySelector('[aria-label="Close video preview"]')).not.toBeNull();
 });
 
 it("opens the run card's trace from the keyboard and walks into its phase lanes", async () => {

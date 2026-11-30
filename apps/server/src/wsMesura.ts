@@ -25,7 +25,7 @@ import * as FactorySnapshotStore from "./factory/FactorySnapshotStore.ts";
 import * as FileManagerHost from "./fileManager/FileManagerHost.ts";
 import { HostStatsService } from "./hostStats/HostStatsService.ts";
 import * as GitHubIssueCli from "./issues/GitHubIssueCli.ts";
-import { listIssues, readIssueDetail, resolveIssueReference } from "./issues/readIssues.ts";
+import { resolveIssueReference } from "./issues/readIssues.ts";
 import * as ThreadSearchBroker from "./mcp/ThreadSearchBroker.ts";
 import { RpcInstrumentation } from "./observability/RpcInstrumentation.ts";
 import * as ProviderRetryNow from "./orchestration-v2/ProviderRetryNow.ts";
@@ -143,10 +143,6 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
       [VOICE_WS_METHODS.subscribeVoiceHistory]: (input) =>
         Stream.unwrap(voiceHistoryNotices.subscribe(input.threadId)),
 
-      [WS_METHODS.issuesList]: (input) =>
-        listIssues(input).pipe(Effect.provide(GitHubIssueCli.layer)),
-      [WS_METHODS.issuesDetail]: (input) =>
-        readIssueDetail(input).pipe(Effect.provide(GitHubIssueCli.layer)),
       [WS_METHODS.issuesResolveReference]: (input) =>
         resolveIssueReference(input).pipe(Effect.provide(GitHubIssueCli.layer)),
 
