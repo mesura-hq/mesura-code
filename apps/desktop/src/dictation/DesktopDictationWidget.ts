@@ -4,6 +4,7 @@
  * while no Mesura window has focus, and binds the keys in Hyprland while a session is live.
  * `DesktopClerk` sends a second launch's `--dictation …` through `forwardDictationCommand` too.
  */
+import * as Config from "effect/Config";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -137,14 +138,14 @@ export const make = Effect.gen(function* () {
     ownsSharedKeys
   ) {
     const path = yield* Path.Path;
-    const runtimeDir = process.env.XDG_RUNTIME_DIR;
-    if (
-      runtimeDir &&
-      path.isAbsolute(runtimeDir) &&
-      path.resolve(environment.appDataDirectory) === path.join(environment.homeDirectory, ".config")
-    ) {
+    const runtimeDir = yield* Config.String("XDG_RUNTIME_DIR").pipe(
+      Config.withDefault(""),
+      Effect.orDie,
+    );
+    if (path.isAbsolute(runtimeDir)) {
       const globalSocket = yield* makeDictationCommandSocket({
         socketPath: path.join(runtimeDir, "mesura-code", "dictation.sock"),
+        sharedAcrossProfiles: true,
       });
       yield* globalSocket.setSessionActive(true);
     }

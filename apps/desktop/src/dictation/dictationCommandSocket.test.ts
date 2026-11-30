@@ -10,6 +10,7 @@ import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
@@ -127,6 +128,27 @@ describe("search unification phase 4 fence: the dictation command socket", () =>
       "/home/jc/.config/Mesura Code/mesura-dictation-4242.sock",
     );
   });
+
+  it.effect("only one Stable profile owns the shared Linux toggle socket", () =>
+    Effect.gen(function* () {
+      if ((yield* HostProcess.Platform) !== "linux") return;
+      const directory = yield* makeRuntimeDir;
+      const options = {
+        socketPath: NodePath.join(directory, "dictation.sock"),
+        sharedAcrossProfiles: true,
+      };
+      const window = makeRecordingWindow();
+      const open = makeDictationCommandSocket(options).pipe(Effect.provide(window.layer));
+      const first = yield* open;
+      const second = yield* open;
+      assert.isTrue(yield* first.setSessionActive(true));
+      assert.isFalse(yield* second.setSessionActive(true));
+      yield* writeAndClose(options.socketPath, ["toggle\n"]);
+      assert.deepEqual(window.sends, [[DICTATION_COMMAND_LINE_CHANNEL, "dictation.toggle"]]);
+      yield* first.setSessionActive(false);
+      assert.isTrue(yield* second.setSessionActive(true));
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+  );
 
   it.effect(
     "search unification phase 4 AC1: the socket listens with mode 0600 only while a session exists",

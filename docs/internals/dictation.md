@@ -123,7 +123,7 @@ Alt+Space, Alt+R and Alt+X through `hyprctl`. Every session start unbinds before
 that leaked after a crash cannot stack.
 
 The global toggle uses the same listener implementation on a separate, app-lifetime socket.
-Only the packaged Stable app with the default Linux profile opens
+Packaged Stable profiles use a Linux abstract socket to claim exclusive ownership before opening
 `$XDG_RUNTIME_DIR/mesura-code/dictation.sock`. The PID-specific session path also identifies the
 owner of the temporary compositor binds, so it must stay unique per instance.
 

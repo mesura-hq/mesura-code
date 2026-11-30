@@ -663,7 +663,10 @@ export function migrateRetiredKeybindingDefaults(config: ReadonlyArray<Keybindin
       toKey: retired.toKey,
       ...(retired.toWhen === undefined ? {} : { toWhen: retired.toWhen }),
     });
-    next.push(destination);
+    // A migrated Diff shortcut is a default. A user rule with an overlapping condition
+    // (including an unconditional or platform-specific chord) must resolve after it.
+    if (rule.command === "diff.toggle") next.unshift(destination);
+    else next.push(destination);
   }
 
   return rewrites.length === 0

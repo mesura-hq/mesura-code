@@ -172,7 +172,7 @@ vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => {
       }),
   };
 });
-// The toggle ships unbound; this fixture binds it the way a user's keybindings file would.
+// The fixture keeps a custom toggle and a composer-specific override on the shipped toggle chord.
 vi.mock("./state/server", async (importOriginal) => {
   const actual = await importOriginal<typeof import("./state/server")>();
   const { Atom } = await import("effect/reactivity");
@@ -183,7 +183,9 @@ vi.mock("./state/server", async (importOriginal) => {
     primaryServerKeybindingsAtom: Atom.make(() =>
       mergeWithDefaultKeybindings(
         compileResolvedKeybindingsConfig([
-          { key: "ctrl+alt+d", command: "dictation.toggle" as never },
+          { key: "ctrl+alt+d", command: "dictation.toggle" },
+          { key: "mod+shift+d", command: "dictation.toggle", when: "!terminalFocus" },
+          { key: "mod+shift+d", command: "chat.find", when: "composerFocus" },
         ]),
       ),
     ),
@@ -772,6 +774,14 @@ describe("dictation phase 4 fence", () => {
     expect(media.recorders[1]!.calls).toContain("stop");
     expect(buttonLabelled("Stop and transcribe")).toBeUndefined();
     expect(startCalls()).toHaveLength(1);
+  });
+
+  it("lets the focused composer handle a user override on the dictation shortcut", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    await mountApp();
+    await root!.getByTestId("composer-editor").click();
+    await pressKey({ key: "d", code: "KeyD", ctrlKey: true, shiftKey: true });
+    expect(media.recorders).toHaveLength(0);
   });
 
   it("the composer offers Mesura dictation as its only microphone on a device that never chose upstream voice", async () => {

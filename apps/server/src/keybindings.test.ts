@@ -1047,6 +1047,15 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }),
   );
 
+  it("keeps an unconditional override ahead of migrated Diff in shortcut priority", () => {
+    const override = { key: "mod+alt+d", command: "preview.toggle" } as const;
+    const diff = { key: "mod+shift+d", command: "diff.toggle", when: "!terminalFocus" } as const;
+    assert.deepEqual(migrateRetiredKeybindingDefaults([override, diff]).config, [
+      { ...diff, key: "mod+alt+d" },
+      override,
+    ]);
+  });
+
   it.effect("moves the previous Diff default and preserves a custom dictation shortcut", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;

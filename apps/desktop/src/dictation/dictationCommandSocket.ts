@@ -67,7 +67,7 @@ function readLines(connection: NodeNet.Socket, onLine: (line: string) => void): 
 }
 
 export const makeDictationCommandSocket = Effect.fn("desktop.dictation.makeCommandSocket")(
-  function* (input: { readonly socketPath: string }) {
+  function* (input: { readonly socketPath: string; readonly sharedAcrossProfiles?: boolean }) {
     const { socketPath } = input;
     const context = yield* Effect.context<
       ElectronWindow.ElectronWindow | FileSystem.FileSystem | Path.Path
@@ -82,6 +82,14 @@ export const makeDictationCommandSocket = Effect.fn("desktop.dictation.makeComma
     let closed = false;
 
     const listen = Effect.gen(function* () {
+      if (input.sharedAcrossProfiles) {
+        // Linux frees an abstract socket on process exit. Acquire it before removing a stale
+        // filesystem socket, so two Stable profiles cannot unlink each other's live listener.
+        const owner = NodeNet.createServer((connection) => connection.destroy());
+        yield* Effect.acquireRelease(listenOnPathEffect(owner, "\0" + socketPath), () =>
+          Effect.promise(() => closeServer(owner)),
+        );
+      }
       yield* prepareSocketPath(socketPath);
       const connections = new Set<NodeNet.Socket>();
       const server = NodeNet.createServer((connection) => {

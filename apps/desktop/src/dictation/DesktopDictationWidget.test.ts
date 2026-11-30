@@ -93,7 +93,7 @@ const publishDictationSession = Effect.fn("test.publishDictationSession")(functi
   const environment = DesktopEnvironment.of({
     platform: "linux",
     homeDirectory: "/fixture",
-    appDataDirectory: "/fixture/.config",
+    appDataDirectory: "/fixture/custom-config",
     isDevelopment: false,
     isPackaged: true,
     mesuraChannel: MESURA_DESKTOP_CHANNEL_IDENTITY[channel],

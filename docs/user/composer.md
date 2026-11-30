@@ -265,7 +265,7 @@ With `socat` installed, use this command in your Hyprland key binding:
 echo toggle | socat -u - "UNIX-CONNECT:$XDG_RUNTIME_DIR/mesura-code/dictation.sock" 2>/dev/null || mesura-code --dictation toggle
 ```
 
-The default Stable Linux profile listens there even between recordings. If the socket or client
+The first running Stable Linux profile listens there even between recordings. If the socket or client
 is unavailable, the command falls back to the launcher. Use your Stable launcher path if
 `mesura-code` is not on Hyprland's PATH.
 
