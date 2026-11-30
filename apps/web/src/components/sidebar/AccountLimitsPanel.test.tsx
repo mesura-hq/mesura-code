@@ -1,8 +1,11 @@
 import { EnvironmentId, ProviderDriverKind } from "@t3tools/contracts";
 import { renderToStaticMarkup } from "react-dom/server";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import type { AccountLimitsView } from "../../state/accountLimits";
+
+// The details popover translates its copy; static markup renders without the i18n runtime.
+vi.mock(import("./AccountLimitDetails"), () => ({ AccountLimitDetails: () => null }));
 import { AccountLimitsPanelContent, rowEntranceDelayMs } from "./AccountLimitsPanel";
 
 const environmentId = EnvironmentId.make("local");
