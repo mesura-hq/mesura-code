@@ -24,6 +24,8 @@ import { useMediaQuery } from "../hooks/useMediaQuery";
 import { useDiffPanelStore } from "../diffPanelStore";
 import { ProjectFavicon } from "./ProjectFavicon";
 import { buildProjectActionItems, findJumpTargetItem } from "./CommandPalette.logic";
+// Mesura: snooze palette rows use the shared command registry.
+import { buildSnoozeActionItems } from "./CommandPalette.logic";
 import {
   Columns3Icon,
   GitCompareArrowsIcon,
@@ -2037,6 +2039,16 @@ function OpenCommandPaletteDialog(props: {
       runRegisteredCommand("scratchpad.toggle");
     },
   });
+  // Mesura: available with or without Vim mode.
+  actionItems.push(
+    ...buildSnoozeActionItems(
+      {
+        icon: <ListCollapseIcon className={ITEM_ICON_CLASS} />,
+        runCommand: runRegisteredCommand,
+      },
+      messages,
+    ),
+  );
 
   actionItems.push(changeThemeItem);
   actionItems.push(changeAppearanceItem);

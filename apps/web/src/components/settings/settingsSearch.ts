@@ -529,6 +529,15 @@ export const SETTINGS_SEARCH_ITEMS = [
     to: "/settings/general",
     searchTerms: [msg("sort projects sidebar manual created recent")],
   },
+  // Mesura: the agent snooze zone appears in Settings search.
+  {
+    id: "snooze-time-zone",
+    title: msg("Snooze time zone"),
+    to: "/settings/threads",
+    searchTerms: [msg("snooze agent time zone timezone device IANA clock")],
+    environmentOnly: true,
+    scope: "environment-defaults",
+  },
   {
     id: "snooze-options",
     title: msg("Snooze options"),

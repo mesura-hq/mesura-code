@@ -16,6 +16,8 @@ import * as Schema from "effect/Schema";
 import { msg, T, useGT, useLocale, useMessages, Var } from "gt-react";
 import { PlusIcon, XIcon } from "lucide-react";
 
+// Mesura: keep the agent zone row beside the existing snooze presets.
+import { SnoozeTimeZoneRow } from "./SnoozeTimeZoneSettings";
 import { useNowMinute } from "../../hooks/useNowMinute";
 import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { reconcileSnoozeDraft, sortSnoozeRows } from "./SnoozePresetsSettings.logic";
@@ -137,7 +139,17 @@ function withWhen(
  * Edits the snooze menu's options. Rows sort by wake time like the menu, but only when focus
  * leaves the list, so a row never moves under the pointer mid-edit.
  */
+// Mesura: wrap the unchanged preset editor with the agent time zone row.
 export function SnoozePresetsRow() {
+  return (
+    <>
+      <SnoozeTimeZoneRow />
+      <SnoozePresetsEditor />
+    </>
+  );
+}
+
+function SnoozePresetsEditor() {
   const gt = useGT();
   const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
