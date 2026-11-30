@@ -563,7 +563,6 @@ const USAGE_COMMAND_LABELS: Record<
 > = {
   "usage.cost": msg("Usage: Cost"),
   "usage.tokens": msg("Usage: Tokens"),
-  "usage.limits": msg("Usage: Limits"),
   "usage.period.day": msg("Usage: Period: Past 24h"),
   "usage.period.week": msg("Usage: Period: 7 days"),
   "usage.period.month": msg("Usage: Period: 30 days"),
@@ -593,6 +592,7 @@ const MESURA_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "fileTree.miller": msg("File Tree: Miller"),
   "treeDiff.toggle": msg("Tree Diff: Toggle"),
   "diff.modeMenu": msg("Diff: Mode Menu"),
+  "usage.limits": msg("Usage: Limits"),
   "usage.peek": msg("Usage: Peek"),
   "hosts.peek": msg("Hosts: Peek"),
   "sidebar.toggleWorking": msg("Sidebar: Toggle Working"),

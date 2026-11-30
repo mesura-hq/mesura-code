@@ -1,3 +1,4 @@
+import { usageLimitsCommandEnabled } from "../usageLimitsCommand";
 import { Connection } from "@t3tools/client-runtime/connection";
 import { ShellSnapshotLoader } from "@t3tools/client-runtime/state/shell";
 import {
@@ -38,7 +39,7 @@ const layerProvidedClientConnection = layerSnapshotLoader.pipe(
       environmentThemes: true,
       usageLimitSources: true,
       hostPressure: true,
-      usageLimitsCommand: true,
+      usageLimitsCommand: usageLimitsCommandEnabled,
     }),
   ),
   Layer.provideMerge(

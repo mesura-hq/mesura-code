@@ -48,35 +48,25 @@ const sidebarDockRequestAtom = Atom.make<SidebarDockId | null>(null).pipe(
   Atom.withLabel("sidebar-dock:request"),
 );
 
-/**
- * Shows a dock pinned, from outside the sidebar: the command palette's "Show
- * hosts". The palette renders outside `SidebarProvider` and cannot reach the
- * sidebar, so it only files the request; the dock's controller carries it out
- * wherever the palette was opened (see `useSidebarDockRequest`).
- */
+/** The sidebar controller handles requests from the command palette and Usage page. */
 export function requestSidebarDockPin(dock: SidebarDockId): void {
   appAtomRegistry.set(sidebarDockRequestAtom, dock);
 }
 
-/**
- * Carries out a palette request for this dock. The dock shows only on the wide thread list, so the
- * controller first leaves for it (closing a Settings or Usage modal, which covers the sidebar) and
- * expands a collapsed sidebar, then pins once the dock can show. A mobile request is dropped.
- */
+/** Return to the thread list and open the sidebar before pinning the requested dock. */
 function useSidebarDockRequest(dock: SidebarDockId, enabled: boolean): void {
   const request = useAtomValue(sidebarDockRequestAtom);
-  const { isMobile, open: sidebarOpen, setOpen: setSidebarOpen } = useSidebar();
+  const { isMobile, open, setOpen, setOpenMobile } = useSidebar();
   const navigate = useNavigate();
   const closeAppModal = useCloseAppModal();
   const modalOpen = useLocation({ select: (location) => isAppModalPage(location.pathname) });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: carries out a palette request from the external atom once the dock can show
   useEffect(() => {
     if (request !== dock) return;
-    if (isMobile) {
+    if (isMobile && dock === "hosts") {
       appAtomRegistry.set(sidebarDockRequestAtom, null);
       return;
     }
-    if (!sidebarOpen) setSidebarOpen(true);
     if (modalOpen) {
       void closeAppModal();
       return;
@@ -85,6 +75,8 @@ function useSidebarDockRequest(dock: SidebarDockId, enabled: boolean): void {
       void navigate({ to: "/" });
       return;
     }
+    if (isMobile) setOpenMobile(true);
+    else if (!open) setOpen(true);
     appAtomRegistry.set(sidebarDockRequestAtom, null);
     appAtomRegistry.set(pinnedSidebarDockAtom, dock);
     appAtomRegistry.set(activeSidebarDockAtom, dock);
@@ -96,8 +88,9 @@ function useSidebarDockRequest(dock: SidebarDockId, enabled: boolean): void {
     modalOpen,
     navigate,
     request,
-    setSidebarOpen,
-    sidebarOpen,
+    setOpen,
+    setOpenMobile,
+    open,
   ]);
 }
 
