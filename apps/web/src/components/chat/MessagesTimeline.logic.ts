@@ -2640,21 +2640,48 @@ function deriveMessagesTimelineRowsWithPending(
   resolve: MessageResolver,
 ): MessagesTimelineRow[] {
   const requests = input.pendingUserInputs ?? [];
-  if (requests.length === 0 || !input.environmentId || !input.threadId)
+  if (!input.environmentId || !input.threadId)
     return deriveMessagesTimelineRowsWithoutPending(input, resolve);
   const byId = new Map<string, PendingUserInput>(
     requests.map((request) => [request.requestId, request]),
   );
+  const historyRows: MessagesTimelineRow[] = [];
   const activityTimes = new Map<string, string>();
   const timelineEntries = input.timelineEntries.filter((entry) => {
     if (entry.kind !== "work") return true;
     const requestId = pendingRequestIdOfWorkEntry(entry.entry);
     const request = requestId === null ? undefined : byId.get(requestId);
-    if (!request) return true;
+    if (!request) {
+      const projectedItem = entry.entry.projectedItem;
+      if (projectedItem?.item.type === "user_input_request" && projectedItem.item.draftReview) {
+        historyRows.push({
+          kind: "event",
+          id: entry.id,
+          createdAt: entry.createdAt,
+          projectedItem,
+        });
+        return false;
+      }
+      return true;
+    }
     activityTimes.set(request.requestId, entry.createdAt);
     return false;
   });
-  const rows = deriveMessagesTimelineRowsWithoutPending({ ...input, timelineEntries }, resolve);
+  const baseRows = deriveMessagesTimelineRowsWithoutPending({ ...input, timelineEntries }, resolve);
+  const rows = historyRows.length ? [] : baseRows;
+  if (historyRows.length) {
+    let index = 0;
+    for (const row of baseRows) {
+      while (
+        index < historyRows.length &&
+        row.createdAt !== null &&
+        historyRows[index]!.createdAt! < row.createdAt
+      )
+        rows.push(historyRows[index++]!);
+      rows.push(row);
+    }
+    while (index < historyRows.length) rows.push(historyRows[index++]!);
+  }
   for (const request of byId.values()) {
     const row: MessagesTimelineRow = {
       kind: "pending-user-input",

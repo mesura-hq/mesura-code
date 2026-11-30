@@ -1,5 +1,9 @@
 import { PullRequestProviderError } from "@t3tools/source-control-core/server/PullRequestProvider";
-import { PullRequestUnavailableError, SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  draftReviewRequestId,
+  PullRequestUnavailableError,
+  SourceControlProviderKind,
+} from "@t3tools/contracts";
 import { limitRecoveryCommand } from "./UsageLimitRecoveryWorker.ts";
 import { createOrchestrationV2TurnItemVisibility } from "@t3tools/shared/orchestrationV2Timeline";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
@@ -871,6 +875,173 @@ it.layer(layerProjectDeletionTest)("project deletion during thread commands", (i
           assert.isFalse(yield* fileSystem.exists(filePath(shared)));
         }
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("keeps draft revisions durable and delivers exact confirmed text once", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("runtime-draft");
+      const requestId = draftReviewRequestId(threadId, "runtime-draft-request");
+      yield* orchestrator.dispatch({
+        type: "thread.create",
+        commandId: CommandId.make("create-draft"),
+        createdBy: "user",
+        creationSource: "web",
+        threadId,
+        projectId: ProjectId.make("draft-project"),
+        title: "Draft",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        branch: null,
+        worktreePath: process.cwd(),
+      });
+      const draft = {
+        title: "Email",
+        channel: "email",
+        fields: [
+          { id: "to", label: "To", value: "test@example.com", required: true },
+          { id: "subject", label: "Subject", value: "Original" },
+        ],
+        body: "Original body",
+      };
+      const present = {
+        type: "draft-review.present" as const,
+        commandId: CommandId.make("present-draft"),
+        threadId,
+        requestKey: "runtime-draft-request",
+        draft,
+      };
+      yield* orchestrator.dispatch(present);
+      yield* orchestrator.dispatch({
+        ...present,
+        commandId: CommandId.make("retry-present-draft"),
+      });
+      assert.equal((yield* orchestrator.getThreadProjection(threadId)).runtimeRequests.length, 1);
+      yield* orchestrator.dispatch({
+        type: "message.dispatch",
+        threadId,
+        commandId: CommandId.make("start-before-draft"),
+        messageId: MessageId.make("start-before-draft"),
+        text: "Start",
+        attachments: [],
+        dispatchMode: { type: "defer_start" },
+        createdBy: "user",
+        creationSource: "web",
+      });
+      const invalid = yield* orchestrator
+        .dispatch({
+          type: "runtime-request.respond",
+          commandId: CommandId.make("blank-draft"),
+          threadId,
+          requestId,
+          answers: { body: "  ", "field:to": "test@example.com", "field:subject": "" },
+        })
+        .pipe(Effect.result);
+      assert.equal(invalid._tag, "Failure");
+      assert.equal(
+        (yield* orchestrator.getThreadProjection(threadId)).runtimeRequests[0]?.status,
+        "pending",
+      );
+      const answers = {
+        body: "  Hola 👋\n\nTexto editado.\n",
+        "field:to": " changed@example.com ",
+        "field:subject": "",
+      };
+      const confirm = {
+        type: "runtime-request.respond" as const,
+        commandId: CommandId.make("confirm-draft"),
+        threadId,
+        requestId,
+        answers,
+      };
+      const tooLarge = yield* orchestrator
+        .dispatch({
+          ...confirm,
+          commandId: CommandId.make("oversized-review"),
+          answers: { ...answers, body: "x\n".repeat(50000) },
+        })
+        .pipe(Effect.result);
+      assert.equal(tooLarge._tag, "Failure");
+      const accepted = yield* orchestrator.dispatch(confirm);
+      assert.equal((yield* orchestrator.dispatch(confirm)).sequence, accepted.sequence);
+      yield* orchestrator.dispatch({ ...confirm, commandId: CommandId.make("lost-ack-retry") });
+      assert.equal(
+        (yield* orchestrator
+          .dispatch({
+            ...confirm,
+            commandId: CommandId.make("different-tab"),
+            answers: { ...answers, body: "Conflicting text" },
+          })
+          .pipe(Effect.result))._tag,
+        "Failure",
+      );
+      const projection = yield* orchestrator.getThreadProjection(threadId);
+      assert.deepEqual(projection.runtimeRequests[0]?.answers, answers);
+      assert.equal(projection.messages.length, 2);
+      const deliveryId = MessageId.make(`async-answer:${requestId}`);
+      const queued = projection.runs.find((run) => run.userMessageId === deliveryId);
+      assert.equal(queued?.status, "queued");
+      assert.equal(
+        (yield* orchestrator
+          .dispatch({
+            type: "queued-run.edit",
+            commandId: CommandId.make("rewrite-approved"),
+            threadId,
+            runId: queued!.id,
+            text: "Send something else",
+          })
+          .pipe(Effect.result))._tag,
+        "Failure",
+      );
+      const text = projection.messages.find((message) => message.id === deliveryId)!.text;
+      const delivered = JSON.parse(text.slice(text.indexOf("\n") + 1));
+      assert.equal(delivered.body, answers.body);
+      assert.equal(delivered.fields[0].value, answers["field:to"]);
+      assert.equal(delivered.fields[1].value, "");
+      const reopen = {
+        type: "draft-review.reopen" as const,
+        commandId: CommandId.make("reopen-draft"),
+        threadId,
+        requestId,
+      };
+      yield* orchestrator.dispatch(reopen);
+      yield* orchestrator.dispatch({ ...reopen, commandId: CommandId.make("retry-reopen-draft") });
+      const reopened = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(reopened.runtimeRequests.length, 2);
+      const revision = reopened.turnItems.find(
+        (item) => item.type === "user_input_request" && item.requestId !== requestId,
+      );
+      assert.equal(revision?.type, "user_input_request");
+      if (revision?.type !== "user_input_request") return;
+      assert.equal(revision.draftReview?.body, answers.body);
+      assert.equal(revision.draftReview?.fields[0]?.value, answers["field:to"]);
+      yield* orchestrator.dispatch({
+        type: "runtime-request.respond",
+        commandId: CommandId.make("dismiss-draft"),
+        threadId,
+        requestId: revision.requestId,
+        decision: "cancel",
+        answers: { body: "", "field:to": "", "field:subject": "Changed before discard" },
+      });
+      assert.equal((yield* orchestrator.getThreadProjection(threadId)).messages.length, 2);
+      yield* orchestrator.dispatch({
+        type: "draft-review.reopen",
+        commandId: CommandId.make("reopen-dismissed"),
+        threadId,
+        requestId: revision.requestId,
+      });
+      const afterDiscard = yield* orchestrator.getThreadProjection(threadId);
+      assert.equal(afterDiscard.runtimeRequests.length, 3);
+      const latestDraft = afterDiscard.turnItems.findLast(
+        (item) => item.type === "user_input_request",
+      );
+      if (latestDraft?.type === "user_input_request") {
+        assert.equal(latestDraft.draftReview?.body, "");
+        assert.equal(latestDraft.draftReview?.fields[0]?.value, "");
+        assert.equal(latestDraft.draftReview?.fields[1]?.value, "Changed before discard");
+      }
+    }),
   );
 
   it.effect("waits for an in-flight thread update before planning deletion", () =>

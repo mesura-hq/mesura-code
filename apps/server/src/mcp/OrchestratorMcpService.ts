@@ -1178,6 +1178,7 @@ function turnItemText(item: OrchestrationV2TurnItem): string | null {
         .filter((line): line is string => line !== undefined)
         .join("\n");
     case "user_input_request": {
+      if (item.draftReview && item.status !== "completed") return jsonText(item.questions);
       if (item.questionAnswer === undefined) return jsonText(item.questions);
       const attachmentsByQuestionId = Object.fromEntries(
         Object.entries(item.questionAnswer.attachmentsByQuestionId).flatMap(

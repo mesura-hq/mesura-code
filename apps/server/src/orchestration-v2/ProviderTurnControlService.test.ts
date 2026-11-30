@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  draftReviewReply,
   MessageId,
   type ModelSelection,
   NodeId,
@@ -396,6 +397,13 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
       providerSessionId: sessionId,
     } as OrchestrationV2ProviderThread;
     const projection = makeProjection({ now, threadId, providerThread, providerTurnId, attemptId });
+    const draft = {
+      title: "Review",
+      channel: "email",
+      fields: [],
+      body: "  [file](t3-context://v1/file/abc)\n",
+    };
+    const reviewText = draftReviewReply(draft);
     const steered: Array<ProviderAdapter.ProviderAdapterV2SteerInput> = [];
     const runtime = {
       instanceId: providerInstanceId,
@@ -414,7 +422,7 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
               attempt: projection.attempts[0],
               message: {
                 id: MessageId.make("message:steer-app-context"),
-                text: "What did the app report?",
+                text: reviewText,
                 attachments: [],
                 createdBy: "agent",
                 creationSource: "mcp",
@@ -461,7 +469,7 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
     assert.equal(steered.length, 1);
     assert.equal(
       steered[0]!.message.text,
-      '[T3 Code: the agent in T3 thread "thread:steer-sender" sent this message, not the user.]\n\nWhat did the app report?',
+      `[T3 Code: the agent in T3 thread "thread:steer-sender" sent this message, not the user.]\n\n${reviewText}`,
     );
     assert.deepEqual("appContext" in steered[0]! ? steered[0].appContext : undefined, [
       {

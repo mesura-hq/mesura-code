@@ -701,6 +701,33 @@ describe("V2 thread find", () => {
       }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect("finds confirmed text on the history card instead of its later delivery", () =>
+    Effect.gen(function* () {
+      const projection = yield* setup;
+      const requestId = RuntimeRequestId.make("draft:test:review");
+      const card: OrchestrationV2TurnItem = {
+        ...item("draft-card", 1, ""),
+        type: "user_input_request",
+        runId: null,
+        requestId,
+        questions: [],
+        draftReview: { title: "Review", channel: "text", fields: [], body: "Original" },
+        questionAnswer: {
+          requestId,
+          answers: { body: "approved sentinel" },
+          attachmentsByQuestionId: {},
+        },
+      };
+      yield* putItems([
+        card,
+        item(`async-answer:${requestId}`, 2, "approved sentinel", "user_message"),
+      ]);
+      const result = yield* projection.searchThread({ threadId, query: "approved sentinel" });
+      assert.equal(result.totalMatches, 1);
+      assert.equal(result.match?.entryId, card.id);
+    }).pipe(Effect.provide(layerTest)),
+  );
+
   it.effect("finds an async answer that started a later run", () =>
     Effect.gen(function* () {
       yield* createProject(projectId);
