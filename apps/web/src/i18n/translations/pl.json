@@ -3003,6 +3003,7 @@
   "a0b511c077c861d8": "Nieznany błąd kursora IndexedDB",
   "7492e8181334fd13": "Interfejs Clipboard API jest niedostępny podczas kopiowania transkrypcji.",
   "58c2f88d796a08e7": "Nie udało się skopiować transkrypcji do schowka.",
+  "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "Interfejs Clipboard API jest niedostępny podczas kopiowania ścieżki planu.",
   "54219d5bba0d744f": "Nie udało się skopiować ścieżki planu do schowka.",
   "4d71697ed52788cd": "Dokończono {count, plural, one {{count} wątek} few {{count} wątki} many {{count} wątków} other {{count} wątków}}",

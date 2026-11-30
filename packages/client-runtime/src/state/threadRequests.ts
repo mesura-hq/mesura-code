@@ -422,6 +422,7 @@ export function resolvedQuestionDraftKeys(
 }
 
 export interface ThreadRequestsResolved {
+  readonly deleted?: true;
   readonly environmentId: EnvironmentId;
   readonly threadId: ThreadId;
   /** Every request the thread still waits on; drafts for any other request are stale. */
@@ -466,17 +467,35 @@ export function makeThreadRequestsResolvedAnnouncer(
   environmentId: EnvironmentId,
   threadId: ThreadId,
 ) {
-  let announced: ReadonlySet<RuntimeRequestId> | null = null;
+  let announced: ReadonlySet<RuntimeRequestId> | "deleted" | null = null;
   return (
-    runtimeRequests: ReadonlyArray<
-      Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status">
-    >,
+    runtimeRequests:
+      | ReadonlyArray<
+          Pick<OrchestrationV2ThreadProjection["runtimeRequests"][number], "id" | "status">
+        >
+      | "deleted",
   ) => {
+    if (runtimeRequests === "deleted") {
+      if (announced !== "deleted") {
+        announced = "deleted";
+        notifyThreadRequestsResolved({
+          environmentId,
+          threadId,
+          deleted: true,
+          pendingRequestIds: [],
+          unansweredRequestIds: [],
+        });
+      }
+      return;
+    }
     const pendingRequestIds = runtimeRequests.flatMap((request) =>
       request.status === "pending" ? [request.id] : [],
     );
     const pending = new Set(pendingRequestIds);
-    const resolvedSome = announced === null || [...announced].some((id) => !pending.has(id));
+    const resolvedSome =
+      announced === null ||
+      announced === "deleted" ||
+      [...announced].some((id) => !pending.has(id));
     announced = pending;
     if (!resolvedSome) return;
     const unansweredRequestIds = runtimeRequests.flatMap((request) =>

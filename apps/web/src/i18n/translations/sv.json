@@ -3003,6 +3003,7 @@
   "a0b511c077c861d8": "Okänt markörfel i IndexedDB",
   "7492e8181334fd13": "Urklipps-API:t är inte tillgängligt när transkriptionen kopieras.",
   "58c2f88d796a08e7": "Det gick inte att kopiera transkriptionen till urklipp.",
+  "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "Urklipps-API:t är inte tillgängligt när planens sökväg kopieras.",
   "54219d5bba0d744f": "Det gick inte att kopiera planens sökväg till urklipp.",
   "4d71697ed52788cd": "Markerade {count, plural, one {{count} tråd som klar} other {{count} trådar som klara}}",

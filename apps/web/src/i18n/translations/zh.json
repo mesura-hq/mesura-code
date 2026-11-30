@@ -3007,6 +3007,7 @@
   "a0b511c077c861d8": "未知的 IndexedDB 游标错误",
   "7492e8181334fd13": "复制转录内容时剪贴板 API 不可用。",
   "58c2f88d796a08e7": "无法将转录内容复制到剪贴板。",
+  "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "复制计划路径时剪贴板 API 不可用。",
   "54219d5bba0d744f": "无法将计划路径复制到剪贴板。",
   "4d71697ed52788cd": "已收尾 {count, plural, other {{count} 个会话}}",

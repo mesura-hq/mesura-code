@@ -3003,6 +3003,7 @@
   "a0b511c077c861d8": "Erro desconhecido de cursor do IndexedDB",
   "7492e8181334fd13": "A API da área de transferência está indisponível ao copiar a transcrição.",
   "58c2f88d796a08e7": "Falha ao copiar a transcrição para a área de transferência.",
+  "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "A API da área de transferência está indisponível ao copiar o caminho do plano.",
   "54219d5bba0d744f": "Falha ao copiar o caminho do plano para a área de transferência.",
   "4d71697ed52788cd": "{count, plural, one {{count} thread concluída} other {{count} threads concluídas}}",
