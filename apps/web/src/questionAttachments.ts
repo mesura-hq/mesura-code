@@ -245,35 +245,7 @@ function returnUnsentAnswersToThreadDraft(
       ),
     ),
   );
-}
-
-/** Appends unsent answers to the thread's own draft, with the thread chips each one references. */
-export function appendUnsentAnswersToThreadDraft(
-  environmentId: EnvironmentId,
-  threadId: ThreadId,
-  unsent: ReadonlyArray<{
-    readonly customAnswer: string | undefined;
-    readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
-  }>,
-): void {
-  const store = useComposerDraftStore.getState();
   const target = scopeThreadRef(environmentId, threadId);
-  const currentPrompt = store.getComposerDraft(target)?.prompt ?? "";
-  let prompt = currentPrompt;
-  const threadContexts: ThreadContextRecord[] = [];
-  for (const answer of unsent) {
-    const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(prompt, answer.customAnswer);
-    if (nextPrompt === prompt) continue;
-    prompt = nextPrompt;
-    threadContexts.push(
-      ...threadContextsReferencedByAnswer(answer.customAnswer ?? "", answer.threadContexts),
-    );
-  }
-  if (prompt !== currentPrompt) {
-    store.setPrompt(target, prompt);
-    store.addThreadContexts(target, threadContexts, { appendReference: false });
-  }
-
   const threadPrefix = questionAttachmentDraftPrefix(environmentId, threadId);
   const preparingKeys = Object.keys(useQuestionAttachmentPreparation.getState().counts);
   const otherRequestKeys = new Set(
@@ -304,6 +276,34 @@ export function appendUnsentAnswersToThreadDraft(
     questionDrafts.flatMap(([, draft]) => draft.persistedAttachments),
   );
   for (const [key] of questionDrafts) clearQuestionAttachmentDraft(DraftId.make(key), movedIds);
+}
+
+/** Appends unsent answers to the thread's own draft, with the thread chips each one references. */
+export function appendUnsentAnswersToThreadDraft(
+  environmentId: EnvironmentId,
+  threadId: ThreadId,
+  unsent: ReadonlyArray<{
+    readonly customAnswer: string | undefined;
+    readonly threadContexts: ReadonlyArray<ThreadContextRecord>;
+  }>,
+): void {
+  const store = useComposerDraftStore.getState();
+  const target = scopeThreadRef(environmentId, threadId);
+  const currentPrompt = store.getComposerDraft(target)?.prompt ?? "";
+  let prompt = currentPrompt;
+  const threadContexts: ThreadContextRecord[] = [];
+  for (const answer of unsent) {
+    const nextPrompt = carryDisplacedCustomAnswerIntoPrompt(prompt, answer.customAnswer);
+    if (nextPrompt === prompt) continue;
+    prompt = nextPrompt;
+    threadContexts.push(
+      ...threadContextsReferencedByAnswer(answer.customAnswer ?? "", answer.threadContexts),
+    );
+  }
+  if (prompt !== currentPrompt) {
+    store.setPrompt(target, prompt);
+    store.addThreadContexts(target, threadContexts, { appendReference: false });
+  }
 }
 
 // Resolution can come from anywhere: another device, an interrupt, the turn

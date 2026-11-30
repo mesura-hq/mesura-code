@@ -1,6 +1,8 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import { msg } from "gt-react";
+import { m } from "~/i18n/messages";
 import { useEffect } from "react";
 
 import { toastManager } from "~/components/ui/toast";
@@ -142,7 +144,7 @@ async function submitArmedQuestion(
     usePendingUserInputDraftStore.getState().setError(key, { kind: "respond", message: NOT_SENT });
     toastManager.add({
       type: "error",
-      title: "The dictated answer was not sent",
+      title: m(msg("The dictated answer was not sent")),
       description: NOT_SENT,
     });
   }
@@ -188,7 +190,7 @@ function checkArmedQuestions() {
         .setError(key, { kind: "respond", message: ARMED_THREAD_UNREADABLE });
       toastManager.add({
         type: "error",
-        title: "The dictated answer was not sent",
+        title: m(msg("The dictated answer was not sent")),
         description: ARMED_THREAD_UNREADABLE,
       });
       continue;

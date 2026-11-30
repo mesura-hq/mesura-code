@@ -273,7 +273,7 @@ export function announceFenceThreadRequests(environmentId: EnvironmentId, thread
     announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
     fenceRequestAnnouncers.set(key, announce);
   }
-  if (state.status === "deleted") announce([]);
+  if (state.status === "deleted") announce("deleted");
   else if (state.status === "live" && Option.isSome(state.data))
     announce(state.data.value.runtimeRequests);
 }

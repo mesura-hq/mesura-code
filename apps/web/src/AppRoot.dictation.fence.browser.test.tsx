@@ -1,3 +1,7 @@
+import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
+import { formatInlineContextReference } from "./lib/composerContextReferences";
+import { threadContextReference } from "./lib/composerContextRecords";
+import { questionAttachmentDraftId } from "./questionAttachments";
 import { page, userEvent } from "vite-plus/test/browser";
 import { flushBrowserTasks } from "./test/browserTasks";
 import { act, render as renderBrowser, type Screen, fakeTimers } from "../test/render";
@@ -2643,8 +2647,16 @@ describe("dictation phase 5 rework regressions", () => {
     useComposerDraftStore.getState().setPrompt(onScreenTarget, "Text in this tab");
     await mountApp();
     const key = pendingUserInputRequestKey(environmentId, threadId, questionRequestId);
+    const reference = threadContextRecord(offScreenTarget, "Referenced thread");
+    const answer = `Waited answer ${formatInlineContextReference(threadContextReference(reference))}`;
     await act(async () => {
-      editPendingUserInputAnswerText(key, "scope", () => "Waited answer");
+      useComposerDraftStore
+        .getState()
+        .setThreadContexts(
+          questionAttachmentDraftId(environmentId, threadId, questionRequestId, "scope"),
+          [reference],
+        );
+      editPendingUserInputAnswerText(key, "scope", () => answer);
     });
     await settle();
     expect(persistComposerDrafts()).toBe(true);
@@ -2658,6 +2670,10 @@ describe("dictation phase 5 rework regressions", () => {
     );
     await settle();
     expect(usePendingUserInputDraftStore.getState().requests[key]?.recoveryPending).toBe(true);
+
+    expect(persistedAnswerDrafts()[key]).toMatchObject({
+      recoveryContexts: { scope: [reference] },
+    });
 
     // A later snapshot no longer lists the request (outside the recent history window), and the
     // other tab's draft still differs: the answer keeps waiting.
@@ -2674,6 +2690,9 @@ describe("dictation phase 5 rework regressions", () => {
     await settle();
     expect(squash(promptOf(onScreenTarget))).toContain("Waited answer");
     expect(usePendingUserInputDraftStore.getState().requests[key]).toBeUndefined();
+    expect(
+      useComposerDraftStore.getState().getComposerDraft(onScreenTarget)?.threadContexts,
+    ).toEqual([reference]);
     expect(persistedAnswerDrafts()).not.toHaveProperty([key]);
   });
 
@@ -2766,15 +2785,60 @@ describe("dictation phase 5 rework regressions", () => {
     const key = pendingUserInputRequestKey(environmentId, threadId, questionRequestId);
     await act(async () => {
       editPendingUserInputAnswerText(key, "scope", () => "Orphaned answer");
-      usePendingUserInputDraftStore.setState((state) => ({
-        requests: { ...state.requests, [key]: { ...state.requests[key]!, recoveryPending: true } },
-      }));
     });
     await settle();
+    expect(persistComposerDrafts()).toBe(true);
+    writeComposerPromptFromAnotherTab("Other tab's draft");
+    await act(async () =>
+      publishFenceThreadProjection(
+        withRequestStatus(fixture.projection!, "expired"),
+        environmentId,
+      ),
+    );
+    await settle();
+    expect(usePendingUserInputDraftStore.getState().requests[key]?.recoveryPending).toBe(true);
 
     await setThreadState({ status: "deleted" });
     expect(squash(promptOf(onScreenTarget))).not.toContain("Orphaned answer");
     expect(usePendingUserInputDraftStore.getState().requests[key]).toBeUndefined();
+  });
+
+  it("question answers: retrying a refused composer save returns the answer once", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    fixture.projection = withOpenQuestion(makeThreadProjection());
+    useComposerDraftStore.getState().setPrompt(onScreenTarget, "Earlier");
+    await mountApp();
+    const key = pendingUserInputRequestKey(environmentId, threadId, questionRequestId);
+    await act(async () => {
+      editPendingUserInputAnswerText(key, "scope", () => "Recovered");
+    });
+    await settle();
+    expect(persistComposerDrafts()).toBe(true);
+    {
+      const setItem = Storage.prototype.setItem;
+      using _quota = vi.spyOn(Storage.prototype, "setItem").mockImplementation(function (
+        this: Storage,
+        name,
+        value,
+      ) {
+        if (name === COMPOSER_DRAFT_STORAGE_KEY)
+          throw new DOMException("quota", "QuotaExceededError");
+        setItem.call(this, name, value);
+      });
+      await act(async () =>
+        publishFenceThreadProjection(
+          withRequestStatus(fixture.projection!, "expired"),
+          environmentId,
+        ),
+      );
+      await settle();
+      expect(usePendingUserInputDraftStore.getState().requests[key]?.recoveryPending).toBe(true);
+    }
+    restartFenceThreadAnnouncer(environmentId, threadId);
+    await act(async () => publishFenceThreadProjection(makeThreadProjection(), environmentId));
+    await settle();
+    expect(promptOf(onScreenTarget)).toBe("Earlier\n\nRecovered");
+    expect(persistedAnswerDrafts()).not.toHaveProperty([key]);
   });
 
   it("question answers: a deferral whose mark cannot be saved still keeps the answer", async () => {

@@ -2,6 +2,7 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 import {
   onThreadRequestsResolved,
+  type ThreadRequestsResolved,
   pruneResolvedUserInputDrafts,
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
@@ -14,12 +15,12 @@ import type {
 import {
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,
+  threadContextsReferencedByAnswer,
   type PendingUserInputDraftAnswer,
 } from "./pendingUserInput";
 import {
   appendUnsentAnswersToThreadDraft,
   questionAttachmentDraftId,
-  questionAttachmentDraftPrefix,
   setBeforeQuestionDraftsPruned,
 } from "./questionAttachments";
 import {
@@ -30,7 +31,6 @@ import {
 import { findDictationSlots, removeDictationSlot } from "@t3tools/shared/dictationSlots";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { disarmSendWhenReady } from "./dictation/sendWhenReady";
-import { armedThreadAvailability } from "./dictation/armedThreadHold";
 
 export { pendingUserInputRequestKey } from "./pendingUserInput";
 
@@ -46,6 +46,7 @@ interface RequestDraft {
    * tab changed that draft). Kept, and retried on the thread's next announcement.
    */
   recoveryPending?: true;
+  recoveryContexts?: Record<string, ReadonlyArray<ThreadContextRecord>>;
   version: number;
 }
 
@@ -251,27 +252,11 @@ function recoverableAnswerDrafts(
   return recoverable;
 }
 
-function setRecoveryPending(keys: ReadonlyArray<string>) {
-  if (keys.length === 0) return;
-  try {
-    usePendingUserInputDraftStore.setState((state) => {
-      const requests = { ...state.requests };
-      for (const key of keys) {
-        const draft = requests[key];
-        if (draft && !draft.recoveryPending) requests[key] = { ...draft, recoveryPending: true };
-      }
-      return { requests };
-    });
-  } catch {
-    // A full storage: the answer stays in this tab's memory, unmarked.
-  }
-}
-
 /** The thread's request keys whose answer still waits to return to the composer. */
 function recoveryPendingKeys(environmentId: string, threadId: string): string[] {
   const threadPrefix = JSON.stringify([environmentId, threadId]).slice(0, -1);
-  return Object.entries(usePendingUserInputDraftStore.getState().requests).flatMap(
-    ([key, draft]) => (draft.recoveryPending && key.startsWith(threadPrefix) ? [key] : []),
+  return Object.entries(usePendingUserInputDraftStore.getState().requests).flatMap(([key, draft]) =>
+    draft.recoveryPending && key.startsWith(threadPrefix) ? [key] : [],
   );
 }
 
@@ -291,24 +276,30 @@ function recoveryCandidates(
   ].map(requestIdOfKey);
 }
 
-/**
- * The chips of the questions whose answers wait to return, by question draft id. Upstream prunes
- * those drafts on the resolution itself, before the locked recovery below runs.
- */
-const keptThreadContexts = new Map<string, ReadonlyArray<ThreadContextRecord>>();
-
-setBeforeQuestionDraftsPruned(({ environmentId, threadId, unansweredRequestIds }) => {
+// The attachment listener prunes question drafts before the recovery listener runs.
+type RecoveryContexts = NonNullable<RequestDraft["recoveryContexts"]>;
+const capturedContexts = new WeakMap<ThreadRequestsResolved, Map<string, RecoveryContexts>>();
+setBeforeQuestionDraftsPruned((event) => {
+  if (event.unansweredRequestIds.length === 0) return;
+  const { environmentId, threadId } = event;
   reloadPersistedAnswerDrafts();
   const { requests } = usePendingUserInputDraftStore.getState();
   const composer = useComposerDraftStore.getState();
-  for (const requestId of recoveryCandidates(environmentId, threadId, unansweredRequestIds)) {
-    const answers = requests[userInputDraftKey(environmentId, threadId, requestId)]?.answers ?? {};
-    for (const questionId of Object.keys(answers)) {
+  const captured = new Map<string, RecoveryContexts>();
+  for (const requestId of event.unansweredRequestIds) {
+    const key = userInputDraftKey(environmentId, threadId, requestId);
+    const contexts: RecoveryContexts = {};
+    for (const [questionId, answer] of Object.entries(requests[key]?.answers ?? {})) {
       const draftId = questionAttachmentDraftId(environmentId, threadId, requestId, questionId);
-      const contexts = composer.getComposerDraft(draftId)?.threadContexts ?? [];
-      if (contexts.length > 0) keptThreadContexts.set(draftId, contexts);
+      const records = threadContextsReferencedByAnswer(
+        answer.customAnswer ?? "",
+        composer.getComposerDraft(draftId)?.threadContexts ?? [],
+      );
+      if (records.length) contexts[questionId] = records;
     }
+    if (Object.keys(contexts).length) captured.set(key, contexts);
   }
+  capturedContexts.set(event, captured);
 });
 
 /** Held by the tab returning answers; tests take it to wait for the queued recoveries. */
@@ -323,8 +314,9 @@ function recoverThreadAnswersOneTabAtATime(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   requestIds: ReadonlyArray<string>,
+  contexts: Map<string, RecoveryContexts> | undefined,
 ) {
-  const run = () => recoverThreadAnswers(environmentId, threadId, requestIds);
+  const run = () => recoverThreadAnswers(environmentId, threadId, requestIds, contexts);
   const locks = typeof navigator === "undefined" ? undefined : navigator.locks;
   if (locks === undefined) return run();
   void locks.request(ANSWER_RECOVERY_LOCK, run);
@@ -334,65 +326,73 @@ function recoverThreadAnswers(
   environmentId: EnvironmentId,
   threadId: ThreadId,
   requestIds: ReadonlyArray<string>,
+  contexts: Map<string, RecoveryContexts> | undefined,
 ) {
   reloadPersistedAnswerDrafts();
   const recoverable = recoverableAnswerDrafts(environmentId, threadId, requestIds);
   const keys = Object.keys(recoverable);
   if (keys.length === 0) return;
-  // Appending to this tab's stale copy of the composer would replace another tab's newer draft.
+  const { requests } = usePendingUserInputDraftStore.getState();
+  const claimed = new Map(
+    keys.map((key) => {
+      const draft = requests[key]!;
+      const captured = contexts?.get(key);
+      return [
+        key,
+        captured
+          ? { ...draft, recoveryContexts: { ...draft.recoveryContexts, ...captured } }
+          : draft,
+      ] as const;
+    }),
+  );
+  const defer = () => {
+    try {
+      usePendingUserInputDraftStore.setState((state) => {
+        const next = { ...state.requests };
+        for (const [key, draft] of claimed) next[key] = { ...draft, recoveryPending: true };
+        return { requests: next };
+      });
+    } catch {
+      // Storage is full. The store still holds the deferred answer in memory.
+    }
+  };
   if (otherTabChangedThreadDraft(scopeThreadRef(environmentId, threadId))) {
-    setRecoveryPending(keys);
+    defer();
     return;
   }
-  const { requests } = usePendingUserInputDraftStore.getState();
-  const claimed = new Map(keys.map((key) => [key, requests[key]!] as const));
   const remaining = { ...requests };
   for (const key of keys) delete remaining[key];
   usePendingUserInputDraftStore.setState({ requests: remaining });
+  const target = scopeThreadRef(environmentId, threadId);
+  const composer = useComposerDraftStore.getState();
+  const previous = composer.getComposerDraft(target);
   appendUnsentAnswersToThreadDraft(
     environmentId,
     threadId,
     keys.flatMap((key) =>
-      Object.entries(recoverable[key]!).map(([questionId, { customAnswer }]) => {
-        const draftId = questionAttachmentDraftId(
-          environmentId,
-          threadId,
-          requestIdOfKey(key),
-          questionId,
-        );
-        const threadContexts = keptThreadContexts.get(draftId) ?? [];
-        keptThreadContexts.delete(draftId);
-        return { customAnswer, threadContexts };
-      }),
+      Object.entries(recoverable[key]!).map(([questionId, { customAnswer }]) => ({
+        customAnswer,
+        threadContexts: claimed.get(key)?.recoveryContexts?.[questionId] ?? [],
+      })),
     ),
   );
   // An armed composer send would carry the recovered answer with it; the user reviews it first.
-  disarmSendWhenReady(scopeThreadRef(environmentId, threadId));
+  disarmSendWhenReady(target);
   if (persistComposerDrafts()) return;
-  // Unsaved, the composer copy may not survive; the answers go back, marked, rather than lost.
+  // Restore the synchronous edit before retrying, so the answer cannot be appended twice.
+  composer.setThreadContexts(target, previous?.threadContexts ?? []);
+  composer.setPrompt(target, previous?.prompt ?? "");
   reloadPersistedAnswerDrafts();
-  try {
-    usePendingUserInputDraftStore.setState((state) => {
-      const next = { ...state.requests };
-      for (const [key, draft] of claimed) next[key] = { ...draft, recoveryPending: true };
-      return { requests: next };
-    });
-  } catch {
-    // Nothing more can be saved; the composer still shows the answer in this tab.
-  }
+  defer();
 }
 
 // Announced from a synchronized projection only, and on deletion, so a cached snapshot that
 // predates a question never prunes its answer.
-onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unansweredRequestIds }) => {
+onThreadRequestsResolved((event) => {
+  const { environmentId, threadId, pendingRequestIds, unansweredRequestIds, deleted } = event;
   reloadPersistedAnswerDrafts();
   const { requests } = usePendingUserInputDraftStore.getState();
-  // A deleted thread has no composer to return answers to: its drafts go, waiting ones included.
-  // Its announcement carries the same empty payload as a live projection without requests.
-  if (armedThreadAvailability(scopeThreadRef(environmentId, threadId)) === "gone") {
-    const threadDraftPrefix = questionAttachmentDraftPrefix(environmentId, threadId);
-    for (const draftId of keptThreadContexts.keys())
-      if (draftId.startsWith(threadDraftPrefix)) keptThreadContexts.delete(draftId);
+  if (deleted) {
     const pruned = pruneResolvedUserInputDrafts(requests, environmentId, threadId, []);
     if (pruned !== requests) usePendingUserInputDraftStore.setState({ requests: pruned });
     return;
@@ -404,5 +404,11 @@ onThreadRequestsResolved(({ environmentId, threadId, pendingRequestIds, unanswer
     ...candidates,
   ]);
   if (pruned !== requests) usePendingUserInputDraftStore.setState({ requests: pruned });
-  if (candidates.length > 0) recoverThreadAnswersOneTabAtATime(environmentId, threadId, candidates);
+  if (candidates.length > 0)
+    recoverThreadAnswersOneTabAtATime(
+      environmentId,
+      threadId,
+      candidates,
+      capturedContexts.get(event),
+    );
 });
