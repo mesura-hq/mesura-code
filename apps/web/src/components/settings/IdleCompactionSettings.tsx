@@ -10,7 +10,7 @@ import { ScopedSwitch } from "./ScopedSwitch";
 import { scopedIdleCompaction } from "./scopedSettings";
 import { useSettingsScope } from "./SettingsScopeContext";
 import { SettingResetButton, SettingsRow } from "./settingsLayout";
-import { searchableSetting } from "./settingsSearch";
+import { useSearchableSetting } from "./settingsSearch";
 import {
   useScopedSettings,
   useScopedSettingsMixed,
@@ -24,6 +24,7 @@ import {
  * mixing both kinds gets neither.
  */
 export function IdleCompactionSettings() {
+  const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const { connectedEnvironments, targets } = useSettingsScope();
@@ -57,7 +58,7 @@ export function IdleCompactionSettings() {
         resetAction={
           settings.idleCompactionEnabled !== DEFAULT_UNIFIED_SETTINGS.idleCompactionEnabled ? (
             <SettingResetButton
-              label="idle compaction"
+              ariaLabel="Reset idle compaction to default"
               onClick={() =>
                 updateSettings({
                   idleCompactionEnabled: DEFAULT_UNIFIED_SETTINGS.idleCompactionEnabled,
@@ -96,6 +97,7 @@ function IdleCompactionModeRow({
   readonly mixed: boolean;
   readonly neverAvailable: boolean;
 }) {
+  const searchableSetting = useSearchableSetting();
   const settings = useScopedSettings();
   const updateSettings = useUpdateScopedSettings();
   const mode = globalIdleCompaction(settings);
@@ -115,7 +117,7 @@ function IdleCompactionModeRow({
       resetAction={
         mode !== defaultMode ? (
           <SettingResetButton
-            label="compact idle threads"
+            ariaLabel="Reset compact idle threads to default"
             onClick={() => updateSettings({ idleCompaction: defaultMode })}
           />
         ) : null

@@ -7,6 +7,13 @@ import * as SqlClient from "effect/sql/SqlClient";
  * latest recorded one, so a fork id would hide upstream's next migration under that number.
  * A change to an upstream table still needs a migration and `reconcileMesuraMigrations.ts`.
  */
+/** Voice events the prototype stored as v1 thread rows; the UPDATE below moves them. */
+const LEGACY_VOICE_EVENT_TYPES = [
+  "thread.voice-call-started",
+  "thread.voice-transcript-appended",
+  "thread.voice-call-ended",
+] as const;
+
 export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
   // The current agent icon search for each project (`ProjectIconDiscoveryState`
   // JSON). One row per project with a search; absent means no search yet.
@@ -41,9 +48,7 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
   // sequence and payload, and a subset of a stream's versions stays unique.
   `UPDATE orchestration_events SET aggregate_kind = 'voice'
     WHERE aggregate_kind = 'thread'
-      AND event_type IN (
-        'thread.voice-call-started', 'thread.voice-transcript-appended', 'thread.voice-call-ended'
-      )`,
+      AND event_type IN (${LEGACY_VOICE_EVENT_TYPES.map((type) => `'${type}'`).join(", ")})`,
   // The voice projector reads voice rows and v2 thread deletions in sequence order.
   `CREATE INDEX IF NOT EXISTS idx_mesura_voice_projection_source
     ON orchestration_events(sequence)
@@ -113,7 +118,32 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
     ON mesura_mcp_refresh_tokens(session_id)`,
 ];
 
+const SCHEMA_OBJECT_NAMES = MESURA_SCHEMA_STATEMENTS.flatMap((statement) => {
+  const name = /IF NOT EXISTS\s+(\w+)/u.exec(statement)?.[1];
+  return name === undefined ? [] : [name];
+});
+
+/**
+ * Read-only, so a CLI start on a current database takes no write lock (upstream's
+ * `hasPendingMigrations` rule). A statement that is neither `IF NOT EXISTS` DDL nor the
+ * voice-row UPDATE needs its own check here.
+ */
+const isMesuraSchemaCurrent = Effect.fn("isMesuraSchemaCurrent")(function* () {
+  const sql = yield* SqlClient.SqlClient;
+  const present = yield* sql<{ readonly name: string }>`
+    SELECT name FROM sqlite_master WHERE name IN ${sql.in(SCHEMA_OBJECT_NAMES)}
+  `;
+  if (present.length < SCHEMA_OBJECT_NAMES.length) return false;
+  const legacyVoiceRows = yield* sql`
+    SELECT 1 FROM orchestration_events
+    WHERE aggregate_kind = 'thread' AND event_type IN ${sql.in(LEGACY_VOICE_EVENT_TYPES)}
+    LIMIT 1
+  `;
+  return legacyVoiceRows.length === 0;
+});
+
 export const ensureMesuraSchema = Effect.fn("ensureMesuraSchema")(function* () {
+  if (yield* isMesuraSchemaCurrent()) return;
   const sql = yield* SqlClient.SqlClient;
   for (const statement of MESURA_SCHEMA_STATEMENTS) {
     yield* sql.unsafe(statement);

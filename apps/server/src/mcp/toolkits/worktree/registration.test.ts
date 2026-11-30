@@ -52,6 +52,16 @@ import * as ProjectFaviconResolver from "../../../project/ProjectFaviconResolver
 import * as ProviderSessionManager from "../../../orchestration-v2/ProviderSessionManager.ts";
 
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
+import * as FeedbackStore from "../../../feedback/FeedbackStore.ts";
+import * as GitManager from "../../../git/GitManager.ts";
+import * as IssueService from "../../../issue/IssueService.ts";
+import * as MilestoneHub from "../../../milestones/MilestoneHub.ts";
+import * as ThreadImportService from "../../../orchestration-v2/ThreadImportService.ts";
+import * as ThreadIssueService from "../../../orchestration-v2/ThreadIssueService.ts";
+import * as HandoffTestkit from "../../../peer/handoff/ThreadHandoff.testkit.ts";
+import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
+import * as Workflows from "../../../workflows/Workflows.ts";
+import * as TaskFolders from "../../../workspace/TaskFolders.ts";
 
 const layerStubServices = Layer.mergeAll(
   Layer.mock(AssetSigner.AssetSigner)({}),
@@ -60,7 +70,8 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(PullRequestService.PullRequestService)({}),
   Layer.mock(PullRequestReviewGuideService.PullRequestReviewGuideService)({}),
   Layer.mock(Orchestrator.OrchestratorV2)({}),
-  Layer.mock(ProjectionStore.ProjectionStoreV2)({}),
+  // Every MCP request reads the calling thread's forge; no thread is stored here.
+  Layer.mock(ProjectionStore.ProjectionStoreV2)({ getThreadShell: () => Effect.succeed(null) }),
   Layer.mock(DeviceService.DeviceService)({}),
   Layer.mock(ThreadManagementService.ThreadManagementService)({}),
   Layer.mock(ProviderRegistry.ProviderRegistry)({}),
@@ -90,6 +101,16 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
   // Mesura: the compact-then-continue tool.
   Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),
+  Layer.mock(FeedbackStore.FeedbackStore)({}),
+  Layer.mock(GitManager.GitManager)({}),
+  Layer.mock(HostResources.HostResources)({}),
+  Layer.mock(IssueService.IssueService)({}),
+  Layer.mock(MilestoneHub.MilestoneHub)({}),
+  Layer.mock(TaskFolders.TaskFolders)({}),
+  Layer.mock(ThreadImportService.ThreadImportService)({}),
+  Layer.mock(ThreadIssueService.ThreadIssueService)({}),
+  Layer.mock(Workflows.Workflows)({}),
+  HandoffTestkit.layerUnused,
 );
 
 const ToolsListPayload = Schema.fromJsonString(

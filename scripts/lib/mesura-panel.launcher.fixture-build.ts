@@ -40,6 +40,8 @@ export async function buildPanelLauncherFixture(outputDirectory: string) {
     logLevel: "silent",
     define: { "process.env.NODE_ENV": JSON.stringify("development") },
     resolve: {
+      // The web app's own paths (`@pierre/words/core` and friends) that its imports reach.
+      tsconfigPaths: true,
       alias: {
         "react/jsx-runtime": webRequire.resolve("react/jsx-runtime"),
         "react/jsx-dev-runtime": webRequire.resolve("react/jsx-dev-runtime"),
@@ -53,6 +55,10 @@ export async function buildPanelLauncherFixture(outputDirectory: string) {
         "@mesura/panel-surface-focus": NodePath.join(
           repositoryRoot,
           "apps/web/src/lib/panelSurfaceFocus.ts",
+        ),
+        "@mesura/initialize-i18n": NodePath.join(
+          repositoryRoot,
+          "apps/web/src/i18n/initializeI18n.ts",
         ),
         "~": NodePath.join(repositoryRoot, "apps/web/src"),
       },

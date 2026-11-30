@@ -1,7 +1,9 @@
 import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
+import { attachmentUploadError } from "@t3tools/client-runtime/state/attachment-uploads";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { uploadDictationRecording } from "@t3tools/client-runtime/dictation";
 import type { DictationJobId, DictationStartInput, EnvironmentId } from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
 
 import { getClientSettings } from "~/hooks/useSettings";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
@@ -9,6 +11,16 @@ import { attachmentEnvironment } from "~/state/attachments";
 import { dictationEnvironment } from "~/state/dictation";
 import { readPreparedConnection } from "~/state/session";
 import type { DictationAudio } from "./recorder";
+
+async function postDictationAudio(url: string, audio: DictationAudio, signal: AbortSignal) {
+  const response = await fetch(url, {
+    method: "POST",
+    headers: { "Content-Type": audio.mimeType },
+    body: audio.blob,
+    signal,
+  });
+  if (!response.ok) throw new Error(`The server refused the recording (${response.status}).`);
+}
 
 /** Uploads a recording through the environment's signed attachment route; returns its id. */
 export function uploadDictationAudio(
@@ -28,21 +40,11 @@ export function uploadDictationAudio(
       const connection = readPreparedConnection(environmentId);
       return connection ? resolveAssetUrl(connection.httpBaseUrl, relativeUrl) : null;
     },
-    transport: (url) => {
-      const controller = new AbortController();
-      return {
-        abort: () => controller.abort(),
-        done: fetch(url, {
-          method: "POST",
-          headers: { "Content-Type": audio.mimeType },
-          body: audio.blob,
-          signal: controller.signal,
-        }).then((response) => {
-          if (!response.ok)
-            throw new Error(`The server refused the recording (${response.status}).`);
-        }),
-      };
-    },
+    transport: (url) =>
+      Effect.tryPromise({
+        try: (signal) => postDictationAudio(url, audio, signal),
+        catch: attachmentUploadError,
+      }),
   });
 }
 

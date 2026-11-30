@@ -8,6 +8,7 @@ import { assert, describe, it } from "@effect/vitest";
 import {
   CommandId,
   EnvironmentId,
+  EventId,
   MessageId,
   type OrchestrationV2ProviderCapabilities,
   type OrchestrationV2ProviderSession,
@@ -27,6 +28,7 @@ import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as DateTime from "effect/DateTime";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -34,6 +36,7 @@ import * as PubSub from "effect/PubSub";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import { McpSchema, McpServer } from "effect/ai";
+import { vi } from "vite-plus/test";
 
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -41,6 +44,7 @@ import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
@@ -51,6 +55,7 @@ import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadSearch from "./ThreadSearch.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
@@ -76,6 +81,7 @@ interface MockProvider {
     ProviderInstanceId,
     PubSub.PubSub<ProviderAdapter.ProviderAdapterV2Event>
   >;
+  canCompact: boolean;
 }
 
 function makeMockAdapter(input: {
@@ -145,7 +151,12 @@ function makeMockAdapter(input: {
             }),
           resumeThread: ({ providerThread }) => Effect.succeed(providerThread),
           startTurn: record("turn"),
-          ...(input.compacts ? { compactThread: record("compact") } : {}),
+          ...(input.compacts
+            ? {
+                canCompactThread: () => Effect.sync(() => input.provider.canCompact),
+                compactThread: record("compact"),
+              }
+            : {}),
           steerTurn: () => Effect.void,
           interruptTurn: () => Effect.void,
           respondToRuntimeRequest: () => Effect.void,
@@ -232,7 +243,7 @@ const layerFor = (provider: MockProvider) => {
   ]);
   const layerOrchestration = Layer.mergeAll(
     layerDatabase,
-    ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
     CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
     ServerSettings.layerTest().pipe(Layer.orDie),
     ProviderReplayHarness.layerWithRegistry({ name: "compact-and-continue" }, registry, {
@@ -242,6 +253,9 @@ const layerFor = (provider: MockProvider) => {
   );
   return McpHttpServer.layerThreadToolkit.pipe(
     Layer.provide(Layer.mock(ThreadSearch.ThreadSearch)({})),
+    Layer.provide(
+      Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+    ),
     Layer.provide(Layer.mock(ScheduledTaskService.ScheduledTaskService)({})),
     Layer.provide(Layer.mock(PeerForwarding.PeerForwarding)({})),
     Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
@@ -263,6 +277,7 @@ const withHarness = <A, E, R>(body: (provider: MockProvider) => Effect.Effect<A,
           [compactingInstance, yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>()],
           [plainInstance, yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>()],
         ]),
+        canCompact: true,
       };
       return yield* body(provider).pipe(Effect.provide(layerFor(provider)));
     }),
@@ -557,6 +572,95 @@ describe("t3_thread_compact_and_continue", () => {
       ),
   );
 
+  it.effect(
+    "compact-and-continue spec 3b: a send that beats the run-end reaction leaves the follow-up held",
+    () =>
+      withHarness((provider) =>
+        Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const eventSink = yield* EventSink.EventSinkV2;
+          const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+          const { threadId, caller, first } = yield* activeThread(provider, "spec-3b");
+          const result = yield* callTool(caller, TOOL, { next: NEXT });
+          assert.isFalse(result.isError === true, JSON.stringify(result.content));
+          const [compact, followUp] = yield* queuedRuns(threadId);
+          if (compact === undefined || followUp === undefined)
+            return yield* Effect.die(new Error("The pair was not queued."));
+          const compaction = yield* finishAndStartNext(provider, first, compact.run.id);
+          assert.equal(compaction.kind, "compact");
+
+          // Hold the run-end reaction before it takes the thread lock, as a busy reaction stream
+          // does, so the next send reaches the queue first.
+          const handlerHeld = yield* Deferred.make<void>();
+          const releaseHandler = yield* Deferred.make<void>();
+          let armed = false;
+          let held = false;
+          const withLock = executor.withLock;
+          const holdFirstLock: ThreadCommandExecutor.ThreadCommandExecutor["Service"]["withLock"] =
+            (key, effect) =>
+              key !== threadId || !armed || held
+                ? withLock(key, effect)
+                : Effect.sync(() => {
+                    held = true;
+                  }).pipe(
+                    Effect.andThen(Deferred.succeed(handlerHeld, undefined)),
+                    Effect.andThen(Deferred.await(releaseHandler)),
+                    Effect.andThen(withLock(key, effect)),
+                  );
+          const lockSpy = vi.spyOn(executor, "withLock").mockImplementation(holdFirstLock);
+          yield* Effect.gen(function* () {
+            const failed = (yield* projectionOf(threadId)).runs.find(
+              (run) => run.id === compact.run.id,
+            );
+            if (failed === undefined)
+              return yield* Effect.die(new Error("Compaction run missing."));
+            const now = yield* DateTime.now;
+            armed = true;
+            // A validation failure, which the provider-failure hold does not cover.
+            yield* eventSink.write({
+              events: [
+                {
+                  id: EventId.make("event:spec-3b:compaction-failed"),
+                  type: "run.updated",
+                  threadId,
+                  runId: failed.id,
+                  ...(failed.rootNodeId === null ? {} : { nodeId: failed.rootNodeId }),
+                  providerInstanceId: failed.providerInstanceId,
+                  occurredAt: now,
+                  payload: { ...failed, status: "failed", completedAt: now },
+                },
+              ],
+            });
+            yield* Deferred.await(handlerHeld);
+            // An agent's send, which leaves held runs held; a user's send from a client releases them.
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: "agent",
+              creationSource: "server",
+              commandId: CommandId.make("message:spec-3b:newer"),
+              threadId,
+              messageId: MessageId.make("message:spec-3b:newer"),
+              text: "Anything else?",
+              attachments: [],
+              dispatchMode: { type: "queue_after_active" },
+            });
+
+            const waiting = (yield* projectionOf(threadId)).runs.find(
+              (run) => run.id === followUp.run.id,
+            );
+            assert.equal(waiting?.status, "queued", "the follow-up must not run uncompacted");
+            assert.isTrue(waiting?.queueHeld === true);
+          }).pipe(
+            Effect.ensuring(
+              Deferred.succeed(releaseHandler, undefined).pipe(
+                Effect.andThen(Effect.sync(() => lockSpy.mockRestore())),
+              ),
+            ),
+          );
+        }),
+      ),
+  );
+
   it.effect("compact-and-continue spec 4: a second call in the same run queues nothing new", () =>
     withHarness((provider) =>
       Effect.gen(function* () {
@@ -798,6 +902,21 @@ describe("compact-and-continue review regressions", () => {
           assert.equal(waiting?.status, "queued");
           assert.isTrue(waiting?.queueHeld === true);
           assert.equal(yield* Queue.size(provider.started), 0, "no turn started on its own");
+        }),
+      ),
+  );
+
+  it.effect(
+    "compact-and-continue regression P1-3: refuses and queues nothing when canCompactThread returns false",
+    () =>
+      withHarness((provider) =>
+        Effect.gen(function* () {
+          provider.canCompact = false;
+          const { threadId, caller } = yield* activeThread(provider, "regression-can-compact");
+          const outcome = yield* callOutcome(caller, { next: NEXT });
+          assert.isFalse(outcome.ok, outcome.text);
+          assert.match(outcome.text, /compaction/i);
+          assert.lengthOf(yield* queuedRuns(threadId), 0);
         }),
       ),
   );

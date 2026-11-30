@@ -4,11 +4,13 @@ import { assert, it } from "vite-plus/test";
 
 import { commandOutput, run } from "./contractHarness.ts";
 
-// A linked worktree keeps its own `<worktree>/.t3` through devHome.ts.
-// The setup marker and icon-scanner exceptions below must prove their local
-// use before this scan accepts them. No product default may reach the shared
-// home of the installed T3 Code that runs beside Mesura Code.
-const SITES_ALLOWED_TO_KEEP_THE_T3_LITERAL = ["packages/shared/src/devHome.ts"];
+// No product default may reach the installed T3 Code's shared home. devHome.ts names a worktree's
+// own `.t3`; stateHome.ts names the installed home only so dev tooling refuses to write it. The
+// setup-marker and icon-scanner exceptions below must prove their local use.
+const SITES_ALLOWED_TO_KEEP_THE_T3_LITERAL = [
+  "packages/shared/src/devHome.ts",
+  "packages/shared/src/stateHome.ts",
+];
 
 it("leaves no product code defaulting to T3 Code's shared home", () => {
   const found = run("git", [

@@ -16,6 +16,33 @@ export interface RunContextTabAvailability {
 
 export type RunContextTabAvailabilityMap = Record<RunContextTab, RunContextTabAvailability>;
 
+/**
+ * Host is always shown, so the tabs never move: with one machine, or once the thread has
+ * started, it is a locked summary. Branch needs a branch panel, which a project over several
+ * repositories outside Git has none of.
+ */
+export function resolveRunContextTabAvailability(input: {
+  canMoveHost: boolean;
+  isDraft: boolean;
+  envLocked: boolean;
+  canChangeEnvironment: boolean;
+  envModeLocked: boolean;
+  showGitControls: boolean;
+  showBranchControls: boolean;
+}): RunContextTabAvailabilityMap {
+  const { showGitControls } = input;
+  const showBranch = showGitControls && input.showBranchControls;
+  return {
+    host: {
+      visible: true,
+      editable:
+        input.canMoveHost && input.isDraft && !input.envLocked && input.canChangeEnvironment,
+    },
+    workspace: { visible: showGitControls, editable: showGitControls && !input.envModeLocked },
+    branch: { visible: showBranch, editable: showBranch },
+  };
+}
+
 /** The tabs the keyboard can land on, in display order. */
 export function resolveNavigableRunContextTabs(
   availability: RunContextTabAvailabilityMap,

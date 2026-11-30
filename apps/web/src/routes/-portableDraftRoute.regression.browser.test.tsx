@@ -296,6 +296,7 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { appAtomRegistry, AppAtomRegistryProvider } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom, serverEnvironment } from "../state/server";
 import { environmentPresentations } from "../state/presentation";
+import { I18nProvider } from "../i18n/I18nProvider";
 const { Suspense } = await import("react");
 const { ThreadRouteView } = await import("../components/ThreadRouteView");
 
@@ -323,12 +324,16 @@ async function renderRoute() {
     appAtomRegistry.refresh(environmentServerConfigsAtom);
     appAtomRegistry.refresh(serverEnvironment.configValueAtom(environmentId));
     appAtomRegistry.refresh(environmentPresentations.presentationAtom(environmentId));
+    // AppRoot's GTProvider: without it useMessages() changes every render and ChatView's
+    // render-phase timeline state never settles.
     await root.rerender(
-      <AppAtomRegistryProvider>
-        <Suspense>
-          <ThreadRouteView target={{ kind: "draft", draftId }} />
-        </Suspense>
-      </AppAtomRegistryProvider>,
+      <I18nProvider>
+        <AppAtomRegistryProvider>
+          <Suspense>
+            <ThreadRouteView target={{ kind: "draft", draftId }} />
+          </Suspense>
+        </AppAtomRegistryProvider>
+      </I18nProvider>,
     );
   });
 }
@@ -380,7 +385,6 @@ async function setupBrowserFixture0() {
     .setProjectDraftThreadId({ environmentId, projectId: ProjectId.make("first") }, draftId, {
       threadId: ThreadId.make("p2-thread"),
       envMode: "local",
-      envModeExplicit: false,
     });
   // The picker retargets a draft with content; an empty draft opens the selected project draft.
   useComposerDraftStore.getState().setPrompt(draftId, "Keep this prompt while changing projects");
@@ -477,6 +481,31 @@ it("P2 regression draft route picker applies the selected checkout after a delay
     name: ".mesura.json",
   });
 });
+it("a branch pick after the repository default keeps the mode it gives", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+
+  fixture.environments[0]!.serverConfig = config();
+  fixture.contents = '{"version":1,"defaultThreadEnvMode":"worktree"}';
+  await act(async () => fixture.finish());
+  await renderRoute();
+  await chooseSecondProject();
+  expect(useComposerDraftStore.getState().getDraftSession(draftId)?.envMode).toBe("worktree");
+  await act(async () =>
+    useComposerDraftStore
+      .getState()
+      .setDraftThreadContext(draftId, { branch: "feature", envMode: "local" }),
+  );
+  // A provider status update re-renders the draft with the same repository defaults.
+  fixture.environments = fixture.environments.map((environment) => ({
+    ...environment,
+    serverConfig: {
+      ...environment.serverConfig!,
+      providers: [...environment.serverConfig!.providers],
+    },
+  }));
+  await renderRoute();
+  expect(useComposerDraftStore.getState().getDraftSession(draftId)?.envMode).toBe("local");
+});
 it("P2 regression draft route picker retains the project fallback without server configuration", async () => {
   await using _browserFixture0 = await setupBrowserFixture0();
 
@@ -499,7 +528,7 @@ it.each(["before", "during"])(
         { instanceId: ProviderInstanceId.make("codex"), model: "manual-model" },
         { explicit: true },
       );
-      store.setDraftThreadContext(draftId, { envMode: "local" });
+      store.setDraftThreadContext(draftId, { envMode: "local", workspaceExplicit: true });
     };
     await renderRoute();
     fixture.contents =
@@ -511,7 +540,7 @@ it.each(["before", "during"])(
     expect(selection()?.model).toBe("manual-model");
     expect(useComposerDraftStore.getState().getDraftSession(draftId)).toMatchObject({
       envMode: "local",
-      envModeExplicit: true,
+      workspaceExplicit: true,
     });
   },
 );

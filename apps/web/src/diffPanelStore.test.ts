@@ -42,6 +42,21 @@ describe("diffPanelStore", () => {
     });
   });
 
+  it("keeps Unicode whitespace at the edges of a picked base branch", () => {
+    const ref = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
+    const store = useDiffPanelStore.getState();
+    store.selectBranchBaseRef(ref, "feat\u00a0");
+    expect(useDiffPanelStore.getState().byThreadKey[scopedThreadKey(ref)]).toEqual({
+      kind: "branch",
+      baseRef: "feat\u00a0",
+    });
+    store.selectBranchBaseRef(ref, " \t");
+    expect(useDiffPanelStore.getState().byThreadKey[scopedThreadKey(ref)]).toEqual({
+      kind: "branch",
+      baseRef: null,
+    });
+  });
+
   it("refreshes a live tool-call target when its source item completes", () => {
     const target = {
       threadId: ThreadId.make("child"),
@@ -260,5 +275,24 @@ describe("diffPanelStore", () => {
       filePath: "src/app.ts",
       revealRequestId: 1,
     });
+  });
+
+  it("keeps the repository filter across turns and drops it for a requested file", () => {
+    const ref = { environmentId: EnvironmentId.make("env"), threadId: ThreadId.make("thread") };
+    const selection = () => useDiffPanelStore.getState().byThreadKey[scopedThreadKey(ref)];
+    const store = useDiffPanelStore.getState();
+    store.selectTurnRepository(ref, RunId.make("run-1"), "/work/api");
+    store.selectTurn(ref, RunId.make("run-2"));
+    expect(selection()).toMatchObject({ turnId: "run-2", repository: "/work/api" });
+    store.selectTurn(ref, RunId.make("run-2"), "web/src/index.ts");
+    expect(selection()).toEqual({
+      kind: "turn",
+      turnId: "run-2",
+      filePath: "web/src/index.ts",
+      revealRequestId: 2,
+    });
+    store.selectTurnRepository(ref, RunId.make("run-2"), "/work/api");
+    store.selectTurnRepository(ref, RunId.make("run-2"), null);
+    expect(selection()).not.toHaveProperty("repository");
   });
 });

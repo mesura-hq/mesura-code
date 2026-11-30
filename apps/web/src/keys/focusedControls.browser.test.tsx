@@ -126,7 +126,7 @@ it("gives the real minimap arrows, Home, End, Enter and Space without a leader",
       <TimelineMinimap
         hasPersistentGutter
         atEnd={false}
-        hitStripWidth={40}
+        hitStrip={{ left: 0, width: 40 }}
         currentIndex={0}
         items={items}
         stripMap={new Map()}

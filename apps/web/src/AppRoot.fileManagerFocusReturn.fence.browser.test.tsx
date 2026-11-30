@@ -51,9 +51,6 @@ vi.mock("./hooks/useSettings", async (original) => (await fenceMocks()).mockSett
 vi.mock("./hooks/useHandleNewThread", async () => (await fenceMocks()).mockHandleNewThread());
 vi.mock("./hooks/useThreadActions", async () => (await fenceMocks()).mockThreadActions());
 vi.mock("./components/Sidebar", async () => (await fenceMocks()).mockSidebar());
-vi.mock("./components/preview/PreviewAutomationHosts", async () =>
-  (await fenceMocks()).mockRendersNothing("PreviewAutomationHosts"),
-);
 vi.mock("./browser/ElectronBrowserHost", async () =>
   (await fenceMocks()).mockRendersNothing("ElectronBrowserHost"),
 );
@@ -468,12 +465,11 @@ describe("real file-manager focus-return fence", () => {
           params: { environmentId: fenceEnvironmentId, threadId: nextThread },
         }),
       );
-      // draftKey remounts the editor. Wait for the new draft before releasing old focus work.
+      // Upstream swaps the new draft into the same editor. Wait for it before releasing old focus
+      // work.
       const nextEditor = await vi.waitFor(() => {
         const current = composerEditorElement();
         expect(current).not.toBeNull();
-        expect(current).not.toBe(editor);
-        expect(editor.isConnected).toBe(false);
         expect(current!.textContent).toBe("");
         return current!;
       });
@@ -488,7 +484,6 @@ describe("real file-manager focus-return fence", () => {
       await vi.waitFor(() => expect(document.activeElement).toBe(nextEditor));
       await frames();
       expect(composerEditorElement()).toBe(nextEditor);
-      expect(editor.isConnected).toBe(false);
       expect(nextEditor.textContent).toBe("");
       // ChatView independently focuses a new route at the end. Cancellation
       // of the old return must preserve that entry, rather than suppress it.

@@ -11,6 +11,18 @@
 export const DEFAULT_STATE_HOME_DIR_NAME = ".mesura-code";
 
 /**
+ * The state directory of the separately installed T3 Code, which the developer runs beside this
+ * fork. Nothing here may write it; dev tooling refuses it like its own live home.
+ */
+export const INSTALLED_T3_CODE_HOME_DIR_NAME = ".t3";
+
+/** Home-relative state directories of the live installs that dev tooling must never write. */
+export const LIVE_STATE_HOME_DIR_NAMES = [
+  DEFAULT_STATE_HOME_DIR_NAME,
+  INSTALLED_T3_CODE_HOME_DIR_NAME,
+] as const;
+
+/**
  * `$HOME` stays unexpanded: the remote user's home is not the local one. The value must contain no
  * whitespace or shell metacharacter, because packages/ssh/src/tunnel.ts interpolates it raw into
  * generated POSIX `sh`; packages/ssh/src/tunnel.test.ts pins the shape.

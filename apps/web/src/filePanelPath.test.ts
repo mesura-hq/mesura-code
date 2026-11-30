@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { changedFilePanelPath, terminalPathPanelTarget } from "./filePanelPath";
+import { resolveTerminalLinkTarget } from "./terminal-links";
 
 describe("terminalPathPanelTarget", () => {
   it("opens a relative link by its workspace path, with its line", () => {
@@ -43,6 +44,18 @@ describe("terminalPathPanelTarget", () => {
     expect(terminalPathPanelTarget("/repo/README.md:4", { cwd: "/repo" })).toEqual({
       path: "README.md",
       line: 4,
+    });
+  });
+
+  it("opens a file URI naming the server by its decoded workspace path, with its line", () => {
+    const link = resolveTerminalLinkTarget(
+      "file://build-host/repo/src/my%20file.ts#L12C3",
+      "/repo",
+      "build-host",
+    );
+    expect(terminalPathPanelTarget(link, { cwd: "/repo" })).toEqual({
+      path: "src/my file.ts",
+      line: 12,
     });
   });
 

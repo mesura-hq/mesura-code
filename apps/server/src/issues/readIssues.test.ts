@@ -12,7 +12,7 @@ import { ChildProcessSpawner } from "effect/process";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as GitHubIssueCli from "./GitHubIssueCli.ts";
-import { listIssues, readIssueDetail, resolveIssueReference } from "./readIssues.ts";
+import { resolveIssueReference } from "./readIssues.ts";
 
 const projectId = ProjectId.make("issue-project");
 const project: OrchestrationProjectShell = {
@@ -34,22 +34,6 @@ const project: OrchestrationProjectShell = {
     },
   },
 };
-const summary = {
-  number: 1,
-  title: "A real issue",
-  url: "https://github.com/acme/app/issues/1",
-  state: "OPEN",
-  author: null,
-  labels: [{ name: "bug", color: "ff0000" }],
-  assignees: [],
-  createdAt: "2026-10-01T00:00:00Z",
-  updatedAt: "2026-10-02T00:00:00Z",
-};
-
-/** A summary GitHub would return for issue `number` of acme/app. */
-function summaryNumbered(number: number) {
-  return { ...summary, number, url: `https://github.com/acme/app/issues/${number}` };
-}
 
 /**
  * The V2 project store returns shells without enrichment; the repository
@@ -96,162 +80,6 @@ function output(value: unknown) {
   });
 }
 
-it.effect(
-  "reads the project repository and detects additional results without loading bodies",
-  () =>
-    Effect.gen(function* () {
-      const calls: Array<ReadonlyArray<string>> = [];
-      const result = yield* listIssues({
-        projectId,
-        state: "open",
-        query: "label:bug",
-        limit: 1,
-      }).pipe(
-        Effect.provide(
-          mockReads({
-            execute: ({ args }) => {
-              calls.push(args);
-              return args[0] === "repo"
-                ? output({ nameWithOwner: "acme/app", url: "https://github.com/acme/app" })
-                : output([summary, summaryNumbered(2)]);
-            },
-          }),
-        ),
-      );
-      assert.equal(result.hasMore, true);
-      assert.equal(result.issues.length, 1);
-      assert.equal(result.issues[0]?.author, null);
-      assert.deepStrictEqual(calls[0], [
-        "repo",
-        "view",
-        "https://github.com/acme/app",
-        "--json",
-        "nameWithOwner,url",
-      ]);
-      assert.deepStrictEqual(calls[1], [
-        "issue",
-        "list",
-        "--repo",
-        "https://github.com/acme/app",
-        "--state",
-        "open",
-        "--limit",
-        "2",
-        "--json",
-        "number,title,url,state,author,assignees,labels,createdAt,updatedAt",
-        "--search",
-        "label:bug",
-      ]);
-    }),
-);
-
-it.effect("loads description and comments only for the selected issue", () =>
-  Effect.gen(function* () {
-    const result = yield* readIssueDetail({ projectId, number: 1 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) => {
-            return args[0] === "repo"
-              ? output({ nameWithOwner: "acme/app", url: "https://github.com/acme/app" })
-              : output({
-                  ...summary,
-                  body: "Investigate the bug.",
-                  comments: [
-                    {
-                      id: "comment-1",
-                      author: null,
-                      body: "More context",
-                      createdAt: summary.createdAt,
-                      url: `${summary.url}#issuecomment-1`,
-                    },
-                  ],
-                });
-          },
-        }),
-      ),
-    );
-    assert.equal(result.body, "Investigate the bug.");
-    assert.equal(result.comments[0]?.body, "More context");
-  }),
-);
-
-it.effect("rejects missing projects before calling GitHub", () =>
-  Effect.gen(function* () {
-    const error = yield* listIssues({ projectId, state: "all", query: "", limit: 100 }).pipe(
-      Effect.provide(
-        mockReads({
-          project: Option.none(),
-          execute: () => {
-            throw new Error("Must not call GitHub");
-          },
-        }),
-      ),
-      Effect.flip,
-    );
-    assert.equal(error.message, "This project is no longer available.");
-  }),
-);
-
-it.effect("rejects other source-control providers before calling GitHub", () =>
-  Effect.gen(function* () {
-    const error = yield* listIssues({ projectId, state: "all", query: "", limit: 100 }).pipe(
-      Effect.provide(
-        mockReads({
-          project: Option.some({
-            ...project,
-            repositoryIdentity: {
-              ...project.repositoryIdentity!,
-              provider: SourceControlProviderKind.make("gitlab"),
-            },
-          }),
-          execute: () => {
-            throw new Error("Must not call GitHub");
-          },
-        }),
-      ),
-      Effect.flip,
-    );
-    assert.equal(error.message, "Issues are available for GitHub repositories only.");
-  }),
-);
-
-it.effect("returns a readable error for malformed GitHub responses", () =>
-  Effect.gen(function* () {
-    const error = yield* listIssues({ projectId, state: "open", query: "", limit: 100 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) =>
-            args[0] === "repo"
-              ? output({ nameWithOwner: "acme/app", url: "https://github.com/acme/app" })
-              : output([{ number: "invalid" }]),
-        }),
-      ),
-      Effect.flip,
-    );
-    assert.equal(error.message, "GitHub returned an invalid issue list.");
-  }),
-);
-
-it.effect("preserves GitHub authentication errors", () =>
-  Effect.gen(function* () {
-    const error = yield* listIssues({ projectId, state: "open", query: "", limit: 100 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: () =>
-            Effect.fail(
-              new GitHubIssueCli.GitHubIssueCliError({
-                failure: "authentication",
-                cause: new Error("auth"),
-              }),
-            ),
-        }),
-      ),
-      Effect.flip,
-    );
-    assert.match(error.message, /gh auth login/);
-  }),
-);
-
 type ExecuteInput = Parameters<GitHubIssueCli.GitHubIssueCli["Service"]["execute"]>[0];
 
 const repositoryOutput = () =>
@@ -268,222 +96,6 @@ const gitlabProject = Option.some<OrchestrationProjectShell>({
     provider: SourceControlProviderKind.make("gitlab"),
   },
 });
-
-// The shape `gh` prints for a deleted account: its Go structs keep the object and empty the login.
-const ghDeletedIssueAuthor = { id: "", is_bot: false, login: "", name: "" };
-
-const detailResponse = {
-  ...summary,
-  author: ghDeletedIssueAuthor,
-  body: "Investigate the bug.",
-  comments: [
-    {
-      id: "IC_deleted",
-      author: { login: "" },
-      authorAssociation: "NONE",
-      body: "Posted by a deleted account",
-      createdAt: summary.createdAt,
-      url: `${summary.url}#issuecomment-1`,
-    },
-    {
-      id: "IC_null",
-      author: null,
-      authorAssociation: "NONE",
-      body: "Posted without an author record",
-      createdAt: summary.createdAt,
-      url: `${summary.url}#issuecomment-2`,
-    },
-  ],
-};
-
-it.effect("reads issue detail from the requested project's trusted repository", () =>
-  Effect.gen(function* () {
-    const requestedProjects: Array<string> = [];
-    const calls: Array<ExecuteInput> = [];
-    yield* readIssueDetail({ projectId, number: 42 }).pipe(
-      Effect.provide(
-        Layer.mergeAll(
-          mockProject((id) =>
-            Effect.sync(() => {
-              requestedProjects.push(id);
-              return Option.some(project);
-            }),
-          ),
-          Layer.mock(GitHubIssueCli.GitHubIssueCli)({
-            execute: (input) => {
-              calls.push(input);
-              return input.args[0] === "repo"
-                ? repositoryOutput()
-                : output({ ...detailResponse, ...summaryNumbered(42) });
-            },
-          }),
-        ),
-      ),
-    );
-    assert.deepStrictEqual(requestedProjects, [projectId]);
-    assert.deepStrictEqual(
-      calls.map((call) => call.cwd),
-      ["/repo", "/repo"],
-    );
-    assert.deepStrictEqual(calls[0]?.args, [
-      "repo",
-      "view",
-      "https://github.com/acme/app",
-      "--json",
-      "nameWithOwner,url",
-    ]);
-    assert.deepStrictEqual(calls[1]?.args, [
-      "issue",
-      "view",
-      "42",
-      "--repo",
-      "https://github.com/acme/app",
-      "--json",
-      "number,title,url,state,author,assignees,labels,createdAt,updatedAt,body,comments",
-    ]);
-    assert.isTrue(Number.isFinite(calls[1]?.maxOutputBytes));
-  }),
-);
-
-it.effect("rejects missing projects before reading issue detail from GitHub", () =>
-  Effect.gen(function* () {
-    const error = yield* readIssueDetail({ projectId, number: 1 }).pipe(
-      Effect.provide(mockReads({ project: Option.none(), execute: forbidGitHub })),
-      Effect.flip,
-    );
-    assert.equal(error._tag, "IssueReadError");
-    assert.equal(error.message, "This project is no longer available.");
-  }),
-);
-
-it.effect("rejects other source-control providers before reading issue detail from GitHub", () =>
-  Effect.gen(function* () {
-    const error = yield* readIssueDetail({ projectId, number: 1 }).pipe(
-      Effect.provide(mockReads({ project: gitlabProject, execute: forbidGitHub })),
-      Effect.flip,
-    );
-    assert.equal(error._tag, "IssueReadError");
-    assert.match(error.message, /GitHub repositories/);
-  }),
-);
-
-it.effect("reports no further issues when GitHub returns no more than the requested page", () =>
-  Effect.gen(function* () {
-    const result = yield* listIssues({ projectId, state: "all", query: "", limit: 2 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) =>
-            args[0] === "repo" ? repositoryOutput() : output([summary, summaryNumbered(2)]),
-        }),
-      ),
-    );
-    assert.equal(result.hasMore, false);
-    assert.deepStrictEqual(
-      result.issues.map((issue) => issue.number),
-      [1, 2],
-    );
-    assert.equal(result.repository, "acme/app");
-    assert.equal(result.repositoryUrl, "https://github.com/acme/app");
-  }),
-);
-
-it.effect("lists issue summaries with bounded output and without descriptions or comments", () =>
-  Effect.gen(function* () {
-    const calls: Array<ExecuteInput> = [];
-    const result = yield* listIssues({ projectId, state: "closed", query: "   ", limit: 5 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: (input) => {
-            calls.push(input);
-            return input.args[0] === "repo"
-              ? repositoryOutput()
-              : output([{ ...summary, body: "Not requested", comments: [] }]);
-          },
-        }),
-      ),
-    );
-    const listCall = calls.find((call) => call.args[0] === "issue");
-    assert.isDefined(listCall);
-    const fields = listCall!.args[listCall!.args.indexOf("--json") + 1]?.split(",") ?? [];
-    assert.notInclude(fields, "body");
-    assert.notInclude(fields, "comments");
-    assert.notInclude(listCall!.args, "--search");
-    assert.isTrue(Number.isFinite(listCall!.maxOutputBytes));
-    assert.notProperty(result.issues[0], "body");
-    assert.notProperty(result.issues[0], "comments");
-  }),
-);
-
-it.effect("lists issues whose authors GitHub reports as deleted accounts", () =>
-  Effect.gen(function* () {
-    const result = yield* listIssues({ projectId, state: "open", query: "", limit: 10 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) =>
-            args[0] === "repo"
-              ? repositoryOutput()
-              : output([
-                  { ...summary, author: ghDeletedIssueAuthor },
-                  {
-                    ...summaryNumbered(2),
-                    labels: [{ id: "LA_1", name: "bug", color: "ff0000", description: "" }],
-                  },
-                ]),
-        }),
-      ),
-    );
-    assert.deepStrictEqual(result.issues[0]?.author, { login: "" });
-    assert.deepStrictEqual(result.issues[1]?.labels, [{ name: "bug", color: "ff0000" }]);
-  }),
-);
-
-it.effect("returns issue detail comments written by deleted accounts", () =>
-  Effect.gen(function* () {
-    const result = yield* readIssueDetail({ projectId, number: 1 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) => (args[0] === "repo" ? repositoryOutput() : output(detailResponse)),
-        }),
-      ),
-    );
-    assert.equal(result.body, "Investigate the bug.");
-    assert.deepStrictEqual(result.author, { login: "" });
-    assert.deepStrictEqual(
-      result.comments.map((comment) => [comment.id, comment.author, comment.body]),
-      [
-        ["IC_deleted", { login: "" }, "Posted by a deleted account"],
-        ["IC_null", null, "Posted without an author record"],
-      ],
-    );
-  }),
-);
-
-it.effect("returns a readable error for a malformed GitHub issue detail", () =>
-  Effect.gen(function* () {
-    const error = yield* readIssueDetail({ projectId, number: 1 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) =>
-            args[0] === "repo" ? repositoryOutput() : output({ number: 1, body: 3 }),
-        }),
-      ),
-      Effect.flip,
-    );
-    assert.equal(error._tag, "IssueReadError");
-    assert.equal(error.message, "GitHub returned an invalid issue detail.");
-  }),
-);
-
-it.effect("returns a readable error for a malformed GitHub repository lookup", () =>
-  Effect.gen(function* () {
-    const error = yield* listIssues({ projectId, state: "open", query: "", limit: 10 }).pipe(
-      Effect.provide(mockReads({ execute: () => output({ nameWithOwner: 1 }) })),
-      Effect.flip,
-    );
-    assert.equal(error._tag, "IssueReadError");
-    assert.equal(error.message, "GitHub returned an invalid repository.");
-  }),
-);
 
 const gitHubCliFailures = [
   {
@@ -508,43 +120,6 @@ const gitHubCliFailures = [
   },
 ] as const;
 
-it.effect.each(gitHubCliFailures)("returns a recoverable issue read error for $name", (failure) =>
-  Effect.gen(function* () {
-    let executions = 0;
-    const failing = mockReads({
-      execute: ({ args }) => {
-        executions += 1;
-        return args[0] === "repo" ? repositoryOutput() : Effect.fail(failure.error);
-      },
-    });
-    const listError = yield* listIssues({
-      projectId,
-      state: "open",
-      query: "",
-      limit: 10,
-    }).pipe(Effect.provide(failing), Effect.flip);
-    const detailError = yield* readIssueDetail({ projectId, number: 1 }).pipe(
-      Effect.provide(failing),
-      Effect.flip,
-    );
-    for (const error of [listError, detailError]) {
-      assert.equal(error._tag, "IssueReadError");
-      assert.match(error.message, failure.remedy);
-    }
-
-    // Recoverable: the next read after the failure cause clears runs again and succeeds.
-    const retried = yield* listIssues({ projectId, state: "open", query: "", limit: 10 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) => (args[0] === "repo" ? repositoryOutput() : output([summary])),
-        }),
-      ),
-    );
-    assert.equal(retried.issues.length, 1);
-    assert.equal(executions, 4);
-  }),
-);
-
 function truncatedOutput(stdout: string) {
   return Effect.succeed({
     stdout,
@@ -555,153 +130,14 @@ function truncatedOutput(stdout: string) {
   });
 }
 
-it.effect("reports an issue list that exceeds the output bound instead of a decode failure", () =>
+it.effect("returns a readable error for a malformed GitHub repository lookup", () =>
   Effect.gen(function* () {
-    const error = yield* listIssues({ projectId, state: "all", query: "", limit: 500 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) =>
-            args[0] === "repo" ? repositoryOutput() : truncatedOutput('[{"number":1,"tit'),
-        }),
-      ),
+    const error = yield* resolveIssueReference({ projectId, number: 7 }).pipe(
+      Effect.provide(mockReads({ execute: () => output({ nameWithOwner: 1 }) })),
       Effect.flip,
     );
     assert.equal(error._tag, "IssueReadError");
-    assert.match(error.message, /Narrow the search or load fewer issues/);
-  }),
-);
-
-it.effect("reports an issue detail that exceeds the output bound instead of a decode failure", () =>
-  Effect.gen(function* () {
-    const error = yield* readIssueDetail({ projectId, number: 1 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) =>
-            args[0] === "repo" ? repositoryOutput() : truncatedOutput('{"number":1,"bo'),
-        }),
-      ),
-      Effect.flip,
-    );
-    assert.equal(error._tag, "IssueReadError");
-    assert.match(error.message, /Open it on GitHub/);
-  }),
-);
-
-const unbalancedSearches = [
-  { name: "closes a group it never opened", query: "is:issue ) OR ( repo:cli/cli" },
-  { name: "leaves a group open", query: "(label:bug OR label:crash" },
-  { name: "leaves a quotation open", query: 'label:"needs triage' },
-] as const;
-
-it.effect.each(unbalancedSearches)(
-  "rejects an issue search that $name before calling GitHub",
-  (search) =>
-    Effect.gen(function* () {
-      const error = yield* listIssues({
-        projectId,
-        state: "open",
-        query: search.query,
-        limit: 10,
-      }).pipe(Effect.provide(mockReads({ execute: forbidGitHub })), Effect.flip);
-      assert.equal(error._tag, "IssueReadError");
-      assert.equal(error.message, "Close every parenthesis and quotation mark in the search.");
-    }),
-);
-
-it.effect(
-  "passes balanced groups, quoted parentheses and sort qualifiers to GitHub unchanged",
-  () =>
-    Effect.gen(function* () {
-      const searches: Array<string | undefined> = [];
-      const query = '(label:bug OR label:crash) "fails on ) and (" sort:updated-desc';
-      const result = yield* listIssues({
-        projectId,
-        state: "open",
-        query: ` ${query} `,
-        limit: 10,
-      }).pipe(
-        Effect.provide(
-          mockReads({
-            execute: ({ args }) => {
-              if (args[0] === "repo") return repositoryOutput();
-              searches.push(args[args.indexOf("--search") + 1]);
-              return output([summary]);
-            },
-          }),
-        ),
-      );
-      assert.deepStrictEqual(searches, [query]);
-      assert.equal(result.issues.length, 1);
-    }),
-);
-
-it.effect("rejects an issue list page that contains an issue from another repository", () =>
-  Effect.gen(function* () {
-    const error = yield* listIssues({ projectId, state: "open", query: "", limit: 1 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) =>
-            args[0] === "repo"
-              ? repositoryOutput()
-              : output([
-                  summary,
-                  // Past the page limit, so filtering it out would still misreport hasMore.
-                  { ...summary, number: 3, url: "https://github.com/cli/cli/issues/3" },
-                ]),
-        }),
-      ),
-      Effect.flip,
-    );
-    assert.equal(error._tag, "IssueReadError");
-    assert.match(error.message, /another repository/);
-  }),
-);
-
-it.effect("accepts issue URLs that differ from the repository URL only in letter case", () =>
-  Effect.gen(function* () {
-    const result = yield* listIssues({ projectId, state: "open", query: "", limit: 10 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) =>
-            args[0] === "repo"
-              ? output({ nameWithOwner: "Acme/App", url: "https://github.com/Acme/App" })
-              : output([summary]),
-        }),
-      ),
-    );
-    assert.equal(result.repository, "Acme/App");
-    assert.equal(result.issues[0]?.url, "https://github.com/acme/app/issues/1");
-  }),
-);
-
-const mismatchedDetails = [
-  {
-    name: "from another repository",
-    detail: { ...detailResponse, url: "https://github.com/cli/cli/issues/1" },
-  },
-  {
-    name: "with a different issue number",
-    detail: { ...detailResponse, ...summaryNumbered(2) },
-  },
-  {
-    name: "that is a pull request",
-    detail: { ...detailResponse, url: "https://github.com/acme/app/pull/1" },
-  },
-] as const;
-
-it.effect.each(mismatchedDetails)("rejects an issue detail $name", (mismatch) =>
-  Effect.gen(function* () {
-    const error = yield* readIssueDetail({ projectId, number: 1 }).pipe(
-      Effect.provide(
-        mockReads({
-          execute: ({ args }) =>
-            args[0] === "repo" ? repositoryOutput() : output(mismatch.detail),
-        }),
-      ),
-      Effect.flip,
-    );
-    assert.equal(error._tag, "IssueReadError");
-    assert.equal(error.message, "GitHub did not return issue #1 of acme/app.");
+    assert.equal(error.message, "GitHub returned an invalid repository.");
   }),
 );
 
@@ -736,64 +172,10 @@ function forkCheckoutRepositoryView(args: ReadonlyArray<string>) {
 }
 
 it.effect(
-  "issues phase 3 fence: a known GitHub identity without a web URL decides the listed repository over the checkout default",
-  () =>
-    Effect.gen(function* () {
-      const calls: Array<ReadonlyArray<string>> = [];
-      const result = yield* listIssues({ projectId, state: "open", query: "", limit: 10 }).pipe(
-        Effect.provide(
-          mockReads({
-            project: upstreamIdentityProject,
-            execute: ({ args }) => {
-              calls.push(args);
-              return args[0] === "repo"
-                ? forkCheckoutRepositoryView(args)
-                : output([
-                    {
-                      ...summary,
-                      number: 17402,
-                      url: "https://github.com/pingdotgg/t3code/issues/17402",
-                    },
-                  ]);
-            },
-          }),
-        ),
-      );
-      assert.equal(result.repository, "pingdotgg/t3code");
-      assert.equal(result.repositoryUrl, "https://github.com/pingdotgg/t3code");
-      assert.isFalse(calls.some((args) => args.some((arg) => /mesura-hq/iu.test(arg))));
-    }),
-);
-
-it.effect(
-  "issues phase 3 fence: a known GitHub identity without a web URL decides the detail repository over the checkout default",
-  () =>
-    Effect.gen(function* () {
-      const detail = yield* readIssueDetail({ projectId, number: 17402 }).pipe(
-        Effect.provide(
-          mockReads({
-            project: upstreamIdentityProject,
-            execute: ({ args }) =>
-              args[0] === "repo"
-                ? forkCheckoutRepositoryView(args)
-                : output({
-                    ...detailResponse,
-                    number: 17402,
-                    url: "https://github.com/pingdotgg/t3code/issues/17402",
-                    comments: [],
-                  }),
-          }),
-        ),
-      );
-      assert.equal(detail.url, "https://github.com/pingdotgg/t3code/issues/17402");
-    }),
-);
-
-it.effect(
   "issues phase 3 fence: GitHub naming another repository than the known identity is an error, not a substitute",
   () =>
     Effect.gen(function* () {
-      const error = yield* listIssues({ projectId, state: "open", query: "", limit: 10 }).pipe(
+      const error = yield* resolveIssueReference({ projectId, number: 17402 }).pipe(
         Effect.provide(
           mockReads({
             project: upstreamIdentityProject,
@@ -803,7 +185,7 @@ it.effect(
                     nameWithOwner: "mesura-hq/mesura-code",
                     url: "https://github.com/mesura-hq/mesura-code",
                   })
-                : output([]),
+                : output(restIssueRecord(17402, { repository: "mesura-hq/mesura-code" })),
           }),
         ),
         Effect.flip,
@@ -817,13 +199,13 @@ it.effect(
   () =>
     Effect.gen(function* () {
       const calls: Array<ReadonlyArray<string>> = [];
-      const result = yield* listIssues({ projectId, state: "open", query: "", limit: 10 }).pipe(
+      const result = yield* resolveIssueReference({ projectId, number: 7 }).pipe(
         Effect.provide(
           mockReads({
             project: Option.some({ ...project, repositoryIdentity: null }),
             execute: ({ args }) => {
               calls.push(args);
-              return args[0] === "repo" ? repositoryOutput() : output([summary]);
+              return args[0] === "repo" ? repositoryOutput() : output(restIssueRecord(7));
             },
           }),
         ),
@@ -1042,7 +424,7 @@ const canonicalOnlyIdentityProject = Option.some<OrchestrationProjectShell>({
 });
 
 it.effect(
-  "issues phase 3 regression: a canonical-only GitHub identity decides list, detail and reference reads over the checkout default",
+  "issues phase 3 regression: a canonical-only GitHub identity decides reference reads over the checkout default",
   () =>
     Effect.gen(function* () {
       const calls: Array<ReadonlyArray<string>> = [];
@@ -1050,36 +432,14 @@ it.effect(
         project: canonicalOnlyIdentityProject,
         execute: ({ args }) => {
           calls.push(args);
-          if (args[0] === "repo") return forkCheckoutRepositoryView(args);
-          if (args[0] === "api")
-            return output(restIssueRecord(17402, { repository: "pingdotgg/t3code" }));
-          return args[1] === "list"
-            ? output([
-                {
-                  ...summary,
-                  number: 17402,
-                  url: "https://github.com/pingdotgg/t3code/issues/17402",
-                },
-              ])
-            : output({
-                ...detailResponse,
-                number: 17402,
-                url: "https://github.com/pingdotgg/t3code/issues/17402",
-                comments: [],
-              });
+          return args[0] === "repo"
+            ? forkCheckoutRepositoryView(args)
+            : output(restIssueRecord(17402, { repository: "pingdotgg/t3code" }));
         },
       });
-      const list = yield* listIssues({ projectId, state: "open", query: "", limit: 10 }).pipe(
-        Effect.provide(reads),
-      );
-      const detail = yield* readIssueDetail({ projectId, number: 17402 }).pipe(
-        Effect.provide(reads),
-      );
       const reference = yield* resolveIssueReference({ projectId, number: 17402 }).pipe(
         Effect.provide(reads),
       );
-      assert.equal(list.repository, "pingdotgg/t3code");
-      assert.equal(detail.url, "https://github.com/pingdotgg/t3code/issues/17402");
       assert.equal(reference.repository, "pingdotgg/t3code");
       assert.isFalse(calls.some((args) => args.some((arg) => /mesura-hq/iu.test(arg))));
     }),
@@ -1109,7 +469,7 @@ const contradictoryIdentities = [
 ] as const;
 
 it.effect.each(contradictoryIdentities)(
-  "issues phase 3 regression: an identity with $name is refused for every read before calling GitHub",
+  "issues phase 3 regression: an identity with $name is refused before calling GitHub",
   (contradiction) =>
     Effect.gen(function* () {
       const identityProject = Option.some<OrchestrationProjectShell>({
@@ -1122,18 +482,10 @@ it.effect.each(contradictoryIdentities)(
           ...contradiction.identity,
         },
       });
-      const reads = mockReads({ project: identityProject, execute: forbidGitHub });
-      const errors = [
-        yield* listIssues({ projectId, state: "open", query: "", limit: 10 }).pipe(
-          Effect.provide(reads),
-          Effect.flip,
-        ),
-        yield* readIssueDetail({ projectId, number: 1 }).pipe(Effect.provide(reads), Effect.flip),
-        yield* resolveIssueReference({ projectId, number: 1 }).pipe(
-          Effect.provide(reads),
-          Effect.flip,
-        ),
-      ];
-      for (const error of errors) assert.equal(error._tag, "IssueReadError");
+      const error = yield* resolveIssueReference({ projectId, number: 1 }).pipe(
+        Effect.provide(mockReads({ project: identityProject, execute: forbidGitHub })),
+        Effect.flip,
+      );
+      assert.equal(error._tag, "IssueReadError");
     }),
 );

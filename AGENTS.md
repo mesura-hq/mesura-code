@@ -8,7 +8,7 @@ The product is a minimal GUI for coding agents. A Node WebSocket server wraps pr
 
 Be accurate about the difference, because most of this repository's engineering judgement follows from it.
 
-**T3 Code** is a large open source project: Theo, Julius and a substantial community build it, it has over 500,000 users, its roadmap and code are public, and many of those users run forks of their own.
+**T3 Code** is a large open source project: Theo, Julius and a substantial community build it, it has over 500,000 users, its roadmap and code are public, and many of those users run forks of their own. Its MIT license covers source code only, not T3 Code's trademarks or branding ([TRADEMARK.md](TRADEMARK.md)), which is one reason this fork carries its own name.
 
 **Mesura Code** has none of that. It is a single person's fork, with no users but its author. Whether its code is public changes nothing here: nobody else builds it, uses it or steers it. It exists to fit one specific workflow, not to compete with upstream and not to diverge from it. Nothing in this repository should claim otherwise — no user counts, no community, no public roadmap, no contribution process.
 
@@ -120,6 +120,8 @@ We need to be on the same page with terminology. When communicating, use this la
 - **turn** means one user-to-agent cycle, including follow-up work such as checkpointing.
 - **the home** means the base data directory, `~/.mesura-code`. Runtime state normally lives below its `userdata` directory. `T3CODE_HOME` still names the environment variable that overrides it; the variable kept upstream's name deliberately, because renaming it would touch five upstream files to no user-visible benefit.
 
+Domain terms (environment, project, thread, turn, provider, checkpoint, and this fork's own) are in [00_glossary.md](docs/internals/00_glossary.md).
+
 ## The three ways to hurt yourself
 
 1. **Killing by pattern.** Never `pkill -f`, `pgrep | kill`, or `kill` a PID you found by matching a name, path, or worktree string. Your own agent process has this worktree's path in its argv, and this machine runs several other dev servers at once. Kill only a PID you captured at spawn, or the owner of your port from `ss -H -ltnp` after confirming `/proc/<pid>/cwd` is your worktree.
@@ -137,6 +139,7 @@ The most common defect in this repo is a change that works on the path you teste
 - **Contracts.** Anything crossing the wire is typed in `packages/contracts`. Change the schema and the server, web, and desktop all follow.
 - **Reverse states.** If you added a way in, add the way out and the way to see it. Snooze needs unsnooze. Close needs reopen. A one-way door is a bug.
 - **Connection modes.** Local, remote/relay, and tunnel behave differently. Multi-device and multi-environment cases are real.
+- **Languages.** Translate user-facing copy in `apps/web/src/i18n/translations` (`vp run i18n:generate` / `vp run i18n:check`). See [14_i18n.md](docs/internals/14_i18n.md).
 - **Docs.** Check whether the change makes existing guidance inaccurate. Apply the [documentation rules](#documentation) before adding anything.
 
 ## Dev servers
@@ -147,7 +150,7 @@ The most common defect in this repo is a change that works on the path you teste
 - Ports derive from the worktree path and are stable across restarts, but read the real ones from the `[dev-runner]` line since occupied ports shift.
 - A dev server you hand over must outlive your turn: a `&`, `nohup` or harness-background child dies with the session. Start it under the host's workload runner (`mesura-agent-service` on vigilia hosts, `--memory 4G` with a copied database).
 - Sharing over the tailnet is three steps: run `vp run dev --share`, wait for the `pairingUrl:` line in its output, then give that full URL to an unpaired browser. Never open the URL yourself or consume the user's pairing link. Where `--share` fails with `permission denied` (vigilia-home: a non-root `tailscale serve` gets `401 Unauthorized`), publish the web port yourself with `sudo tailscale serve --bg --https=<webPort> http://localhost:<webPort>` — `localhost`, because Vite binds `::1`; never port 443, which Caddy owns — then mint a token with `node apps/server/src/bin.ts pair` and hand over `https://<tailnet name>:<webPort>/pair#token=<token>` (`pair` prints a localhost URL; the token is not bound to an origin, so rewriting it is safe). Remove the mapping with `sudo tailscale serve --https=<webPort> off` when you stop the server. A browser with the reusable dev cookie can use the bare origin. If a normal one-time token was consumed, mint a fresh one with `node apps/server/src/bin.ts pair`. It carries standard scopes, while the startup URL carries admin scopes needed for Connections settings.
-- To reuse web dev auth across worktrees, configure one fixed `T3CODE_DEV_AUTH_TOKEN` in the main checkout's gitignored `.env`. The `t3.json` setup links that file into worktrees. Never commit or publish the token or a startup URL. See [Reusable dev credential](docs/operations/development.md#reusable-dev-credential).
+- To reuse web dev auth across worktrees, configure one fixed `T3CODE_DEV_AUTH_TOKEN` in the main checkout's gitignored `.env`. The `t3.json` setup links that file into worktrees. Never commit or publish the token or a startup URL. See [Reusable dev credential](docs/operations/00_development.md#reusable-dev-credential).
 - Stop what you started, by the unit name or the PID you tracked. See rule 1.
 - Need a second checkout? `git worktree add` it next to this worktree, not in `/tmp`. Remove it when done.
 
@@ -167,7 +170,7 @@ An empty database is a bad test. Seed your worktree's `.t3` with a copy of real 
   A plain `cp` is only safe when no server has the source open, and must bring the `-wal` and `-shm` siblings along. A live file copy is a corrupt copy. The copy is several gigabytes: make it once per worktree, never while a typecheck or test run is going.
 
 - Bring `secrets`, `settings.json` and `attachments/` only if the flow under test needs them.
-- **A server started on a copy of a live database can resume that database's live provider sessions** with the developer's HOME, binaries and credentials. Never start a copied home before following [Isolating a copied home from live providers](docs/operations/development.md#isolating-a-copied-home-from-live-providers).
+- **A server started on a copy of a live database can resume that database's live provider sessions** with the developer's HOME, binaries and credentials. Never start a copied home before following [Isolating a copied home from live providers](docs/operations/00_development.md#isolating-a-copied-home-from-live-providers).
 - The orchestrator database is `statev2.sqlite`. The server builds it from `state.sqlite` only when `statev2.sqlite` is missing, so once the source home has a `statev2.sqlite`, snapshot that file instead, the same way. `vp run migrate-dev-db` does this for you with your dev server stopped; never point its source at `~/.t3`.
 - Copy in, never symlink. Data flows one way: into your sandbox, never back out.
 
@@ -207,8 +210,10 @@ An empty database is a bad test. Seed your worktree's `.t3` with a copy of real 
   });
   ```
 
-- **Verify a user-visible frontend change before reporting it done**, so what reaches the developer differs on taste rather than on whether it works. Use targeted tests and the isolated instance below for this app's UI. `test-t3-app` sets the client up. Anything a phone shows gets one more look at a phone's viewport in the headless browser (Playwright's `devices['Pixel 7']`), because the phone is a primary surface.
+- [15_testing.md](docs/internals/15_testing.md) is upstream's account of what to test, waiting for work and web browser tests, written for review bots too. For a bug a user can reproduce in the web client, `vp run scenarios:prove` shows it failing on base and passing on the fix in the real app; see [Scenarios](docs/internals/15_testing.md#scenarios).
+- **Verify a user-visible frontend change before reporting it done**, so what reaches the developer differs on taste rather than on whether it works. Use targeted tests and the isolated instance below for this app's UI. `test-t3-app` sets the client up. Walk the flow as a user would, and check layout, visual hierarchy and ergonomics, not only that it renders. Anything a phone shows gets one more look at a phone's viewport in the headless browser (Playwright's `devices['Pixel 7']`), because the phone is a primary surface.
 - **Then leave that instance running** under the workload runner (see Dev servers), handing over the pairing URL with its token — the developer tests from a browser, so that is the default. When only the desktop shell shows the change, do every step up to the window and hand over the exact command; opening a window is theirs to run. Stop only what you started, by the unit name or the PID you captured.
+- Real agent turns cost money. To watch a turn stream through the pipeline and UI, use the free `Replay (dev)` provider that `vp run dev` registers. Use a real provider only when the change depends on that provider's behavior, and then its cheapest model, such as Haiku for Claude or Luna for Codex.
 - Subagents do not launch their own dev servers. A headed browser still needs asking — Playwright `--headed` and headed chrome-devtools put windows on the developer's desktop, which the preview tool never does.
 
 ## Deterministic Checks
@@ -235,6 +240,10 @@ node scripts/mesura-checks.ts lint --all
 node scripts/mesura-checks.ts typecheck --all
 ```
 
+## Evals
+
+`evals/` checks how real models behave with the model-facing text inherited from T3 Code: agent instructions, MCP tool descriptions and schemas, and generated titles. Before changing that text, read [evals/README.md](evals/README.md). Evals call paid models, so run the ones it names only when the developer agrees. When fixing a model behavior bug, add a case that fails before the fix.
+
 ## Pull requests
 
 - Never make a PR unless the developer explicitly asks you to do so.
@@ -251,7 +260,7 @@ node scripts/mesura-checks.ts typecheck --all
 Most code changes do not need an internal documentation change. Agents can read the code.
 
 - `docs/internals/` is for architectural decisions and their reasons, constraints that span components, and implementation traps that are hard to discover from the source. Before adding a paragraph, ask what a maintainer would get wrong without it. If reading the relevant code answers the question, leave it out.
-- Do not document every feature, enumerate fields or methods, narrate control flow, maintain file catalogs, or append PR summaries. Types, tests, and code already record the implementation. The glossary defines shared vocabulary; it is not a feature index.
+- Do not document every feature, enumerate fields, methods, constants, timeouts, or migration numbers, narrate control flow, maintain file catalogs, or append PR summaries. Anything that can drift will drift; types, tests, and code already record the implementation. The glossary defines shared vocabulary; it is not a feature index.
 - A local reason the code can't show goes in a short nearby code comment. Use an internal doc when the reasoning crosses boundaries or needs context the code cannot carry well. Link to the relevant source instead of copying it.
 - When a documented decision or constraint changes, rewrite or remove the affected text. Do not append another account of the new behavior. A new internal page needs a distinct, durable reason to exist.
 - `docs/user/` helps users accomplish tasks. Give each major feature a concise section explaining what it does, how to start, and anything unintuitive. A settings path is useful; descriptions of visible buttons, icons, layouts, animations, or every UI state are not. Before adding text, ask what task or decision it helps the user with.
@@ -269,11 +278,11 @@ Most code changes do not need an internal documentation change. Agents can read 
 
 Clients send typed WebSocket requests. The server turns them into _commands_. The _orchestrator_ (`apps/server/src/orchestration-v2/Orchestrator.ts`) serializes commands and decides _events_ without doing any I/O. The _event sink_ commits those events, the _projections_ the UI reads, the _command receipt_, and _outbox_ effects in one transaction. The _effect worker_ then runs the effects, such as starting a provider turn or capturing a checkpoint, and feeds results back as commands. Provider CLIs run as subprocesses; per-provider _adapters_ translate their native protocols into orchestration events. Each turn ends with a _checkpoint_, a hidden git ref, so the app can diff and restore.
 
-Architecture and its constraints: `docs/internals/overview.md`. Glossary: `docs/internals/glossary.md`
+Architecture and its constraints: [01_architecture.md](docs/internals/01_architecture.md). Glossary: [00_glossary.md](docs/internals/00_glossary.md).
 
 ## Where code lives
 
-- `apps/server` - WebSocket, orchestration, providers, checkpointing. Effect-heavy: read [Effect services](docs/internals/effect-services.md) before adding server code, and `.repos/effect/LLMS.md` for the Effect library itself.
+- `apps/server` - WebSocket, orchestration, providers, checkpointing. Effect-heavy: read [Effect services](docs/internals/02_effect-services.md) before adding server code, and `.repos/effect/LLMS.md` for the Effect library itself.
 - `apps/web` - React/Vite UI, also the phone client. `apps/desktop` wraps it.
 - `apps/marketing` - **upstream's** public site, including the Terms of Service, Privacy Policy and Security Policy of T3 Tools, Inc. This fork does not publish any of it. Never rebrand these pages: a privacy policy carrying our name would be a legal document we never wrote, describing services we do not operate.
 - `infra/relay` - **upstream's** T3 Connect relay, which T3 operates and we do not. Same rule as above.
@@ -284,12 +293,32 @@ Architecture and its constraints: `docs/internals/overview.md`. Glossary: `docs/
 - `vendor/symmetria-file-manager` - the Symmetria File Manager as a git subtree; four of its packages are workspace members: the web app imports the tree and the file manager's UI (and, from `fm-main`, its channel table and nothing else), the server runs its privileged half. Never format, lint or test it from here; the sync commands and the edits pending push-back are in `docs/operations/vendor-symmetria-file-manager.md`.
 - If `.repos/` is missing in a sparse checkout, read a reference with `git show upstream/main:.repos/<path>`.
 
+### Internal docs by area
+
+Read the matching doc before changing code in that area.
+
+- Architecture and orchestration: [00_glossary.md](docs/internals/00_glossary.md), [01_architecture.md](docs/internals/01_architecture.md)
+- Server Effect services and errors: [02_effect-services.md](docs/internals/02_effect-services.md)
+- Providers and ACP: [03_providers.md](docs/internals/03_providers.md), [adding-a-provider.md](docs/internals/adding-a-provider.md)
+- Auth, MCP, guest links, assets, security: [04_environment-auth.md](docs/internals/04_environment-auth.md), [SECURITY.md](SECURITY.md)
+- Remote routes, peer links, previews: [05_remote.md](docs/internals/05_remote.md)
+- T3 Connect and relay (upstream's service): [06_t3-connect.md](docs/internals/06_t3-connect.md)
+- Server updates and crash recovery: [07_server-updates.md](docs/internals/07_server-updates.md)
+- Telemetry and analytics: [08_product-analytics.md](docs/internals/08_product-analytics.md)
+- Client connection and sync runtime: [09_connection-runtime.md](docs/internals/09_connection-runtime.md)
+- Web UI primitives, styles, React Compiler: [10_web-ui.md](docs/internals/10_web-ui.md), [styling.md](docs/mesura/styling.md)
+- Translations and UI copy: [14_i18n.md](docs/internals/14_i18n.md)
+- Tests: [15_testing.md](docs/internals/15_testing.md)
+- Wire budgets, server metrics, performance: [16_performance-regressions.md](docs/internals/16_performance-regressions.md)
+- Repository and package scripts: [17_scripts.md](docs/internals/17_scripts.md)
+- This fork's features: [dictation.md](docs/internals/dictation.md), [editor-session.md](docs/internals/editor-session.md), [file-tree.md](docs/internals/file-tree.md), [file-manager.md](docs/internals/file-manager.md), [pane-focus.md](docs/internals/pane-focus.md), [thread-link-browser.md](docs/internals/thread-link-browser.md)
+
 ## Taste
 
 - Complexity belongs at the adapter boundary. Orchestration stays pure, UI stays dumb.
 - Client mutations use `createEnvironmentRpcCommand`. Add protected methods to `CLIENT_GUARDED_RPC_SCOPES` in contracts and use the command's `permissionAtom` for UI availability. Grants are checked at execution against the destination environment; the server remains authoritative. Keep raw RPC clients inside `rpc/`, and extend the permission behavior tests when adding a protected method.
-- Server features are services; transports stay thin. A `ws.ts` RPC handler, HTTP route, or MCP tool decodes input, calls one service method, and maps errors. See [Effect services](docs/internals/effect-services.md).
-- `apps/web/src/components/ui` exports own their look. Pick a `variant` or `size`; do not restyle one with `className`. If none fits and the look is a generic concept, add a variant to the component; a look that belongs to one feature stays in that feature's own component, not in `components/ui`. Layout classes (width, flex, margin, position) belong on the parent. `shadcn/no-restyle` fails lint on violations. See [Web UI](docs/internals/web-ui.md).
+- Server features are services; transports stay thin. A `ws.ts` RPC handler, HTTP route, or MCP tool decodes input, calls one service method, and maps errors. See [Effect services](docs/internals/02_effect-services.md).
+- `apps/web/src/components/ui` exports own their look. Pick a `variant` or `size`; do not restyle one with `className`. If none fits and the look is a generic concept, add a variant to the component; a look that belongs to one feature stays in that feature's own component, not in `components/ui`. Layout classes (width, flex, margin, position) belong on the parent. `shadcn/no-restyle` fails lint on violations. See [Web UI](docs/internals/10_web-ui.md).
 - Reusable Effect functions use `Effect.fn("Service.operation")` with a stable span name, not a
   function wrapping `Effect.gen`. Keep `Effect.gen` for inline programs and layer construction.
   Use `Effect.fnUntraced` only when spans would be too frequent (stream chunks, per-event
@@ -305,4 +334,4 @@ Architecture and its constraints: `docs/internals/overview.md`. Glossary: `docs/
 ## Additional tips
 
 - Keep browser verification headless and use an isolated instance; see _Verifying_.
-- Security is important, but should not be over-indexed on, especially for dev mode/maintainer-only features.
+- Security is important, but should not be over-indexed on, especially for dev mode/maintainer-only features. Read [SECURITY.md](SECURITY.md), upstream's threat model, before auditing or triaging a security finding.

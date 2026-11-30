@@ -26,7 +26,7 @@ const state = vi.hoisted(() => {
     projectId: string;
     promotedTo: null;
     envMode?: "local";
-    envModeExplicit?: boolean;
+    workspaceExplicit?: boolean;
     logicalProjectKey?: string;
   } | null = null;
   return {
@@ -83,7 +83,7 @@ const state = vi.hoisted(() => {
       finishCurrentRead();
     },
     mutateDraft() {
-      if (storedDraft) storedDraft = { ...storedDraft, envMode: "local", envModeExplicit: true };
+      if (storedDraft) storedDraft = { ...storedDraft, envMode: "local", workspaceExplicit: true };
     },
     useExistingDraft() {
       storedDraft = {
@@ -207,11 +207,17 @@ vi.mock("../state/entities", () => ({
   readProject: () => state.project,
   readProjects: () => [state.project],
   readThreadShell: () => null,
+  readThreadShells: () => [],
   useProjects: () => [state.project],
   useThread: () => null,
   useQuietThreadShell: () => null,
   useVisibleThreadShells: () => [],
   useAllEnvironmentShellsBootstrapped: () => true,
+}));
+// Upstream's first-thread rule counts unloaded threads through atoms this fixture's registry fakes.
+vi.mock("../state/olderSettledShelf", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/olderSettledShelf")>()),
+  readUnloadedThreadCount: () => 0,
 }));
 vi.mock("../state/environments", () => ({
   useEnvironments: () => ({ environments: [], isReady: true }),
@@ -451,7 +457,7 @@ describe("phase 2 web index route", () => {
     expect(state.readCount).toBe(4);
     await act(async () => state.finishRead());
     expect(state.context).not.toHaveBeenCalled();
-    expect(state.storedDraft).toMatchObject({ envMode: "local", envModeExplicit: true });
+    expect(state.storedDraft).toMatchObject({ envMode: "local", workspaceExplicit: true });
     expect(state.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
       "remote-project",
       { environmentId: "remote-environment", projectId: "remote-project" },

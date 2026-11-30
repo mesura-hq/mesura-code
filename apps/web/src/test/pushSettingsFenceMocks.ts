@@ -169,7 +169,7 @@ export async function mockPrimaryEnvironment() {
   return {
     primaryEnvironmentIdAtom,
     hostEnvironmentIdAtom: Atom.make<string | null>(null),
-    themeEnvironmentIdAtom: primaryEnvironmentIdAtom,
+    localEnvironmentIdAtom: primaryEnvironmentIdAtom,
     startHostEnvironmentLookup: () => {},
   };
 }

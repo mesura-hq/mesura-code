@@ -19,7 +19,8 @@ it("modal keys seam guard: document frames retain keyboard entry and focused exi
   );
   const mcp = read("apps/web/src/components/chat/McpAppFrame.tsx");
   assert.include(mcp, tokens('data-mesura-chat-object-entry=""'));
-  assert.include(mcp, tokens("isEmbeddedDocumentExit(event.data)"));
+  // Upstream's attachMcpAppDocumentLink hands the frame's messages to a `(data) => …` callback.
+  assert.include(mcp, tokens("isEmbeddedDocumentExit(data)"));
   assert.include(mcp, tokens('focusPane("chat")'));
 });
 
@@ -349,7 +350,7 @@ it("modal keys seam guard: the web package depends on @mesura/keys and @vimee/co
 
 it("modal keys seam guard: the composer registers its Vim adapter", () => {
   assertCallCarries("apps/web/src/components/chat/ChatComposer.tsx", "useMesuraComposerInput", [
-    "composerDraftTargetKeyRef",
+    "composerDraftTargetKey,",
     "composerEditorRef",
     "composerRef",
     "promptRef",
@@ -663,7 +664,8 @@ it("modal keys seam guard round 2: the sidebar numbers and jumps to the threads 
     tokens("jumpLabelByKey.get(threadKey)"),
     "the thread rows no longer show the jump hints",
   );
-  assertCallCarries(file, "navigateToThreadKey", ["threadKeyForJump(command)"]);
+  // Upstream's navigateToRowKey also opens draft rows.
+  assertCallCarries(file, "navigateToRowKey", ["threadKeyForJump(command)"]);
 });
 
 it("modal keys seam guard round 2: Ctrl+D and Ctrl+U scroll the sidebar without opening a thread", () => {
@@ -795,7 +797,8 @@ it("modal keys seam guard round 2: the panel launcher takes its keys, opens on +
     "Escape no longer dismisses the launcher",
   );
   // The clicked panel must own the launcher when several panels are mounted.
-  const addButton = region(source, 'aria-label="Add panel surface"', "</Button>", file);
+  // Upstream translates the label (`gt`); the row labels above go through `m` and `messages`.
+  const addButton = region(source, 'aria-label={gt("Add panel surface")}', "</Button>", file);
   assert.include(
     addButton,
     tokens(
@@ -855,7 +858,7 @@ it("modal keys seam guard round 2: launcher rows close the launcher and keep foc
   );
   for (const fragment of [
     "runPanelLauncherAction(chosen)",
-    "reportUnavailable(chosen.label, chosen.disabledReason)",
+    "reportUnavailable(m(chosen.label), chosen.disabledReason)",
     "current.runAction(chosen, true)",
   ]) {
     assert.include(letters, tokens(fragment), `the launcher's letter handler lost ${fragment}`);
@@ -873,7 +876,7 @@ it("modal keys seam guard round 2: launcher rows close the launcher and keep foc
   );
   for (const fragment of [
     "onClick={(event) => runAction(action, isPanelSurfaceKeyboardActivation(event))}",
-    "onClick={() => reportUnavailable(action.label, action.disabledReason)}",
+    "onClick={() => reportUnavailable(messages(action.label), action.disabledReason)}",
   ]) {
     assert.include(source, tokens(fragment), `a launcher row lost ${fragment}`);
   }
@@ -953,7 +956,7 @@ it("modal keys seam guard round 2: the launcher answers every letter and shows w
   const unavailable = blockAfter(letters, "if (!chosen.available)", file);
   for (const call of [
     "closePanelLauncher()",
-    "reportUnavailable(chosen.label, chosen.disabledReason)",
+    "reportUnavailable(m(chosen.label), chosen.disabledReason)",
   ]) {
     assert.include(unavailable, tokens(call), `an unavailable row's letter no longer runs ${call}`);
   }
@@ -1197,14 +1200,15 @@ it("modal keys seam guard round 2: the Linux desktop app leaves Ctrl+Q to the pa
   );
   // apps/desktop/src/window/DesktopApplicationMenu.test.ts pins the menu itself.
   const file = "apps/desktop/src/window/DesktopApplicationMenu.ts";
+  // Upstream's Windows branch follows with a multi-line `{ role: "quit", label: … }`.
   const linuxQuit = region(
     read(file),
     ': environment.platform === "linux"',
-    '{ role: "quit" }',
+    '{ role: "quit",',
     file,
   );
   // The click runs the quit through the app's Effect runtime, not a bare reference.
-  for (const fragment of ['label: "Quit"', "click:", "runPromise(electronApp.quit)"]) {
+  for (const fragment of ['label: m(msg("Quit"))', "click:", "runPromise(electronApp.quit)"]) {
     assert.include(linuxQuit, tokens(fragment), `the Linux Quit item lost ${fragment}`);
   }
   assert.notInclude(linuxQuit, tokens("accelerator"), "Linux Quit carries an accelerator again");
@@ -1343,7 +1347,6 @@ it("modal keys seam guard: rich chat content retains atomic object markers", () 
     ["MermaidDiagram.tsx", 'data-mesura-chat-object="diagram"', 1],
     ["MarkdownMermaidCodeBlock.tsx", "data-mesura-chat-object-toggle", 1],
     ["ChatMarkdownMedia.tsx", 'data-mesura-chat-object="image"', 1],
-    ["MarkdownMath.tsx", 'data-mesura-chat-object="math"', 1],
   ];
   for (const [name, marker, count] of seams) {
     assert.equal(
@@ -1352,6 +1355,12 @@ it("modal keys seam guard: rich chat content retains atomic object markers", () 
       `${name} lost ${marker}`,
     );
   }
+  // Upstream's Words renderer draws formulas as hast elements: one display and one inline wrapper.
+  assert.equal(
+    countOf(read("apps/web/src/markdown/wordsHast.ts"), 'dataMesuraChatObject: "math"'),
+    2,
+    'wordsHast.ts mathWrapper lost dataMesuraChatObject: "math"',
+  );
 });
 
 it("modal keys seam guard: expanded work output retains readable regions", () => {

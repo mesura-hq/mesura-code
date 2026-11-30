@@ -113,7 +113,6 @@ async function renderTimeline(
     turnDiffSummaries: [],
     runs: [],
     routeThreadKey: scopedThreadKey(threadRef),
-    onOpenTurnDiff: () => {},
     onOpenThread: () => {},
     onForkFromRun: async () => {},
     supportsConversationRollback: false,

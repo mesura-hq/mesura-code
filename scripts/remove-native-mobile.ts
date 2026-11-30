@@ -9,6 +9,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 
 import {
+  isNativeMobileScenario,
   isRemovedNativeMobilePath,
   pruneNativeMobileJobNeeds,
   pruneNativeMobileBuilds,
@@ -25,7 +26,13 @@ const trackedPaths = new Set(
     .filter((entry) => entry.length > 0)
     .map((entry) => entry.slice(entry.indexOf("\t") + 1)),
 );
-const removedPaths = [...trackedPaths].filter(isRemovedNativeMobilePath).sort();
+const removedPaths = [...trackedPaths]
+  .filter(
+    (path) =>
+      isRemovedNativeMobilePath(path) ||
+      (NodeFS.existsSync(path) && isNativeMobileScenario(path, NodeFS.readFileSync(path, "utf8"))),
+  )
+  .sort();
 
 if (removedPaths.length > 0) git(["rm", "-r", "-q", "--force", "--", ...removedPaths]);
 

@@ -8,6 +8,7 @@ import * as NetService from "@t3tools/shared/Net";
 import { resolveGitWorktreePath, resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { LIVE_STATE_HOME_DIR_NAMES } from "@t3tools/shared/stateHome";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -21,6 +22,7 @@ import { Argument, Command, Flag } from "effect/cli";
 import { ChildProcess } from "effect/process";
 
 import { defaultDevMemoryLimitBytes, enforceDevMemoryLimit } from "./lib/dev-memory-limit.ts";
+import { acquireDevRunnerLock } from "./lib/dev-runner-lock.ts";
 import { type DevShareError, shareDevServer, unshareDevServer } from "./lib/dev-share.ts";
 import { loadRepoEnv } from "./lib/public-config.ts";
 
@@ -100,7 +102,7 @@ type DevMode = keyof typeof MODE_ARGS;
 type PortAvailabilityCheck<R = never> = (
   port: number,
   role?: "server" | "web",
-) => Effect.Effect<boolean, never, R>;
+) => Effect.Effect<boolean, NetService.NetListenError, R>;
 
 const DEV_RUNNER_MODES = Object.keys(MODE_ARGS) as Array<DevMode>;
 
@@ -288,6 +290,26 @@ const resolveBaseDir = Effect.fn("dev-runner.resolveBaseDir")(function* (
   return yield* DEFAULT_T3_HOME;
 });
 
+/**
+ * Whether `baseDir` is, or leads through a symlink to, the home of a live install: this fork's
+ * ~/.mesura-code or the separately installed T3 Code's home (LIVE_STATE_HOME_DIR_NAMES).
+ */
+const isLiveStateHome = Effect.fn("dev-runner.isLiveStateHome")(function* (baseDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const homeDirectory = yield* HostProcess.HomeDirectory;
+  const canonical = (dir: string) =>
+    fs.realPath(dir).pipe(Effect.orElseSucceed(() => path.resolve(dir)));
+  const canonicalBaseDir = yield* canonical(baseDir);
+  for (const name of LIVE_STATE_HOME_DIR_NAMES) {
+    const liveHome = path.join(homeDirectory, name);
+    if (path.resolve(baseDir) === liveHome || canonicalBaseDir === (yield* canonical(liveHome))) {
+      return true;
+    }
+  }
+  return false;
+});
+
 interface CreateDevRunnerEnvInput {
   readonly mode: DevMode;
   readonly baseEnv: NodeJS.ProcessEnv;
@@ -314,7 +336,11 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   host,
   port,
   devUrl,
-}: CreateDevRunnerEnvInput): Effect.fn.Return<NodeJS.ProcessEnv, never, Path.Path> {
+}: CreateDevRunnerEnvInput): Effect.fn.Return<
+  NodeJS.ProcessEnv,
+  never,
+  Path.Path | FileSystem.FileSystem
+> {
   const serverPort = port ?? BASE_SERVER_PORT + serverOffset;
   const webPort = BASE_WEB_PORT + webOffset;
   const configuredBaseDir = t3Home?.trim() || undefined;
@@ -329,7 +355,9 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
       `http://${isDesktopMode ? DESKTOP_DEV_LOOPBACK_HOST : "localhost"}:${webPort}`,
   };
 
-  if (configuredBaseDir !== undefined) {
+  // The server stores an explicit home's state in userdata, which for either live home is a live
+  // install's database. Left implicit, dev state goes to ~/.mesura-code/dev.
+  if (configuredBaseDir !== undefined && !(yield* isLiveStateHome(resolvedBaseDir))) {
     output.T3CODE_HOME = resolvedBaseDir;
   } else {
     delete output.T3CODE_HOME;
@@ -430,11 +458,11 @@ function portPairForOffset(offset: number): {
 }
 
 export const checkPortAvailabilityOnHosts = Effect.fn("dev-runner.checkPortAvailabilityOnHosts")(
-  function* <R>(
+  function* <E, R>(
     port: number,
     hosts: ReadonlyArray<string>,
-    canListenOnHost: (port: number, host: string) => Effect.Effect<boolean, never, R>,
-  ): Effect.fn.Return<boolean, never, R> {
+    canListenOnHost: (port: number, host: string) => Effect.Effect<boolean, E, R>,
+  ): Effect.fn.Return<boolean, E, R> {
     for (const host of hosts) {
       if (!(yield* canListenOnHost(port, host))) {
         return false;
@@ -453,6 +481,25 @@ export function devPortProbeHosts(configuredHost: string | undefined): ReadonlyA
   return [...DEV_PORT_PROBE_HOSTS, host];
 }
 
+// Windows reserves port ranges (Hyper-V, WSL, Docker), so one port can be denied while binding
+// still works.
+const probePortSkippingReserved = (
+  net: NetService.NetServiceShape,
+  port: number,
+  host: string,
+): Effect.Effect<boolean, NetService.NetListenError> =>
+  net.probeListenOnHost(port, host).pipe(
+    Effect.catchTags({
+      NetListenError: (error) =>
+        error.code === "EACCES" || error.code === "EPERM"
+          ? net.probeListenOnHost(0, host).pipe(
+              Effect.as(false),
+              Effect.mapError(() => error),
+            )
+          : Effect.fail(error),
+    }),
+  );
+
 const makeDefaultCheckPortAvailability =
   (configuredHost: string | undefined): PortAvailabilityCheck<NetService.NetService> =>
   (port, role) =>
@@ -460,7 +507,7 @@ const makeDefaultCheckPortAvailability =
       const net = yield* NetService.NetService;
       const hosts = role === "web" ? DEV_PORT_PROBE_HOSTS : devPortProbeHosts(configuredHost);
       return yield* checkPortAvailabilityOnHosts(port, hosts, (candidatePort, host) =>
-        net.canListenOnHost(candidatePort, host),
+        probePortSkippingReserved(net, candidatePort, host),
       );
     });
 
@@ -480,7 +527,11 @@ export const findFirstAvailableOffset = Effect.fn("dev-runner.findFirstAvailable
   requireServerPort,
   requireWebPort,
   checkPortAvailability,
-}: FindFirstAvailableOffsetInput<R>): Effect.fn.Return<number, DevRunnerPortExhaustedError, R> {
+}: FindFirstAvailableOffsetInput<R>): Effect.fn.Return<
+  number,
+  DevRunnerPortExhaustedError | NetService.NetListenError,
+  R
+> {
   const checkPort = (checkPortAvailability ??
     defaultCheckPortAvailability) as PortAvailabilityCheck<R>;
 
@@ -501,7 +552,7 @@ export const findFirstAvailableOffset = Effect.fn("dev-runner.findFirstAvailable
       continue;
     }
 
-    const checks: Array<Effect.Effect<boolean, never, R>> = [];
+    const checks: Array<Effect.Effect<boolean, NetService.NetListenError, R>> = [];
     if (requireServerPort) {
       checks.push(checkPort(serverPort, "server"));
     }
@@ -547,7 +598,7 @@ export const resolveModePortOffsets = Effect.fn("dev-runner.resolveModePortOffse
   checkPortAvailability,
 }: ResolveModePortOffsetsInput<R>): Effect.fn.Return<
   { readonly serverOffset: number; readonly webOffset: number },
-  DevRunnerPortExhaustedError,
+  DevRunnerPortExhaustedError | NetService.NetListenError,
   R
 > {
   const checkPort = (checkPortAvailability ??
@@ -816,6 +867,15 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     return;
   }
 
+  // Same state directory as the server's deriveServerPaths, so `dev:web` (no server) skips it.
+  if (input.mode !== "dev:web") {
+    const path = yield* Path.Path;
+    yield* acquireDevRunnerLock(
+      env.T3CODE_HOME ? path.join(env.T3CODE_HOME, "userdata") : path.join(baseDir, "dev"),
+      `pid ${String(process.pid)}, ${input.mode}, server port ${String(env.T3CODE_PORT)}, web port ${String(env.PORT)}`,
+    );
+  }
+
   const sharedWebPort = BASE_WEB_PORT + webOffset;
   let built = false;
   if (input.share) {
@@ -927,8 +987,10 @@ export const runDevRunnerWithInput = Effect.fn("dev-runner.runDevRunnerWithInput
     extendEnv: false,
     shell: spawnCommand.shell,
     // Its own process group: teardown signals the whole group, because vp
-    // does not pass SIGTERM on to Vite and the server.
-    detached: true,
+    // does not pass SIGTERM on to Vite and the server. Windows tears down with
+    // taskkill /T instead, and a detached shell there leaves vp to open a
+    // visible console of its own.
+    detached: (yield* HostProcess.Platform) !== "win32",
     forceKillAfter: "1500 millis",
   }).pipe(
     Effect.mapError(

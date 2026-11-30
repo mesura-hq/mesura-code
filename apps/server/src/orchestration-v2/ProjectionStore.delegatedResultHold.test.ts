@@ -1,6 +1,7 @@
 // Regression: a delegated task that finished before its parent's run leaves the active roster
 // before its result reaches the parent, and live shells showed Done in that gap. Both shell reads
 // must name the task as pending work until the result is delivered.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, expect, it } from "@effect/vitest";
 import {
   EventId,
@@ -12,6 +13,7 @@ import {
   ProviderInstanceId,
   RunId,
   ThreadId,
+  TurnItemId,
   type OrchestrationV2Run,
   type OrchestrationV2Subagent,
 } from "@t3tools/contracts";
@@ -23,7 +25,10 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 
 const layerSql = Layer.mergeAll(
-  ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)),
+  ProjectionStore.layer.pipe(
+    Layer.provide(NodeCrypto.layerDigest),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+  ),
   SqlitePersistence.layerMemory,
 );
 const modelSelection = {
@@ -147,6 +152,40 @@ it.effect.each([["SQL", layerSql]] as const)(
         completionDelivery: { state: "claimed", observedByRunId: null },
         completedAt,
         updatedAt: completedAt,
+      });
+      // Upstream's owed-task hold starts from the task's finished subagent turn item.
+      yield* store.apply({
+        id: EventId.make("event:delegated-result-hold:turn-item:completed"),
+        type: "turn-item.updated",
+        threadId,
+        runId,
+        nodeId: taskId,
+        driver,
+        occurredAt: completedAt,
+        payload: {
+          id: TurnItemId.make(`turn-item:${taskId}`),
+          threadId,
+          runId,
+          nodeId: taskId,
+          providerThreadId: null,
+          providerTurnId: null,
+          nativeItemRef: null,
+          parentItemId: null,
+          ordinal: 1,
+          status: "completed",
+          title: task.title,
+          startedAt: now,
+          completedAt,
+          updatedAt: completedAt,
+          type: "subagent",
+          subagentId: taskId,
+          origin: "app_owned",
+          driver,
+          providerInstanceId,
+          childThreadId,
+          prompt: task.prompt,
+          result: "Verified.",
+        },
       });
       yield* store.apply({
         id: EventId.make("event:delegated-result-hold:run-completed"),

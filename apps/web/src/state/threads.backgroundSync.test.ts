@@ -143,6 +143,7 @@ const makeHarness = Effect.fn("BackgroundSyncTest.makeHarness")(function* () {
     ready: Effect.void,
     probe: Effect.void,
     inboundFrames: Effect.succeed(0),
+    awaitingReply: Effect.succeed(false),
     closed: Effect.never,
   };
   const supervisor = EnvironmentSupervisor.EnvironmentSupervisor.of({
@@ -179,6 +180,7 @@ const makeHarness = Effect.fn("BackgroundSyncTest.makeHarness")(function* () {
     removeRelayEnvironments: unexpected("environment removal"),
     retryNow: () => Effect.void,
     setEnabled: unexpected("environment toggle"),
+    setLabel: unexpected("environment rename"),
     setCompatibility: unexpected("compatibility update"),
     state: () => SubscriptionRef.get(supervisor.state),
     stateChanges: () => SubscriptionRef.changes(supervisor.state),

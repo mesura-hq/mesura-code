@@ -1,4 +1,14 @@
+import { msg } from "gt-react";
+
+import type { ClipboardTarget } from "~/hooks/useCopyToClipboard";
 import { recordedDictationMs, type DictationRecordingSession } from "./dictationSessionStore";
+
+/** A finished transcription copied from the list or after a dictation without a field. */
+export const TRANSCRIPTION_CLIPBOARD_TARGET: ClipboardTarget = {
+  target: "transcription",
+  unavailableMessage: msg("Clipboard API is unavailable while copying the transcription."),
+  failureMessage: msg("Failed to copy the transcription to the clipboard."),
+};
 
 /** A recording in this window is running or paused; the strip goes away once it stops. */
 export type DictationRecordingPhase = "recording" | "paused";

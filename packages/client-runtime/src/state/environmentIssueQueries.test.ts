@@ -1,15 +1,16 @@
 /**
- * Entry point: `createEnvironmentRpcQueryAtomFamily`, configured the way
- * `apps/web/src/state/issues.ts` configures `issueList` and `issueDetail`, reached through the
- * real `request` path over one fake RPC session per environment.
+ * Entry point: `createIssueEnvironmentAtoms` `detail` and `list`, reached through the real
+ * `request` path over one fake RPC session per environment.
  */
 import { describe, expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  IssueTrackerKind,
   type IssueDetail,
-  type IssueDetailInput,
+  type IssueListEntry,
   type IssueListInput,
   type IssueListResult,
+  type IssueRef,
   ProjectId,
   WS_METHODS,
 } from "@t3tools/contracts";
@@ -30,28 +31,68 @@ import { EnvironmentRegistry } from "../connection/registry.ts";
 import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
-import { createEnvironmentRpcQueryAtomFamily } from "./runtime.ts";
+import { createIssueEnvironmentAtoms } from "./issues.ts";
 
 const firstEnvironmentId = EnvironmentId.make("issues-environment-a");
 const secondEnvironmentId = EnvironmentId.make("issues-environment-b");
-// The same project id and issue number exist on both environments.
+// The same project id and issue key exist on both environments.
 const projectId = ProjectId.make("shared-project-id");
-const listInput: IssueListInput = { projectId, state: "open", query: "", limit: 25 };
-const detailInput: IssueDetailInput = { projectId, number: 7 };
+const tracker = IssueTrackerKind.make("github");
+const listInput: IssueListInput = { state: "open", projectId, limit: 25 };
+const detailInput: IssueRef = { projectId, tracker, scope: "acme/app", key: "7" };
 
-function issueFrom(environmentId: EnvironmentId, number: number): IssueDetail {
+function entryFrom(environmentId: EnvironmentId, key: string): IssueListEntry {
   return {
-    number,
-    title: `Issue ${number} on ${environmentId}`,
-    url: `https://github.com/${environmentId}/app/issues/${number}`,
-    state: "OPEN",
-    author: { login: environmentId },
+    tracker,
+    host: "github.com",
+    scope: "acme/app",
+    key,
+    displayKey: `#${key}`,
+    title: `Issue ${key} on ${environmentId}`,
+    url: `https://github.com/acme/app/issues/${key}`,
+    author: null,
+    state: { category: "open", name: "open" },
+    createdAt: "2026-10-01T00:00:00.000Z",
+    updatedAt: "2026-10-01T00:00:00.000Z",
+    closedAt: null,
     assignees: [],
     labels: [],
-    createdAt: "2026-10-01T00:00:00Z",
-    updatedAt: "2026-10-01T00:00:00Z",
+    commentCount: 0,
+    projectId,
+    projectTitle: `App on ${environmentId}`,
+  };
+}
+
+function issueFrom(environmentId: EnvironmentId, key: string): IssueDetail {
+  return {
+    ...entryFrom(environmentId, key),
+    writable: false,
+    capabilities: {
+      create: false,
+      edit: false,
+      comment: false,
+      labels: false,
+      assignees: false,
+      reactions: false,
+      templates: false,
+      linkedPullRequests: false,
+      events: false,
+      search: false,
+    },
+    viewerPermissions: {
+      setState: false,
+      comment: false,
+      edit: false,
+      labels: false,
+      assignees: false,
+    },
+    states: [],
+    viewer: null,
     body: `Body from ${environmentId}`,
     comments: [],
+    commentsCursor: null,
+    events: [],
+    linkedPullRequests: [],
   };
 }
 
@@ -63,18 +104,18 @@ const makeTwoEnvironmentRuntime = Effect.fn("TestIssueQueries.makeRuntime")(func
       [WS_METHODS.issuesList]: (input: IssueListInput) =>
         Effect.sync((): IssueListResult => {
           requests.push([environmentId, WS_METHODS.issuesList]);
-          const { body: _body, comments: _comments, ...summary } = issueFrom(environmentId, 7);
           return {
-            repository: `${environmentId}/app`,
-            repositoryUrl: `https://github.com/${environmentId}/app`,
-            issues: [summary].slice(0, input.limit),
-            hasMore: false,
+            viewers: {},
+            trackers: [],
+            entries: [entryFrom(environmentId, "7")].slice(0, input.limit),
+            errors: [],
+            nextCursors: {},
           };
         }),
-      [WS_METHODS.issuesDetail]: (input: IssueDetailInput) =>
+      [WS_METHODS.issuesDetail]: (input: IssueRef) =>
         Effect.sync(() => {
           requests.push([environmentId, WS_METHODS.issuesDetail]);
-          return issueFrom(environmentId, input.number);
+          return issueFrom(environmentId, input.key);
         }),
     } as unknown as WsRpcProtocolClient;
     supervisors.set(
@@ -107,20 +148,8 @@ const makeTwoEnvironmentRuntime = Effect.fn("TestIssueQueries.makeRuntime")(func
   const runtime = Atom.runtime(Layer.succeed(EnvironmentRegistry, environments));
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
-  return {
-    requests,
-    registry,
-    issueList: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "test:issues:list",
-      tag: WS_METHODS.issuesList,
-      staleTimeMs: 30_000,
-    }),
-    issueDetail: createEnvironmentRpcQueryAtomFamily(runtime, {
-      label: "test:issues:detail",
-      tag: WS_METHODS.issuesDetail,
-      staleTimeMs: 30_000,
-    }),
-  };
+  const { detail, list } = createIssueEnvironmentAtoms(runtime);
+  return { requests, registry, issueDetail: detail, issueList: list };
 });
 
 describe("environment-scoped issue queries", () => {
@@ -175,8 +204,8 @@ describe("environment-scoped issue queries", () => {
         const secondList = yield* AtomRegistry.getResult(harness.registry, second, {
           suspendOnWaiting: true,
         });
-        expect(firstList.repository).toBe(`${firstEnvironmentId}/app`);
-        expect(secondList.repository).toBe(`${secondEnvironmentId}/app`);
+        expect(firstList.entries[0]?.projectTitle).toBe(`App on ${firstEnvironmentId}`);
+        expect(secondList.entries[0]?.projectTitle).toBe(`App on ${secondEnvironmentId}`);
         expect(harness.requests).toEqual([
           [firstEnvironmentId, WS_METHODS.issuesList],
           [secondEnvironmentId, WS_METHODS.issuesList],
