@@ -380,7 +380,7 @@ describe("terminatePosixOwnedProcessTree", () => {
     }
   });
 
-  it.live("kills a post-TERM detached double fork without touching an unrelated sentinel", () =>
+  it.effect("kills a post-TERM detached double fork without touching an unrelated sentinel", () =>
     Effect.gen(function* () {
       if ((yield* HostProcess.Platform) !== "linux") return;
       const controller = AcpSessionRuntime.makeLinuxCgroupController();

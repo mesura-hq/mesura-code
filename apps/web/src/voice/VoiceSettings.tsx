@@ -21,7 +21,7 @@ import {
   SettingsRow,
   SettingsSection,
 } from "~/components/settings/settingsLayout";
-import { searchableSetting } from "~/components/settings/settingsSearch";
+import { useSearchableSetting } from "~/components/settings/settingsSearch";
 import { useSettingsScope } from "~/components/settings/SettingsScopeContext";
 import { Button } from "~/components/ui/button";
 import { DraftInput } from "~/components/ui/draft-input";
@@ -70,6 +70,7 @@ function errorMessage(cause: unknown): string {
  * the next call. The OpenAI key belongs to the environment selected in Settings.
  */
 export function VoiceSettings() {
+  const searchableSetting = useSearchableSetting();
   const router = useRouter();
   const returnTo = useVoiceSettingsReturn();
   const preferences = useClientSettings((settings) => settings.voiceConversation);
@@ -101,7 +102,7 @@ export function VoiceSettings() {
         resetAction={
           preferences.voice !== DEFAULT_PREFERENCES.voice ? (
             <SettingResetButton
-              label="call voice"
+              ariaLabel="Reset call voice to default"
               onClick={() => update({ voice: DEFAULT_PREFERENCES.voice })}
             />
           ) : null
@@ -234,6 +235,7 @@ function VoiceKeySetting({
   environmentLabel: string | null;
   connected: boolean;
 }) {
+  const searchableSetting = useSearchableSetting();
   const supported = environmentId !== null && readEnvironmentSupportsVoiceHistory(environmentId);
   const prepared = Option.getOrNull(usePreparedConnection(environmentId));
   const [settings, setSettings] = useState<VoiceConversationSettings | null>(null);

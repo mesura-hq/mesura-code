@@ -1,5 +1,6 @@
 // Entry point: `FactoryCardQuery` over an in-memory SQLite database whose
 // cards were written through `ProjectionStoreV2.apply`, as the event sink does.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
 import {
   factoryPlanCardId,
@@ -27,6 +28,7 @@ const at = (minute: number) =>
   DateTime.makeUnsafe(`2026-10-11T00:${String(minute).padStart(2, "0")}:00.000Z`);
 
 const layerTest = Layer.mergeAll(ProjectionStore.layer, FactoryCardQuery.layer).pipe(
+  Layer.provide(NodeCrypto.layerDigest),
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
 

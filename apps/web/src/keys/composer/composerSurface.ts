@@ -307,6 +307,14 @@ function currentSession(): Session | null {
  */
 function onEditorTransaction({ transaction }: { transaction: Transaction }): void {
   if (applyingEdit || mode === "insert" || !session) return;
+  // Upstream swaps another thread's draft into the editor with `view.updateState`, which
+  // dispatches no transaction: positions on the old document would throw here.
+  if (transaction.before !== session.snapshot.doc) {
+    session = null;
+    currentSession();
+    paint(false);
+    return;
+  }
   // A selection change alone can redraw the editor's decorations and detach the painted ranges.
   if (!transaction.docChanged) {
     paint(false);

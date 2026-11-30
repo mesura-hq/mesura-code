@@ -92,6 +92,7 @@ import {
   type ComposerFileAttachment,
   type ComposerImageAttachment,
   composerFileNeedsReattach,
+  hydrateImagesFromPersisted,
   partializeComposerDraftStoreState,
   useComposerDraftStore,
   DraftId,
@@ -261,30 +262,63 @@ describe("composerDraftStore addImages", () => {
     expect(revokeSpy).not.toHaveBeenCalled();
   });
 
-  it("deduplicates against existing images across calls by file signature", () => {
-    const first = makeImage({
-      id: "img-a",
-      previewUrl: "blob:a",
+  it("deduplicates byte-identical images across calls and keeps distinct bytes", () => {
+    // Hydrated copies get fresh lastModified values, like a restored stash or draft.
+    const persisted = (id: string, fill: number) => ({
+      id,
       name: "same.png",
       mimeType: "image/png",
       sizeBytes: 9,
-      lastModified: 777,
+      dataUrl: `data:image/png;base64,${btoa(String.fromCharCode(...new Uint8Array(9).fill(fill)))}`,
     });
-    const duplicateLater = makeImage({
-      id: "img-b",
-      previewUrl: "blob:b",
-      name: "same.png",
-      mimeType: "image/png",
-      sizeBytes: 9,
-      lastModified: 999,
-    });
+    const [first, repeat, different] = hydrateImagesFromPersisted([
+      persisted("img-a", 1),
+      persisted("img-b", 1),
+      persisted("img-c", 2),
+    ]);
+    const store = useComposerDraftStore.getState();
 
-    expect(useComposerDraftStore.getState().addImage(threadRef, first)).toBe(true);
-    expect(useComposerDraftStore.getState().addImage(threadRef, duplicateLater)).toBe(false);
+    expect(store.addImage(threadRef, first!)).toBe(true);
+    expect(store.addImage(threadRef, { ...repeat!, previewUrl: "blob:b" })).toBe(false);
+    expect(store.addImage(threadRef, different!)).toBe(true);
 
     const draft = draftFor(threadId, TEST_ENVIRONMENT_ID);
-    expect(draft?.images.map((image) => image.id)).toEqual(["img-a"]);
+    expect(draft?.images.map((image) => image.id)).toEqual(["img-a", "img-c"]);
     expect(revokeSpy).toHaveBeenCalledWith("blob:b");
+  });
+
+  it("replaces an edited image's bytes in place and drops its stale persisted copy", () => {
+    const store = useComposerDraftStore.getState();
+    const first = makeImage({ id: "first", previewUrl: "blob:first" });
+    const second = makeImage({ id: "second", previewUrl: "blob:second", sizeBytes: 6 });
+    store.addImages(threadRef, [first, second]);
+    const threadKey = threadKeyFor(threadId, TEST_ENVIRONMENT_ID);
+    useComposerDraftStore.setState((state) => ({
+      draftsByThreadKey: {
+        ...state.draftsByThreadKey,
+        [threadKey]: {
+          ...state.draftsByThreadKey[threadKey]!,
+          persistedAttachments: [first, second].map(({ id, name, mimeType, sizeBytes }) => ({
+            id,
+            name,
+            mimeType,
+            sizeBytes,
+            dataUrl: `data:${mimeType};base64,AA==`,
+          })),
+        },
+      },
+    }));
+    const edited = new File([new Uint8Array(12).fill(3)], "second.png", { type: "image/png" });
+
+    expect(store.replaceImageFile(threadRef, "second", edited)).toBe(true);
+
+    const draft = store.getComposerDraft(threadRef);
+    expect(draft?.images.map((image) => image.id)).toEqual(["first", "second"]);
+    expect(draft?.images[1]).toMatchObject({ file: edited, sizeBytes: 12 });
+    expect(draft?.images[1]?.previewUrl).not.toBe("blob:second");
+    expect(draft?.persistedAttachments.map((attachment) => attachment.id)).toEqual(["first"]);
+    expect(revokeSpy).toHaveBeenCalledWith("blob:second");
+    expect(store.replaceImageFile(threadRef, "missing", edited)).toBe(false);
   });
 });
 
@@ -1073,28 +1107,44 @@ describe("composerDraftStore project draft thread mapping", () => {
 
   it("P2 implementation preserves workspace intent across project retargeting and persisted drafts", () => {
     const store = useComposerDraftStore.getState();
-    store.setProjectDraftThreadId(projectRef, draftId, {
-      threadId,
-      envMode: "worktree",
-      envModeExplicit: false,
-    });
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId, envMode: "worktree" });
     store.setPrompt(draftId, "Keep this draft");
     store.setProjectDraftThreadId(otherProjectRef, draftId, { threadId });
-    expect(store.getDraftSession(draftId)).toMatchObject({
-      envMode: "worktree",
-      envModeExplicit: false,
-    });
-    store.setDraftThreadContext(draftId, { envMode: "local" });
+    expect(store.getDraftSession(draftId)?.envMode).toBe("worktree");
+    expect(store.getDraftSession(draftId)?.workspaceExplicit).toBeUndefined();
+    store.setDraftThreadContext(draftId, { envMode: "local", workspaceExplicit: true });
     store.setProjectDraftThreadId(projectRef, draftId, { threadId });
     expect(store.getDraftSession(draftId)).toMatchObject({
       envMode: "local",
-      envModeExplicit: true,
+      workspaceExplicit: true,
     });
     const persisted = partializeComposerDraftStoreState(useComposerDraftStore.getState());
     expect(persisted.draftThreadsByThreadKey[draftId]).toMatchObject({
       envMode: "local",
-      envModeExplicit: true,
+      workspaceExplicit: true,
     });
+  });
+
+  it("restores a workspace chosen before the upgrade as chosen", () => {
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId, envMode: "local" });
+    store.setPrompt(draftId, "Keep this draft");
+    const persisted = JSON.parse(
+      JSON.stringify(partializeComposerDraftStoreState(useComposerDraftStore.getState())),
+    );
+    const merge = useComposerDraftStore.persist.getOptions().merge!;
+    const hydrate = (envModeExplicit: boolean) =>
+      merge(
+        {
+          ...persisted,
+          draftThreadsByThreadKey: {
+            [draftId]: { ...persisted.draftThreadsByThreadKey[draftId], envModeExplicit },
+          },
+        },
+        useComposerDraftStore.getInitialState(),
+      ).draftThreadsByThreadKey[draftId];
+    expect(hydrate(true)).toMatchObject({ envMode: "local", workspaceExplicit: true });
+    expect(hydrate(false)?.workspaceExplicit).toBeUndefined();
   });
 
   it("rotates a failed bootstrap thread id without losing its draft", () => {
@@ -1401,6 +1451,20 @@ describe("composerDraftStore project draft thread mapping", () => {
     });
   });
 
+  it("keeps a picked workspace marked as picked when a draft moves environment", () => {
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId, envMode: "local" });
+    store.setDraftThreadContext(draftId, { envMode: "local", workspaceExplicit: true });
+
+    store.setDraftThreadContext(draftId, { projectRef: remoteProjectRef });
+
+    expect(useComposerDraftStore.getState().getDraftThread(draftId)).toMatchObject({
+      environmentId: OTHER_TEST_ENVIRONMENT_ID,
+      envMode: "local",
+      workspaceExplicit: true,
+    });
+  });
+
   it("clears stale upload metadata when retargeting a draft to another environment", () => {
     const store = useComposerDraftStore.getState();
     const hydratedFile: ComposerFileAttachment = {
@@ -1558,6 +1622,7 @@ function modelReconciliationHarness(
   );
   const shells = createEnvironmentThreadShellAtoms({
     catalogValueAtom,
+    connectionPhaseAtom: () => Atom.make("connected" as const),
     snapshotAtom: () => visibleSnapshotAtom,
     hiddenThreadTagsAtom: () => Atom.make(null),
   });
@@ -2905,9 +2970,7 @@ describe("composerDraftStore attachment references", () => {
     const image = makeImage({ id: "img-1", previewUrl: "blob:img-1", name: "shot.png" });
     expect(store.addImages(threadRef, [image])).toEqual(["img-1"]);
     expect(
-      store.addImages(threadRef, [
-        makeImage({ id: "img-2", previewUrl: "blob:img-2", name: "shot.png" }),
-      ]),
+      store.addImages(threadRef, [{ ...image, id: "img-2", previewUrl: "blob:img-2" }]),
     ).toEqual([]);
   });
 
@@ -3130,9 +3193,19 @@ describe("composerDraftStore checkout pull request", () => {
     store().setDraftThreadContext(draftId, { checkoutPullRequest: null });
     expect(store().getDraftSession(draftId)?.checkoutPullRequest).toBeUndefined();
 
-    store().setDraftThreadContext(draftId, { checkoutPullRequest: checkout });
+    store().setDraftThreadContext(draftId, {
+      checkoutPullRequest: checkout,
+      worktreeRepositories: ["/work/api"],
+    });
+    // An unrelated change keeps the repository choice; an empty choice is still a choice.
+    store().setDraftThreadContext(draftId, { envMode: "worktree" });
+    expect(store().getDraftSession(draftId)?.worktreeRepositories).toEqual(["/work/api"]);
+    store().setDraftThreadContext(draftId, { worktreeRepositories: [] });
+    expect(store().getDraftSession(draftId)?.worktreeRepositories).toEqual([]);
+
     store().setDraftThreadContext(draftId, { projectRef: otherProjectRef });
     expect(store().getDraftSession(draftId)?.checkoutPullRequest).toBeUndefined();
+    expect(store().getDraftSession(draftId)?.worktreeRepositories).toBeUndefined();
   });
 
   it("persists the pull request and still restores drafts saved without one", async () => {
@@ -3161,7 +3234,11 @@ describe("composerDraftStore checkout pull request", () => {
         state: {
           draftsByThreadKey: {},
           draftThreadsByThreadKey: {
-            [draftId]: { ...persistedDraftThread(threadId), checkoutPullRequest: checkout },
+            [draftId]: {
+              ...persistedDraftThread(threadId),
+              checkoutPullRequest: checkout,
+              worktreeRepositories: ["/work/api"],
+            },
             [legacyDraftId]: persistedDraftThread(ThreadId.make("thread-legacy")),
           },
           logicalProjectDraftThreadKeyByLogicalProjectKey: {
@@ -3179,7 +3256,8 @@ describe("composerDraftStore checkout pull request", () => {
       expect(checkoutPullRequestUrlToLink(legacy)).toBeNull();
       expect(
         partializeComposerDraftStoreState(store()).draftThreadsByThreadKey[draftId],
-      ).toMatchObject({ checkoutPullRequest: checkout });
+      ).toMatchObject({ checkoutPullRequest: checkout, worktreeRepositories: ["/work/api"] });
+      expect(legacy).not.toHaveProperty("worktreeRepositories");
     } finally {
       await useComposerDraftStore.persist.clearStorage();
       vi.useRealTimers();

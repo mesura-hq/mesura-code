@@ -74,10 +74,10 @@ const forgejoFailure = (
   new SourceControlProviderError({
     provider: SourceControlProviderKind.make("forgejo"),
     operation: "listChangeRequests",
-    command: "tea",
+    command: "fj",
     cwd: WORKSPACE,
     detail,
-    cause: new ForgejoCli.ForgejoCliError({ command: "tea", cwd: WORKSPACE, detail, reason }),
+    cause: new ForgejoCli.ForgejoCliError({ command: "fj", cwd: WORKSPACE, detail, reason }),
   });
 
 /** A Bitbucket lookup failure as `BitbucketSourceControlProvider` reports it. */

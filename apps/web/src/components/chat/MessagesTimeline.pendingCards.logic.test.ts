@@ -78,6 +78,7 @@ const agentRequest = (
     attachments: _attachments,
     streaming: _streaming,
     type: _type,
+    delivery: _delivery,
     ...base
   } = message(id, second) as Extract<OrchestrationV2TurnItem, { type: "assistant_message" }>;
   const reason = `Reason for ${id}`;

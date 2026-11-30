@@ -29,6 +29,7 @@ import * as ProcessRunner from "../processRunner.ts";
 import * as ProjectSetupScriptRunner from "../project/ProjectSetupScriptRunner.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
+import * as PullRequestService from "../pullRequest/PullRequestService.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerSourceControlHost from "../sourceControl/ServerSourceControlHost.ts";
 import * as SourceControlProviderRegistry from "../sourceControl/SourceControlProviderRegistry.ts";
@@ -121,6 +122,7 @@ export const makeGitManagerOverRealGit = (options?: {
         Layer.mergeAll(
           Layer.mock(TextGeneration.TextGeneration)({}),
           Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
+          Layer.mock(PullRequestService.PullRequestService)({}),
           Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
             runForThread: () => Effect.succeed({ status: "no-script" as const }),
           }),

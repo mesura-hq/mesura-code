@@ -48,6 +48,7 @@ function Harness(props: HarnessProps) {
     isDraft: !props.threadStarted,
     envModeLocked: props.threadStarted,
     showGitControls: true,
+    showBranchControls: true,
     autoEnvironmentLabel: undefined,
     onEnvironmentChange: (next) => {
       calls.environmentChanges.push(next);

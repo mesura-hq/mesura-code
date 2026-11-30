@@ -1,3 +1,6 @@
+import { msg } from "gt-react";
+
+import { m, type MessageResolver } from "../../i18n/messages";
 import type {
   BrowserCookieReadResult,
   BrowserImportResult,
@@ -166,11 +169,25 @@ export function isRetryableReason(reason: BrowserImportFailureReason): boolean {
   }
 }
 
-export function formatSkippedDomains(domains: ReadonlyArray<string>): string {
+export function formatSkippedDomains(
+  domains: ReadonlyArray<string>,
+  resolve: MessageResolver = m,
+): string {
   if (domains.length === 0) return "";
   if (domains.length === 1) return domains[0]!;
-  if (domains.length <= 3) return `${domains.slice(0, -1).join(", ")} and ${domains.at(-1)}`;
-  return `${domains.slice(0, 3).join(", ")} and ${domains.length - 3} more`;
+  if (domains.length <= 3)
+    return resolve(
+      msg("{domains} and {last}", {
+        domains: domains.slice(0, -1).join(", "),
+        last: domains.at(-1),
+      }),
+    );
+  return resolve(
+    msg("{count, plural, one {{domains} and {count} more} other {{domains} and {count} more}}", {
+      domains: domains.slice(0, 3).join(", "),
+      count: domains.length - 3,
+    }),
+  );
 }
 
 /** IPC carries reason tokens inside messages; treat unknown tokens as read failures without exposing raw
@@ -271,32 +288,70 @@ const serverImportFailureReason = (cause: unknown): BrowserImportFailureReason =
     ? "serverPermissionDenied"
     : "sessionUnavailable";
 
-function cookieResultCount(count: number): string {
-  return `${count.toLocaleString()} ${count === 1 ? "cookie" : "cookies"}`;
-}
-
+/** Mesura: the done step's wording, which also covers server-browser and interrupted imports. */
 export function formatImportResult(
   result: ImportCounts,
   destinationEnvironmentName: string,
+  resolve: MessageResolver = m,
 ): { readonly title: string; readonly description: string; readonly skippedDomains: string } {
-  const { imported, skipped } = result;
-  const destination = result.serverBrowser
-    ? `in ${destinationEnvironmentName}'s server browser`
-    : `for ${destinationEnvironmentName}`;
+  const { imported, skipped, targetName } = result;
+  const environment = destinationEnvironmentName;
+  const destination = result.serverBrowser ? "server" : "desktop";
+  const interrupted = result.interrupted ? "yes" : "no";
+  const title =
+    imported > 0
+      ? resolve(
+          msg(
+            "{count, plural, one {Imported {formatted} cookie} other {Imported {formatted} cookies}}",
+            { count: imported, formatted: imported.toLocaleString() },
+          ),
+        )
+      : skipped > 0
+        ? resolve(
+            msg(
+              "{count, plural, one {Skipped {formatted} cookie} other {Skipped {formatted} cookies}}",
+              { count: skipped, formatted: skipped.toLocaleString() },
+            ),
+          )
+        : resolve(msg("No cookies found"));
+  const description =
+    imported > 0
+      ? [
+          resolve(
+            msg(
+              "{destination, select, server {{interrupted, select, yes {Added to {target} in {environment}''s server browser before the import stopped.} other {Added to {target} in {environment}''s server browser.}}} other {{interrupted, select, yes {Added to {target} for {environment} before the import stopped.} other {Added to {target} for {environment}.}}}}",
+              { destination, interrupted, target: targetName, environment },
+            ),
+          ),
+          ...(skipped > 0
+            ? [
+                resolve(
+                  msg(
+                    "{count, plural, one {{formatted} cookie skipped.} other {{formatted} cookies skipped.}}",
+                    { count: skipped, formatted: skipped.toLocaleString() },
+                  ),
+                ),
+              ]
+            : []),
+          ...(result.interrupted ? [resolve(msg("Try again to import the rest."))] : []),
+        ].join(" ")
+      : skipped > 0
+        ? resolve(
+            msg(
+              "{destination, select, server {No cookies were imported in {environment}''s server browser.} other {No cookies were imported for {environment}.}}",
+              { destination, environment },
+            ),
+          )
+        : resolve(
+            msg(
+              "{destination, select, server {There were no cookies to import in {environment}''s server browser.} other {There were no cookies to import for {environment}.}}",
+              { destination, environment },
+            ),
+          );
   return {
-    title:
-      imported > 0
-        ? `Imported ${cookieResultCount(imported)}`
-        : skipped > 0
-          ? `Skipped ${cookieResultCount(skipped)}`
-          : "No cookies found",
-    description:
-      imported > 0
-        ? `Added to ${result.targetName} ${destination}${result.interrupted ? " before the import stopped" : ""}.${skipped > 0 ? ` ${cookieResultCount(skipped)} skipped.` : ""}${result.interrupted ? " Try again to import the rest." : ""}`
-        : skipped > 0
-          ? `No cookies were imported ${destination}.`
-          : `There were no cookies to import ${destination}.`,
-    skippedDomains: formatSkippedDomains(result.skippedDomains),
+    title,
+    description,
+    skippedDomains: formatSkippedDomains(result.skippedDomains, resolve),
   };
 }
 

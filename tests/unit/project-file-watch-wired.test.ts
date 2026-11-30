@@ -34,9 +34,10 @@ it("keeps the mutation heuristic and the refresh button beside the watcher", () 
     /revisionedQuery\(\s*getProjectFileQueryAtom\(environmentId, cwd, relativePath\),\s*workspaceMutationId,\s*\)/,
     "the workspace mutation refresh was removed in favour of the watcher, but it also refreshes the tree",
   );
+  // Upstream owns the guard condition (it now also skips PDFs and media); the refresh call is ours to keep.
   assert.match(
     panel,
-    /onRefreshSelectedFile: \(\) => \{\n\s*if \(!isDocument\) file\.refresh\(\);/,
+    /onRefreshSelectedFile: \(\) => \{\n\s*if \(!isDocument[^)]*\) file\.refresh\(\);/,
     "the manual refresh button lost its handler, leaving no way out when the watcher is wrong",
   );
 });

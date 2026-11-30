@@ -119,6 +119,7 @@ function RunContextProbe() {
     isDraft: true,
     envModeLocked: false,
     showGitControls: true,
+    showBranchControls: true,
     autoEnvironmentLabel: undefined,
     onEnvironmentChange: setEnvironmentId,
     effectiveEnvMode: mode,

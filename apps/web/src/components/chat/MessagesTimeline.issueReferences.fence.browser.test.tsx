@@ -177,7 +177,7 @@ vi.mock("~/state/use-atom-query-runner", () => ({
       });
     }),
 }));
-vi.mock("~/state/issues", () => {
+vi.mock("~/state/issues", async (importOriginal) => {
   const family = (kind: string) =>
     Object.assign(
       (target: unknown) => {
@@ -187,8 +187,7 @@ vi.mock("~/state/issues", () => {
       { kind },
     );
   return {
-    issueList: family("list"),
-    issueDetail: family("detail"),
+    ...(await importOriginal<typeof import("~/state/issues")>()),
     issueReference: family("reference"),
   };
 });
@@ -288,7 +287,6 @@ function timelineProps(ref: typeof threadRef, entries: Array<ReturnType<typeof a
     runs: [],
     turnDiffSummaries: [],
     routeThreadKey: scopedThreadKey(ref),
-    onOpenTurnDiff: () => {},
     onOpenThread: () => {},
     onForkFromRun: async () => {},
     supportsConversationRollback: false,
@@ -446,11 +444,28 @@ function panelState(ref: typeof threadRef = threadRef) {
   return selectThreadRightPanelState(useRightPanelStore.getState().byThreadKey, ref);
 }
 
-function issuesSurface(ref: typeof threadRef = threadRef) {
-  return panelState(ref).surfaces.find(
-    (surface): surface is Extract<RightPanelSurface, { kind: "issues" }> =>
-      surface.kind === "issues",
+function issueSurfaces(ref: typeof threadRef = threadRef) {
+  return panelState(ref).surfaces.filter(
+    (surface): surface is Extract<RightPanelSurface, { kind: "issue" }> => surface.kind === "issue",
   );
+}
+
+/** The one issue tab beside the thread; an earlier, superseded answer must not add a second. */
+function issuesSurface(ref: typeof threadRef = threadRef) {
+  const surfaces = issueSurfaces(ref);
+  if (surfaces.length > 1) throw new Error(`Expected one issue tab, found ${surfaces.length}`);
+  return surfaces[0];
+}
+
+/** An issue of `alpha`, the way upstream's issue tabs key a GitHub issue. */
+function alphaIssueTarget(number: number) {
+  return {
+    projectId: alpha.id,
+    tracker: "github",
+    host: "github.com",
+    scope: "acme/alpha",
+    key: String(number),
+  };
 }
 
 function pullRequestSurfaces(ref: typeof threadRef = threadRef) {
@@ -503,8 +518,8 @@ describe("Issue references in agent messages: activation opens the integrated Is
     await settle(referenceRuns()[0], issueResolution(7));
 
     expect(panelState().isOpen).toBe(true);
-    expect(panelState().activeSurfaceId).toBe("issues");
-    expect(issuesSurface()).toMatchObject({ selection: { projectId: alpha.id, number: 7 } });
+    expect(panelState().activeSurfaceId).toBe(issuesSurface()?.id);
+    expect(issuesSurface()).toMatchObject({ projectId: alpha.id, key: "7" });
     expect(router!.state.location.pathname).toBe(THREAD_PATH);
     expect(fixture.openedExternally).toEqual([]);
   });
@@ -520,7 +535,7 @@ describe("Issue references in agent messages: activation opens the integrated Is
     expect(followedAsLink).toBe(false);
     await settle(referenceRuns()[0], issueResolution(7));
 
-    expect(issuesSurface()).toMatchObject({ selection: { projectId: alpha.id, number: 7 } });
+    expect(issuesSurface()).toMatchObject({ projectId: alpha.id, key: "7" });
     expect(router!.state.location.pathname).toBe(THREAD_PATH);
   });
 
@@ -537,7 +552,7 @@ describe("Issue references in agent messages: activation opens the integrated Is
     ]);
     await settle(referenceRuns()[0], issueResolution(7));
 
-    expect(issuesSurface()).toMatchObject({ selection: { projectId: alpha.id, number: 7 } });
+    expect(issuesSurface()).toMatchObject({ projectId: alpha.id, key: "7" });
   });
 
   it("issues phase 3 fence: code, authored links and document fragments keep their meaning beside a linked reference", async () => {
@@ -609,7 +624,7 @@ describe("Issue references in agent messages: authoritative issue and pull reque
     ]);
   });
 
-  it("issues phase 3 fence: without reference resolution a short reference keeps the pull request confirmation and never guesses an issue", async () => {
+  it("issues phase 3 fence: without reference resolution a short reference asks for the pull request first, then opens upstream's issue tab", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 
     fixture.capabilitiesByEnvironment.set(environmentId, {
@@ -624,35 +639,38 @@ describe("Issue references in agent messages: authoritative issue and pull reque
     expect(pullRequestPreviewRuns()).toHaveLength(1);
     await settle(pullRequestPreviewRuns()[0], failure("Not a pull request"));
 
-    expect(issuesSurface()).toBeUndefined();
-    expect(fixture.openedExternally).toEqual(["https://github.com/acme/alpha/issues/9"]);
+    expect(pullRequestSurfaces()).toEqual([]);
+    expect(issuesSurface()).toMatchObject({ projectId: alpha.id, key: "9" });
+    expect(fixture.openedExternally).toEqual([]);
   });
 });
 
-describe("Issue references in agent messages: routing stays inside the thread's environment", () => {
-  it("issues phase 3 guard: an issue URL of an unregistered repository stays an ordinary external link", async () => {
+// Upstream's issue links lend a project on the same host to read another repository's issue, so
+// only the server classification read stays limited to the thread's own projects.
+describe("Issue references in agent messages: classification stays inside the thread's environment", () => {
+  it("issues phase 3 guard: an issue URL of an unregistered repository sends no classification and opens upstream's issue tab", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 
     await mountTimeline([assistantEntry("Upstream bug: https://github.com/cli/cli/issues/7")]);
     const { followedAsLink } = await activate(anchorTo("https://github.com/cli/cli/issues/7"));
 
-    expect(followedAsLink).toBe(true);
+    expect(followedAsLink).toBe(false);
     expect(fixture.runs).toEqual([]);
-    expect(panelState().surfaces).toEqual([]);
+    expect(issuesSurface()).toMatchObject({ projectId: alpha.id, scope: "cli/cli", key: "7" });
   });
 
-  it("issues phase 3 guard: an issue URL registered only on another environment stays an ordinary external link", async () => {
+  it("issues phase 3 guard: an issue URL registered only on another environment sends no classification", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 
     await mountTimeline([assistantEntry("See https://github.com/acme/zeta/issues/3")]);
     const { followedAsLink } = await activate(anchorTo("https://github.com/acme/zeta/issues/3"));
 
-    expect(followedAsLink).toBe(true);
+    expect(followedAsLink).toBe(false);
     expect(fixture.runs).toEqual([]);
-    expect(panelState().surfaces).toEqual([]);
+    expect(issuesSurface()).toMatchObject({ projectId: alpha.id, scope: "acme/zeta", key: "3" });
   });
 
-  it("issues phase 3 guard: an environment that cannot resolve references keeps an issue URL an ordinary external link", async () => {
+  it("issues phase 3 guard: an environment that cannot resolve references opens an issue URL without a classification", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 
     fixture.capabilitiesByEnvironment.set(environmentId, {
@@ -663,23 +681,24 @@ describe("Issue references in agent messages: routing stays inside the thread's 
     await mountTimeline([assistantEntry("See https://github.com/acme/alpha/issues/7")]);
     const { followedAsLink } = await activate(anchorTo("https://github.com/acme/alpha/issues/7"));
 
-    expect(followedAsLink).toBe(true);
+    expect(followedAsLink).toBe(false);
     expect(fixture.runs).toEqual([]);
-    expect(panelState().surfaces).toEqual([]);
+    expect(issuesSurface()).toMatchObject({ projectId: alpha.id, key: "7" });
   });
 });
 
 describe("Issue references in agent messages: a disconnected environment", () => {
-  it("issues phase 3 regression: a stale reference capability on a disconnected environment sends no read and keeps the original link", async () => {
+  it("issues phase 3 regression: a stale reference capability on a disconnected environment sends no classification read", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 
     fixture.connectionPhaseByEnvironment.set(environmentId, "reconnecting");
     await mountTimeline([assistantEntry("See https://github.com/acme/alpha/issues/7")]);
     const { followedAsLink } = await activate(anchorTo("https://github.com/acme/alpha/issues/7"));
 
-    expect(followedAsLink).toBe(true);
+    // Upstream's issue tab opens and reads the issue once the environment is back.
+    expect(followedAsLink).toBe(false);
     expect(referenceRuns()).toEqual([]);
-    expect(panelState().surfaces).toEqual([]);
+    expect(issuesSurface()).toMatchObject({ projectId: alpha.id, key: "7" });
   });
 });
 
@@ -742,12 +761,12 @@ describe("Issue references in agent messages: newer panel choices win (rework)",
 
     await settle(referenceRuns()[0], issueResolution(7));
 
-    expect(issuesSurface()).toMatchObject({ selection: { number: 7 } });
-    expect(panelState().activeSurfaceId).toBe("issues");
+    expect(issuesSurface()).toMatchObject({ key: "7" });
+    expect(panelState().activeSurfaceId).toBe(issuesSurface()?.id);
   });
 });
 
-describe("Issue references in agent messages: unavailable environments keep shorthand ordinary (rework)", () => {
+describe("Issue references in agent messages: unavailable environments send no classification (rework)", () => {
   it.each([
     ["a current server", FULL_CAPABILITIES],
     [
@@ -755,7 +774,7 @@ describe("Issue references in agent messages: unavailable environments keep shor
       { repositoryIdentity: true, pullRequests: true, issues: true },
     ],
   ] as const)(
-    "issues phase 3 regression: a short reference on a disconnected environment with %s stays an ordinary link",
+    "issues phase 3 regression: a short reference on a disconnected environment with %s sends no read",
     async (_label, capabilities) => {
       await using _browserFixture0 = await setupBrowserFixture0();
 
@@ -764,9 +783,9 @@ describe("Issue references in agent messages: unavailable environments keep shor
       await mountTimeline([assistantEntry("This regressed in #7.")]);
       const { followedAsLink } = await activate(anchorTo("https://github.com/acme/alpha/issues/7"));
 
-      expect(followedAsLink).toBe(true);
-      expect(fixture.runs).toEqual([]);
-      expect(panelState().surfaces).toEqual([]);
+      expect(followedAsLink).toBe(false);
+      expect(referenceRuns()).toEqual([]);
+      expect(issuesSurface()).toMatchObject({ projectId: alpha.id, key: "7" });
     },
   );
 });
@@ -822,7 +841,7 @@ describe("Issue references in agent messages: modifiers and rapid activation", (
     await settle(second, issueResolution(8));
     await settle(first, issueResolution(7));
 
-    expect(issuesSurface()).toMatchObject({ selection: { number: 8 } });
+    expect(issuesSurface()).toMatchObject({ key: "8" });
   });
 
   it("issues phase 3 fence: an earlier pull request answer cannot replace a later issue choice", async () => {
@@ -840,8 +859,8 @@ describe("Issue references in agent messages: modifiers and rapid activation", (
     await settle(first, pullRequestResolution(9));
 
     expect(pullRequestSurfaces()).toEqual([]);
-    expect(issuesSurface()).toMatchObject({ selection: { number: 8 } });
-    expect(panelState().activeSurfaceId).toBe("issues");
+    expect(issuesSurface()).toMatchObject({ key: "8" });
+    expect(panelState().activeSurfaceId).toBe(issuesSurface()?.id);
   });
 
   it("issues phase 3 regression: a pull request link followed while an issue is classifying is not replaced by the older answer", async () => {
@@ -851,8 +870,8 @@ describe("Issue references in agent messages: modifiers and rapid activation", (
       assistantEntry("First: https://github.com/acme/alpha/issues/7"),
       assistantEntry("Second: https://github.com/acme/alpha/pull/9"),
     ]);
-    // The Issues pane is already open beside the thread.
-    await act(() => useRightPanelStore.getState().open(threadRef, "issues"));
+    // Another issue is already open beside the thread.
+    await act(() => useRightPanelStore.getState().openIssue(threadRef, alphaIssueTarget(5)));
     await activate(anchorTo("https://github.com/acme/alpha/issues/7"));
     const { followedAsLink } = await activate(anchorTo("https://github.com/acme/alpha/pull/9"));
     expect(followedAsLink).toBe(false);
@@ -862,7 +881,7 @@ describe("Issue references in agent messages: modifiers and rapid activation", (
     await settle(referenceRuns()[0], issueResolution(7));
 
     expect(panelState().activeSurfaceId).toBe(pullRequest?.id);
-    expect(issuesSurface()).toEqual({ id: "issues", kind: "issues" });
+    expect(issuesSurface()).toMatchObject({ key: "5" });
     expect(fixture.openedExternally).toEqual([]);
   });
 
@@ -882,7 +901,7 @@ describe("Issue references in agent messages: modifiers and rapid activation", (
     await settle(referenceRuns()[0], issueResolution(7));
 
     expect(pullRequestSurfaces()).toEqual([]);
-    expect(issuesSurface()).toMatchObject({ selection: { number: 7 } });
+    expect(issuesSurface()).toMatchObject({ key: "7" });
   });
 
   it("issues phase 3 fence: a read that answers after the thread changed opens nothing", async () => {
@@ -913,25 +932,6 @@ describe("Issue references in agent messages: modifiers and rapid activation", (
 });
 
 describe("Issue references in agent messages: boundaries the phase learned (regression)", () => {
-  it("issues phase 3 regression: the pane consuming an earlier selection does not cancel a newer pending reference", async () => {
-    await using _browserFixture0 = await setupBrowserFixture0();
-
-    await mountTimeline([assistantEntry("See https://github.com/acme/alpha/issues/7")]);
-    await act(() =>
-      useRightPanelStore.getState().openIssue(threadRef, { projectId: alpha.id, number: 5 }),
-    );
-    const earlier = issuesSurface()?.selection?.requestId;
-    if (earlier === undefined) throw new Error("Expected the earlier issue selection to be open");
-    await activate(anchorTo("https://github.com/acme/alpha/issues/7"));
-    // ChatView records that the pane showed the earlier choice: an automatic update.
-    await act(() => useRightPanelStore.getState().consumeIssueSelection(threadRef, earlier));
-
-    await settle(referenceRuns()[0], issueResolution(7));
-
-    expect(issuesSurface()).toMatchObject({ selection: { number: 7 } });
-    expect(panelState().activeSurfaceId).toBe("issues");
-  });
-
   it("issues phase 3 regression: a panel choice in another thread does not cancel this thread's pending reference", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 
@@ -941,7 +941,7 @@ describe("Issue references in agent messages: boundaries the phase learned (regr
 
     await settle(referenceRuns()[0], issueResolution(7));
 
-    expect(issuesSurface()).toMatchObject({ selection: { number: 7 } });
+    expect(issuesSurface()).toMatchObject({ key: "7" });
     expect(panelState(otherThreadRef).activeSurfaceId).toBe("file:README.md");
   });
 
@@ -959,7 +959,7 @@ describe("Issue references in agent messages: boundaries the phase learned (regr
     await settle(second, issueResolution(8));
     await settle(first, issueResolution(7));
 
-    expect(issuesSurface()).toMatchObject({ selection: { number: 8 } });
+    expect(issuesSurface()).toMatchObject({ key: "8" });
   });
 
   it("issues phase 3 regression: a streaming message keeps short references as text until it settles", async () => {
@@ -1008,7 +1008,7 @@ describe("Issue references in agent messages: canonical-only identities (repair)
     return { ...alpha, repositoryIdentity: identity };
   };
 
-  it("issues phase 3 repair: a short reference in a canonical-only GitHub project opens its issue", async () => {
+  it("issues phase 3 repair: a short reference in a canonical-only GitHub project follows the link, since no issue tab can be keyed", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 
     fixture.projects = [canonicalOnly(), zetaElsewhere];
@@ -1020,7 +1020,8 @@ describe("Issue references in agent messages: canonical-only identities (repair)
       { environmentId, input: { projectId: alpha.id, number: 7 } },
     ]);
     await settle(referenceRuns()[0], issueResolution(7));
-    expect(issuesSurface()).toMatchObject({ selection: { projectId: alpha.id, number: 7 } });
+    expect(panelState().surfaces).toEqual([]);
+    expect(fixture.openedExternally).toEqual(["https://github.com/acme/alpha/issues/7"]);
   });
 
   it("issues phase 3 repair: a short reference GitHub classifies as a pull request opens it in a canonical-only project", async () => {
@@ -1038,7 +1039,7 @@ describe("Issue references in agent messages: canonical-only identities (repair)
     expect(fixture.openedExternally).toEqual([]);
   });
 
-  it("issues phase 3 repair: an issue URL naming one of two repositories in a contradictory identity stays an ordinary link", async () => {
+  it("issues phase 3 repair: an issue URL naming one of two repositories in a contradictory identity sends no classification", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 
     fixture.projects = [
@@ -1054,11 +1055,11 @@ describe("Issue references in agent messages: canonical-only identities (repair)
       "https://github.com/acme/other/issues/7",
       "https://github.com/acme/alpha/issues/7",
     ]) {
-      const { followedAsLink } = await activate(anchorTo(href));
-      expect(followedAsLink, href).toBe(true);
+      await activate(anchorTo(href));
     }
+    // Upstream's issue links still open both through the project's tracker binding.
     expect(fixture.runs).toEqual([]);
-    expect(panelState().surfaces).toEqual([]);
+    expect(issueSurfaces().map((surface) => surface.scope)).toEqual(["acme/other", "acme/alpha"]);
   });
 });
 
@@ -1134,7 +1135,7 @@ describe("Issue references in agent messages: failures keep the original link", 
     await activate(anchorTo("https://github.com/acme/alpha/issues/7"));
     await settle(referenceRuns()[1], issueResolution(7));
 
-    expect(issuesSurface()).toMatchObject({ selection: { projectId: alpha.id, number: 7 } });
+    expect(issuesSurface()).toMatchObject({ projectId: alpha.id, key: "7" });
   });
 });
 
@@ -1167,8 +1168,8 @@ it.each([
     const { followedAsLink } = await activate(anchorTo("https://github.com/acme/alpha/issues/7"));
     expect(followedAsLink).toBe(false);
     await settle(referenceRuns()[0], issueResolution(7));
-    expect(panelState().activeSurfaceId).toBe("issues");
-    expect(issuesSurface()).toMatchObject({ selection: { projectId: alpha.id, number: 7 } });
+    expect(panelState().activeSurfaceId).toBe(issuesSurface()?.id);
+    expect(issuesSurface()).toMatchObject({ projectId: alpha.id, key: "7" });
     expect(fixture.openedExternally).toEqual([]);
   },
 );

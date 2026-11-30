@@ -1,22 +1,9 @@
 import { createFileRoute } from "@tanstack/react-router";
 
-import { IssuesPage } from "../components/issues/IssuesPage";
-import { parseIssueSearch } from "../components/issues/issues.logic";
+import { IssuesPage } from "../components/issue/IssuesPage";
+import { issuesSearchFromUrl } from "../components/issue/issuesSearch.logic";
 
 export const Route = createFileRoute("/_chat/issues")({
-  validateSearch: parseIssueSearch,
-  component: IssuesRoute,
+  validateSearch: issuesSearchFromUrl,
+  component: IssuesPage,
 });
-
-function IssuesRoute() {
-  const search = Route.useSearch();
-  const navigate = Route.useNavigate();
-  return (
-    <IssuesPage
-      search={search}
-      onSearchChange={(patch, replace = false) => {
-        void navigate({ search: { ...search, ...patch }, replace });
-      }}
-    />
-  );
-}

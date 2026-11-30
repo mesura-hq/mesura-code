@@ -1,12 +1,14 @@
 import type { DraftId } from "~/composerDraftStore";
-import { composerDraftHasUserContent, useComposerDraftStore } from "~/composerDraftStore";
+import { useComposerDraftStore } from "~/composerDraftStore";
 import {
   DEFAULT_SERVER_SETTINGS,
   resolveEnvironmentMachineKind,
   type ScopedProjectRef,
 } from "@t3tools/contracts";
+import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
+import { T, useGT, Var } from "gt-react";
 import { FolderPlusIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { useRef, useState } from "react";
@@ -16,15 +18,14 @@ import { shortcutLabelForCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useNewThreadHandler } from "~/hooks/useHandleNewThread";
 import { useOrderWhileOpen } from "~/hooks/useOrderWhileOpen";
+import { moveDraftToProject } from "~/lib/moveDraftToProject";
 import { useProjectPin } from "~/hooks/useProjectGroupUpdate";
 import { useScratchProject } from "~/hooks/useScratchProject";
 import { isTriagePrompt } from "@t3tools/shared/triagePrompt";
-import { useClientSettings } from "~/hooks/useSettings";
 import { applyImplicitDraftModelDefaults } from "~/lib/chatThreadActions";
 import {
-  deriveLogicalProjectKeyFromSettings,
+  groupIconFallbacks,
   pickableProjectGroups,
-  selectProjectGroupingSettings,
 } from "@t3tools/client-runtime/state/project-grouping";
 import {
   buildSidebarProjectPickerEntries,
@@ -32,9 +33,10 @@ import {
 } from "~/sidebarProjectGrouping";
 import { useProjects } from "~/state/entities";
 import {
+  readEnvironment,
+  readEnvironmentProviders,
   useEnvironments,
   usePrimaryEnvironmentId,
-  useEnvironmentProviders,
 } from "~/state/environments";
 import { ProjectEnvironmentBadge } from "../ProjectEnvironmentBadge";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -50,7 +52,8 @@ import {
   ComboboxTrigger,
   useComboboxFilter,
 } from "../ui/combobox";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { Tooltip, TooltipPopup, TooltipScrollDismissArea, TooltipTrigger } from "../ui/tooltip";
+import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 import { InlineButton } from "../ui/button";
 import { DraftProjectName } from "./DraftProjectName";
 import { DraftHeroProjectHeading } from "./DraftHeroProjectHeading";
@@ -72,24 +75,69 @@ interface DraftHeroHeadlineProps {
   readonly activeProjectTitle: string | null;
 }
 
+/**
+ * Mesura: a moved draft takes the model its repository defaults (`.t3/project.json`,
+ * `.mesura.json`) give a new thread there, read after the move so the prompt never waits on it.
+ */
+async function applyRepositoryModelDefaults(
+  draftId: DraftId,
+  project: EnvironmentProject,
+): Promise<void> {
+  const repositoryDefaults = await readRepositoryDefaults(
+    project.environmentId,
+    project.workspaceRoot,
+    draftId,
+    true,
+  );
+  const store = useComposerDraftStore.getState();
+  const session = store.getDraftSession(draftId);
+  // A later project pick or promotion owns the draft after the read yields.
+  if (
+    !session ||
+    session.promotedTo ||
+    session.environmentId !== project.environmentId ||
+    session.projectId !== project.id
+  )
+    return;
+  const settings = readEnvironment(project.environmentId)?.serverConfig?.settings;
+  const providers = readEnvironmentProviders(project.environmentId) ?? [];
+  const resolved = resolveProjectSettings(
+    settings ?? DEFAULT_SERVER_SETTINGS,
+    project.id,
+    project,
+    {
+      repositoryDefaults,
+      providers,
+    },
+  );
+  if (resolved.modelDefaultWarning) console.warn(resolved.modelDefaultWarning);
+  const defaultModelSelection = resolveNewDraftDefaultModelSelection({
+    configuredSelection: resolved.settings.defaultModelSelection ?? null,
+    providerDefaultAllowed: store.stickyActiveProvider === null,
+    providers,
+    settings,
+    projectId: project.id,
+  });
+  applyImplicitDraftModelDefaults(store, draftId, defaultModelSelection, {
+    seedSticky: !resolved.modelDefaultWarning || resolved.settings.defaultModelSelection !== null,
+    clearWhenAbsent: !!resolved.modelDefaultWarning,
+  });
+}
+
 export function DraftHeroHeadline({
   draftId,
   activeProjectRef,
   activeProjectTitle,
 }: DraftHeroHeadlineProps) {
+  const gt = useGT();
   const projects = useProjects();
   const { environments } = useEnvironments();
-  const providersByEnvironment = useEnvironmentProviders();
   const primaryEnvironmentId = usePrimaryEnvironmentId();
-  const projectGroupingSettings = useClientSettings(selectProjectGroupingSettings);
-  const setLogicalProjectDraftThreadId = useComposerDraftStore(
-    (store) => store.setLogicalProjectDraftThreadId,
-  );
   // A boolean, so typing in a draft does not re-render the hero.
   const isTriageDraftPrompt = useComposerDraftStore((store) =>
     draftId ? isTriagePrompt(store.getComposerDraft(draftId)?.prompt ?? "") : false,
   );
-  const openAddProject = () => openCommandPalette({ open: "add-project" });
+  const openAddProject = () => openCommandPalette({ open: "add-project", draftId });
   const { scratchEnvironmentId, scratchWorkspaceRootFor, openScratchProject } = useScratchProject();
   const openProjectDraft = useNewThreadHandler();
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
@@ -154,7 +202,7 @@ export function DraftHeroHeadline({
   const pickerItems: readonly PickerItem[] = useOrderWhileOpen(
     [
       ...menuEntries.map(({ group }) => ({ value: group.projectKey, label: group.displayName })),
-      { value: ADD_PROJECT_VALUE, label: "Add project" },
+      { value: ADD_PROJECT_VALUE, label: gt("Add project") },
     ],
     (item) => item.value,
     pickerOpen,
@@ -181,76 +229,16 @@ export function DraftHeroHeadline({
       ? `${session.environmentId}:${session.projectId}:${session.logicalProjectKey}`
       : null;
   };
-  // Retargeting an empty draft would overwrite the project's draft and strand browser tabs.
-  const selectProject = async (
-    project: (typeof projects)[number],
-    logicalProjectKey: string,
-  ): Promise<void> => {
+  const selectProject = (project: (typeof projects)[number]) => {
     if (!draftId) {
       return;
     }
     pendingScratchRef.current = null;
-    const currentDraft = useComposerDraftStore.getState().getComposerDraft(draftId);
-    if (!composerDraftHasUserContent(currentDraft)) {
+    if (!moveDraftToProject(draftId, project)) {
       void openProjectDraft(scopeProjectRef(project.environmentId, project.id));
       return;
     }
-    setLogicalProjectDraftThreadId(
-      logicalProjectKey,
-      scopeProjectRef(project.environmentId, project.id),
-      draftId,
-    );
-    // Mesura: the retargeted draft takes the project's repository defaults (`.t3/project.json`)
-    // as a new thread there would, read after the move so the prompt never waits on it.
-    const retargetedSession = useComposerDraftStore.getState().getDraftSession(draftId);
-    const repositoryDefaults = await readRepositoryDefaults(
-      project.environmentId,
-      project.workspaceRoot,
-      draftId,
-      true,
-    );
-    const store = useComposerDraftStore.getState();
-    const currentSession = store.getDraftSession(draftId);
-    // A later project pick or promotion owns the draft after the read yields.
-    if (
-      !currentSession ||
-      currentSession.promotedTo ||
-      currentSession.environmentId !== project.environmentId ||
-      currentSession.projectId !== project.id
-    )
-      return;
-    const environment = environments.find(
-      (environment) => environment.environmentId === project.environmentId,
-    );
-    const config = environment?.serverConfig;
-    const resolved = resolveProjectSettings(
-      config?.settings ?? DEFAULT_SERVER_SETTINGS,
-      project.id,
-      project,
-      {
-        repositoryDefaults,
-        providers: providersByEnvironment.get(project.environmentId) ?? [],
-      },
-    );
-    if (resolved.modelDefaultWarning) console.warn(resolved.modelDefaultWarning);
-    // Explicit workspace choices carry across projects and also win during a late read.
-    if (currentSession === retargetedSession && currentSession.envModeExplicit === false) {
-      store.setDraftThreadContext(draftId, {
-        envMode: resolved.settings.defaultThreadEnvMode,
-        envModeExplicit: false,
-      });
-    }
-    const defaultModelSelection = resolveNewDraftDefaultModelSelection({
-      configuredSelection: resolved.settings.defaultModelSelection ?? null,
-      providerDefaultAllowed: store.stickyActiveProvider === null,
-      providers: providersByEnvironment.get(project.environmentId) ?? [],
-      settings: config?.settings,
-      projectId: project.id,
-    });
-    applyImplicitDraftModelDefaults(store, draftId, defaultModelSelection, {
-      seedSticky: !resolved.modelDefaultWarning || resolved.settings.defaultModelSelection !== null,
-      clearWhenAbsent: !!resolved.modelDefaultWarning,
-    });
+    void applyRepositoryModelDefaults(draftId, project);
   };
   const startScratch = async (): Promise<boolean> => {
     if (scratchTargetEnvironmentId === null || isScratchDraft) {
@@ -264,10 +252,7 @@ export function DraftHeroHeadline({
       return false;
     }
     pendingScratchRef.current = null;
-    void selectProject(
-      project,
-      deriveLogicalProjectKeyFromSettings(project, projectGroupingSettings),
-    );
+    selectProject(project);
     return true;
   };
 
@@ -298,7 +283,7 @@ export function DraftHeroHeadline({
         if (!entry || item.value === activeProjectKey) {
           return;
         }
-        void selectProject(entry.targetProject, entry.group.projectKey);
+        selectProject(entry.targetProject);
       }}
     >
       <Tooltip>
@@ -312,7 +297,9 @@ export function DraftHeroHeadline({
           }
         >
           <DraftProjectName
-            value={isScratchDraft ? "No project" : (activeProjectTitle ?? "Choose a project")}
+            value={
+              isScratchDraft ? gt("No project") : (activeProjectTitle ?? gt("Choose a project"))
+            }
             singleLine
           />
         </TooltipTrigger>
@@ -320,10 +307,14 @@ export function DraftHeroHeadline({
           <TooltipPopup side="top">{activeProjectTitle}</TooltipPopup>
         ) : null}
       </Tooltip>
-      <ComboboxPopup align="center" className="w-72 overflow-hidden">
+      <ComboboxPopup
+        align="center"
+        className="w-72 overflow-hidden"
+        render={<TooltipScrollDismissArea holdPositionOnExit />}
+      >
         <ComboboxSearchInput
-          aria-label="Search projects"
-          placeholder="Search projects..."
+          aria-label={gt("Search projects")}
+          placeholder={gt("Search projects...")}
           value={pickerQuery}
           onChange={(event) => setPickerQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -337,7 +328,9 @@ export function DraftHeroHeadline({
             toggleProjectGroupPin(group);
           }}
         />
-        <ComboboxEmpty>No matching projects.</ComboboxEmpty>
+        <ComboboxEmpty>
+          <T>No matching projects.</T>
+        </ComboboxEmpty>
         <ComboboxList>
           {(item: PickerItem) => {
             const entry = projectEntryByKey.get(item.value);
@@ -346,14 +339,18 @@ export function DraftHeroHeadline({
                 {item.value === ADD_PROJECT_VALUE ? (
                   <FolderPlusIcon className="size-4 shrink-0" />
                 ) : entry ? (
-                  <ProjectFavicon project={entry.group} className="size-4 shrink-0" />
+                  <ProjectFavicon
+                    project={entry.group}
+                    fallbackProjects={groupIconFallbacks(entry.group.memberProjects, entry.group)}
+                    className="size-4 shrink-0"
+                  />
                 ) : null}
-                <Tooltip>
-                  <TooltipTrigger render={<span className="min-w-0 flex-1 text-sm" />}>
-                    <DraftProjectName value={item.label} />
-                  </TooltipTrigger>
-                  <TooltipPopup side="top">{item.label}</TooltipPopup>
-                </Tooltip>
+                <SharedTooltipTrigger
+                  render={<span className="min-w-0 flex-1 text-sm" />}
+                  label={item.label}
+                >
+                  <DraftProjectName value={item.label} />
+                </SharedTooltipTrigger>
                 {entry && canPinProjectGroup(entry.group) ? (
                   <ProjectPinButton
                     name={entry.group.displayName}
@@ -381,7 +378,7 @@ export function DraftHeroHeadline({
       onClick={openAddProject}
       className="pointer-events-auto inline min-w-0 max-w-full cursor-pointer border-muted-foreground/35 border-b border-dotted text-muted-foreground/60 transition-colors hover:border-muted-foreground/60 hover:text-muted-foreground/80 focus-visible:rounded-sm focus-visible:outline-hidden focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring"
     >
-      <DraftProjectName value={activeProjectTitle ?? "Add a project"} singleLine />
+      <DraftProjectName value={activeProjectTitle ?? gt("Add a project")} singleLine />
     </button>
   );
 
@@ -404,7 +401,7 @@ export function DraftHeroHeadline({
             />
           }
         >
-          or start without a project
+          <T>or start without a project</T>
         </TooltipTrigger>
         {noProjectShortcut ? <TooltipPopup side="bottom">{noProjectShortcut}</TooltipPopup> : null}
       </Tooltip>
@@ -425,17 +422,19 @@ export function DraftHeroHeadline({
   return (
     <div className="mx-auto flex w-full max-w-5xl flex-col items-center">
       {hasResolvedProject && !isScratchDraft ? (
-        <DraftHeroProjectHeading projectName={activeProjectTitle ?? "Choose a project"}>
+        <DraftHeroProjectHeading projectName={activeProjectTitle ?? gt("Choose a project")}>
           {projectSelector}
         </DraftHeroProjectHeading>
       ) : (
         <h1 className="w-full text-center font-normal text-2xl text-foreground tracking-tight sm:text-3xl">
           {isScratchDraft ? (
-            <>What should we work on?</>
+            <T>What should we work on?</T>
           ) : canChooseProject ? (
-            <>{projectSelector} to start</>
+            <T>
+              <Var>{projectSelector}</Var> to start
+            </T>
           ) : (
-            <>Add a project to start</>
+            <T>Add a project to start</T>
           )}
         </h1>
       )}

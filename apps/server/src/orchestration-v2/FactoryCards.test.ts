@@ -1,6 +1,7 @@
 // Entry points: `planFactoryCardRecord`, the decision behind the orchestrator's
 // `factory_card.record`, and the thread shells `ProjectionStoreV2` reads, which
 // carry the Software Factory run label from `FactoryRunShellSummaries`.
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, expect, it } from "@effect/vitest";
 import {
   CommandId,
@@ -336,6 +337,7 @@ const SUMMARY: FactoryRunShellSummary = {
 };
 
 const layerWithSummaries = ProjectionStore.layer.pipe(
+  Layer.provide(NodeCrypto.layerDigest),
   Layer.provideMerge(FactoryRunShellSummaries.layer),
   Layer.provideMerge(SqlitePersistence.layerMemory),
 );
@@ -375,17 +377,19 @@ it.layer(layerWithSummaries)("thread shells with FactoryRunShellSummaries", (it)
   );
 });
 
-it.layer(ProjectionStore.layer.pipe(Layer.provideMerge(SqlitePersistence.layerMemory)))(
-  "thread shells without FactoryRunShellSummaries",
-  (it) => {
-    it.effect("carry no factoryRun key", () =>
-      Effect.gen(function* () {
-        const projections = yield* ProjectionStore.ProjectionStoreV2;
-        const threadId = yield* applyFixtureThread("no-factory");
-        expect(Object.hasOwn((yield* projections.getThreadShell(threadId))!, "factoryRun")).toBe(
-          false,
-        );
-      }),
-    );
-  },
-);
+it.layer(
+  ProjectionStore.layer.pipe(
+    Layer.provide(NodeCrypto.layerDigest),
+    Layer.provideMerge(SqlitePersistence.layerMemory),
+  ),
+)("thread shells without FactoryRunShellSummaries", (it) => {
+  it.effect("carry no factoryRun key", () =>
+    Effect.gen(function* () {
+      const projections = yield* ProjectionStore.ProjectionStoreV2;
+      const threadId = yield* applyFixtureThread("no-factory");
+      expect(Object.hasOwn((yield* projections.getThreadShell(threadId))!, "factoryRun")).toBe(
+        false,
+      );
+    }),
+  );
+});

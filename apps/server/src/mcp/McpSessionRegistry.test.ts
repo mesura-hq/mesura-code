@@ -59,6 +59,7 @@ it.effect("stores only a token hash, resolves the bearer token, and revokes by t
         "orchestration",
         "worktree",
         "pull-requests",
+        "issues",
         "factory",
         "project-icons",
       ]),
@@ -96,6 +97,7 @@ it.effect("always grants pull-requests and gates browser and device access indep
 
     expect(yield* capabilitiesOf(withPreview)).toEqual([
       "factory",
+      "issues",
       "orchestration",
       "preview",
       "project-icons",
@@ -104,6 +106,7 @@ it.effect("always grants pull-requests and gates browser and device access indep
     ]);
     expect(yield* capabilitiesOf(withoutPreview)).toEqual([
       "factory",
+      "issues",
       "orchestration",
       "project-icons",
       "pull-requests",
@@ -112,6 +115,7 @@ it.effect("always grants pull-requests and gates browser and device access indep
     expect(yield* capabilitiesOf(withDevice)).toEqual([
       "device",
       "factory",
+      "issues",
       "orchestration",
       "project-icons",
       "pull-requests",

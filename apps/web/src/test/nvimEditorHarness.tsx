@@ -265,6 +265,7 @@ function makeTransport() {
     generation: 1,
     lastFailure: null,
     retryAt: null,
+    refusedRouteIds: [],
   };
 
   const sessionRef = Effect.runSync(SubscriptionRef.make(Option.some(makeSession())));

@@ -104,8 +104,11 @@ vi.mock("./state/entities", async (original) => {
     }).pipe(Atom.setIdleTTL(0)),
   );
   // Keep the production quiet/live derivations in this render-cost fence.
+  // One atom, as the production family keeps one per environment.
+  const connectedPhaseAtom = Atom.make("connected" as const);
   const shells = createEnvironmentThreadShellAtoms({
     catalogValueAtom,
+    connectionPhaseAtom: () => connectedPhaseAtom,
     snapshotAtom,
     hiddenThreadTagsAtom: () => Atom.make(null),
   });
@@ -207,9 +210,6 @@ const fenceKeybindings = vi.hoisted(() => async () => {
 vi.mock("./hooks/useSettings", async (original) => (await fenceMocks()).mockSettings(original));
 vi.mock("./hooks/useHandleNewThread", async () => (await fenceMocks()).mockHandleNewThread());
 vi.mock("./hooks/useThreadActions", async () => (await fenceMocks()).mockThreadActions());
-vi.mock("./components/preview/PreviewAutomationHosts", async () =>
-  (await fenceMocks()).mockRendersNothing("PreviewAutomationHosts"),
-);
 vi.mock("./browser/ElectronBrowserHost", async () =>
   (await fenceMocks()).mockRendersNothing("ElectronBrowserHost"),
 );

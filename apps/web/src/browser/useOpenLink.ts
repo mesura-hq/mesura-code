@@ -4,14 +4,13 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import type * as Cause from "effect/Cause";
-
-import { readLocalApi } from "~/localApi";
 import { previewEnvironment } from "~/state/preview";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { useThreadLinkOwner } from "./useThreadLinkOwner";
 import { openThreadLinkInPreview } from "./openThreadLinkInPreview";
 
 import { isBrowserSettingsReadError } from "./openFileInPreview";
+import { useOpenInSystemBrowser } from "./useOpenInSystemBrowser";
 
 const NO_MODIFIER = { metaKey: false, ctrlKey: false } as const;
 
@@ -32,6 +31,7 @@ export function useOpenLink(threadRef: ScopedThreadRef | null | undefined): (
 ) => Promise<void> {
   const allocate = useAtomCommand(previewEnvironment.openLinkTarget, { reportFailure: false });
   const captureOwner = useThreadLinkOwner(threadRef);
+  const openInSystemBrowser = useOpenInSystemBrowser(threadRef?.environmentId ?? null);
   return async (url, options = {}) => {
     const result = await openThreadLinkInPreview({
       threadRef: options.threadRef ?? threadRef,
@@ -49,8 +49,6 @@ export function useOpenLink(threadRef: ScopedThreadRef | null | undefined): (
       else console.error(result.cause);
       if (options.fallbackOnFailure === false) return;
     }
-    const api = readLocalApi();
-    if (!api) throw new Error("Link opening is unavailable.");
-    await api.shell.openExternal(url);
+    await openInSystemBrowser(url);
   };
 }

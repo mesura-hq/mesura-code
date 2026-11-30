@@ -1,47 +1,47 @@
-import { changeRequestReferenceAutolinker } from "@t3tools/client-runtime/pull-request-markdown";
-import remarkParse from "remark-parse";
-import { unified } from "unified";
+import type { Element, Root } from "hast";
 import { describe, expect, it } from "vite-plus/test";
 
+import { wordsHast, type MarkdownExtensions } from "~/markdown/wordsHast";
 import {
   pullRequestCommentPreview,
-  remarkPullRequestAutolinks,
+  pullRequestMarkdownExtensions,
   sameRepositoryReferenceAutolinker,
 } from "./pullRequestMarkdown.logic";
 
-type Node = {
-  type: string;
-  value?: string;
-  url?: string;
-  data?: { hProperties?: Record<string, unknown> };
-  children?: Node[];
-};
-
 function links(
   markdown: string,
-  autolinks = changeRequestReferenceAutolinker({
+  extensions: MarkdownExtensions = pullRequestMarkdownExtensions({
     provider: "github",
     url: "https://github.com/team/repo/pull/8",
-  })!,
+  }),
 ) {
-  const tree = unified().use(remarkParse).parse(markdown) as Node;
-  remarkPullRequestAutolinks({ autolinks })(tree as never);
-  const found: Array<[string | undefined, string | undefined, unknown]> = [];
-  const visit = (node: Node) => {
-    if (node.type === "link") {
-      found.push([
-        node.children?.[0]?.value,
-        node.url,
-        node.data?.hProperties?.["dataPullRequestAutolink"],
-      ]);
+  const tree = wordsHast(markdown, {
+    math: false,
+    breaks: false,
+    escapeHtml: false,
+    insights: false,
+    extensions,
+  });
+  const found: Array<[string, unknown, unknown]> = [];
+  const visit = (node: Root | Element) => {
+    for (const child of node.children) {
+      if (child.type !== "element") continue;
+      if (child.tagName === "a") {
+        const label = child.children[0];
+        found.push([
+          label?.type === "text" ? label.value : "",
+          child.properties.href,
+          child.properties.dataPullRequestAutolink,
+        ]);
+      }
+      visit(child);
     }
-    node.children?.forEach(visit);
   };
   visit(tree);
   return found;
 }
 
-describe("remarkPullRequestAutolinks", () => {
+describe("pullRequestMarkdownExtensions", () => {
   it("links the host's references in prose and leaves links and code alone", () => {
     expect(links("Fixes #12 in **abcdef1**. [#13](https://example.com) `#14`")).toEqual([
       ["#12", "https://github.com/team/repo/issues/12", "reference"],
@@ -49,24 +49,49 @@ describe("remarkPullRequestAutolinks", () => {
       ["#13", "https://example.com", undefined],
     ]);
   });
+  it("renders GitHub emoji shortcodes in prose and leaves code literal", () => {
+    const extensions = pullRequestMarkdownExtensions({
+      provider: "github",
+      url: "https://github.com/team/repo/pull/8",
+    });
+    const tree = wordsHast("Ship it :tada: :+1: `:tada:`", {
+      math: false,
+      breaks: false,
+      escapeHtml: false,
+      insights: false,
+      extensions,
+    });
+    const text = (node: Root | Element | Root["children"][number]): string => {
+      if (node.type === "text") return node.value;
+      if (node.type === "element" && node.tagName === "code") {
+        return `\`${node.children.map(text).join("")}\``;
+      }
+      return "children" in node ? node.children.map(text).join("") : "";
+    };
+    expect(text(tree)).toBe("Ship it 🎉 👍 `:tada:`");
+  });
 });
 
 describe("same-repository reference autolinks (issues phase 3 fence)", () => {
   const SHA = "0123456789abcdef0123456789abcdef01234567";
+  const sameRepository = (repositoryUrl: string): MarkdownExtensions => ({
+    changeRequest: { repositoryUrl, autolinks: sameRepositoryReferenceAutolinker(repositoryUrl) },
+  });
 
   it("issues phase 3 fence: agent prose links an explicit issue-number reference without linking commit hashes", () => {
-    const autolinks = sameRepositoryReferenceAutolinker("https://github.com/pingdotgg/t3code");
-    expect(links(`See #17402 after ${SHA} lands.`, autolinks)).toEqual([
-      ["#17402", "https://github.com/pingdotgg/t3code/issues/17402", "reference"],
-    ]);
+    expect(
+      links(
+        `See #17402 after ${SHA} lands.`,
+        sameRepository("https://github.com/pingdotgg/t3code"),
+      ),
+    ).toEqual([["#17402", "https://github.com/pingdotgg/t3code/issues/17402", "reference"]]);
   });
 
   it("issues phase 3 guard: agent prose leaves code, authored links and lookalike numbers untouched", () => {
-    const autolinks = sameRepositoryReferenceAutolinker("https://github.com/acme/alpha");
     expect(
       links(
         "Run `git log #7`, read [#8](https://example.com/notes), jump [section #9](#9), not abc#10, #11a or #0, but #12.",
-        autolinks,
+        sameRepository("https://github.com/acme/alpha"),
       ),
     ).toEqual([
       ["#8", "https://example.com/notes", undefined],
@@ -99,7 +124,9 @@ describe("pullRequestCommentPreview", () => {
       "Review :codex-file-citation{purpose='output'} safely.",
     ],
     [":codex-followup[Prepare **print** version]", ":codex-followup[Prepare **print** version]"],
-  ])("extracts readable text from %s", (body, expected) => {
-    expect(pullRequestCommentPreview(body)).toBe(expected);
+    ["Approved :thumbsup: `:warning:`", "Approved 👍 :warning:"],
+    ["Approved :thumbsup:", "Approved :thumbsup:", "gitlab"],
+  ])("extracts readable text from %s", (body, expected, provider = "github") => {
+    expect(pullRequestCommentPreview(body, provider)).toBe(expected);
   });
 });

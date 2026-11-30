@@ -70,7 +70,6 @@ async function renderTimeline(environmentId: EnvironmentId) {
     turnDiffSummaries: [],
     runs: [],
     routeThreadKey: scopedThreadKey(threadRef),
-    onOpenTurnDiff: () => {},
     onOpenThread: () => {},
     onForkFromRun: async () => {},
     supportsConversationRollback: false,

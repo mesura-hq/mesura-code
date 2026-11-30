@@ -19,10 +19,10 @@ import {
   resolveInitialRunContextTab,
   resolveNavigableRunContextTabs,
   resolveRunContextHosts,
+  resolveRunContextTabAvailability,
   resolveRunContextTabRequest,
   resolveToggledEnvMode,
   type RunContextTab,
-  type RunContextTabAvailabilityMap,
 } from "./runContextDrawer.logic";
 
 export interface RunContextControllerInput {
@@ -33,6 +33,8 @@ export interface RunContextControllerInput {
   isDraft: boolean;
   envModeLocked: boolean;
   showGitControls: boolean;
+  /** False when nothing hosts a branch panel, such as a project over several repositories. */
+  showBranchControls: boolean;
   autoEnvironmentLabel: string | undefined;
   onEnvironmentChange: ((environmentId: EnvironmentId) => void) | undefined;
   effectiveEnvMode: EnvMode;
@@ -54,6 +56,7 @@ export function useRunContextController(input: RunContextControllerInput) {
     isDraft,
     envModeLocked,
     showGitControls,
+    showBranchControls,
     autoEnvironmentLabel,
     onEnvironmentChange,
     effectiveEnvMode,
@@ -74,18 +77,27 @@ export function useRunContextController(input: RunContextControllerInput) {
     availableEnvironments?.find((environment) => environment.environmentId === environmentId) ??
     null;
   const canMoveHost = hosts.some((environment) => environment.environmentId !== environmentId);
-  const availability = useMemo<RunContextTabAvailabilityMap>(
-    () => ({
-      // Host is always shown, so the three tabs never move: with one machine,
-      // or once the thread has started, it is a locked summary.
-      host: {
-        visible: true,
-        editable: canMoveHost && isDraft && !envLocked && onEnvironmentChange !== undefined,
-      },
-      workspace: { visible: showGitControls, editable: showGitControls && !envModeLocked },
-      branch: { visible: showGitControls, editable: showGitControls },
-    }),
-    [canMoveHost, envLocked, envModeLocked, isDraft, onEnvironmentChange, showGitControls],
+  const canChangeEnvironment = onEnvironmentChange !== undefined;
+  const availability = useMemo(
+    () =>
+      resolveRunContextTabAvailability({
+        canMoveHost,
+        isDraft,
+        envLocked,
+        canChangeEnvironment,
+        envModeLocked,
+        showGitControls,
+        showBranchControls,
+      }),
+    [
+      canMoveHost,
+      canChangeEnvironment,
+      envLocked,
+      envModeLocked,
+      isDraft,
+      showBranchControls,
+      showGitControls,
+    ],
   );
   const navigableTabs = useMemo(() => resolveNavigableRunContextTabs(availability), [availability]);
 

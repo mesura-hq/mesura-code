@@ -18,7 +18,7 @@ import { useStableCallback } from "../../hooks/useStableCallback";
 /** Registers the fork's editor protocols against the upstream composer editor. */
 export function useMesuraComposerInput(input: {
   readonly composerDraftTarget: ComposerThreadTarget;
-  readonly composerDraftTargetKeyRef: RefObject<string>;
+  readonly composerDraftTargetKey: string;
   readonly composerEditorRef: RefObject<ComposerPromptEditorHandle | null>;
   readonly composerRef: RefObject<ChatComposerHandle | null>;
   readonly promptRef: RefObject<string>;
@@ -34,7 +34,7 @@ export function useMesuraComposerInput(input: {
 }) {
   const {
     composerDraftTarget,
-    composerDraftTargetKeyRef,
+    composerDraftTargetKey,
     composerEditorRef,
     composerRef,
     promptRef,
@@ -44,26 +44,26 @@ export function useMesuraComposerInput(input: {
   } = input;
   const setPrompt = useStableCallback(input.setPrompt);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: registers this composer as the Vim adapter while mounted
-  useEffect(
-    () =>
-      registerComposerVimAdapter({
-        read: () => ({
-          prompt: promptRef.current,
-          cursor: composerEditorRef.current?.readSnapshot().cursor ?? promptRef.current.length,
-        }),
-        write: (prompt, cursor) => {
-          applyPromptReplacement(0, promptRef.current.length, prompt, {
-            focusEditorAfterReplace: false,
-          });
-          window.requestAnimationFrame(() => composerEditorRef.current?.focusAt(cursor));
-        },
-        setCursor: (cursor) => composerRef.current?.focusAt(cursor),
-        draftKey: () => composerDraftTargetKeyRef.current,
-        editor: () => composerEditorRef.current?.editor() ?? null,
-        insertAtEnd: (markdown) => composerRef.current?.insertTextAtEnd(markdown) ?? false,
+  useEffect(() => {
+    // One registration per draft: upstream swaps another thread's draft into the same editor, and
+    // registering again ends the old draft's normal session, as the remount it replaced did.
+    return registerComposerVimAdapter({
+      read: () => ({
+        prompt: promptRef.current,
+        cursor: composerEditorRef.current?.readSnapshot().cursor ?? promptRef.current.length,
       }),
-    [applyPromptReplacement, composerDraftTargetKeyRef, composerEditorRef, composerRef, promptRef],
-  );
+      write: (prompt, cursor) => {
+        applyPromptReplacement(0, promptRef.current.length, prompt, {
+          focusEditorAfterReplace: false,
+        });
+        window.requestAnimationFrame(() => composerEditorRef.current?.focusAt(cursor));
+      },
+      setCursor: (cursor) => composerRef.current?.focusAt(cursor),
+      draftKey: () => composerDraftTargetKey,
+      editor: () => composerEditorRef.current?.editor() ?? null,
+      insertAtEnd: (markdown) => composerRef.current?.insertTextAtEnd(markdown) ?? false,
+    });
+  }, [applyPromptReplacement, composerDraftTargetKey, composerEditorRef, composerRef, promptRef]);
   // Several fills can arrive before the editor commits. The last fill owns the caret until then.
   const lastFillRef = useRef<{ prompt: string; expandedCursor: number } | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: an editor commit ends the last fill's ownership of the caret
