@@ -9,6 +9,7 @@ import { dictationEnvironment, useDictationJobs } from "~/state/dictation";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { MaterialDictationModeIcon } from "~/dictation/MaterialDictationModeIcon";
+import { TRANSCRIPTION_CLIPBOARD_TARGET } from "~/dictation/dictationPresentation";
 import { formatRelativeTimeLabel } from "~/timestampFormat";
 import { Button } from "../ui/button";
 import {
@@ -91,7 +92,9 @@ function TranscriptionRow({
   readonly job: DictationJob;
   readonly onRetry: (job: DictationJob) => void;
 }) {
-  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "transcription" });
+  const { copyToClipboard, isCopied } = useCopyToClipboard({
+    target: TRANSCRIPTION_CLIPBOARD_TARGET,
+  });
   const text = job.text ?? "";
   return (
     <li className="flex items-center gap-3 py-2">

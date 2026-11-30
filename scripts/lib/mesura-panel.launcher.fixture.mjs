@@ -7,9 +7,12 @@ import {
   focusPanelSurfaceAfterRender,
   usePanelSurfaceKeys,
 } from "@mesura/panel-surface-focus";
+import { initializeI18n } from "@mesura/initialize-i18n";
 
 // This fixture uses the real sheet and shared handoff, not the application's
 // provider/store boundary. RightPanelTabs wiring is pinned by its focused suite.
+// The sheet's translated labels read GT's singletons, which the application sets up at startup.
+initializeI18n(() => {});
 const parameters = new URLSearchParams(location.search);
 const legacy = parameters.get("policy") === "legacy";
 const inline = parameters.get("mode") === "inline";

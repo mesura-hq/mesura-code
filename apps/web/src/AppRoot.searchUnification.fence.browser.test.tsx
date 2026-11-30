@@ -77,8 +77,11 @@ vi.mock("./state/entities", async (original) => {
       return read();
     }).pipe(Atom.setIdleTTL(0)),
   );
+  // One atom, as the production family keeps one per environment.
+  const connectedPhaseAtom = Atom.make("connected" as const);
   const shells = createEnvironmentThreadShellAtoms({
     catalogValueAtom,
+    connectionPhaseAtom: () => connectedPhaseAtom,
     snapshotAtom,
     hiddenThreadTagsAtom: () => Atom.make(null),
   });
@@ -148,9 +151,6 @@ vi.mock("./hooks/useSettings", async (original) => ({
 }));
 vi.mock("./hooks/useHandleNewThread", async () => (await fenceMocks()).mockHandleNewThread());
 vi.mock("./hooks/useThreadActions", async () => (await fenceMocks()).mockThreadActions());
-vi.mock("./components/preview/PreviewAutomationHosts", async () =>
-  (await fenceMocks()).mockRendersNothing("PreviewAutomationHosts"),
-);
 vi.mock("./browser/ElectronBrowserHost", async () =>
   (await fenceMocks()).mockRendersNothing("ElectronBrowserHost"),
 );
@@ -367,7 +367,9 @@ function projectSearchInput(): HTMLInputElement | null {
 }
 
 function projectFilterTrigger(): HTMLElement {
-  const trigger = document.querySelector<HTMLElement>('[aria-label^="Filter threads by project"]');
+  const trigger = document.querySelector<HTMLElement>(
+    '[aria-label="Projects"], [aria-label^="Projects: "]',
+  );
   expect(trigger, "the sidebar's project filter trigger").not.toBeNull();
   return trigger!;
 }
@@ -424,9 +426,7 @@ async function chooseProjectInFilter(title: string): Promise<void> {
   });
   await userEvent.click(option);
   await settle();
-  expect(projectFilterTrigger().getAttribute("aria-label")).toBe(
-    `Filter threads by project: ${title}`,
-  );
+  expect(projectFilterTrigger().getAttribute("aria-label")).toBe(`Projects: ${title}`);
 }
 
 const crossProjectThreads = () => [
@@ -516,9 +516,7 @@ describe("search unification: the sidebar Search reaches every project", () => {
     expect(listed).toContain(threadKey("alpha-rename"));
     expect(listed).not.toContain(threadKey("beta-rename"));
     expect(listed).not.toContain(threadKey("beta-unrelated"));
-    expect(projectFilterTrigger().getAttribute("aria-label")).toBe(
-      `Filter threads by project: ${ALPHA_TITLE}`,
-    );
+    expect(projectFilterTrigger().getAttribute("aria-label")).toBe(`Projects: ${ALPHA_TITLE}`);
   });
 
   it("search unification spec: field matches from both projects keep the sidebar's order and message matches follow", async () => {
@@ -843,13 +841,11 @@ describe("search unification: Mod+Alt+P toggles All projects and the last projec
     await chooseProjectInFilter(BETA_TITLE);
 
     await press(TOGGLE_ALL_CHORD);
-    expect(projectFilterTrigger().getAttribute("aria-label")).toBe("Filter threads by project");
+    expect(projectFilterTrigger().getAttribute("aria-label")).toBe("Projects");
     expect(listedThreadKeys()).toContain(threadKey("alpha-rename"));
 
     await press(TOGGLE_ALL_CHORD);
-    expect(projectFilterTrigger().getAttribute("aria-label")).toBe(
-      `Filter threads by project: ${BETA_TITLE}`,
-    );
+    expect(projectFilterTrigger().getAttribute("aria-label")).toBe(`Projects: ${BETA_TITLE}`);
     expect(listedThreadKeys()).not.toContain(threadKey("alpha-rename"));
   });
 
@@ -860,7 +856,7 @@ describe("search unification: Mod+Alt+P toggles All projects and the last projec
     const event = await press(TOGGLE_ALL_CHORD);
 
     expect(event.defaultPrevented, "the toggle owns the chord").toBe(true);
-    expect(projectFilterTrigger().getAttribute("aria-label")).toBe("Filter threads by project");
+    expect(projectFilterTrigger().getAttribute("aria-label")).toBe("Projects");
   });
 });
 
@@ -1071,7 +1067,8 @@ describe("search unification regression: the chat keeps its own focus after a se
       await vi.waitFor(() =>
         expect(router!.state.location.pathname).toBe(`/${environmentId}/${targetId}`),
       );
-      expect(sidebarSearchField()!.value).toBe("");
+      // Upstream keeps the query and its results after a result opens.
+      expect(sidebarSearchField()!.value).toBe("target thread");
     },
   );
 

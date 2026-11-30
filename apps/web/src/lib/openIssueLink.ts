@@ -1,27 +1,111 @@
+import { findProjectForChangeRequest } from "@t3tools/client-runtime/change-request-links";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { resolveIssueLinkTarget } from "@t3tools/client-runtime/issue-links";
+import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import {
   issueRepositoryUrl,
   type EnvironmentId,
   type IssueReference,
+  type IssueTrackerConnectionList,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { findProjectForChangeRequest } from "@t3tools/client-runtime/change-request-links";
-import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
+import { useNavigate } from "@tanstack/react-router";
 import { type MouseEvent, useCallback, useEffect, useMemo, useRef } from "react";
-import type { Options as ReactMarkdownOptions } from "react-markdown";
 
-import { issuesAvailability } from "../components/issues/issues.logic";
+import { readIssueListPreferences } from "../components/issue/issueListPreferences";
 import {
-  remarkPullRequestAutolinks,
-  sameRepositoryReferenceAutolinker,
-} from "../components/pullRequest/pullRequestMarkdown.logic";
-import { type IssuesPanelSelection, useRightPanelStore } from "../rightPanelStore";
-import { useProjects, useThreadShell } from "../state/entities";
+  type LinkActivationModifiers,
+  shouldOpenPullRequestExternally,
+} from "./openPullRequestLink";
+import { ISSUES_PANEL_REF, PULL_REQUESTS_PANEL_REF, useRightPanelStore } from "../rightPanelStore";
+import { sameRepositoryReferenceAutolinker } from "../components/pullRequest/pullRequestMarkdown.logic";
+import type { MarkdownExtensions } from "../markdown/wordsHast";
+import { useProjects, useServerConfigs, useThreadShell } from "../state/entities";
 import { useEnvironment } from "../state/environments";
 import { issueReference } from "../state/issues";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
+
+/**
+ * Opens an issue link beside the thread, and says whether it did. Anything else — a host no
+ * project here is on, a link that merely looks like one — is left alone for the caller to handle
+ * as the ordinary link it is. Mirrors `useOpenChangeRequestLink`: a reader following a link the
+ * agent wrote is reading the thread, and should still be reading it afterwards.
+ */
+export function useOpenIssueLink(
+  threadRef?: ScopedThreadRef,
+  panelRef?: ScopedThreadRef,
+): (
+  event: Pick<MouseEvent<HTMLElement>, "preventDefault" | "stopPropagation"> &
+    LinkActivationModifiers,
+  targetUrl: string,
+  targetEnvironmentId?: EnvironmentId,
+  trackers?: IssueTrackerConnectionList,
+) => boolean {
+  const allProjects = useProjects();
+  const serverConfigs = useServerConfigs();
+  const navigate = useNavigate();
+  return (event, targetUrl, targetEnvironmentId, trackers) => {
+    // Mesura: every modifier keeps an issue link ordinary, as it does a pull request link.
+    if (shouldOpenPullRequestExternally(event)) return false;
+    const resolvedPanelRef = panelRef ?? threadRef;
+    // A list page's panel ref is a placeholder, not an environment; the link names its own.
+    const environmentId = threadRef?.environmentId ?? targetEnvironmentId;
+    if (resolvedPanelRef === undefined || environmentId === undefined) return false;
+    if (serverConfigs.get(environmentId)?.environment.capabilities.issues !== true) return false;
+    const target = resolveIssueLinkTarget({
+      url: targetUrl,
+      projects: allProjects.filter((project) => project.environmentId === environmentId),
+      trackers,
+    });
+    if (target === null) return false;
+    event.preventDefault();
+    event.stopPropagation();
+    const surface = {
+      projectId: target.ref.projectId,
+      tracker: target.ref.tracker,
+      ...(target.ref.host === undefined ? {} : { host: target.ref.host }),
+      scope: target.ref.scope,
+      key: target.ref.key,
+      url: targetUrl,
+    };
+    // A list page's panel is the Issues page's: the pull request list's own panel shows pull
+    // requests only. Opening the tab here, not only through the URL, also brings back one that
+    // is already open.
+    if (resolvedPanelRef === PULL_REQUESTS_PANEL_REF || resolvedPanelRef === ISSUES_PANEL_REF) {
+      useRightPanelStore.getState().openIssue(ISSUES_PANEL_REF, { ...surface, environmentId });
+      const selection = {
+        selectedEnvironmentId: environmentId,
+        selectedProjectId: target.ref.projectId,
+        ...(target.ref.host === undefined ? {} : { selectedHost: target.ref.host }),
+        tracker: target.ref.tracker,
+        scope: target.ref.scope,
+        key: target.ref.key,
+      };
+      // Already on the Issues page, the list keeps the filters it is showing.
+      if (window.location.pathname === "/issues") {
+        void navigate({
+          from: "/issues",
+          to: "/issues",
+          search: (previous) => ({ ...previous, ...selection }),
+        });
+      } else {
+        void navigate({ to: "/issues", search: { ...readIssueListPreferences(), ...selection } });
+      }
+      return true;
+    }
+    useRightPanelStore.getState().openIssue(resolvedPanelRef, {
+      ...(resolvedPanelRef.environmentId === environmentId ? {} : { environmentId }),
+      ...surface,
+    });
+    return true;
+  };
+}
+
+// Mesura: agent issue references. A GitHub `/issues/N` link or a `#N` autolink is classified by
+// the server's bounded `issues.resolve-reference` read on click, so a pull request behind the
+// number opens the pull-request surface and an issue opens upstream's issue tab.
 
 /**
  * The repository and number behind a GitHub issue URL, or null for anything else. GitHub serves
@@ -87,25 +171,6 @@ export function shouldInterceptIssueLinkClick(
   return event.button === 0 && !event.metaKey && !event.ctrlKey && !event.shiftKey && !event.altKey;
 }
 
-/**
- * The project the Issues surface shows. A selection names its project on the thread's
- * environment; when that project is gone the answer is nothing rather than another repository.
- */
-export function issuesSurfaceProject(input: {
-  selection: IssuesPanelSelection | undefined;
-  environmentId: EnvironmentId;
-  projects: ReadonlyArray<EnvironmentProject>;
-  activeProject: EnvironmentProject | null;
-}): EnvironmentProject | null {
-  if (input.selection === undefined) return input.activeProject;
-  const { projectId } = input.selection;
-  return (
-    input.projects.find(
-      (project) => project.environmentId === input.environmentId && project.id === projectId,
-    ) ?? null
-  );
-}
-
 /** Whether GitHub's answer names the clicked number of the clicked repository, as an issue or a PR. */
 function answersLink(reference: IssueReference, link: ChangeRequestLink): boolean {
   const answered =
@@ -162,9 +227,11 @@ export function useOpenIssueReference(
   );
   // A stale capability from before a disconnect is not a yes: only a connected server that
   // advertises the resolver is sent the read.
+  const capabilities = environment?.serverConfig?.environment.capabilities;
   const canResolve =
-    issuesAvailability(environment) === "available" &&
-    environment?.serverConfig?.environment.capabilities.issueReferences === true;
+    environment?.connection.phase === "connected" &&
+    capabilities?.issues === true &&
+    capabilities.issueReferences === true;
 
   const targetOf = useCallback(
     (href: string) => {
@@ -213,12 +280,28 @@ export function useOpenIssueReference(
             return;
           if (result._tag === "Success" && answersLink(result.value, link)) {
             if (result.value.kind === "issue") {
-              useRightPanelStore
-                .getState()
-                .openIssue(threadRef, { projectId: project.id, number: link.number });
-              return;
-            }
-            if (openChangeRequest(result.value.url)) return;
+              // Mesura: the answer opens upstream's issue tab, keyed the way its own links are.
+              const issue = resolveIssueLinkTarget({
+                url: result.value.url,
+                projects: projects.filter(
+                  (candidate) => candidate.environmentId === threadRef.environmentId,
+                ),
+                preferredProjectId: project.id,
+              });
+              if (issue !== null) {
+                useRightPanelStore.getState().openIssue(threadRef, {
+                  projectId: issue.ref.projectId,
+                  tracker: issue.ref.tracker,
+                  ...(issue.ref.host === undefined ? {} : { host: issue.ref.host }),
+                  scope: issue.ref.scope,
+                  key: issue.ref.key,
+                  url: result.value.url,
+                });
+                return;
+              }
+              // A project whose identity names no tracker scope cannot key an issue tab; the
+              // reader follows the link instead of a pull request surface for an issue.
+            } else if (openChangeRequest(result.value.url)) return;
           }
           // Unreadable, or an answer about something else: the reader still gets where the
           // link points, never a different repository's or number's surface.
@@ -229,24 +312,24 @@ export function useOpenIssueReference(
         });
       return true;
     },
-    [openChangeRequest, openFallback, resolve, targetOf, threadKey, threadRef],
+    [openChangeRequest, openFallback, projects, resolve, targetOf, threadKey, threadRef],
   );
 
   return useMemo(() => ({ targetOf, open }), [open, targetOf]);
 }
 
-type RemarkPlugins = NonNullable<ReactMarkdownOptions["remarkPlugins"]>;
-const NO_REMARK_PLUGINS: RemarkPlugins = [];
+/** One extension object per repository: chat Markdown caches its renderers by identity. */
+const issueReferenceExtensions = new Map<string, MarkdownExtensions>();
 
 /**
- * Remark plugins that link `#123` in agent prose to the thread project's repository (never one
- * read from a title or working directory), or none when it is unknown. `enabled: false` returns
- * none for a streaming message: any extra plugin turns off incremental parsing.
+ * Markdown extensions that link `#123` in agent prose to the thread project's repository (never
+ * one read from a title or working directory), or none when it is unknown. `enabled: false`
+ * returns none for a streaming message: any extension turns off incremental parsing.
  */
 export function useIssueReferenceAutolinks(
   threadRef: ScopedThreadRef | null | undefined,
   enabled: boolean,
-): RemarkPlugins {
+): MarkdownExtensions | undefined {
   const shell = useThreadShell(threadRef ?? null);
   const projects = useProjects();
   const project =
@@ -260,16 +343,16 @@ export function useIssueReferenceAutolinks(
     project?.repositoryIdentity?.provider === "github"
       ? issueRepositoryUrl(project.repositoryIdentity)
       : null;
-  return useMemo(
-    () =>
-      repositoryUrl === null || !enabled
-        ? NO_REMARK_PLUGINS
-        : [
-            [
-              remarkPullRequestAutolinks,
-              { autolinks: sameRepositoryReferenceAutolinker(repositoryUrl) },
-            ],
-          ],
-    [enabled, repositoryUrl],
-  );
+  if (repositoryUrl === null || !enabled) return undefined;
+  let extensions = issueReferenceExtensions.get(repositoryUrl);
+  if (extensions === undefined) {
+    extensions = {
+      changeRequest: {
+        repositoryUrl,
+        autolinks: sameRepositoryReferenceAutolinker(repositoryUrl),
+      },
+    };
+    issueReferenceExtensions.set(repositoryUrl, extensions);
+  }
+  return extensions;
 }

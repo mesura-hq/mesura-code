@@ -1,10 +1,7 @@
 import { lazy, Suspense, type ComponentProps } from "react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { FactoryTimelineItem } from "@t3tools/client-runtime/factory/plan-activities";
 import { RightPanelSurfaceContent } from "./RightPanelSurfaceContent";
-import { ThreadIssuesPanel } from "../issues/ThreadIssuesPanel";
-import { issuesSurfaceProject } from "../../lib/openIssueLink";
 import { useRightPanelStore } from "../../rightPanelStore";
 
 const FactoryPane = lazy(() => import("../../factory/FactoryPane"));
@@ -14,8 +11,6 @@ const DiffPanel = lazy(() => import("../DiffPanel"));
 /** Fork-only surfaces and editor state compose with upstream's surface renderer. */
 export function MesuraRightPanelSurfaceContent(
   props: ComponentProps<typeof RightPanelSurfaceContent> & {
-    readonly activeProject: EnvironmentProject | null;
-    readonly projects: ReadonlyArray<EnvironmentProject>;
     readonly pendingProjectKey: string | null;
     readonly factoryItems: ReadonlyArray<FactoryTimelineItem>;
     readonly latestFactoryRunId: string | null;
@@ -25,26 +20,6 @@ export function MesuraRightPanelSurfaceContent(
 ) {
   const { surface, threadRef, files } = props;
   if (!surface) return null;
-  if (surface.kind === "issues") {
-    const selectedProject = surface.selection
-      ? issuesSurfaceProject({
-          selection: surface.selection,
-          environmentId: threadRef.environmentId,
-          projects: props.projects,
-          activeProject: props.activeProject,
-        })
-      : null;
-    const project = selectedProject ?? props.activeProject;
-    return project ? (
-      <ThreadIssuesPanel
-        project={project}
-        selection={selectedProject ? surface.selection : undefined}
-        onSelectionConsumed={(requestId) =>
-          useRightPanelStore.getState().consumeIssueSelection(threadRef, requestId)
-        }
-      />
-    ) : null;
-  }
   if (surface.kind === "factory")
     return (
       <Suspense fallback={null}>

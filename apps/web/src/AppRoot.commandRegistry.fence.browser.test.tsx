@@ -70,9 +70,6 @@ vi.mock("./hooks/useThreadActions", () => ({
   }),
 }));
 vi.mock("./components/Sidebar", () => ({ default: () => null }));
-vi.mock("./components/preview/PreviewAutomationHosts", () => ({
-  PreviewAutomationHosts: () => null,
-}));
 vi.mock("./browser/ElectronBrowserHost", () => ({ ElectronBrowserHost: () => null }));
 vi.mock("./components/QuitHoldOverlay", () => ({ QuitHoldOverlay: () => null }));
 vi.mock("./components/chat/ChatHeader", () => ({ ChatHeader: () => null }));

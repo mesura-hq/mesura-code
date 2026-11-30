@@ -37,6 +37,7 @@ import {
   useComposerDraftStore,
 } from "~/composerDraftStore";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
+import { TRANSCRIPTION_CLIPBOARD_TARGET } from "./dictationPresentation";
 import {
   editPendingUserInputAnswerText,
   markPendingUserInputAnswerVoiced,
@@ -873,7 +874,7 @@ function noticeKeptInTranscriptions(environmentId: EnvironmentId, description: s
 /** `false` when the copy failed; the user is told, and the text stays in the list. */
 async function copyTranscript(environmentId: EnvironmentId, text: string): Promise<boolean> {
   try {
-    await writeTextToClipboard(text, "transcription");
+    await writeTextToClipboard(text, TRANSCRIPTION_CLIPBOARD_TARGET);
     return true;
   } catch (cause) {
     const toastId = toastManager.add({

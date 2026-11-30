@@ -108,7 +108,7 @@ describe("ConnectionStorage.makeCatalogBackend", () => {
 
       expect(error).toBeInstanceOf(ConnectionTransientError);
       expect(error.message).toContain(GENERIC_SECURE_STORAGE_UNAVAILABLE_MESSAGE);
-      expect(setConnectionCatalog).toHaveBeenCalledWith("{}");
+      expect(setConnectionCatalog).toHaveBeenCalledWith("{}", undefined);
     }),
   );
 

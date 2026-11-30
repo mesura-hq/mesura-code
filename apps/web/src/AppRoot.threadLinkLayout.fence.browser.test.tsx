@@ -53,9 +53,6 @@ vi.mock("./hooks/useSettings", async (original) => (await fenceMocks()).mockSett
 vi.mock("./hooks/useHandleNewThread", async () => (await fenceMocks()).mockHandleNewThread());
 vi.mock("./hooks/useThreadActions", async () => (await fenceMocks()).mockThreadActions());
 vi.mock("./components/Sidebar", async () => (await fenceMocks()).mockSidebar());
-vi.mock("./components/preview/PreviewAutomationHosts", async () =>
-  (await fenceMocks()).mockRendersNothing("PreviewAutomationHosts"),
-);
 vi.mock("./browser/ElectronBrowserHost", async () =>
   (await fenceMocks()).mockRendersNothing("ElectronBrowserHost"),
 );
@@ -359,6 +356,8 @@ it("thread link AppRoot guard: forwarded configured close reaches the mounted re
     configurable: true,
     value: {
       getWindowZoomFactor: () => 1,
+      // ChatComposer reads it while rendering (`localEnvironment.ts`).
+      getLocalEnvironmentEnabled: () => true,
       onMenuAction: (listener: (action: string) => void) => {
         listeners.add(listener);
         return () => {
@@ -514,6 +513,7 @@ it.each(["web shortcut", "forwarded command", "public close"] as const)(
         configurable: true,
         value: {
           getWindowZoomFactor: () => 1,
+          getLocalEnvironmentEnabled: () => true,
           onMenuAction: (listener: (action: string) => void) => {
             actions.add(listener);
             return () => actions.delete(listener);

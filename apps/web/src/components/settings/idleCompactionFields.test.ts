@@ -2,6 +2,7 @@ import { describe, expect, it } from "vite-plus/test";
 import { ProviderDriverKind } from "@t3tools/contracts";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 
+import { m } from "../../i18n/messages";
 import { hiddenIdleCompactionFields } from "./idleCompactionFields";
 import { providerClients } from "./providerDriverMeta";
 import { deriveProviderSettingsFields } from "./ProviderSettingsForm";
@@ -12,6 +13,7 @@ const fieldKeys = (driver: string, enabled: boolean, serverReadsSwitch = true) =
   return deriveProviderSettingsFields(
     definition!,
     undefined,
+    m,
     hiddenIdleCompactionFields(
       { ...DEFAULT_SERVER_SETTINGS, idleCompactionEnabled: enabled },
       serverReadsSwitch,

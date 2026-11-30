@@ -1,9 +1,11 @@
 /**
  * Spawned-process cost of a steady-state pull-request sweep when every lookup
- * fails for a cause a retry cannot change: the registry has no providers, so
- * each lookup ends as production does when the GitHub provider is unavailable.
+ * fails for a cause a retry cannot change: the GitHub provider rejects every
+ * lookup, as production does when GitHub is unavailable. An unregistered
+ * provider no longer fails a lookup; it answers that the branch has no PR.
  */
 import { describe, expect, it } from "@effect/vitest";
+import { SourceControlProviderError, SourceControlProviderKind } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 
 import {
@@ -44,24 +46,46 @@ describe("PR sweep process cost", () => {
             remoteUrl: "https://github.com/acme/widgets.git",
             branches,
           });
-          const { manager, repositoryIdentities, spawned } = yield* makeGitManagerOverRealGit();
+          const { manager, repositoryIdentities, spawned } = yield* makeGitManagerOverRealGit({
+            listChangeRequests: (lookup) =>
+              Effect.fail(
+                new SourceControlProviderError({
+                  provider: SourceControlProviderKind.make("github"),
+                  operation: "listChangeRequests",
+                  cwd: lookup.cwd,
+                  detail: "GitHub is unavailable.",
+                }),
+              ),
+          });
+          // Branches whose lookup reached the manager and failed. A sweep that skipped every
+          // lookup, for example because discovery found no repository, would also cost little.
+          const failedBranches = new Set<string>();
+          const git: typeof manager = {
+            ...manager,
+            branchPullRequest: (lookup, options) =>
+              manager.branchPullRequest(lookup, options).pipe(
+                Effect.tapError(() =>
+                  Effect.sync(() => {
+                    failedBranches.add(lookup.branch);
+                  }),
+                ),
+              ),
+          };
           const harness = yield* makeSweepHarness({
             threads: branches.map((branch, index) =>
               sweepThreadShell(`thread-sweep-${index}`, { branch }),
             ),
             project: sweepProjectShell(repo),
-            git: manager,
+            git,
             repositoryIdentities,
           });
 
           yield* harness.start;
           yield* harness.sweeps(WARM_UP_SWEEPS);
-          // The fixture is what it claims: every group's lookup failed for want of a provider.
-          expect(
-            harness.logs.some((log) =>
-              log.message.includes("No github source control provider is registered."),
-            ),
-          ).toBe(true);
+          // The fixture is what it claims: every group's lookup failed for want of a provider, so
+          // the measured window prices the failure backoff, and none found a pull request.
+          expect([...failedBranches].toSorted()).toEqual(branches);
+          expect(harness.dispatched).toHaveLength(0);
           const before = spawned.length;
           yield* harness.sweeps(MEASURED_SWEEPS);
           const perSweep = (spawned.length - before) / MEASURED_SWEEPS;

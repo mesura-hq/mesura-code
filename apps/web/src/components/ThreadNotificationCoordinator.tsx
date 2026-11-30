@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m } from "../i18n/messages";
 import {
   type EnvironmentThreadShell,
   type PendingSubagentRequest,
@@ -182,16 +184,16 @@ export function startThreadNotifications(
       kind === "completion"
         ? agentSearch
           ? AGENT_SEARCH_FINISHED_TITLE
-          : "Thread completed"
+          : m(msg("Thread completed"))
         : loudKind === "approval"
-          ? "Approval needed"
+          ? m(msg("Approval needed"))
           : loudKind === "limited"
-            ? "Usage limit reached"
+            ? m(msg("Usage limit reached"))
             : loudKind === "failed"
-              ? "Thread failed"
+              ? m(msg("Thread failed"))
               : loudKind === "request"
-                ? "Guest request"
-                : "Input needed";
+                ? m(msg("Guest request"))
+                : m(msg("Input needed"));
     if (hasNotificationSound(mode)) {
       void playNotificationSound(kind, () =>
         hasNotificationSound(getClientSettings().notificationMode),
@@ -226,7 +228,7 @@ export function startThreadNotifications(
             ),
         },
         actionProps: {
-          children: "Open thread",
+          children: m(msg("Open thread")),
           onClick: () => {
             toastManager.close(toastId);
             navigateToThread(environmentId, thread.id);
@@ -488,6 +490,8 @@ export function startThreadNotifications(
       });
     }
     if (hasNotificationSound(nextMode)) {
+      // Electron's default autoplay policy needs no gesture, unlike browsers.
+      if (window.desktopBridge) unlockNotificationAudio();
       document.addEventListener("pointerdown", unlockNotificationAudio);
       document.addEventListener("keydown", unlockNotificationAudio);
       stops.push(() => {

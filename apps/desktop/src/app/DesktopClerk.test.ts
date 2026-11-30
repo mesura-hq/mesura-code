@@ -75,10 +75,11 @@ const layerDesktopClerk = (
     copyText: () => Effect.void,
   },
   listeners = new Map<string, (...args: unknown[]) => void>(),
+  stateDir = clerkStateDir,
   channel: MesuraDesktopChannelIdentity["channel"] = "stable",
 ) => {
   const environment = DesktopEnvironment.DesktopEnvironment.of({
-    stateDir: clerkStateDir,
+    stateDir,
     isDevelopment,
     mesuraChannel: MESURA_DESKTOP_CHANNEL_IDENTITY[channel],
     appDataDirectory: "/tmp/app-data",
@@ -183,7 +184,7 @@ describe("DesktopClerk", () => {
       assert.deepEqual(storageMock.mock.calls, [
         [{ path: NodePath.join(NodePath.resolve(clerkStateDir), "clerk") }],
       ]);
-      assert.notStrictEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.storage, storageAdapter);
+      assert.strictEqual(createClerkBridgeMock.mock.calls[0]?.[0]?.storage, storageAdapter);
     },
   );
 
@@ -206,7 +207,16 @@ describe("DesktopClerk", () => {
       const claimed = electronAppMock.setAsDefaultProtocolClient;
       return Effect.gen(function* () {
         yield* Layer.build(
-          layerDesktopClerk(false, [], "linux", undefined, undefined, undefined, channel),
+          layerDesktopClerk(
+            false,
+            [],
+            "linux",
+            undefined,
+            undefined,
+            undefined,
+            undefined,
+            channel,
+          ),
         );
         assert.deepEqual(
           claimed.mock.calls.map(([scheme]) => scheme),
@@ -216,6 +226,21 @@ describe("DesktopClerk", () => {
       }).pipe(Effect.scoped);
     },
   );
+
+  it.effect("keeps Clerk tokens under a relative state directory instead of userData", () => {
+    storageMock.mockReturnValue(storageAdapter);
+    createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
+
+    return Effect.sync(() => {
+      assert.deepEqual(storageMock.mock.calls, [
+        [{ path: NodePath.resolve("relative-state", "clerk") }],
+      ]);
+    }).pipe(
+      Effect.provide(
+        layerDesktopClerk(true, [], "darwin", undefined, undefined, undefined, "relative-state"),
+      ),
+    );
+  });
 
   it.effect.each(["before configure", "after configure"] as const)(
     "reveals the running window when a second instance launches %s",

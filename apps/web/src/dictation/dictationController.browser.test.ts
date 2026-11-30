@@ -38,10 +38,14 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => ({
     return { _tag: "Success", value: { id: input.jobId, ...fixture.startStamp } };
   },
 }));
-vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("@t3tools/client-runtime/state/attachments")>()),
-  runAttachmentUploadCycle: async () => ({ status: "uploaded", attachmentId: "dictation-audio" }),
-}));
+vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => {
+  const Effect = await import("effect/Effect");
+  return {
+    ...(await importOriginal<typeof import("@t3tools/client-runtime/state/attachments")>()),
+    runAttachmentUploadCycle: () =>
+      Effect.succeed({ status: "uploaded", attachmentId: "dictation-audio" }),
+  };
+});
 
 import { ToastProvider, toastManager } from "~/components/ui/toast";
 import {

@@ -57,8 +57,9 @@ export function installFileEditorDismissal({
     // Capture phase, and stopped immediately: Monaco binds Escape itself, and
     // without taking it first the editor would keep focus after dismissing.
     if (event.key !== "Escape" || isBlocked() || !editor.hasTextFocus()) return;
-    event.preventDefault();
     event.stopImmediatePropagation();
+    if (event.isComposing || event.keyCode === 229) return;
+    event.preventDefault();
     dismissFileEditorInteraction({ root, editor, onDismiss });
   };
 

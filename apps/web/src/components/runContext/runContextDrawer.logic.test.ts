@@ -6,6 +6,7 @@ import {
   isRunContextHostReachable,
   resolveCycledEnvironmentId,
   resolveRunContextHosts,
+  resolveRunContextTabAvailability,
   resolveRunContextTabRequest,
   resolveDigitOptionIndex,
   resolveInitialRunContextTab,
@@ -43,6 +44,30 @@ describe("resolveNavigableRunContextTabs", () => {
 
   it("skips read-only tabs once the thread has started", () => {
     expect(resolveNavigableRunContextTabs(startedThreadAvailability)).toEqual(["branch"]);
+  });
+});
+
+describe("resolveRunContextTabAvailability", () => {
+  const draft = {
+    canMoveHost: true,
+    isDraft: true,
+    envLocked: false,
+    canChangeEnvironment: true,
+    envModeLocked: false,
+    showGitControls: true,
+  };
+
+  it("hides Branch for a project over several repositories, which has no branch panel", () => {
+    const availability = resolveRunContextTabAvailability({ ...draft, showBranchControls: false });
+    expect(availability.branch).toEqual({ visible: false, editable: false });
+    expect(availability.workspace).toEqual({ visible: true, editable: true });
+    expect(resolveNavigableRunContextTabs(availability)).toEqual(["host", "workspace"]);
+  });
+
+  it("shows Branch when the project has a branch panel", () => {
+    expect(resolveRunContextTabAvailability({ ...draft, showBranchControls: true }).branch).toEqual(
+      { visible: true, editable: true },
+    );
   });
 });
 

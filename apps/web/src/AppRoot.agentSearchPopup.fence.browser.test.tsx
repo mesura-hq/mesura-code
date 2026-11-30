@@ -123,9 +123,12 @@ const fenceShell = vi.hoisted(() => {
         return read();
       }).pipe(Atom.setIdleTTL(0)),
     );
+    // One atom, as the production family keeps one per environment.
+    const connectedPhaseAtom = Atom.make("connected" as const);
     return {
       shells: createEnvironmentThreadShellAtoms({
         catalogValueAtom,
+        connectionPhaseAtom: () => connectedPhaseAtom,
         snapshotAtom,
         hiddenThreadTagsAtom: () => Atom.make(null),
       }),
@@ -273,9 +276,6 @@ vi.mock("./components/ui/toast", async (original) => {
     },
   };
 });
-vi.mock("./components/preview/PreviewAutomationHosts", async () =>
-  (await fenceMocks()).mockRendersNothing("PreviewAutomationHosts"),
-);
 vi.mock("./browser/ElectronBrowserHost", async () =>
   (await fenceMocks()).mockRendersNothing("ElectronBrowserHost"),
 );
@@ -1465,7 +1465,7 @@ describe("agent search popup: search threads stay out of navigation", () => {
     expect(listed, "ordinary threads stay listed").toContain(threadKey("beta-rename"));
     expect(listed).not.toContain(threadKey("search-hidden-1"));
     await userEvent.click(
-      document.querySelector<HTMLElement>('[aria-label^="Filter threads by project"]')!,
+      document.querySelector<HTMLElement>('[aria-label="Projects"], [aria-label^="Projects: "]')!,
     );
     await settle();
     const options = [...document.querySelectorAll<HTMLElement>('[role="option"]')].map(

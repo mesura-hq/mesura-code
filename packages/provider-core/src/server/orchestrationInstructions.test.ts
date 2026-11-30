@@ -1,4 +1,4 @@
-// Entry point: `T3_CODE_ORCHESTRATION_SECTIONS` and `T3_CODE_ORCHESTRATION_INSTRUCTIONS`, the
+// Entry point: `t3CodeOrchestrationSections` and `T3_CODE_ORCHESTRATION_INSTRUCTIONS`, the
 // text every provider adapter injects into its agent's instructions.
 import { assert, describe, expect, it } from "@effect/vitest";
 
@@ -6,8 +6,8 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS_WITH_TOOL_SEARCH,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
-  T3_CODE_ORCHESTRATION_SECTIONS,
   t3AcpPromptWithInstructions,
+  t3CodeOrchestrationSections,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
@@ -38,7 +38,7 @@ describe("T3 device instructions", () => {
     // agent-device's DEVICE_IN_USE advice is to rerun with the owner's --session or close it first.
     assert.include(
       T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
-      "follow its advice once, but never reuse or close another session; if it still fails,",
+      "follow its advice once, but never reuse or close another session unless the user explicitly asked; if it still fails,",
     );
   });
 
@@ -69,6 +69,21 @@ describe("T3 device instructions", () => {
     assert.include(laterRun(false), T3_CODE_DEVICE_TOOL_INSTRUCTIONS);
     assert.notInclude(laterRun(false), T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim());
     assert.equal(laterRun(true), "Check the login screen.");
+
+    // A provider's own guidance reaches a conversation that already had the rest.
+    const providerRun = (providerInstructionsDelivered: boolean) =>
+      t3OrchestrationPrompt({
+        prompt: "Check the login screen.",
+        hasT3Mcp: true,
+        hasDeviceTools: false,
+        orchestrationDelivered: true,
+        deviceInstructionsDelivered: false,
+        providerInstructions: "Mark awaited shells.",
+        providerInstructionsDelivered,
+      });
+    assert.include(providerRun(false), "Mark awaited shells.");
+    assert.notInclude(providerRun(false), T3_CODE_ORCHESTRATION_INSTRUCTIONS.trim());
+    assert.equal(providerRun(true), "Check the login screen.");
   });
 
   it("reach ACP agents again when device access changes mid-thread", () => {
@@ -87,11 +102,18 @@ describe("T3 device instructions", () => {
       t3AcpPromptWithInstructions({ prompt: "Hi.", state }),
       "## Mesura Code devices",
     );
+    const withProxy = t3AcpPromptWithInstructions({
+      prompt: "Render a chart.",
+      state: { ...state, toolExposure: "deferred-proxy" },
+    });
+    assert.include(withProxy, "including `delegate_task`");
+    assert.include(withProxy, "tool_call({ name, arguments })");
+    assert.notInclude(t3AcpPromptWithInstructions({ prompt: "Hi.", state }), "tool_call(");
   });
 });
 
 const signalSection = () =>
-  T3_CODE_ORCHESTRATION_SECTIONS.find((section) => section.includes("t3_thread_signal"));
+  t3CodeOrchestrationSections().find((section) => section.includes("t3_thread_signal"));
 
 // Snapshot of the injected wording: the agent's behaviour is this text, so a change to it is a
 // deliberate edit here too, never a side effect.
@@ -132,13 +154,16 @@ describe("orchestration instructions: thread signal", () => {
   });
 
   it("signal instructions guard: every section stays under Codex's 4,000-byte entry limit", () => {
-    for (const section of T3_CODE_ORCHESTRATION_SECTIONS) {
+    for (const section of [
+      ...t3CodeOrchestrationSections(),
+      ...t3CodeOrchestrationSections(false),
+    ]) {
       expect(new TextEncoder().encode(section).byteLength).toBeLessThan(4_000);
     }
   });
 
   it("signal instructions guard: the joined instructions carry every section", () => {
-    for (const section of T3_CODE_ORCHESTRATION_SECTIONS) {
+    for (const section of t3CodeOrchestrationSections()) {
       expect(T3_CODE_ORCHESTRATION_INSTRUCTIONS).toContain(section);
     }
   });
@@ -146,7 +171,7 @@ describe("orchestration instructions: thread signal", () => {
 
 describe("orchestration instructions: compact and continue", () => {
   const compactSection = () =>
-    T3_CODE_ORCHESTRATION_SECTIONS.find((section) =>
+    t3CodeOrchestrationSections().find((section) =>
       section.includes("t3_thread_compact_and_continue"),
     );
 

@@ -19,7 +19,7 @@ describe("WebSocket RPC group parts", () => {
   it("keeps the fork's RPCs in the Mesura part", () => {
     expect(mesura).toEqual(
       expect.arrayContaining([
-        WS_METHODS.issuesList,
+        WS_METHODS.issuesResolveReference,
         WS_METHODS.dictationStart,
         WS_METHODS.projectIconsDiscover,
         WS_METHODS.fileManagerQuery,

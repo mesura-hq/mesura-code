@@ -72,6 +72,7 @@ function panelElement(overrides: Partial<ComponentProps<typeof RightPanelTabs>> 
       onCloseOtherSurfaces={noop}
       onCloseSurfacesToRight={noop}
       onCloseAllSurfaces={noop}
+      onCloseSelectedSurfaces={noop}
       onCopyFilePath={noop}
       onAddBrowser={noop}
       onAddBrowserInProfile={noop}
@@ -141,7 +142,7 @@ describe("right panel new-tab shortcut", () => {
       );
       expect(event.defaultPrevented).toBe(true);
       expect(document.querySelector('[aria-label="Open a surface"]')?.textContent).toContain(
-        "Linked pull requests",
+        "Linked items",
       );
       expect(document.activeElement?.closest('[aria-label="Open a surface"]')).not.toBeNull();
       expect(

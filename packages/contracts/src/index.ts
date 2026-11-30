@@ -30,6 +30,7 @@ export * from "./keybindings.ts";
 export * from "./server.ts";
 export * from "./settings.ts";
 export * from "./managedPolicy.ts";
+export * from "./agentTools.ts";
 export * from "./git.ts";
 export * from "./vcs.ts";
 export * from "./sourceControl.ts";
@@ -39,6 +40,7 @@ export * from "./pushNotifications.ts";
 export * from "./speech.ts";
 export * from "./pullRequest.ts";
 export * from "./pullRequestReviewGuide.ts";
+export * from "./issue.ts";
 export * from "./orchestrationDispatch.ts";
 export * from "./orchestrationProject.ts";
 export * from "./orchestrationV2.ts";
@@ -55,6 +57,7 @@ export * from "./threadTitle.ts";
 export * from "./t3ProjectFile.ts";
 export * from "./editor.ts";
 export * from "./project.ts";
+export * from "./workspaceFolders.ts";
 export * from "./filesystem.ts";
 export * from "./agentSessions.ts";
 export * from "./assets.ts";
@@ -71,17 +74,26 @@ export * from "./usage.ts";
 export * from "./accountLimits.ts";
 export * from "./fileManager.ts";
 export * from "./gitChanges.ts";
-export * from "./issues.ts";
+// Mesura: only the fork-only names; upstream's `issue.ts` owns the shared issue schemas.
+export {
+  IssueReadError,
+  IssueReference,
+  IssueReferenceInput,
+  issueRepositoryUrl,
+} from "./issues.ts";
 export * from "./rpc.ts";
 export * from "./worktreeSetup.ts";
 export * from "./factory.ts";
 export * from "./threadAgentSignal.ts";
 export * from "./projectIcons.ts";
 export * from "./scheduledTask.ts";
+export * from "./milestones.ts";
+export * from "./workflow.ts";
 export * from "./worktreeMcp.ts";
 export * from "./resourceTelemetry.ts";
 export * from "./secretRequest.ts";
 export * from "./browserTakeover.ts";
+export * from "./agentFeedback.ts";
 export * from "./secretReference.ts";
 export * from "./settingsSecretValue.ts";
 export * from "./clientRpcPermissions.ts";

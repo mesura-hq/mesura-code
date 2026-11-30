@@ -209,6 +209,7 @@ function presentation(input: {
     entry,
     connection: { phase: input.phase ?? "connected", error: null, traceId: null },
     serverConfig,
+    refusedRouteIds: [],
   };
 }
 

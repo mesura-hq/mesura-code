@@ -8,7 +8,6 @@ export const REMOVED_NATIVE_MOBILE_PREFIXES = [
   "apps/mobile/",
   ".github/scripts/mirror-play-apk.cjs",
   "scripts/scenarios/t3-mobile.ts",
-  "scripts/scenarios/mobile-opens-a-seeded-thread.e2e.ts",
   ".agents/skills/test-t3-mobile/",
   ".agents/skills/ios-debugger-agent/",
   ".agents/skills/ios-simulator-browser/",
@@ -18,6 +17,9 @@ export const REMOVED_NATIVE_MOBILE_PREFIXES = [
   "scripts/legend-list-initial-reveal.test.ts",
   "docs/internals/mobile-development.md",
   "docs/internals/mobile-navigation.md",
+  "docs/internals/12_mobile-navigation.md",
+  "docs/internals/13_mobile-development.md",
+  "scripts/metrics/mobile/",
   "docs/operations/android-notifications.md",
   "docs/operations/mobile-app-store-screenshots.md",
   "docs/user/mobile-notifications.md",
@@ -25,6 +27,18 @@ export const REMOVED_NATIVE_MOBILE_PREFIXES = [
 
 export function isRemovedNativeMobilePath(repositoryPath: string): boolean {
   return REMOVED_NATIVE_MOBILE_PREFIXES.some((prefix) => repositoryPath.startsWith(prefix));
+}
+
+/**
+ * Upstream's iOS scenarios run on the removed `scripts/scenarios/t3-mobile.ts` harness, and their
+ * names carry no platform, so they are matched by content: a scenario that imports the harness.
+ */
+const NATIVE_MOBILE_SCENARIO_IMPORT = /\bfrom\s+["']\.\/t3-mobile\.ts["']/;
+
+export function isNativeMobileScenario(repositoryPath: string, source: string): boolean {
+  return (
+    repositoryPath.startsWith("scripts/scenarios/") && NATIVE_MOBILE_SCENARIO_IMPORT.test(source)
+  );
 }
 
 /** Preserve workflow formatting while removing dependencies on deleted native jobs. */
@@ -72,6 +86,7 @@ export const REMOVED_NATIVE_MOBILE_PATCHED_PACKAGES = [
   "expo-sharing",
   "expo-video",
   "expo-widgets",
+  "gt-react-native",
   "react-native-gesture-handler",
   "react-native-image-viewing",
   "react-native-keyboard-controller",

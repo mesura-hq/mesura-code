@@ -8,7 +8,6 @@ import { describe, expect, it } from "vite-plus/test";
 
 import {
   findProjectForIssueLink,
-  issuesSurfaceProject,
   parseIssueUrl,
   shouldInterceptIssueLinkClick,
 } from "./openIssueLink";
@@ -194,43 +193,6 @@ describe("shouldInterceptIssueLinkClick (issues phase 3 fence)", () => {
       expect(shouldInterceptIssueLinkClick({ ...plain, [modifier]: true }), modifier).toBe(false);
     }
     expect(shouldInterceptIssueLinkClick({ ...plain, button: 1 })).toBe(false);
-  });
-});
-
-describe("issuesSurfaceProject (issues phase 3 fence)", () => {
-  const projects = [upstream, fork, sameRepositoryElsewhere];
-
-  it("issues phase 3 fence: a selection opens its own project on the thread's environment", () => {
-    expect(
-      issuesSurfaceProject({
-        selection: { projectId: fork.id, number: 3, requestId: 1 },
-        environmentId: threadEnvironmentId,
-        projects,
-        activeProject: upstream,
-      }),
-    ).toBe(fork);
-  });
-
-  it("issues phase 3 guard: a surface without a selection keeps the thread's current project", () => {
-    expect(
-      issuesSurfaceProject({
-        selection: undefined,
-        environmentId: threadEnvironmentId,
-        projects,
-        activeProject: upstream,
-      }),
-    ).toBe(upstream);
-  });
-
-  it("issues phase 3 fence: a selection whose project is not on the thread's environment is not replaced by another", () => {
-    expect(
-      issuesSurfaceProject({
-        selection: { projectId: sameRepositoryElsewhere.id, number: 3, requestId: 1 },
-        environmentId: threadEnvironmentId,
-        projects,
-        activeProject: upstream,
-      }),
-    ).toBeNull();
   });
 });
 

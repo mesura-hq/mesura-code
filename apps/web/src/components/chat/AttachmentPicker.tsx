@@ -1,3 +1,4 @@
+import { T } from "gt-react";
 import { FileIcon, ImageIcon } from "lucide-react";
 import {
   type ComponentProps,
@@ -120,7 +121,9 @@ export function AttachmentPicker({
           </MenuItem>
           <MenuItem density="touch" onClick={() => fileInputRef.current?.click()}>
             <FileIcon />
-            <MenuItemLabel>Files</MenuItemLabel>
+            <MenuItemLabel>
+              <T context="attach menu item, opens a file picker">Files…</T>
+            </MenuItemLabel>
           </MenuItem>
         </MenuPopup>
       </Menu>

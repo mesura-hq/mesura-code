@@ -11,6 +11,7 @@
 // batch: apps/web/src/AppRoot.projectIconDiscovery.fence.test.tsx.
 import * as NodePath from "node:path";
 
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   CommandId,
@@ -88,7 +89,7 @@ function projectLayer(databasePath: string) {
     Layer.provideMerge(
       ServerConfig.layerTest(process.cwd(), { prefix: "mesura-icon-discovery-test-" }),
     ),
-    Layer.provideMerge(NodeServices.layer),
+    Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
   );
 }
 

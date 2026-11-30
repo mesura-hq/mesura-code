@@ -82,7 +82,7 @@ vi.mock("~/state/session", async () => {
 vi.mock("~/state/entities", () => ({ useEnvironmentSupportsServerBrowser: () => true }));
 vi.mock("./PreviewAnnotationSpeech", () => ({ PreviewAnnotationSpeech: () => null }));
 vi.mock("~/state/environments", () => ({
-  useEnvironment: () => ({ label: "Fixture" }),
+  useEnvironment: () => ({ label: "Fixture", connection: { phase: "disconnected" } }),
   useEnvironmentHttpBaseUrl: () => "https://fixture.invalid",
   usePrimaryEnvironmentId: () => EnvironmentId.make("view-lease-env"),
 }));
@@ -111,6 +111,7 @@ vi.mock("~/browser/previewRuntime", () => ({
   useRendersServerTabNatively: () => boundary.native,
   rendersServerTabNatively: () => boundary.native,
   alternatePreviewRuntime: () => null,
+  useDesktopLoadsLoopback: () => false,
   isPreviewAvailableFor: () => true,
   previewRuntimeFor: () => "server",
 }));

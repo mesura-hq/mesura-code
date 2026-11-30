@@ -3,6 +3,7 @@ import type {
   FactoryPlanActivityPayload,
   ScopedThreadRef,
 } from "@t3tools/contracts";
+import { msg } from "gt-react";
 import { EllipsisIcon, Maximize2Icon } from "lucide-react";
 import { memo } from "react";
 
@@ -10,7 +11,7 @@ import { Badge } from "../components/ui/badge";
 import { Button } from "../components/ui/button";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../components/ui/menu";
 import { Skeleton } from "../components/ui/skeleton";
-import { useCopyToClipboard } from "../hooks/useCopyToClipboard";
+import { type ClipboardTarget, useCopyToClipboard } from "../hooks/useCopyToClipboard";
 import type { FactoryPlanTimelineItem } from "@t3tools/client-runtime/factory/plan-activities";
 import { summarizeFactoryPlanCard } from "@t3tools/client-runtime/factory/plan-model";
 import { occurrenceKeys } from "@t3tools/client-runtime/factory/occurrence-keys";
@@ -19,6 +20,12 @@ import { FactoryApprovedRoutes, FactoryRoutePicker } from "./FactoryRoutePicker"
 import { factoryPlanRoutesKey, useFactoryPlanApproval } from "./useFactoryPlanApproval";
 import { useFactoryPlanRoutes } from "./useFactoryPlanRoutes";
 import { useFactorySnapshot } from "./useFactorySnapshot";
+
+const PLAN_PATH_CLIPBOARD_TARGET: ClipboardTarget = {
+  target: "plan path",
+  unavailableMessage: msg("Clipboard API is unavailable while copying the plan path."),
+  failureMessage: msg("Failed to copy the plan path to the clipboard."),
+};
 
 /**
  * The plan's whole text, folded. Until the body loads, and if it cannot, the
@@ -149,7 +156,7 @@ export const FactoryPlanCard = memo(function FactoryPlanCard({
 }) {
   const { plan } = factoryPlan;
   const summary = summarizeFactoryPlanCard(plan);
-  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: "plan path" });
+  const { copyToClipboard, isCopied } = useCopyToClipboard({ target: PLAN_PATH_CLIPBOARD_TARGET });
 
   return (
     <div className="rounded-3xl border border-border/80 bg-card/70 p-4 sm:p-5">

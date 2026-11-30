@@ -15,6 +15,7 @@ import {
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -33,7 +34,10 @@ import { layerReaderDatabase, traceSqlRouting } from "../../persistence/testkit/
 
 const layerDatabase = layerReaderDatabase;
 const layerEventStoreProvided = EventStore.layer.pipe(Layer.provideMerge(layerDatabase));
-const layerProjectionStoreProvided = ProjectionStore.layer.pipe(Layer.provideMerge(layerDatabase));
+const layerProjectionStoreProvided = ProjectionStore.layer.pipe(
+  Layer.provide(NodeCrypto.layerDigest),
+  Layer.provideMerge(layerDatabase),
+);
 const layerStoresProvided = Layer.mergeAll(
   layerDatabase,
   layerEventStoreProvided,
@@ -96,7 +100,7 @@ const layerPublicFixture = Layer.effectDiscard(
 // Export only the public services. SqlClient and EventSink are construction dependencies.
 const layerPublicImporterTest = Layer.mergeAll(
   layerImporterProvided,
-  ProjectionStore.layer.pipe(Layer.provide(layerDatabase)),
+  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layerDigest), Layer.provide(layerDatabase)),
   FactoryCardQuery.layer.pipe(Layer.provide(layerDatabase)),
   layerProjectionReplayProvided,
 ).pipe(Layer.provide(layerPublicFixture));
