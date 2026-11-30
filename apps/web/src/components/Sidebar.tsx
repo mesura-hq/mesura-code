@@ -3270,7 +3270,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       };
       const traversalDirection = threadTraversalDirectionFromCommand(command);
       if (traversalDirection === "next-page" || traversalDirection === "previous-page") {
-        handled(scrollThreadList(traversalDirection === "next-page" ? "down" : "up"));
+        if (scrollThreadList(traversalDirection === "next-page" ? "down" : "up")) {
+          event.preventDefault();
+          event.stopPropagation();
+        }
         return;
       }
       if (traversalDirection !== null) {

@@ -292,7 +292,7 @@ const resolveBaseDir = Effect.fn("dev-runner.resolveBaseDir")(function* (
 
 /**
  * Whether `baseDir` is, or leads through a symlink to, the home of a live install: this fork's
- * ~/.mesura-code or the separately installed T3 Code's ~/.t3.
+ * ~/.mesura-code or the separately installed T3 Code's home (LIVE_STATE_HOME_DIR_NAMES).
  */
 const isLiveStateHome = Effect.fn("dev-runner.isLiveStateHome")(function* (baseDir: string) {
   const fs = yield* FileSystem.FileSystem;
@@ -355,8 +355,8 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
       `http://${isDesktopMode ? DESKTOP_DEV_LOOPBACK_HOST : "localhost"}:${webPort}`,
   };
 
-  // The server stores an explicit home's state in userdata, which for ~/.mesura-code or ~/.t3 is a
-  // live install's database. Left implicit, dev state goes to ~/.mesura-code/dev.
+  // The server stores an explicit home's state in userdata, which for either live home is a live
+  // install's database. Left implicit, dev state goes to ~/.mesura-code/dev.
   if (configuredBaseDir !== undefined && !(yield* isLiveStateHome(resolvedBaseDir))) {
     output.T3CODE_HOME = resolvedBaseDir;
   } else {
