@@ -3001,6 +3001,7 @@
   "a0b511c077c861d8": "Unknown IndexedDB cursor error",
   "7492e8181334fd13": "Clipboard API is unavailable while copying the transcription.",
   "58c2f88d796a08e7": "Failed to copy the transcription to the clipboard.",
+  "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "Clipboard API is unavailable while copying the plan path.",
   "54219d5bba0d744f": "Failed to copy the plan path to the clipboard.",
   "4d71697ed52788cd": "Settled {count, plural, one {{count} thread} other {{count} threads}}",

@@ -337,7 +337,7 @@ export const makeEnvironmentThreadState = Effect.fn("EnvironmentThreadState.make
     // authoritative: a cached one can predate a request the user already has
     // drafts for, and a superseded scope can lag its successor.
     const owns = resumeCache === undefined || resumeCache.owner === owner;
-    if (owns && current.status === "deleted") announceRequests([]);
+    if (owns && current.status === "deleted") announceRequests("deleted");
     else if (owns && current.status === "live" && Option.isSome(current.data))
       announceRequests(current.data.value.runtimeRequests);
     committed = {
