@@ -74,14 +74,14 @@ export function DraftReviewCard({
     busy.current = true;
     setSaving(true);
     setError(null);
+    // No `finally`: React Compiler skips a component with one, and the catch already covers every failure.
     try {
       await action();
     } catch {
       setError(kind);
-    } finally {
-      busy.current = false;
-      setSaving(false);
     }
+    busy.current = false;
+    setSaving(false);
   };
 
   return (
