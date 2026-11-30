@@ -96,7 +96,7 @@ describe("sidebar thread attention: Done only when nothing can wake the agent", 
       activeRunId: completedUnread.latestRunId,
       latestRunCompletedAt: null,
       factoryRun: stoppedRun,
-      latestUserAuthoredMessageAt: DateTime.makeUnsafe("2026-11-24T18:12:15.377Z"),
+      latestDeveloperReplyAt: DateTime.makeUnsafe("2026-11-24T18:12:15.377Z"),
     };
     expect(sidebarRow(running).top).toBe("working");
     // Unanswered, it still asks once the agent stops executing.

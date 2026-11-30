@@ -20,6 +20,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";
 
+import { isDeveloperReply } from "./developerReply.ts";
 import { applyToProjection, emptyProjection } from "./ProjectionStore.ts";
 
 export type ThreadAgentSignalCommand = Extract<
@@ -118,7 +119,7 @@ export function agentSignalClearedBy(
 ): boolean {
   switch (event.type) {
     case "message.updated":
-      return event.payload.role === "user" && event.payload.createdBy === "user";
+      return isDeveloperReply(event.payload);
     case "run.created":
     case "run.updated": {
       if (signal.kind !== "ready_to_close") return false;
@@ -138,7 +139,7 @@ export function agentSignalClearedBy(
 function mayClearAgentSignal(event: OrchestrationV2DomainEvent): boolean {
   switch (event.type) {
     case "message.updated":
-      return event.payload.role === "user" && event.payload.createdBy === "user";
+      return isDeveloperReply(event.payload);
     case "run.created":
     case "run.updated":
       return (

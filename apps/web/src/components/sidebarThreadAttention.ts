@@ -52,7 +52,7 @@ export interface SidebarThreadAttentionInput {
 export function sidebarThreadAttentionFacts(
   thread: Pick<
     EnvironmentThreadShell,
-    "agentSignal" | "factoryRun" | "latestUserAuthoredMessageAt" | "runtime" | "goal"
+    "agentSignal" | "factoryRun" | "latestDeveloperReplyAt" | "runtime" | "goal"
   >,
 ): Pick<
   SidebarThreadAttentionInput,

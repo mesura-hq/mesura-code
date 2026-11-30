@@ -36,10 +36,10 @@ function attention(
     agentSignal: ThreadAgentSignal | null;
     agentExecuting: boolean;
     factoryRun: FactoryRunShellSummary | null;
-    latestUserAuthoredMessageAt: string | null;
+    latestDeveloperReplyAt: string | null;
   }> = {},
 ) {
-  const { agentSignal = null, latestUserAuthoredMessageAt = null, ...rest } = input;
+  const { agentSignal = null, latestDeveloperReplyAt = null, ...rest } = input;
   return resolveSidebarThreadAttention({
     status: "ready",
     isUnread: false,
@@ -50,7 +50,7 @@ function attention(
     agentQuestionOpen: agentQuestionIsOpen({
       agentSignal,
       factoryRun: rest.factoryRun ?? null,
-      latestUserAuthoredMessageAt,
+      latestDeveloperReplyAt,
     }),
   });
 }
@@ -156,7 +156,7 @@ describe("sidebar thread attention mapping", () => {
       expect(
         attention({
           factoryRun: factoryRunAt(status),
-          latestUserAuthoredMessageAt: "2026-11-23T13:40:00.000Z",
+          latestDeveloperReplyAt: "2026-11-23T13:40:00.000Z",
           isUnread: true,
         })?.kind,
       ).toBe("done");
@@ -171,7 +171,7 @@ describe("sidebar thread attention mapping", () => {
         status: "working",
         agentExecuting: true,
         factoryRun: factoryRunAt("stopped"),
-        latestUserAuthoredMessageAt: "2026-11-24T18:12:15.377Z",
+        latestDeveloperReplyAt: "2026-11-24T18:12:15.377Z",
       }),
     ).toEqual({ kind: "working", text: "Working", emphasis: "quiet" });
   });
@@ -217,8 +217,7 @@ describe("sidebar thread attention mapping", () => {
   it("sidebar attention AC5: a Factory run from a server without askedAt stays Needs input", () => {
     const { askedAt: _askedAt, ...undated } = factoryRunAt("stopped");
     expect(
-      attention({ factoryRun: undated, latestUserAuthoredMessageAt: "2026-11-24T18:12:15.377Z" })
-        ?.kind,
+      attention({ factoryRun: undated, latestDeveloperReplyAt: "2026-11-24T18:12:15.377Z" })?.kind,
     ).toBe("input");
   });
 
