@@ -3,6 +3,7 @@ import {
   ACCOUNT_LIMITS_CONTRACT_VERSION,
   ACCOUNT_LIMITS_PAUSED_NAMESPACES,
   accountLimitsWindowKey,
+  isRetiredAccountLimitsSnapshot,
   AccountLimitsSnapshot,
   type AccountLimitsFailureReason,
   type AccountLimitsNamespace,
@@ -44,7 +45,6 @@ import {
   normalizeCodexAccountLimits,
   type NormalizedAccountLimits,
 } from "./accountLimitsNormalize.ts";
-import { normalizeAntigravityAccountLimits } from "./antigravityAccountLimits.ts";
 
 const DEFAULT_REFRESH_INTERVAL = Duration.minutes(1);
 const DEFAULT_FRESHNESS_TTL = Duration.minutes(5);
@@ -154,7 +154,6 @@ function normalizePoll(
 ): NormalizedAccountLimits | null {
   if (driver === "claudeAgent") return normalizeClaudeAccountLimits(payload);
   if (driver === "codex") return normalizeCodexAccountLimits(payload);
-  if (driver === "antigravity") return normalizeAntigravityAccountLimits(payload);
   return null;
 }
 
@@ -266,6 +265,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
       Effect.tap((stored) =>
         Effect.sync(() => {
           for (const snapshot of stored.snapshots) {
+            if (isRetiredAccountLimitsSnapshot(snapshot)) continue;
             snapshots.set(snapshot.subscription.key, snapshot);
             const reader = snapshot.reader;
             if (reader !== undefined) {

@@ -12,6 +12,7 @@ import {
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
+  ScheduledTaskId,
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
@@ -356,7 +357,7 @@ it.effect(
             thread: {
               ...expected,
               latestResumingMessageAt: candidate.latestResumingMessageAt,
-              latestUserAuthoredMessageAt: candidate.latestUserAuthoredMessageAt,
+              latestDeveloperReplyAt: candidate.latestDeveloperReplyAt,
             },
           }),
         );
@@ -382,6 +383,7 @@ it.effect("sql: the resuming message time counts MCP sends and ignores agent not
       createdBy: "user" | "agent",
       creationSource: "web" | "mcp" | "provider",
       at: DateTime.Utc,
+      scheduledTaskId?: ScheduledTaskId,
     ) =>
       store.apply({
         id: EventId.make(`event:settlement:${id}`),
@@ -391,6 +393,7 @@ it.effect("sql: the resuming message time counts MCP sends and ignores agent not
         payload: {
           createdBy,
           creationSource,
+          ...(scheduledTaskId === undefined ? {} : { scheduledTaskId }),
           id: MessageId.make(`message:settlement:${id}`),
           threadId,
           runId: null,
@@ -406,6 +409,8 @@ it.effect("sql: the resuming message time counts MCP sends and ignores agent not
     const written = DateTime.subtract(now, { hours: 2 });
     const sent = DateTime.subtract(now, { hours: 1 });
     yield* message("written", "user", "web", written);
+    const scheduled = DateTime.add(written, { minutes: 30 });
+    yield* message("scheduled", "user", "web", scheduled, ScheduledTaskId.make("scheduled:test"));
     yield* message("sent", "agent", "mcp", sent);
     yield* message("notification", "agent", "provider", now);
 
@@ -415,7 +420,7 @@ it.effect("sql: the resuming message time counts MCP sends and ignores agent not
     assert.equal(DateTime.formatIso(candidate.latestResumingMessageAt!), DateTime.formatIso(sent));
     // Mesura: the Factory question hold reads only what the user wrote, as the client does.
     assert.equal(
-      DateTime.formatIso(candidate.latestUserAuthoredMessageAt!),
+      DateTime.formatIso(candidate.latestDeveloperReplyAt!),
       DateTime.formatIso(written),
     );
     const shellThread = (yield* store.getShellSnapshot()).threads.find(
@@ -423,6 +428,10 @@ it.effect("sql: the resuming message time counts MCP sends and ignores agent not
     );
     assert.equal(
       DateTime.formatIso(shellThread!.latestUserAuthoredMessageAt!),
+      DateTime.formatIso(scheduled),
+    );
+    assert.equal(
+      DateTime.formatIso(shellThread!.latestDeveloperReplyAt!),
       DateTime.formatIso(written),
     );
   }).pipe(Effect.provide(layerSql)),

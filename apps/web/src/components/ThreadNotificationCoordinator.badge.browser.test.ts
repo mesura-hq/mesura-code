@@ -124,6 +124,7 @@ const thread = {
   projectId: "project",
   title: "Test thread",
   archivedAt: null as string | null,
+  latestRunBackgroundWake: false,
   hasPendingApprovals: false,
   hasPendingUserInput: false,
   pendingRequestId: "request-1",
@@ -136,7 +137,7 @@ const thread = {
     setAt: string;
   } | null,
   factoryRun: null as {
-    status: "running" | "waiting" | "stopped";
+    status: "running" | "waiting" | "stopped" | "unclosed" | "done";
     phaseIndex: number;
     phaseCount: number;
     node: string | null;
@@ -169,6 +170,7 @@ function toV2ThreadShell(input: typeof thread) {
     forkedFrom: null,
     createdBy: "user",
     creationSource: "web",
+    latestRunBackgroundWake: input.latestRunBackgroundWake,
     latestRunId: latestTurn.turnId,
     activeRunId: null,
     status:
@@ -332,6 +334,24 @@ it.each([
   expect(state.unlock).toHaveBeenCalledTimes(beforeGesture);
   document.dispatchEvent(new Event("pointerdown"));
   expect(state.unlock).toHaveBeenCalledTimes(beforeGesture + 1);
+});
+
+it("announces a Factory finish after the background completion already fired", async () => {
+  await using app = setup();
+  using _timers = fakeTimers();
+  app.start();
+  const completed = {
+    latestRunBackgroundWake: true,
+    latestTurn: { turnId: "wake", state: "completed", completedAt: "2026-09-13T07:01:00.000Z" },
+  };
+  const run = { phaseIndex: 1, phaseCount: 1, node: null, askedAt: null };
+  state.shells.set("one", shell({ ...completed, factoryRun: { ...run, status: "unclosed" } }));
+  vi.advanceTimersByTime(RELEASED_COMPLETION_GRACE_MS);
+  state.shells.set("one", shell({ ...completed, factoryRun: { ...run, status: "done" } }));
+  expect(TestNotification.sent.map(({ title }) => title)).toEqual([
+    "Thread completed",
+    "Factory run finished",
+  ]);
 });
 
 it.each([false, true])(
