@@ -1,6 +1,6 @@
 import type { AccountLimitsNamespace, ProviderDriverKind } from "@t3tools/contracts";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
-import { AntigravityIcon, ClaudeAI, Icon, OpenAI, OpenCodeIcon, ZaiIcon } from "../Icons";
+import { ClaudeAI, Icon, OpenAI, OpenCodeIcon, ZaiIcon } from "../Icons";
 
 /**
  * The mark for a subscription, keyed by the vendor that meters it.
@@ -12,7 +12,6 @@ import { AntigravityIcon, ClaudeAI, Icon, OpenAI, OpenCodeIcon, ZaiIcon } from "
 export const SUBSCRIPTION_ICON_BY_NAMESPACE: Readonly<Record<AccountLimitsNamespace, Icon>> = {
   anthropic: ClaudeAI,
   openai: OpenAI,
-  antigravity: AntigravityIcon,
   "opencode-go": OpenCodeIcon,
   zai: ZaiIcon,
 };

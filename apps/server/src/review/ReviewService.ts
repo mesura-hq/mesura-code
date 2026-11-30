@@ -69,12 +69,12 @@ export const make = Effect.gen(function* () {
   const workingTreeWatcher = yield* GitWorkingTreeWatcher.GitWorkingTreeWatcher;
   const knownWorkspaces = yield* KnownWorkspaces.KnownWorkspaces;
 
-  const canonicalizePath = (value: string, allowMissing = true) => {
+  const canonicalizePath = (value: string) => {
     const resolvedPath = path.resolve(value);
     return fileSystem.realPath(resolvedPath).pipe(
       Effect.catchTags({
         PlatformError: (cause) =>
-          cause.reason._tag === "NotFound" && allowMissing
+          cause.reason._tag === "NotFound"
             ? Effect.succeed(resolvedPath)
             : Effect.fail(
                 new VcsRepositoryDetectionError({
@@ -98,12 +98,7 @@ export const make = Effect.gen(function* () {
     ]);
     if (
       KnownWorkspaces.isWithinRoot(path, candidate, workspaceRoot) ||
-      // contains also accepts missing roots for workspace creation. Review reads
-      // require assertContains so a missing registered root cannot grant access.
-      (yield* knownWorkspaces.assertContains(candidate).pipe(
-        Effect.as(true),
-        Effect.orElseSucceed(() => false),
-      ))
+      (yield* knownWorkspaces.contains(candidate))
     ) {
       return;
     }
