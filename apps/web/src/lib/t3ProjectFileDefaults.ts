@@ -112,6 +112,16 @@ export async function readRepositoryDefaults(
   return promise;
 }
 
+function projectFileContents(
+  environmentId: EnvironmentId,
+  workspaceRoot: string,
+  relativePath: string,
+  result: ProjectReadFileResult | null,
+): string | null {
+  const data = resolveProjectFileQueryData(environmentId, workspaceRoot, relativePath, result);
+  return data && !data.truncated ? data.contents : null;
+}
+
 async function loadRepositoryDefaults(
   environmentId: EnvironmentId,
   workspaceRoot: string,
@@ -123,13 +133,12 @@ async function loadRepositoryDefaults(
       getProjectFileQueryAtom(environmentId, workspaceRoot, relativePath),
       { refresh: true, signal, reportDefect: false, reportFailure: false },
     );
-    const data = resolveProjectFileQueryData(
+    return projectFileContents(
       environmentId,
       workspaceRoot,
       relativePath,
       result._tag === "Success" ? result.value : null,
     );
-    return data && !data.truncated ? data.contents : null;
   };
   const [mesura, legacy] = await Promise.all([
     read(MESURA_PROJECT_FILE_NAME),
@@ -139,6 +148,43 @@ async function loadRepositoryDefaults(
     mesura === null ? null : parseMesuraProjectFile(mesura),
     legacy === null ? null : parseT3ProjectFile(legacy),
   );
+}
+
+/**
+ * Mesura: the repository defaults for a draft moving to this checkout. Like upstream's t3.json
+ * read for the same move, it reuses a finished read and waits for a project still connecting.
+ */
+export async function readMovingDraftRepositoryDefaults(
+  environmentId: EnvironmentId,
+  workspaceRoot: string,
+  signal: AbortSignal,
+) {
+  const mesuraAtom = getProjectFileQueryAtom(
+    environmentId,
+    workspaceRoot,
+    MESURA_PROJECT_FILE_NAME,
+  );
+  const cachedMesura = appAtomRegistry.get(mesuraAtom);
+  const cachedLegacy = peekT3ProjectFile(environmentId, workspaceRoot);
+  const [mesuraResult, legacy] = await Promise.all([
+    AsyncResult.isSuccess(cachedMesura)
+      ? cachedMesura.value
+      : executeAtomQuery(appAtomRegistry, mesuraAtom, {
+          reportDefect: false,
+          reportFailure: false,
+          signal,
+        }).then((result) => (result._tag === "Success" ? result.value : null)),
+    cachedLegacy === undefined
+      ? readT3ProjectFile(environmentId, workspaceRoot, signal)
+      : cachedLegacy,
+  ]);
+  const mesura = projectFileContents(
+    environmentId,
+    workspaceRoot,
+    MESURA_PROJECT_FILE_NAME,
+    mesuraResult,
+  );
+  return resolveRepositoryDefaults(mesura === null ? null : parseMesuraProjectFile(mesura), legacy);
 }
 
 /** Draft-only reader. Identity changes hide stale results while the owning checkout loads. */

@@ -3230,20 +3230,28 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     keybindings,
     terminalOpen: routeTerminalOpen,
   });
-  const openAdjacentThread = (direction: "next" | "previous") => {
-    const key = resolveAdjacentThreadId({
-      threadIds: orderedThreadKeys,
-      currentThreadId: routeRowThreadKey,
-      direction,
-    });
-    const thread = key ? threadByKey.get(key) : undefined;
-    if (!thread) return false;
-    navigateToThread(scopeThreadRef(thread.environmentId, thread.id));
+  // A row key names a draft row or a thread row; false when neither is listed.
+  const navigateToRowKey = (targetRowKey: string | null) => {
+    if (!targetRowKey) return false;
+    const targetDraftId = draftIdByRowKey.get(targetRowKey);
+    const targetThread = threadByKey.get(targetRowKey);
+    if (targetDraftId !== undefined) navigateToDraft(targetDraftId);
+    else if (targetThread)
+      navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
+    else return false;
     return true;
   };
+  const openAdjacentRow = (direction: "next" | "previous") =>
+    navigateToRowKey(
+      resolveAdjacentThreadId({
+        threadIds: orderedRowKeys,
+        currentThreadId: routeRowKey,
+        direction,
+      }),
+    );
   useCommandHandlers({
-    "thread.next": () => openAdjacentThread("next"),
-    "thread.previous": () => openAdjacentThread("previous"),
+    "thread.next": () => openAdjacentRow("next"),
+    "thread.previous": () => openAdjacentRow("previous"),
   });
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- subscribes to window keydown for thread navigation shortcuts using the current thread list
   useEffect(() => {
@@ -3255,52 +3263,26 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
         platform: navigator.platform,
         context: threadShortcutContext(routeThreadRef),
       });
-      const navigateToRowKey = (targetRowKey: string | null) => {
-        if (!targetRowKey) return false;
-        const targetDraftId = draftIdByRowKey.get(targetRowKey);
-        const targetThread = threadByKey.get(targetRowKey);
-        if (targetDraftId === undefined && !targetThread) return false;
+      const handled = (navigated: boolean) => {
+        if (!navigated) return;
         event.preventDefault();
         event.stopPropagation();
-        if (targetDraftId !== undefined) navigateToDraft(targetDraftId);
-        else if (targetThread)
-          navigateToThread(scopeThreadRef(targetThread.environmentId, targetThread.id));
-        return true;
       };
       const traversalDirection = threadTraversalDirectionFromCommand(command);
       if (traversalDirection === "next-page" || traversalDirection === "previous-page") {
-        if (scrollThreadList(traversalDirection === "next-page" ? "down" : "up")) {
-          event.preventDefault();
-          event.stopPropagation();
-        }
+        handled(scrollThreadList(traversalDirection === "next-page" ? "down" : "up"));
         return;
       }
       if (traversalDirection !== null) {
-        navigateToRowKey(
-          resolveAdjacentThreadId({
-            threadIds: orderedRowKeys,
-            currentThreadId: routeRowKey,
-            direction: traversalDirection,
-          }),
-        );
+        handled(openAdjacentRow(traversalDirection));
         return;
       }
       if (command === null) return;
-      navigateToRowKey(threadKeyForJump(command));
+      handled(navigateToRowKey(threadKeyForJump(command)));
     };
     window.addEventListener("keydown", onWindowKeyDown);
     return () => window.removeEventListener("keydown", onWindowKeyDown);
-  }, [
-    draftIdByRowKey,
-    keybindings,
-    navigateToDraft,
-    navigateToThread,
-    orderedRowKeys,
-    routeRowKey,
-    routeThreadRef,
-    threadByKey,
-    threadKeyForJump,
-  ]);
+  }, [keybindings, navigateToRowKey, openAdjacentRow, routeThreadRef, threadKeyForJump]);
 
   const draftJumpLabelById = showJumpHints
     ? new Map(

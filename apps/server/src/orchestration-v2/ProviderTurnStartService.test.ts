@@ -479,6 +479,8 @@ function makeLocalCommandHarness(input: {
   readonly text: string;
   /** Mesura: a spoken request; the turn opens a provider session and starts. */
   readonly voice?: VoiceAgentContext;
+  /** Mesura: a full thread summary still waits for this run's fresh native session. */
+  readonly pendingThreadSummary?: boolean;
   readonly manualContinuation?: boolean;
   readonly nativeResumeUnsupported?: boolean;
   readonly steeringRestart?: boolean;
@@ -892,6 +894,28 @@ function makeLocalCommandHarness(input: {
                 },
               }
             : {}),
+        },
+      ],
+    };
+  }
+  if (input.pendingThreadSummary === true) {
+    projection = {
+      ...projection,
+      contextHandoffs: [
+        {
+          id: ContextHandoffId.make("pending-thread-summary"),
+          threadId,
+          targetRunId: runId,
+          fromProviderThreadIds: [],
+          toProviderThreadId: providerThreadId,
+          coveredRunOrdinals: { from: 1, to: 1 },
+          strategy: "full_thread_summary",
+          status: "ready",
+          summaryMessageId: null,
+          summaryText: "PENDING_THREAD_SUMMARY",
+          createdByProviderInstanceId: null,
+          createdAt: now,
+          updatedAt: now,
         },
       ],
     };
@@ -3646,6 +3670,27 @@ for (const spokenText of ["What carries the audio?", "/compact", "/logout"]) {
     }),
   );
 }
+
+// Mesura: a spoken "/compact" is conversation text, so a pending thread summary does not turn it
+// into an empty native compaction; the voice prompt reaches the provider.
+effectIt.effect("sends a spoken /compact with a pending thread summary to the provider", () =>
+  Effect.gen(function* () {
+    const harness = makeLocalCommandHarness({
+      text: "/compact",
+      pendingThreadSummary: true,
+      voice: { mode: "research", handsFree: true, transcript: [] },
+    });
+
+    yield* harness.start;
+
+    expect(harness.startRootRun).toHaveBeenCalledTimes(1);
+    const input = harness.startRootRun.mock.calls[0]![0].message.text;
+    expect(input).toContain("Research mode:");
+    expect(input).toContain("/compact");
+    expect(harness.projection().turnItems.some((item) => item.type === "compaction")).toBe(false);
+    expect(harness.projection().runs.at(-1)?.status).not.toBe("failed");
+  }),
+);
 
 effectIt.effect.each([
   { name: "an agent", createdBy: "agent" as const },

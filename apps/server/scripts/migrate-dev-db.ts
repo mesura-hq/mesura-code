@@ -13,7 +13,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeOS from "node:os";
 import * as NodeURL from "node:url";
 import { resolveWorktreeT3Home } from "@t3tools/shared/devHome";
-import { DEFAULT_STATE_HOME_DIR_NAME } from "@t3tools/shared/stateHome";
+import {
+  DEFAULT_STATE_HOME_DIR_NAME,
+  INSTALLED_T3_CODE_HOME_DIR_NAME,
+} from "@t3tools/shared/stateHome";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -41,10 +44,10 @@ export class MigrateDevDbNotInWorktreeError extends Schema.TaggedError<MigrateDe
 
 export class MigrateDevDbSharedHomeError extends Schema.TaggedError<MigrateDevDbSharedHomeError>()(
   "MigrateDevDbSharedHomeError",
-  {},
+  { home: Schema.String },
 ) {
   override get message(): string {
-    return "Refusing to rebuild the shared ~/.mesura-code database. Use an isolated --base-dir.";
+    return `Refusing to rewrite the live database in '${this.home}'. Use an isolated --base-dir.`;
   }
 }
 
@@ -137,9 +140,76 @@ export interface RunMigrateDevDbInput {
 }
 
 export interface RunMigrateDevDbOptions {
-  /** Test override for the directory writes must never target. */
+  /** Test override for this fork's live home: the default source, and never a write target. */
   readonly sharedHome?: string | undefined;
+  /** Test override for the separately installed T3 Code's home, never a write target either. */
+  readonly installedT3Home?: string | undefined;
 }
+
+const resolveLiveHomes = Effect.fn("resolveMigrateDevDbLiveHomes")(function* (
+  options: RunMigrateDevDbOptions,
+) {
+  const path = yield* Path.Path;
+  const sharedHome = path.resolve(
+    options.sharedHome ?? path.join(NodeOS.homedir(), DEFAULT_STATE_HOME_DIR_NAME),
+  );
+  const installedT3Home = path.resolve(
+    options.installedT3Home ?? path.join(NodeOS.homedir(), INSTALLED_T3_CODE_HOME_DIR_NAME),
+  );
+  return { sharedHome, liveHomes: [sharedHome, installedT3Home] };
+});
+
+/**
+ * Fails when `databasePath` is, or leads to, a database of either live install, and returns where
+ * it leads otherwise. A symlink, `..` or another letter case can name a live database, so resolved
+ * paths are compared; a hard link has its own path, so the file's identity is compared too.
+ */
+const ensureNotLiveDatabase = Effect.fn("ensureDevDbNotLiveDatabase")(function* (
+  databasePath: string,
+  liveHomes: ReadonlyArray<string>,
+) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const platform = yield* HostProcess.Platform;
+  const resolve = (file: string) =>
+    fs.realPath(file).pipe(
+      Effect.catch(() =>
+        fs
+          .realPath(path.dirname(file))
+          .pipe(Effect.map((dir) => path.join(dir, path.basename(file)))),
+      ),
+      Effect.orElseSucceed(() => path.resolve(file)),
+    );
+  const comparable = (resolved: string) =>
+    platform === "linux" ? resolved : resolved.toLowerCase();
+  const identity = (file: string) =>
+    fs.stat(file).pipe(
+      Effect.map((info) => Option.map(info.ino, (ino) => `${info.dev}:${ino}`)),
+      Effect.orElseSucceed(() => Option.none<string>()),
+    );
+  const target = yield* resolve(databasePath);
+  const targetIdentity = yield* identity(target);
+  for (const home of liveHomes) {
+    // V1 state.sqlite counts: a home the V2 server never booted on holds only that file.
+    for (const name of ["statev2.sqlite", "state.sqlite"]) {
+      const liveDatabase = path.join(home, "userdata", name);
+      if (comparable(target) === comparable(yield* resolve(liveDatabase))) {
+        return yield* new MigrateDevDbSharedHomeError({ home });
+      }
+      for (const suffix of ["", "-wal", "-shm"]) {
+        const candidate = yield* identity(`${liveDatabase}${suffix}`);
+        if (
+          Option.isSome(targetIdentity) &&
+          Option.isSome(candidate) &&
+          candidate.value === targetIdentity.value
+        ) {
+          return yield* new MigrateDevDbSharedHomeError({ home });
+        }
+      }
+    }
+  }
+  return target;
+});
 
 interface KeptProject {
   readonly title: string;
@@ -384,46 +454,8 @@ export const dropResumableFamilies = Effect.fn("dropResumableDevDbFamilies")(fun
   databasePath: string,
   options: RunMigrateDevDbOptions = {},
 ) {
-  const fs = yield* FileSystem.FileSystem;
-  const path = yield* Path.Path;
-  const platform = yield* HostProcess.Platform;
-  // A symlink, `..` or another letter case can name the live database; compare where they lead.
-  const resolve = (file: string) =>
-    fs.realPath(file).pipe(
-      Effect.catch(() =>
-        fs
-          .realPath(path.dirname(file))
-          .pipe(Effect.map((dir) => path.join(dir, path.basename(file)))),
-      ),
-      Effect.orElseSucceed(() => path.resolve(file)),
-    );
-  const comparable = (resolved: string) =>
-    platform === "linux" ? resolved : resolved.toLowerCase();
-  // A hard link has its own path, so the file itself is compared too.
-  const identity = (file: string) =>
-    fs.stat(file).pipe(
-      Effect.map((info) => Option.map(info.ino, (ino) => `${info.dev}:${ino}`)),
-      Effect.orElseSucceed(() => Option.none<string>()),
-    );
-  const sharedHome = path.resolve(
-    options.sharedHome ?? path.join(NodeOS.homedir(), DEFAULT_STATE_HOME_DIR_NAME),
-  );
-  const liveDatabase = path.join(sharedHome, "userdata", "statev2.sqlite");
-  const [target, live] = yield* Effect.all([resolve(databasePath), resolve(liveDatabase)]);
-  const targetIdentity = yield* identity(target);
-  const liveIdentities = yield* Effect.forEach(
-    [liveDatabase, `${liveDatabase}-wal`, `${liveDatabase}-shm`],
-    identity,
-  );
-  if (
-    comparable(target) === comparable(live) ||
-    (Option.isSome(targetIdentity) &&
-      liveIdentities.some(
-        (candidate) => Option.isSome(candidate) && candidate.value === targetIdentity.value,
-      ))
-  ) {
-    return yield* new MigrateDevDbSharedHomeError();
-  }
+  const { liveHomes } = yield* resolveLiveHomes(options);
+  const target = yield* ensureNotLiveDatabase(databasePath, liveHomes);
   // Beside the real file, where a running server keeps its runtime state.
   yield* ensureNotInUse(target);
   return yield* Effect.gen(function* () {
@@ -646,9 +678,7 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
 
-  const sharedHome = path.resolve(
-    options.sharedHome ?? path.join(NodeOS.homedir(), DEFAULT_STATE_HOME_DIR_NAME),
-  );
+  const { sharedHome, liveHomes } = yield* resolveLiveHomes(options);
   const sourcePath = path.resolve(input.source ?? (yield* resolveDefaultSourcePath(sharedHome)));
 
   const baseDir =
@@ -665,13 +695,15 @@ export const runMigrateDevDb = Effect.fn("runMigrateDevDb")(function* (
   if (!(yield* fs.exists(sourcePath))) {
     return yield* new MigrateDevDbSourceMissingError({ sourcePath });
   }
-  const [canonicalBaseDir, canonicalSharedHome] = yield* Effect.all([
-    fs.realPath(baseDir).pipe(Effect.orElseSucceed(() => baseDir)),
-    fs.realPath(sharedHome).pipe(Effect.orElseSucceed(() => sharedHome)),
-  ]);
-  if (canonicalBaseDir === canonicalSharedHome) {
-    return yield* new MigrateDevDbSharedHomeError();
+  const canonicalBaseDir = yield* fs.realPath(baseDir).pipe(Effect.orElseSucceed(() => baseDir));
+  for (const home of liveHomes) {
+    const canonicalHome = yield* fs.realPath(home).pipe(Effect.orElseSucceed(() => home));
+    if (canonicalBaseDir === canonicalHome) {
+      return yield* new MigrateDevDbSharedHomeError({ home });
+    }
   }
+  // A linked userdata directory can still lead the destination into a live home.
+  yield* ensureNotLiveDatabase(databasePath, liveHomes);
   // Both destination and snapshot are deleted below; reject sources resolving to either.
   const canonicalSourcePath = yield* fs
     .realPath(sourcePath)

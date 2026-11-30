@@ -1,4 +1,9 @@
-import { resolvePathLinkTarget, splitFilePathPosition } from "@t3tools/shared/fileLinks";
+import {
+  parseFileUrlHref,
+  resolvePathLinkTarget,
+  splitFilePathPosition,
+} from "@t3tools/shared/fileLinks";
+import { safeDecodeURIComponent } from "@t3tools/shared/markdownLinks";
 import { resolveWorkspaceFilePath, workspaceRelativeFilePath } from "@t3tools/shared/path";
 
 /**
@@ -17,12 +22,18 @@ export interface TerminalPathLocation {
   readonly fileWorkspaceRoot?: string | undefined;
 }
 
-/** A terminal path link resolves against the terminal's cwd. Null when `~` cannot resolve. */
+/**
+ * A terminal link, a path or a local `file://` URI, resolves against the terminal's cwd. Null
+ * when `~` cannot resolve.
+ */
 export function terminalPathPanelTarget(
-  linkText: string,
+  linkTarget: string,
   location: TerminalPathLocation,
 ): { readonly path: string; readonly line: number | undefined } | null {
-  const { path, line } = splitFilePathPosition(resolvePathLinkTarget(linkText, location.cwd));
+  const fileUrl = /^file:\/\//iu.test(linkTarget) ? parseFileUrlHref(linkTarget) : null;
+  const { path, line } = fileUrl
+    ? splitFilePathPosition(safeDecodeURIComponent(fileUrl.path), fileUrl.hash)
+    : splitFilePathPosition(resolvePathLinkTarget(linkTarget, location.cwd));
   if (path.startsWith("~")) return null;
   const workspaceRoot = location.fileWorkspaceRoot ?? location.worktreePath ?? location.cwd;
   return { path: filePanelPath(path, workspaceRoot), line };

@@ -604,7 +604,11 @@ function TerminalSessionViewport({
   });
   // Terminal links open the fork's editor after upstream's metadata and access checks succeed.
   const openTerminalPath = useEffectEvent((text: string): boolean => {
-    const target = terminalPathPanelTarget(text, { cwd, worktreePath, fileWorkspaceRoot });
+    const target = terminalPathPanelTarget(resolveTerminalLinkTarget(text, cwd, hostname), {
+      cwd,
+      worktreePath,
+      fileWorkspaceRoot,
+    });
     if (target === null) return false;
     useRightPanelStore.getState().openFile(threadRef, target.path, target.line);
     return true;

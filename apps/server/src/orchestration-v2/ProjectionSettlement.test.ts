@@ -356,6 +356,7 @@ it.effect(
             thread: {
               ...expected,
               latestResumingMessageAt: candidate.latestResumingMessageAt,
+              latestUserAuthoredMessageAt: candidate.latestUserAuthoredMessageAt,
             },
           }),
         );
@@ -412,6 +413,11 @@ it.effect("sql: the resuming message time counts MCP sends and ignores agent not
     assert.isDefined(candidate);
     assert.equal(DateTime.formatIso(candidate.latestUserMessageAt!), DateTime.formatIso(now));
     assert.equal(DateTime.formatIso(candidate.latestResumingMessageAt!), DateTime.formatIso(sent));
+    // Mesura: the Factory question hold reads only what the user wrote, as the client does.
+    assert.equal(
+      DateTime.formatIso(candidate.latestUserAuthoredMessageAt!),
+      DateTime.formatIso(written),
+    );
     const shellThread = (yield* store.getShellSnapshot()).threads.find(
       (thread) => thread.id === threadId,
     );

@@ -68,7 +68,6 @@ interface NewThreadWorkspaceOptions {
   branch?: string | null;
   worktreePath?: string | null;
   envMode?: DraftThreadEnvMode;
-  envModeExplicit?: boolean;
   startFromOrigin?: boolean;
   workspaceExplicit?: boolean;
 }
@@ -332,11 +331,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         let workspaceContext: NewThreadWorkspaceOptions | null = null;
         if (hasExplicitWorkspaceOption) {
           workspaceContext = pickExplicitWorkspaceOptions(options);
-        } else if (
-          !isDraftAlreadyOpen &&
-          emptyStoredDraftThread.envModeExplicit !== true &&
-          emptyStoredDraftThread.workspaceExplicit !== true
-        ) {
+        } else if (!isDraftAlreadyOpen && emptyStoredDraftThread.workspaceExplicit !== true) {
           const defaultEnvMode = resolveDefaultEnvMode();
           if (routeChangedSinceRequest()) {
             return null;
@@ -355,7 +350,6 @@ export function createNewThreadHandler(router: AnyRouter) {
             branch: null,
             worktreePath: null,
             envMode: defaultEnvMode,
-            envModeExplicit: false,
             startFromOrigin: startFromOriginFor(defaultEnvMode),
             workspaceExplicit: false,
           };
@@ -441,10 +435,6 @@ export function createNewThreadHandler(router: AnyRouter) {
           createdAt: racedDraft.createdAt,
           runtimeMode: racedDraft.runtimeMode,
           interactionMode: racedDraft.interactionMode,
-          envModeExplicit:
-            hasEnvModeOption || hasWorktreePathOption || hasBranchOption
-              ? true
-              : (racedDraft.envModeExplicit ?? true),
           ...pickExplicitWorkspaceOptions(options),
         });
         seedPrompt(racedDraft.draftId);
@@ -461,7 +451,6 @@ export function createNewThreadHandler(router: AnyRouter) {
         branch: options?.branch ?? null,
         worktreePath: options?.worktreePath ?? null,
         envMode: initialEnvMode,
-        envModeExplicit: hasEnvModeOption || hasWorktreePathOption || hasBranchOption,
         startFromOrigin: options?.startFromOrigin ?? startFromOriginFor(initialEnvMode),
         ...(options?.envMode !== undefined || options?.startFromOrigin !== undefined
           ? { workspaceExplicit: true }

@@ -8,6 +8,7 @@ import * as NetService from "@t3tools/shared/Net";
 import { resolveGitWorktreePath, resolveWorktreeT3Home } from "@t3tools/shared/devHome";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { LIVE_STATE_HOME_DIR_NAMES } from "@t3tools/shared/stateHome";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -289,6 +290,26 @@ const resolveBaseDir = Effect.fn("dev-runner.resolveBaseDir")(function* (
   return yield* DEFAULT_T3_HOME;
 });
 
+/**
+ * Whether `baseDir` is, or leads through a symlink to, the home of a live install: this fork's
+ * ~/.mesura-code or the separately installed T3 Code's ~/.t3.
+ */
+const isLiveStateHome = Effect.fn("dev-runner.isLiveStateHome")(function* (baseDir: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const homeDirectory = yield* HostProcess.HomeDirectory;
+  const canonical = (dir: string) =>
+    fs.realPath(dir).pipe(Effect.orElseSucceed(() => path.resolve(dir)));
+  const canonicalBaseDir = yield* canonical(baseDir);
+  for (const name of LIVE_STATE_HOME_DIR_NAMES) {
+    const liveHome = path.join(homeDirectory, name);
+    if (path.resolve(baseDir) === liveHome || canonicalBaseDir === (yield* canonical(liveHome))) {
+      return true;
+    }
+  }
+  return false;
+});
+
 interface CreateDevRunnerEnvInput {
   readonly mode: DevMode;
   readonly baseEnv: NodeJS.ProcessEnv;
@@ -315,7 +336,11 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
   host,
   port,
   devUrl,
-}: CreateDevRunnerEnvInput): Effect.fn.Return<NodeJS.ProcessEnv, never, Path.Path> {
+}: CreateDevRunnerEnvInput): Effect.fn.Return<
+  NodeJS.ProcessEnv,
+  never,
+  Path.Path | FileSystem.FileSystem
+> {
   const serverPort = port ?? BASE_SERVER_PORT + serverOffset;
   const webPort = BASE_WEB_PORT + webOffset;
   const configuredBaseDir = t3Home?.trim() || undefined;
@@ -330,12 +355,9 @@ export const createDevRunnerEnv = Effect.fn("dev-runner.createDevRunnerEnv")(fun
       `http://${isDesktopMode ? DESKTOP_DEV_LOOPBACK_HOST : "localhost"}:${webPort}`,
   };
 
-  const path = yield* Path.Path;
-  // The server stores an explicit home's state in userdata, which for ~/.mesura-code is the live
-  // install. Left implicit, dev state goes to ~/.mesura-code/dev.
-  const isLiveHome =
-    resolvedBaseDir === path.join(yield* HostProcess.HomeDirectory, ".mesura-code");
-  if (configuredBaseDir !== undefined && !isLiveHome) {
+  // The server stores an explicit home's state in userdata, which for ~/.mesura-code or ~/.t3 is a
+  // live install's database. Left implicit, dev state goes to ~/.mesura-code/dev.
+  if (configuredBaseDir !== undefined && !(yield* isLiveStateHome(resolvedBaseDir))) {
     output.T3CODE_HOME = resolvedBaseDir;
   } else {
     delete output.T3CODE_HOME;

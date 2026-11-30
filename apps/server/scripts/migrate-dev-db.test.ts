@@ -291,25 +291,29 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
     }),
   );
 
-  it.effect("refuses to drop from the shared database through a symlink or a hard link", () =>
+  // The developer also runs the separately installed T3 Code, whose ~/.t3 is never ours to write.
+  it.effect.each([
+    { name: "this fork's live database", liveHome: "sharedHome" },
+    { name: "the installed T3 Code database", liveHome: "installedT3Home" },
+  ] as const)("refuses to drop from $name directly or through a link", ({ liveHome }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const sharedHome = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-shared-" });
+      const homes = {
+        sharedHome: yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-shared-" }),
+        installedT3Home: yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-t3-" }),
+      };
       const elsewhere = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-link-" });
-      const fixture = yield* createFixtureSource(sharedHome);
-      const live = path.join(sharedHome, "userdata", "statev2.sqlite");
-      yield* fs.makeDirectory(path.dirname(live), { recursive: true });
-      yield* fs.rename(fixture, live);
+      const live = yield* createFixtureSource(homes[liveHome]);
       const symlink = path.join(elsewhere, "statev2.sqlite");
       yield* fs.symlink(live, symlink);
       // A hard link has its own path; only the file's identity gives it away.
       const hardLink = path.join(elsewhere, "copy.sqlite");
       yield* fs.link(live, hardLink);
 
-      for (const link of [symlink, hardLink]) {
-        const refused = yield* Effect.flip(dropResumableFamilies(link, { sharedHome }));
-        assert.equal(refused._tag, "MigrateDevDbSharedHomeError", link);
+      for (const target of [live, symlink, hardLink]) {
+        const refused = yield* Effect.flip(dropResumableFamilies(target, homes));
+        assert.equal(refused._tag, "MigrateDevDbSharedHomeError", target);
       }
       const threads = yield* withDatabase(
         live,
@@ -320,7 +324,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
           return Number(row?.n ?? 0);
         }),
       );
-      assert.equal(threads, 10, "the shared database is untouched");
+      assert.equal(threads, 10, "the live database is untouched");
     }),
   );
 
@@ -639,17 +643,32 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layerDigest))("migrate-dev-d
     }),
   );
 
-  it.effect("refuses to rebuild the shared home", () =>
+  it.effect.each([
+    { name: "this fork's live home", liveHome: "sharedHome" },
+    { name: "the installed T3 Code home", liveHome: "installedT3Home" },
+  ] as const)("refuses to rebuild $name, directly or through a linked directory", ({ liveHome }) =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
-      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-shared-" });
+      const path = yield* Path.Path;
+      const homes = {
+        sharedHome: yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-shared-" }),
+        installedT3Home: yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-t3-" }),
+      };
+      const sourceDir = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-source-" });
       const source = yield* createFixtureSource(sourceDir);
+      const live = yield* createFixtureSource(homes[liveHome]);
+      const liveBytes = yield* fs.readFile(live);
+      const linkedHome = yield* fs.makeTempDirectoryScoped({ prefix: "migrate-dev-db-linked-" });
+      yield* fs.symlink(path.join(homes[liveHome], "userdata"), path.join(linkedHome, "userdata"));
 
-      const error = yield* runMigrateDevDb(
-        { baseDir: sourceDir, source, projects: 5, threadsPerProject: 10 },
-        { sharedHome: sourceDir },
-      ).pipe(Effect.flip);
-      assert.equal(error._tag, "MigrateDevDbSharedHomeError");
+      for (const baseDir of [homes[liveHome], `${homes[liveHome]}/`, linkedHome]) {
+        const error = yield* runMigrateDevDb(
+          { baseDir, source, projects: 5, threadsPerProject: 10 },
+          homes,
+        ).pipe(Effect.flip);
+        assert.equal(error._tag, "MigrateDevDbSharedHomeError", baseDir);
+      }
+      assert.deepStrictEqual(yield* fs.readFile(live), liveBytes);
     }),
   );
   it.effect("defaults to the V1 state.sqlite when the home has no statev2.sqlite", () =>

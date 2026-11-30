@@ -350,7 +350,7 @@ it("modal keys seam guard: the web package depends on @mesura/keys and @vimee/co
 
 it("modal keys seam guard: the composer registers its Vim adapter", () => {
   assertCallCarries("apps/web/src/components/chat/ChatComposer.tsx", "useMesuraComposerInput", [
-    "composerDraftTargetKeyRef",
+    "composerDraftTargetKey,",
     "composerEditorRef",
     "composerRef",
     "promptRef",

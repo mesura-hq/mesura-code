@@ -1194,10 +1194,12 @@ export const layer: Layer.Layer<
       if (!(yield* isCurrentAttemptInStatus("starting"))) return;
       // A compaction carries no inline history, so with a full summary still pending the native
       // session holds none of the conversation: compacting it would summarize nothing.
+      // Mesura: a spoken "/compact" is conversation text, not a native command.
       if (
         session.injectHistory === undefined &&
         providerMessage.attachments.length === 0 &&
         providerMessage.text.trim().toLowerCase() === "/compact" &&
+        !isSpokenMessage(providerMessage) &&
         handoffs.some(
           (handoff) =>
             handoff.strategy === "full_thread_summary" &&

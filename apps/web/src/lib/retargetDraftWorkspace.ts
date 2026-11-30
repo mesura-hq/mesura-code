@@ -1,16 +1,12 @@
-import {
-  DEFAULT_SERVER_SETTINGS,
-  type ScopedProjectRef,
-  type T3ProjectFile,
-} from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS, type ScopedProjectRef } from "@t3tools/contracts";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { DraftSessionState } from "../composerDraftStore";
 import { readProject, readThreadShells } from "../state/entities";
-import { readEnvironment } from "../state/environments";
+import { readEnvironment, readEnvironmentProviders } from "../state/environments";
 import { readUnloadedThreadCount } from "../state/olderSettledShelf";
 import { resolveNewDraftStartFromOrigin } from "./chatThreadActions";
-import { peekT3ProjectFile, readT3ProjectFile } from "./t3ProjectFileDefaults";
+import { readMovingDraftRepositoryDefaults } from "./t3ProjectFileDefaults";
 
 function readWorkspaceContext(projectRef: ScopedProjectRef) {
   const project = readProject(projectRef);
@@ -20,28 +16,18 @@ function readWorkspaceContext(projectRef: ScopedProjectRef) {
 
 async function newThreadWorkspace(projectRef: ScopedProjectRef, signal: AbortSignal) {
   let { project, serverConfig, settings } = readWorkspaceContext(projectRef);
-  let projectFile: T3ProjectFile | null = null;
   const workspaceRoot = project?.workspaceRoot;
-  if (
-    workspaceRoot &&
-    resolveProjectSettings(settings, projectRef.projectId, project).settings
-      .defaultThreadEnvMode === null
-  ) {
-    const cached = peekT3ProjectFile(projectRef.environmentId, workspaceRoot);
-    if (cached === undefined) {
-      // A paired project can appear before its connection summary reports connected.
-      projectFile = await readT3ProjectFile(projectRef.environmentId, workspaceRoot, signal);
-      ({ project, serverConfig, settings } = readWorkspaceContext(projectRef));
-    } else {
-      projectFile = cached;
-    }
-  }
-  const projectSettings = resolveProjectSettings(
-    settings,
-    projectRef.projectId,
-    project,
-    projectFile,
-  );
+  // Mesura: `.mesura.json` outranks t3.json and project overrides, so both files are always read.
+  const repositoryDefaults = workspaceRoot
+    ? await readMovingDraftRepositoryDefaults(projectRef.environmentId, workspaceRoot, signal)
+    : null;
+  if (repositoryDefaults) ({ project, serverConfig, settings } = readWorkspaceContext(projectRef));
+  const projectSettings = repositoryDefaults
+    ? resolveProjectSettings(settings, projectRef.projectId, project, {
+        repositoryDefaults,
+        providers: readEnvironmentProviders(projectRef.environmentId) ?? [],
+      })
+    : resolveProjectSettings(settings, projectRef.projectId, project, null);
   const envMode = resolveNewThreadEnvMode({
     projectSettings,
     workspaceRoot: project?.workspaceRoot ?? null,

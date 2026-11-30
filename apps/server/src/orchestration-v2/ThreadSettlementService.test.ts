@@ -63,7 +63,10 @@ function at(offsetMs: number): DateTime.Utc {
 }
 
 type SettlementShell = OrchestrationV2ThreadShell &
-  Pick<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">;
+  Pick<
+    ProjectionStore.ProjectionSettlementCandidate,
+    "latestResumingMessageAt" | "latestUserAuthoredMessageAt"
+  >;
 
 function shell(overrides: Partial<SettlementShell> = {}): SettlementShell {
   return {
@@ -103,6 +106,7 @@ function shell(overrides: Partial<SettlementShell> = {}): SettlementShell {
     latestRunCompletedAt: null,
     latestUserMessageAt: null,
     latestResumingMessageAt: overrides.latestUserMessageAt ?? null,
+    latestUserAuthoredMessageAt: overrides.latestUserMessageAt ?? null,
     createdAt: at(-30 * DAY_MS),
     updatedAt: at(-10 * DAY_MS),
     archivedAt: null,
@@ -2804,9 +2808,21 @@ describe("auto-settle with a Software Factory run", () => {
       node: "fence",
       askedAt: "2026-06-10T11:00:00.000Z",
     };
+    const afterQuestion = DateTime.makeUnsafe("2026-06-10T11:30:00.000Z");
     expect(
       ThreadSettlementService.isAutoSettlementCandidate(
-        shell({ factoryRun: stopped, latestResumingMessageAt: null }),
+        shell({ factoryRun: stopped, latestUserAuthoredMessageAt: null }),
+        NOW_MS,
+      ),
+    ).toBe(false);
+    // Another agent's MCP message resumes the thread but does not answer the developer's question.
+    expect(
+      ThreadSettlementService.isAutoSettlementCandidate(
+        shell({
+          factoryRun: stopped,
+          latestResumingMessageAt: afterQuestion,
+          latestUserAuthoredMessageAt: null,
+        }),
         NOW_MS,
       ),
     ).toBe(false);
@@ -2814,7 +2830,8 @@ describe("auto-settle with a Software Factory run", () => {
       ThreadSettlementService.isAutoSettlementCandidate(
         shell({
           factoryRun: stopped,
-          latestResumingMessageAt: DateTime.makeUnsafe("2026-06-10T11:30:00.000Z"),
+          latestResumingMessageAt: afterQuestion,
+          latestUserAuthoredMessageAt: afterQuestion,
         }),
         NOW_MS,
       ),

@@ -419,6 +419,7 @@ const PersistedDraftThreadState = Schema.Struct({
   branch: Schema.NullOr(Schema.String),
   worktreePath: Schema.NullOr(Schema.String),
   envMode: DraftThreadEnvModeSchema,
+  // Mesura: read-only legacy marker; hydration folds `true` into `workspaceExplicit`.
   envModeExplicit: Schema.optionalKey(Schema.Boolean),
   startFromOrigin: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(false))),
   workspaceExplicit: Schema.optionalKey(Schema.Boolean),
@@ -524,8 +525,6 @@ export interface DraftSessionState {
   branch: string | null;
   worktreePath: string | null;
   envMode: DraftThreadEnvMode;
-  /** False for a default seed. Missing legacy markers preserve intent on retarget; reopening resets them. */
-  envModeExplicit?: boolean;
   startFromOrigin: boolean;
   /** The user chose the workspace; without it a draft moving machine takes the new project's default. */
   workspaceExplicit?: true;
@@ -603,7 +602,6 @@ interface ComposerDraftStoreState {
       worktreePath?: string | null;
       createdAt?: string;
       envMode?: DraftThreadEnvMode;
-      envModeExplicit?: boolean;
       startFromOrigin?: boolean;
       workspaceExplicit?: boolean;
       runtimeMode?: RuntimeMode;
@@ -622,7 +620,6 @@ interface ComposerDraftStoreState {
       worktreePath?: string | null;
       createdAt?: string;
       envMode?: DraftThreadEnvMode;
-      envModeExplicit?: boolean;
       startFromOrigin?: boolean;
       workspaceExplicit?: boolean;
       runtimeMode?: RuntimeMode;
@@ -640,7 +637,6 @@ interface ComposerDraftStoreState {
       projectRef?: ScopedProjectRef;
       createdAt?: string;
       envMode?: DraftThreadEnvMode;
-      envModeExplicit?: boolean;
       startFromOrigin?: boolean;
       workspaceExplicit?: boolean;
       runtimeMode?: RuntimeMode;
@@ -1743,29 +1739,6 @@ function toProjectDraftSession(
   };
 }
 
-function resolveDraftEnvModeExplicit(
-  existing: DraftThreadState | undefined,
-  options:
-    | {
-        envModeExplicit?: boolean;
-        envMode?: DraftThreadEnvMode;
-        branch?: string | null;
-        worktreePath?: string | null;
-      }
-    | undefined,
-): boolean {
-  return (
-    options?.envModeExplicit ??
-    (options?.envMode !== undefined ||
-    options?.branch !== undefined ||
-    options?.worktreePath !== undefined
-      ? true
-      : existing
-        ? (existing.envModeExplicit ?? true)
-        : false)
-  );
-}
-
 function createDraftThreadState(
   projectRef: ScopedProjectRef,
   threadId: ThreadId,
@@ -1777,7 +1750,6 @@ function createDraftThreadState(
     worktreePath?: string | null;
     createdAt?: string;
     envMode?: DraftThreadEnvMode;
-    envModeExplicit?: boolean;
     startFromOrigin?: boolean;
     workspaceExplicit?: boolean;
     runtimeMode?: RuntimeMode;
@@ -1837,7 +1809,6 @@ function createDraftThreadState(
     worktreePath: nextWorktreePath,
     envMode:
       options?.envMode ?? (nextWorktreePath ? "worktree" : (existingThread?.envMode ?? "local")),
-    envModeExplicit: resolveDraftEnvModeExplicit(existingThread, options),
     startFromOrigin: nextStartFromOrigin,
     ...((options?.workspaceExplicit ?? existingThread?.workspaceExplicit)
       ? { workspaceExplicit: true as const }
@@ -1905,7 +1876,6 @@ function draftThreadsEqual(left: DraftThreadState | undefined, right: DraftThrea
     left.branch === right.branch &&
     left.worktreePath === right.worktreePath &&
     left.envMode === right.envMode &&
-    left.envModeExplicit === right.envModeExplicit &&
     left.startFromOrigin === right.startFromOrigin &&
     left.workspaceExplicit === right.workspaceExplicit &&
     checkoutPullRequestsEqual(left.checkoutPullRequest, right.checkoutPullRequest) &&
@@ -2864,11 +2834,11 @@ function toHydratedDraftThreadState(
     branch: persistedDraftThread.branch,
     worktreePath: persistedDraftThread.worktreePath,
     envMode: persistedDraftThread.envMode,
-    ...(persistedDraftThread.envModeExplicit !== undefined
-      ? { envModeExplicit: persistedDraftThread.envModeExplicit }
-      : {}),
     startFromOrigin: persistedDraftThread.startFromOrigin,
-    ...(persistedDraftThread.workspaceExplicit ? { workspaceExplicit: true } : {}),
+    // Mesura: drafts saved before the upgrade recorded the user's choice as `envModeExplicit`.
+    ...(persistedDraftThread.workspaceExplicit || persistedDraftThread.envModeExplicit === true
+      ? { workspaceExplicit: true }
+      : {}),
     ...(persistedDraftThread.environmentSelection
       ? { environmentSelection: persistedDraftThread.environmentSelection }
       : {}),
@@ -3176,7 +3146,6 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               worktreePath: nextWorktreePath,
               envMode:
                 options.envMode ?? (nextWorktreePath ? "worktree" : (existing.envMode ?? "local")),
-              envModeExplicit: resolveDraftEnvModeExplicit(existing, options),
               startFromOrigin: nextStartFromOrigin,
               ...((options.workspaceExplicit ?? existing.workspaceExplicit)
                 ? { workspaceExplicit: true as const }
@@ -3197,7 +3166,6 @@ const composerDraftStore = create<ComposerDraftStoreState>()(
               nextDraftThread.branch === existing.branch &&
               nextDraftThread.worktreePath === existing.worktreePath &&
               nextDraftThread.envMode === existing.envMode &&
-              nextDraftThread.envModeExplicit === existing.envModeExplicit &&
               nextDraftThread.startFromOrigin === existing.startFromOrigin &&
               nextDraftThread.workspaceExplicit === existing.workspaceExplicit &&
               checkoutPullRequestsEqual(

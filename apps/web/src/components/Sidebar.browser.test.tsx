@@ -25,6 +25,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 
 import { act, fakeTimers, render } from "../../test/render";
 import { openCommandPalette } from "../commandPaletteBus";
+import { runRegisteredCommand } from "../commands/commandRegistry";
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
@@ -270,6 +271,18 @@ describe("sidebar numbered jumps", () => {
       expect(screen.router!.state.location.pathname).not.toBe(`/draft/${draftId}`),
     );
     await userEvent.keyboard("{Control>}1{/Control}");
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).toBe(`/draft/${draftId}`),
+    );
+
+    // Vim's `[t` runs the registered command, which takes the same step as the chord.
+    await userEvent.keyboard("{Control>}2{/Control}");
+    await vi.waitFor(() =>
+      expect(screen.router!.state.location.pathname).not.toBe(`/draft/${draftId}`),
+    );
+    await act(async () => {
+      expect(runRegisteredCommand("thread.previous")).toBe(true);
+    });
     await vi.waitFor(() =>
       expect(screen.router!.state.location.pathname).toBe(`/draft/${draftId}`),
     );

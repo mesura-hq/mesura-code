@@ -763,6 +763,7 @@ export const BranchToolbar = memo(function BranchToolbar({
     // Several models each start in their own worktree, so the workspace is fixed.
     envModeLocked: envModeLocked || forceNewWorktree,
     showGitControls,
+    showBranchControls,
     autoEnvironmentLabel,
     onEnvironmentChange,
     effectiveEnvMode,

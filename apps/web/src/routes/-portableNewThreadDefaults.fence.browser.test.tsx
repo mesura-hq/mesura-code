@@ -26,7 +26,7 @@ const state = vi.hoisted(() => {
     projectId: string;
     promotedTo: null;
     envMode?: "local";
-    envModeExplicit?: boolean;
+    workspaceExplicit?: boolean;
     logicalProjectKey?: string;
   } | null = null;
   return {
@@ -83,7 +83,7 @@ const state = vi.hoisted(() => {
       finishCurrentRead();
     },
     mutateDraft() {
-      if (storedDraft) storedDraft = { ...storedDraft, envMode: "local", envModeExplicit: true };
+      if (storedDraft) storedDraft = { ...storedDraft, envMode: "local", workspaceExplicit: true };
     },
     useExistingDraft() {
       storedDraft = {
@@ -457,7 +457,7 @@ describe("phase 2 web index route", () => {
     expect(state.readCount).toBe(4);
     await act(async () => state.finishRead());
     expect(state.context).not.toHaveBeenCalled();
-    expect(state.storedDraft).toMatchObject({ envMode: "local", envModeExplicit: true });
+    expect(state.storedDraft).toMatchObject({ envMode: "local", workspaceExplicit: true });
     expect(state.setLogicalProjectDraftThreadId).toHaveBeenCalledWith(
       "remote-project",
       { environmentId: "remote-environment", projectId: "remote-project" },

@@ -1107,28 +1107,44 @@ describe("composerDraftStore project draft thread mapping", () => {
 
   it("P2 implementation preserves workspace intent across project retargeting and persisted drafts", () => {
     const store = useComposerDraftStore.getState();
-    store.setProjectDraftThreadId(projectRef, draftId, {
-      threadId,
-      envMode: "worktree",
-      envModeExplicit: false,
-    });
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId, envMode: "worktree" });
     store.setPrompt(draftId, "Keep this draft");
     store.setProjectDraftThreadId(otherProjectRef, draftId, { threadId });
-    expect(store.getDraftSession(draftId)).toMatchObject({
-      envMode: "worktree",
-      envModeExplicit: false,
-    });
-    store.setDraftThreadContext(draftId, { envMode: "local" });
+    expect(store.getDraftSession(draftId)?.envMode).toBe("worktree");
+    expect(store.getDraftSession(draftId)?.workspaceExplicit).toBeUndefined();
+    store.setDraftThreadContext(draftId, { envMode: "local", workspaceExplicit: true });
     store.setProjectDraftThreadId(projectRef, draftId, { threadId });
     expect(store.getDraftSession(draftId)).toMatchObject({
       envMode: "local",
-      envModeExplicit: true,
+      workspaceExplicit: true,
     });
     const persisted = partializeComposerDraftStoreState(useComposerDraftStore.getState());
     expect(persisted.draftThreadsByThreadKey[draftId]).toMatchObject({
       envMode: "local",
-      envModeExplicit: true,
+      workspaceExplicit: true,
     });
+  });
+
+  it("restores a workspace chosen before the upgrade as chosen", () => {
+    const store = useComposerDraftStore.getState();
+    store.setProjectDraftThreadId(projectRef, draftId, { threadId, envMode: "local" });
+    store.setPrompt(draftId, "Keep this draft");
+    const persisted = JSON.parse(
+      JSON.stringify(partializeComposerDraftStoreState(useComposerDraftStore.getState())),
+    );
+    const merge = useComposerDraftStore.persist.getOptions().merge!;
+    const hydrate = (envModeExplicit: boolean) =>
+      merge(
+        {
+          ...persisted,
+          draftThreadsByThreadKey: {
+            [draftId]: { ...persisted.draftThreadsByThreadKey[draftId], envModeExplicit },
+          },
+        },
+        useComposerDraftStore.getInitialState(),
+      ).draftThreadsByThreadKey[draftId];
+    expect(hydrate(true)).toMatchObject({ envMode: "local", workspaceExplicit: true });
+    expect(hydrate(false)?.workspaceExplicit).toBeUndefined();
   });
 
   it("rotates a failed bootstrap thread id without losing its draft", () => {

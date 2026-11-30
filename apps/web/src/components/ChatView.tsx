@@ -21,7 +21,7 @@ import { applyImplicitDraftModelDefaults } from "../lib/chatThreadActions";
 import { useCommandHandlers } from "../commands/commandRegistry";
 import { chatPickerCommands } from "./chat/chatPickerCommands";
 import { openPanelLauncher } from "../lib/panelLauncher";
-import { readIssueListPreferences } from "./issue/issueListPreferences";
+import { readThreadIssuesSearch } from "./issue/projectIssuesSearch";
 import { useFileSurfacePendingStore } from "./files/fileSurfacePendingStore";
 import {
   allocateDiffModeMenuRequestId,
@@ -882,6 +882,8 @@ export default function ChatView(props: ChatViewProps) {
           providers: providersByEnvironment.get(environmentId) ?? EMPTY_PROVIDERS,
         })
       : resolveProjectSettings(settings, fallbackDraftProject?.id ?? null, fallbackDraftProject))();
+  // Once per read: a later branch pick changes the mode without choosing it, and must stay.
+  const appliedWorkspaceDefaultsRef = useRef<typeof draftRepository.defaults>(undefined);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: applies the repository defaults read from `.t3/project.json` to the draft store once they arrive
   useEffect(() => {
     if (serverThread || !draftId || !draftRepository.defaults) return;
@@ -889,16 +891,17 @@ export default function ChatView(props: ChatViewProps) {
     const session = store.getDraftSession(draftId);
     // Resolved against the repository, so the mode is concrete here.
     const repositoryEnvMode = draftProjectSettings.settings.defaultThreadEnvMode;
-    if (
-      session?.envModeExplicit === false &&
-      draftRepository.defaults.defaultThreadEnvMode.value !== undefined &&
-      repositoryEnvMode !== null &&
-      session.envMode !== repositoryEnvMode
-    ) {
-      store.setDraftThreadContext(draftId, {
-        envMode: repositoryEnvMode,
-        envModeExplicit: false,
-      });
+    if (session && appliedWorkspaceDefaultsRef.current !== draftRepository.defaults) {
+      appliedWorkspaceDefaultsRef.current = draftRepository.defaults;
+      if (
+        !session.workspaceExplicit &&
+        session.worktreePath === null &&
+        draftRepository.defaults.defaultThreadEnvMode.value !== undefined &&
+        repositoryEnvMode !== null &&
+        session.envMode !== repositoryEnvMode
+      ) {
+        store.setDraftThreadContext(draftId, { envMode: repositoryEnvMode });
+      }
     }
     if (!draftRepository.defaults.defaultModelSelection.value) return;
 
@@ -2684,7 +2687,8 @@ export default function ChatView(props: ChatViewProps) {
     onDiffPanelOpen,
   });
   const issuesPageAvailable = useIssuesSupported();
-  const openIssuesPage = () => void navigate({ to: "/issues", search: readIssueListPreferences() });
+  const openIssuesPage = () =>
+    void navigate({ to: "/issues", search: readThreadIssuesSearch(activeProjectRef) });
   const addFactorySurface = () => {
     if (activeThreadRef) useRightPanelStore.getState().open(activeThreadRef, "factory");
   };

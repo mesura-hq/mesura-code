@@ -2741,7 +2741,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const compactionFailed = failedCompactionHoldsQueue(
         projection.messages,
         failedRun,
-        options?.failedRunId,
+        failedRunId,
       );
       if (worktreeMissing || instanceDisabledForProject || compactionFailed || providerFailed) {
         // A buffered wake prompts nothing: it replays output the CLI already produced.

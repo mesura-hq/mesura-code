@@ -630,6 +630,45 @@ it.layer(NodeServices.layer)("dev-runner", (it) => {
         // selects ~/.mesura-code/dev.
         assert.equal(yield* homeFor("~/.mesura-code"), undefined);
         assert.equal(yield* homeFor("/home/dev/.mesura-code/"), undefined);
+        // The separately installed T3 Code keeps its live database in ~/.t3/userdata.
+        assert.equal(yield* homeFor("~/.t3"), undefined);
+        assert.equal(yield* homeFor("/home/dev/.t3/"), undefined);
+        assert.equal(yield* homeFor("/home/dev/projects/../.t3"), undefined);
+      }),
+    );
+
+    it.effect("drops an explicit home that leads to a live home through a symlink", () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const home = yield* fs.makeTempDirectoryScoped({ prefix: "dev-runner-live-home-" });
+        const homeFor = (t3Home: string) =>
+          createDevRunnerEnv({
+            mode: "dev",
+            baseEnv: {},
+            serverOffset: 0,
+            webOffset: 0,
+            t3Home,
+            browser: undefined,
+            autoBootstrapProjectFromCwd: undefined,
+            logWebSocketEvents: undefined,
+            host: undefined,
+            port: undefined,
+            devUrl: undefined,
+          }).pipe(
+            Effect.provideService(HostProcess.HomeDirectory, home),
+            Effect.map((env) => env.T3CODE_HOME),
+          );
+
+        for (const liveHome of [".mesura-code", ".t3"]) {
+          yield* fs.makeDirectory(path.join(home, liveHome));
+          const link = path.join(home, `link-to${liveHome}`);
+          yield* fs.symlink(path.join(home, liveHome), link);
+          assert.equal(yield* homeFor(link), undefined, liveHome);
+        }
+        const isolated = path.join(home, "isolated");
+        yield* fs.makeDirectory(isolated);
+        assert.equal(yield* homeFor(isolated), isolated);
       }),
     );
 
