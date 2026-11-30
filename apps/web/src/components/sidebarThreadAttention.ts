@@ -1,10 +1,12 @@
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "../i18n/messages";
 import { factoryRunShortLabel } from "@t3tools/client-runtime/factory/run-presentation";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   agentQuestionIsOpen,
   threadRuntimeIsExecuting,
 } from "@t3tools/client-runtime/state/thread-inbox";
-import type { FactoryRunShellSummary } from "@t3tools/contracts";
+import { factoryRunIsUnclosed, type FactoryRunShellSummary } from "@t3tools/contracts";
 
 import type { SidebarThreadStatus } from "./Sidebar.logic";
 
@@ -15,6 +17,7 @@ export type SidebarThreadAttentionKind =
   | "failed"
   | "limited"
   | "factory"
+  | "unclosed"
   | "working"
   | "waiting"
   | "woke"
@@ -51,7 +54,7 @@ export interface SidebarThreadAttentionInput {
 export function sidebarThreadAttentionFacts(
   thread: Pick<
     EnvironmentThreadShell,
-    "agentSignal" | "factoryRun" | "latestUserAuthoredMessageAt" | "runtime" | "goal"
+    "agentSignal" | "factoryRun" | "latestDeveloperReplyAt" | "runtime" | "goal"
   >,
 ): Pick<
   SidebarThreadAttentionInput,
@@ -73,6 +76,7 @@ const NEEDS_INPUT: SidebarThreadAttention = {
 /** Precedence follows the prototype's `statusAfter`: what needs the developer first, then busy work, then finished. */
 export function resolveSidebarThreadAttention(
   input: SidebarThreadAttentionInput,
+  resolve: MessageResolver = m,
 ): SidebarThreadAttention | null {
   const { status, agentQuestionOpen, factoryRun } = input;
   if (status === "approval") return { kind: "approval", text: "Approval", emphasis: "loud" };
@@ -91,6 +95,11 @@ export function resolveSidebarThreadAttention(
       text: factoryRunShortLabel(factoryRun) ?? "",
       emphasis: "quiet",
     });
+  }
+  if (factoryRunIsUnclosed(factoryRun)) {
+    return input.agentExecuting
+      ? busy({ kind: "working", text: resolve(msg("Working")), emphasis: "quiet" })
+      : { kind: "unclosed", text: resolve(msg("Not closed")), emphasis: "loud" };
   }
   if (status === "working") {
     return busy({
@@ -159,6 +168,7 @@ const LOOK_BY_KIND: Readonly<Record<SidebarThreadAttentionKind, SidebarThreadAtt
   },
   limited: { className: "font-medium text-warning", icon: "failed", rowEdgeClassName: "" },
   factory: WORKING_LOOK,
+  unclosed: { className: "font-medium text-warning", icon: "failed", rowEdgeClassName: "" },
   working: WORKING_LOOK,
   waiting: QUIET_LOOK,
   woke: { className: "font-medium text-warning", icon: "woke", rowEdgeClassName: "" },

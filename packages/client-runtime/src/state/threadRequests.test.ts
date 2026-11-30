@@ -205,7 +205,7 @@ describe("pruning resolved user input drafts", () => {
   };
 
   it("drops only the thread's requests that are no longer pending", () => {
-    expect(pruneResolvedUserInputDrafts(drafts, "env", "thread", ["pending"])).toEqual({
+    expect(pruneResolvedUserInputDrafts(drafts, "env", "thread", ["answered"])).toEqual({
       [pending]: 2,
       [otherThread]: 3,
       [otherEnvironment]: 4,
@@ -213,9 +213,7 @@ describe("pruning resolved user input drafts", () => {
   });
 
   it("returns the same record when nothing resolved", () => {
-    expect(pruneResolvedUserInputDrafts(drafts, "env", "thread", ["answered", "pending"])).toBe(
-      drafts,
-    );
+    expect(pruneResolvedUserInputDrafts(drafts, "env", "thread", [])).toBe(drafts);
   });
 });
 
@@ -232,10 +230,12 @@ describe("resolved question draft keys", () => {
       key("answered", "first"),
       "env:question-other-thread-x",
     ];
-    expect(resolvedQuestionDraftKeys(keys, prefix, [RuntimeRequestId.make("pending")])).toEqual([
-      key("pending-2", "first"),
-      key("answered", "first"),
-    ]);
+    expect(
+      resolvedQuestionDraftKeys(keys, prefix, [
+        RuntimeRequestId.make("answered"),
+        RuntimeRequestId.make("pending-2"),
+      ]),
+    ).toEqual([key("pending-2", "first"), key("answered", "first")]);
   });
 });
 
@@ -266,9 +266,14 @@ describe("announcing resolved thread requests", () => {
     ]);
 
     expect(recorder.events).toEqual([
-      { environmentId, threadId, pendingRequestIds: [first], unansweredRequestIds: [] },
-      { environmentId, threadId, pendingRequestIds: [second], unansweredRequestIds: [first] },
-      { environmentId, threadId, pendingRequestIds: [], unansweredRequestIds: [first] },
+      { environmentId, threadId, resolvedRequestIds: [], unansweredRequestIds: [] },
+      { environmentId, threadId, resolvedRequestIds: [first], unansweredRequestIds: [first] },
+      {
+        environmentId,
+        threadId,
+        resolvedRequestIds: [first, second],
+        unansweredRequestIds: [first],
+      },
     ]);
   });
 });

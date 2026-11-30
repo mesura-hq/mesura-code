@@ -224,10 +224,8 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       assert.equal(soleKeyFor("thread.copyReference"), "mod+shift+c");
       assert.equal(soleKeyFor("chat.scrollHalfPageUp"), "mod+u");
       assert.equal(soleKeyFor("chat.scrollHalfPageDown"), "mod+d");
-      // diff.toggle gave mod+d up to the reading scroll. terminal.splitVertical
-      // also sits on mod+shift+d, but only while the terminal has focus, so the
-      // two never resolve at the same time.
-      assert.equal(soleKeyFor("diff.toggle"), "mod+shift+d");
+      assert.equal(soleKeyFor("dictation.toggle"), "mod+shift+d");
+      assert.equal(soleKeyFor("diff.toggle"), "mod+alt+d");
     }),
   );
 
@@ -531,7 +529,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
       assert.deepEqual(
         persisted.filter((entry) => entry.command === "diff.toggle").map((entry) => entry.key),
-        ["mod+shift+d"],
+        ["mod+alt+d"],
       );
     }).pipe(Effect.provide(layerKeybindings())),
   );
@@ -757,11 +755,11 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
   it.effect("keeps a retired default when its new key is already taken", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
-      // Moving onto mod+shift+d would put two commands on one chord and, since
+      // Moving onto mod+alt+d would put two commands on one chord and, since
       // resolution is last-wins, silently disable one of them.
       yield* writeKeybindingsConfig(keybindingsConfigPath, [
         { key: "mod+d", command: "diff.toggle", when: "!terminalFocus" },
-        { key: "mod+shift+d", command: "preview.toggle", when: "!terminalFocus" },
+        { key: "mod+alt+d", command: "preview.toggle", when: "!terminalFocus" },
       ]);
 
       yield* Effect.gen(function* () {
@@ -775,9 +773,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         ["mod+d"],
       );
       assert.isTrue(
-        persisted.some(
-          (entry) => entry.command === "preview.toggle" && entry.key === "mod+shift+d",
-        ),
+        persisted.some((entry) => entry.command === "preview.toggle" && entry.key === "mod+alt+d"),
       );
     }).pipe(Effect.provide(layerKeybindings())),
   );
@@ -785,11 +781,11 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
   it.effect("rewrites when a same-command rule differs only by its when clause", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
-      // An unrelated diff.toggle rule already sits on mod+shift+d but under a
+      // An unrelated diff.toggle rule already sits on mod+alt+d but under a
       // different `when`, so the destination context is free.
       yield* writeKeybindingsConfig(keybindingsConfigPath, [
         { key: "mod+d", command: "diff.toggle", when: "!terminalFocus" },
-        { key: "mod+shift+d", command: "diff.toggle", when: "terminalOpen" },
+        { key: "mod+alt+d", command: "diff.toggle", when: "terminalOpen" },
       ]);
 
       yield* Effect.gen(function* () {
@@ -802,7 +798,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         persisted.some(
           (entry) =>
             entry.command === "diff.toggle" &&
-            entry.key === "mod+shift+d" &&
+            entry.key === "mod+alt+d" &&
             entry.when === "!terminalFocus",
         ),
       );
@@ -828,7 +824,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
       assert.deepEqual(
         persisted.filter((entry) => entry.command === "diff.toggle").map((entry) => entry.key),
-        ["mod+shift+d"],
+        ["mod+alt+d"],
       );
     }).pipe(Effect.provide(layerKeybindings())),
   );
@@ -1051,6 +1047,41 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
     }),
   );
 
+  it("keeps an unconditional override ahead of migrated Diff in shortcut priority", () => {
+    const override = { key: "mod+alt+d", command: "preview.toggle" } as const;
+    const diff = { key: "mod+shift+d", command: "diff.toggle", when: "!terminalFocus" } as const;
+    assert.deepEqual(migrateRetiredKeybindingDefaults([override, diff]).config, [
+      { ...diff, key: "mod+alt+d" },
+      override,
+    ]);
+  });
+
+  it.effect("moves the previous Diff default and preserves a custom dictation shortcut", () =>
+    Effect.gen(function* () {
+      const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
+      const custom = {
+        key: "ctrl+shift+y",
+        command: "dictation.toggle",
+        when: "!terminalFocus",
+      } as const;
+      yield* writeKeybindingsConfig(keybindingsConfigPath, [
+        { key: "mod+shift+d", command: "diff.toggle", when: "!terminalFocus" },
+        custom,
+      ]);
+      const keybindings = yield* Keybindings.Keybindings;
+      yield* keybindings.syncDefaultKeybindingsOnStartup;
+      const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
+      assert.deepEqual(
+        persisted.filter((rule) => rule.command === "diff.toggle"),
+        [{ key: "mod+alt+d", command: "diff.toggle", when: "!terminalFocus" }],
+      );
+      assert.deepEqual(
+        persisted.filter((rule) => rule.command === "dictation.toggle"),
+        [custom],
+      );
+    }).pipe(Effect.provide(layerKeybindings())),
+  );
+
   it.effect("moves a retired default onto its current key and backfills what it freed", () =>
     Effect.gen(function* () {
       const { keybindingsConfigPath } = yield* ServerConfig.ServerConfig;
@@ -1067,7 +1098,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
       assert.deepEqual(
         persisted.filter((entry) => entry.command === "diff.toggle").map((entry) => entry.key),
-        ["mod+shift+d"],
+        ["mod+alt+d"],
       );
       // Freeing mod+d is the whole point. Without the rewrite the scroll
       // default reads as conflicting and is skipped, so half the shipped pair
@@ -1137,7 +1168,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
         { key: "mod+d", command: "diff.toggle", when: "!terminalFocus" },
       ]);
       assert.deepEqual(keyMove.rewrites, [
-        { command: "diff.toggle", fromKey: "mod+d", toKey: "mod+shift+d" },
+        { command: "diff.toggle", fromKey: "mod+d", toKey: "mod+alt+d" },
       ]);
     }),
   );
@@ -1408,7 +1439,7 @@ it.layer(NodeServices.layer)("keybindings", (it) => {
       const persisted = yield* readKeybindingsConfig(keybindingsConfigPath);
       assert.deepEqual(
         persisted.filter((entry) => entry.command === "diff.toggle").map((entry) => entry.key),
-        ["mod+shift+d"],
+        ["mod+alt+d"],
       );
     }).pipe(Effect.provide(layerKeybindings())),
   );

@@ -36,7 +36,12 @@ import {
   FENCE_PROJECT_ID,
   installFenceFontEvents,
 } from "./test/appRootFenceMocks";
-import { publishFenceThreadProjection, addFenceThread, makeMessage } from "./test/appRootFenceApp";
+import {
+  restartFenceThreadAnnouncer,
+  publishFenceThreadProjection,
+  addFenceThread,
+  makeMessage,
+} from "./test/appRootFenceApp";
 import * as Option from "effect/Option";
 import * as DateTime from "effect/DateTime";
 import type { AppRouter } from "./router";
@@ -1161,6 +1166,7 @@ it.each([
           { text: "My unconfirmed edit" },
         );
 
+    restartFenceThreadAnnouncer(environmentId, threadId);
     fixture.projection = {
       ...fixture.projection!,
       runtimeRequests: fixture.projection!.runtimeRequests.map((request) => ({

@@ -12,6 +12,7 @@ import {
   ProjectId,
   ProviderInstanceId,
   RunId,
+  ScheduledTaskId,
   type ThreadAgentSignal,
   ThreadId,
   TurnItemId,
@@ -96,6 +97,7 @@ const runEvent = (
 const messageEvent = (
   role: "user" | "assistant",
   createdBy: "user" | "agent",
+  scheduledTaskId?: ScheduledTaskId,
 ): OrchestrationV2DomainEvent => ({
   id: EventId.make(`event:message:${role}:${createdBy}`),
   type: "message.updated",
@@ -103,6 +105,7 @@ const messageEvent = (
   occurredAt: later,
   payload: {
     createdBy,
+    ...(scheduledTaskId === undefined ? {} : { scheduledTaskId }),
     creationSource: createdBy === "user" ? "web" : "provider",
     id: MessageId.make(`message:${role}:${createdBy}`),
     threadId,
@@ -168,6 +171,17 @@ describe("withAgentSignalClearings", () => {
       const result = yield* clearings(events, threadWith({ agentSignal: signalOf("needs_input") }));
       assert.equal(result.reads, 0);
       assert.strictEqual(result.output, events);
+    }),
+  );
+
+  it.effect("a user-created scheduled prompt leaves needs_input open", () =>
+    Effect.gen(function* () {
+      const event = messageEvent("user", "user", ScheduledTaskId.make("scheduled:follow-up"));
+      const result = yield* clearings(
+        [event],
+        threadWith({ agentSignal: signalOf("needs_input") }),
+      );
+      assert.lengthOf(result.cleared, 0);
     }),
   );
 

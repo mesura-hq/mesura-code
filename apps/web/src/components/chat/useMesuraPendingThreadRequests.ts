@@ -15,16 +15,6 @@ import {
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
 import { createPendingUserInputProjection } from "../../pendingUserInput";
-import {
-  useDraftReviewStore,
-  usePendingUserInputDraftStore,
-} from "../../pendingUserInputDraftStore";
-import { DraftId, useComposerDraftStore } from "../../composerDraftStore";
-import {
-  clearQuestionAttachmentDraft,
-  questionAttachmentDraftPrefix,
-  useQuestionAttachmentPreparation,
-} from "../../questionAttachments";
 import { derivePendingApprovals, derivePendingUserInputs } from "../../session-logic";
 import { readEnvironmentScope } from "../../state/session";
 import { threadEnvironment } from "../../state/threads";
@@ -37,7 +27,6 @@ import { registerQuestionResponder } from "../../dictation/questionSendWhenReady
 export function useMesuraPendingThreadRequests(input: {
   environmentId: EnvironmentId;
   activeThreadId: ThreadId | null;
-  activeThread: { readonly id: ThreadId } | undefined;
   serverProjection: Pick<ThreadStructure, "runtimeRequests" | "turnItems"> | null;
   supportsQuestionAttachments: boolean;
   maxFileAttachmentBytes: number | null;
@@ -48,7 +37,6 @@ export function useMesuraPendingThreadRequests(input: {
   const {
     environmentId,
     activeThreadId,
-    activeThread,
     serverProjection,
     supportsQuestionAttachments,
     maxFileAttachmentBytes,
@@ -81,47 +69,6 @@ export function useMesuraPendingThreadRequests(input: {
   );
   const activePendingApproval = pendingApprovals[0] ?? null;
   const activePendingUserInput = pendingUserInputs[0] ?? null;
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- prunes external draft stores when the server's pending set changes; no handler owns that change
-  useEffect(() => {
-    // Reload can expose a non-null cached projection that predates a revision.
-    // Absence is not resolution: only explicit terminal requests can erase saved edits.
-    if (!activeThread || serverProjection === null) return;
-    const questionThread = activeThread;
-    const resolvedRequests = new Map(
-      serverProjection.runtimeRequests
-        .filter((request) => request.status !== "pending")
-        .map((request) => [request.id as string, request] as const),
-    );
-    for (const store of [usePendingUserInputDraftStore, useDraftReviewStore]) {
-      for (const key of Object.keys(store.getState().requests)) {
-        const [draftEnvironmentId, draftThreadId, requestId] = JSON.parse(key);
-        const resolved = resolvedRequests.get(requestId);
-        if (
-          draftEnvironmentId === environmentId &&
-          draftThreadId === questionThread.id &&
-          resolved &&
-          (store !== useDraftReviewStore ||
-            Object.entries(store.getState().requests[key]!.answers).every(
-              ([id, answer]) => answer.customAnswer === resolved.answers?.[id],
-            ))
-        )
-          store.getState().clear(key);
-      }
-    }
-    const prefix = questionAttachmentDraftPrefix(environmentId, questionThread.id);
-    const resolvedAttachmentPrefixes = [...resolvedRequests.keys()].map(
-      (requestId) =>
-        `${prefix}${encodeURIComponent(`${JSON.stringify([requestId]).slice(0, -1)},`)}`,
-    );
-    const keys = new Set([
-      ...Object.keys(useComposerDraftStore.getState().draftsByThreadKey),
-      ...Object.keys(useQuestionAttachmentPreparation.getState().counts),
-    ]);
-    for (const key of keys) {
-      if (resolvedAttachmentPrefixes.some((resolvedPrefix) => key.startsWith(resolvedPrefix)))
-        clearQuestionAttachmentDraft(DraftId.make(key));
-    }
-  }, [environmentId, activeThread, serverProjection]);
   const onRespondToApproval = async (
     requestId: RuntimeRequestId,
     decision: ProviderApprovalDecision,

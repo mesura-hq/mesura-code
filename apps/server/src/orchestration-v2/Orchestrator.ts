@@ -241,6 +241,7 @@ import { planFactoryCardRecord } from "./FactoryCards.ts";
 import {
   agentSignalNeedsInput,
   decideAgentSignalCommand,
+  readyToCloseRefusal,
   type ThreadAgentSignalCommand,
 } from "./ThreadSignal.ts";
 // Mesura: a failed compaction holds the queue whatever its failure class.
@@ -11921,6 +11922,19 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const shell = yield* projectionStore
         .getThreadShell(command.threadId)
         .pipe(mapProjectionError);
+      if (command.type === "thread.agent-signal.set" && command.kind === "ready_to_close") {
+        const projection = yield* projectionStore
+          .getThreadRecords(command.threadId, ["turnItems"], { turnItemTypes: ["factory_card"] })
+          .pipe(mapProjectionError);
+        const refusal = readyToCloseRefusal(projection.turnItems);
+        if (refusal !== null) {
+          return yield* new OrchestratorDispatchError({
+            commandId: command.commandId,
+            commandType: command.type,
+            cause: refusal,
+          });
+        }
+      }
       const decision = decideAgentSignalCommand({
         thread,
         command,

@@ -1,3 +1,4 @@
+import { usageLimitsCommandEnabled } from "../../usageLimitsCommand";
 import { msg, useMessages } from "gt-react";
 import { m } from "~/i18n/messages";
 import type {
@@ -59,7 +60,9 @@ export function useUsageLimitsPanel(input: {
       : null;
   // Intercept /usage-limits only when Limits has selected-provider data.
   const offered =
-    providerDriver !== null && hasProviderUsageLimits(providerDriver, providers, sources);
+    usageLimitsCommandEnabled &&
+    providerDriver !== null &&
+    hasProviderUsageLimits(providerDriver, providers, sources);
 
   const open = useStableCallback(() => {
     const now = Date.now();

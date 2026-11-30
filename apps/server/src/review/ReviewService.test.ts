@@ -26,7 +26,7 @@ function layer(input: {
   readonly worktreesDirectory?: string;
   readonly previousWorktreesDirectories?: ReadonlyArray<string>;
   readonly projectRoots?: ReadonlyArray<string> | "unavailable";
-  readonly gitRepositoryRoot?: string;
+  readonly gitRepositoryRoot?: string | null;
   readonly gitCalls?: Array<{ readonly cwd: string; readonly operation: string }>;
   /** Tracked by the first project. */
   readonly trackedFolders?: ReadonlyArray<string>;
@@ -128,7 +128,7 @@ function layer(input: {
             if (input.gitRepositoryRoot === undefined) throw new Error("Unexpected Git read");
             input.gitCalls?.push({ cwd: request.cwd, operation: request.operation });
             return {
-              exitCode: ChildProcessSpawner.ExitCode(0),
+              exitCode: ChildProcessSpawner.ExitCode(input.gitRepositoryRoot === null ? 128 : 0),
               stdout:
                 request.operation === "GitWorkingTreeChanges.root"
                   ? `${input.gitRepositoryRoot}\n`
@@ -222,6 +222,49 @@ describe("ReviewService", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
+  it.effect(
+    "passes a missing tracked folder to repository detection for Git status and review",
+    () =>
+      Effect.gen(function* () {
+        const fixture = yield* externalProjectFixture;
+        const cwd = fixture.path.join(fixture.fixtureRoot, "missing-folder");
+        yield* Effect.gen(function* () {
+          const review = yield* ReviewService.ReviewService;
+          const status = yield* review.getWorkingTreeChanges({ cwd });
+          assert.isFalse(status.isRepo);
+          assert.deepStrictEqual(status.files, []);
+          const streamed = yield* Stream.runHead(review.subscribeWorkingTreeChanges({ cwd }));
+          assert.deepStrictEqual(Option.getOrThrow(streamed), status);
+          assert.deepStrictEqual((yield* review.getBranchCommits({ cwd })).commits, []);
+          const result = yield* Effect.result(
+            review.getDiffFileContents({
+              cwd,
+              sourceKind: "working-tree",
+              changeType: "change",
+              baseRef: "HEAD",
+              headRef: null,
+              oldPath: "owned.txt",
+              newPath: "owned.txt",
+            }),
+          );
+          assert.equal(
+            result._tag === "Failure" && result.failure._tag,
+            "VcsUnsupportedOperationError",
+          );
+        }).pipe(
+          Effect.scoped,
+          Effect.provide(
+            layer({
+              ...fixture,
+              projectRoots: [fixture.projectRoot],
+              trackedFolders: [cwd],
+              gitRepositoryRoot: null,
+            }),
+          ),
+        );
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
   it.effect("registered project review canonicalizes a registered symlink root", () =>
     Effect.gen(function* () {
       const fixture = yield* externalProjectFixture;
@@ -240,7 +283,6 @@ describe("ReviewService", () => {
     "unregistered",
     "unavailable-store",
     "invalid-root",
-    "missing-root",
     "symlink-escape",
   ] as const)("registered project review denies %s across every public read", (scenario) =>
     Effect.gen(function* () {
@@ -251,11 +293,6 @@ describe("ReviewService", () => {
       if (scenario === "unregistered") projectRoots = [];
       if (scenario === "unavailable-store") projectRoots = "unavailable";
       if (scenario === "invalid-root") projectRoots = [`${fixture.projectRoot}\0invalid`];
-      if (scenario === "missing-root") {
-        const missingRoot = fixture.path.join(fixture.fixtureRoot, "missing-project");
-        projectRoots = [missingRoot];
-        cwd = fixture.path.join(missingRoot, "child");
-      }
       if (scenario === "symlink-escape") {
         cwd = fixture.path.join(fixture.projectRoot, "escape");
         yield* fixture.fs.symlink(fixture.sibling, cwd);
@@ -446,9 +483,9 @@ describe("ReviewService", () => {
       // Tracked under a symlink's name, reached by the real path, and the reverse.
       assert.strictEqual((yield* review(repository, [linked])).cwd, repository);
       assert.strictEqual((yield* review(linked, [repository])).cwd, linked);
+      // A tracked folder that is gone stays known, as a missing project folder does.
+      assert.strictEqual((yield* review(missing, [missing])).cwd, missing);
       for (const [cwd, trackedFolders, projectRoots] of [
-        // Mesura: a tracked folder that is gone grants nothing, as a missing project root does.
-        [missing, [missing], [projectRoot]],
         [untracked, [repository], [projectRoot]],
         [outside, [repository], [projectRoot]],
         [repository, [], [projectRoot]],

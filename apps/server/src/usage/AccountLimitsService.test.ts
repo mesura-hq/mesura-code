@@ -5,11 +5,14 @@ import {
   ProviderDriverKind,
   ProviderInstanceId,
   type AccountLimitsAccount,
+  type AccountLimitsNamespace,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Option from "effect/Option";
+import { HttpClient, HttpClientResponse } from "effect/http";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
@@ -17,7 +20,12 @@ import * as TestClock from "effect/testing/TestClock";
 
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { ProviderDriverError } from "../provider/Errors.ts";
-import { makeAccountLimitsService, type PolledSubscription } from "./AccountLimitsService.ts";
+import { makeSubscriptionRegistry } from "./SubscriptionRegistry.ts";
+import {
+  listSubscriptionsFrom,
+  makeAccountLimitsService,
+  type PolledSubscription,
+} from "./AccountLimitsService.ts";
 import { SubscriptionReadError } from "./subscriptionReaders.ts";
 
 function providerInstance(input: {
@@ -104,6 +112,48 @@ it.layer(NodeServices.layer)("AccountLimitsService", (it) => {
       assert.equal(summary.snapshots[0]?.observation?.windows[0]?.usedPercent, 20);
       assert.equal(yield* fs.exists(cachePath), true);
       assert.match(yield* fs.readFileString(cachePath), /"version":2/);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("polls immediately when an instance replaces a retired Antigravity reader", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "limits-retired-" });
+      const cachePath = path.join(dir, "cache.json");
+      yield* fs.writeFileString(
+        cachePath,
+        JSON.stringify({
+          version: 2,
+          snapshots: [
+            {
+              reader: { providerInstanceId: "work", driver: "antigravity" },
+              subscription: { key: "antigravity:old", label: "Old profile" },
+              observation: null,
+              lastAttempt: {
+                attemptedAt: "1970-01-01T00:00:00.000Z",
+                status: "succeeded",
+                error: null,
+              },
+            },
+          ],
+        }),
+      );
+      const instances = yield* Ref.make<ReadonlyArray<ProviderInstance>>([
+        providerInstance({
+          id: "work",
+          driver: "claudeAgent",
+          read: () => Effect.succeed(claudePayload(37)),
+        }),
+      ]);
+      const service = yield* makeTestService(instances, cachePath);
+      yield* service.refreshStale;
+      const summary = yield* service.readSummary();
+      assert.deepEqual(
+        summary.snapshots.map((snapshot) => snapshot.subscription.key),
+        ["#instance:work"],
+      );
+      assert.equal(summary.snapshots[0]?.observation?.windows[0]?.usedPercent, 37);
     }).pipe(Effect.scoped),
   );
 
@@ -1284,6 +1334,63 @@ it.layer(NodeServices.layer)("AccountLimitsService bounding a hung subscription"
       yield* Ref.set(configured, []);
       yield* service.refreshStale;
       assert.deepEqual((yield* service.readSummary()).snapshots, []);
+    }).pipe(Effect.scoped),
+  );
+});
+
+it.layer(NodeServices.layer)("paused subscription vendors", (it) => {
+  const unusedHttpClient = HttpClient.make((request) =>
+    Effect.succeed(HttpClientResponse.fromWeb(request, new Response(null, { status: 500 }))),
+  );
+
+  it.effect("stops polling a paused vendor but keeps its record and credential", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "subs-paused-" });
+      const store = yield* Ref.make<ReadonlyMap<string, string>>(new Map());
+      const registry = yield* makeSubscriptionRegistry({
+        recordPath: path.join(dir, "subscriptions.json"),
+        secrets: {
+          get: (name) =>
+            Ref.get(store).pipe(Effect.map((map) => Option.fromNullishOr(map.get(name)))),
+          set: (name, value) => Ref.update(store, (map) => new Map([...map, [name, value]])),
+          remove: (name) =>
+            Ref.update(store, (map) => new Map([...map].filter(([key]) => key !== name))),
+        },
+      });
+      yield* registry.upsert({ namespace: "zai", label: "GLM Coding Plan", credential: "zai-key" });
+      yield* registry.upsert({
+        namespace: "opencode-go",
+        label: "OpenCode Go",
+        credential: "go-key",
+      });
+
+      const nothingPaused = yield* listSubscriptionsFrom(
+        registry,
+        unusedHttpClient,
+        new Set<AccountLimitsNamespace>(),
+      );
+      assert.equal(nothingPaused.length, 2);
+
+      const glmPaused = yield* listSubscriptionsFrom(
+        registry,
+        unusedHttpClient,
+        new Set<AccountLimitsNamespace>(["zai"]),
+      );
+      assert.deepEqual(
+        glmPaused.map((subscription) => subscription.subscription.label),
+        ["OpenCode Go"],
+      );
+
+      // The shipped defaults pause GLM only, and pausing removes nothing.
+      const shipped = yield* listSubscriptionsFrom(registry, unusedHttpClient);
+      assert.deepEqual(
+        shipped.map((subscription) => subscription.subscription.label),
+        ["OpenCode Go"],
+      );
+      assert.equal((yield* registry.list).length, 2);
+      assert.equal((yield* Ref.get(store)).size, 2);
     }).pipe(Effect.scoped),
   );
 });

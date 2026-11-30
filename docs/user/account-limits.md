@@ -1,14 +1,7 @@
 # Account limits
 
 Mesura Code can show the current subscription limits of Claude, ChatGPT (read through Codex),
-Antigravity and the OpenCode Go plan, in that order.
-
-Antigravity limits need a Google sign-in in Mesura Code's own Antigravity provider, on each
-environment that should read them. Signing in to the standalone Antigravity CLI is not enough.
-Open **Settings** → **Providers**, choose the environment, and sign in to Antigravity with Google
-(see [Antigravity](./providers-antigravity.md)). Two environments signed in to the same Google
-account normally show one row. If one environment briefly cannot confirm the Google account, it can
-show a second Antigravity row until its next sign-in refresh.
+and the OpenCode Go plan, in that order.
 
 Mesura Code also supports the Z.ai GLM Coding Plan, but it is paused for now. Mesura Code does not
 read its limits, the panel does not show it, and its saved credentials stay in place.

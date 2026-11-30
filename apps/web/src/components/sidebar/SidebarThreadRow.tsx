@@ -937,12 +937,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     wokeAtDate !== null &&
     (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
     thread.settledOverride !== "settled";
-  const attention = resolveSidebarThreadAttention({
-    status,
-    isUnread,
-    isWoke,
-    ...sidebarThreadAttentionFacts(thread),
-  });
+  const attention = resolveSidebarThreadAttention(
+    {
+      status,
+      isUnread,
+      isWoke,
+      ...sidebarThreadAttentionFacts(thread),
+    },
+    messages,
+  );
   const shouldRecede = shouldRecedeSidebarThread({
     status,
     isUnread,
