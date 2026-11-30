@@ -79,6 +79,7 @@ import {
 } from "../WorkspaceBreadcrumb";
 import { WorkspacePageContainer } from "../WorkspacePageContainer";
 import { UsageAccessQuestion, type UsageAccessPrompt } from "./UsageAccessDialog";
+import { requestSidebarDockPin } from "../sidebar/sidebarDockController";
 import { UsageLimitsSection } from "./UsageLimits";
 import { UsagePriceOverrides } from "./UsagePriceOverrides";
 import { UsageProviderChart } from "./UsageProviderChart";
@@ -298,6 +299,12 @@ export function UsagePage() {
       event.preventDefault();
       event.stopPropagation();
       modalActionsRef.current?.close();
+      return;
+    }
+    if (command === "usage.limits") {
+      event.preventDefault();
+      event.stopPropagation();
+      requestSidebarDockPin("usage");
       return;
     }
     const metricOption = METRIC_OPTIONS.find((option) => option.command === command);

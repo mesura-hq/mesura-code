@@ -182,7 +182,6 @@ describe("KeybindingsSettings.logic", () => {
       "usage.open",
       "usage.cost",
       "usage.tokens",
-      "usage.limits",
       "usage.period.day",
       "usage.period.week",
       "usage.period.month",
@@ -199,7 +198,7 @@ describe("KeybindingsSettings.logic", () => {
       ).toEqual(expected);
       expect(
         buildKeybindingCommandOptions(bindings).filter((command) => command.startsWith("usage.")),
-      ).toEqual(expected);
+      ).toEqual([...expected.slice(0, -1), "usage.limits", "usage.peek"]);
     }
   });
 

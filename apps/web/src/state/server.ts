@@ -1,3 +1,4 @@
+import { usageLimitsCommandEnabled } from "../usageLimitsCommand";
 import {
   DEFAULT_SERVER_SETTINGS,
   type EnvironmentId,
@@ -35,7 +36,7 @@ export const serverEnvironment = createServerEnvironmentAtoms(connectionAtomRunt
   environmentThemes: true,
   usageLimitSources: true,
   hostPressure: true,
-  usageLimitsCommand: true,
+  usageLimitsCommand: usageLimitsCommandEnabled,
 });
 export const environmentUpdateStatesAtom = environmentAtomList(
   "web-environment-update-states",

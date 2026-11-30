@@ -18,7 +18,7 @@ Run xAI's [Grok Build CLI](https://x.ai/cli) in T3 Code using your xAI subscript
 - **Models & options**: Discovers models and reasoning effort levels from Grok Build. Add unlisted models under **Custom models**.
 - **Permission modes**: Supports **Supervised**, **Auto** (Grok reviews routine actions and forwards remaining approvals to you), and **Full access**. **Auto-accept edits** is not supported (runs as Supervised). File approvals offer session-wide allow; command approvals are per-request.
 - **Skills**: Grok skills appear in the composer's `$` menu.
-- **Usage & limits**: Subscription limits under **Usage → Limits** require `grok login` (not `XAI_API_KEY` or custom endpoints). Usage totals only include turns with saved completed-turn records.
+- **Usage & limits**: Grok subscription limits require `grok login` (not `XAI_API_KEY` or custom endpoints). Usage totals only include turns with saved completed-turn records.
 - **Not supported**: Conversation rewind (**Edit from here**) and the Plan interaction mode toggle.
 
 ## Troubleshooting

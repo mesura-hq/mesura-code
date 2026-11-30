@@ -24,6 +24,19 @@ afterEach(() => {
 });
 
 describe("Usage page preferences", () => {
+  it("opens Cost for the first visit", () => {
+    expect(readUsagePagePreferences()).toEqual({ metric: "cost", windowDays: 30 });
+  });
+
+  it.each([
+    ["tokens", "tokens"],
+    ["limits", "cost"],
+  ] as const)("restores saved %s preferences with their filters", (savedMetric, pageMetric) => {
+    const saved = { metric: savedMetric, windowDays: 7, hiddenProviders: ["codex"] } as const;
+    saveUsagePagePreferences(saved);
+    expect(readUsagePagePreferences()).toEqual({ ...saved, metric: pageMetric });
+  });
+
   it("round-trips hidden providers and reads older saves without them", () => {
     saveUsagePagePreferences({ metric: "cost", windowDays: 7, hiddenProviders: ["codex"] });
     expect(readUsagePagePreferences().hiddenProviders).toEqual(["codex"]);
@@ -39,7 +52,7 @@ describe("Usage page preferences", () => {
     '{"metric":"cost","windowDays":365}',
   ])("replaces invalid preferences on the next save: %s", (value) => {
     values.set(key, value);
-    expect(readUsagePagePreferences()).toEqual({ metric: "limits", windowDays: 30 });
+    expect(readUsagePagePreferences()).toEqual({ metric: "cost", windowDays: 30 });
     saveUsagePagePreferences({ metric: "tokens", windowDays: 7 });
     expect(readUsagePagePreferences()).toEqual({ metric: "tokens", windowDays: 7 });
   });

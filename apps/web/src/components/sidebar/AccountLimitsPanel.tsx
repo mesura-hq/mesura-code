@@ -20,6 +20,7 @@ import { InlineButton } from "../ui/button";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ScrollArea } from "../ui/scroll-area";
 import { formatCompactDuration } from "@t3tools/client-runtime/host-stats/view";
+import { AccountLimitDetails } from "./AccountLimitDetails";
 import { useSidebarDockController, type SidebarDockController } from "./sidebarDockController";
 
 /**
@@ -285,6 +286,7 @@ export function AccountLimitsPanelContent(props: {
         >
           Usage limits
         </span>
+        <AccountLimitDetails />
         {shortcutLabel ? (
           <kbd className="rounded border border-border/60 bg-muted/40 px-1 py-px font-mono text-micro text-muted-foreground/80">
             {shortcutLabel}
