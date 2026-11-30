@@ -65,7 +65,7 @@ function at(offsetMs: number): DateTime.Utc {
 type SettlementShell = OrchestrationV2ThreadShell &
   Pick<
     ProjectionStore.ProjectionSettlementCandidate,
-    "latestResumingMessageAt" | "latestUserAuthoredMessageAt"
+    "latestResumingMessageAt" | "latestDeveloperReplyAt"
   >;
 
 function shell(overrides: Partial<SettlementShell> = {}): SettlementShell {
@@ -106,7 +106,7 @@ function shell(overrides: Partial<SettlementShell> = {}): SettlementShell {
     latestRunCompletedAt: null,
     latestUserMessageAt: null,
     latestResumingMessageAt: overrides.latestUserMessageAt ?? null,
-    latestUserAuthoredMessageAt: overrides.latestUserMessageAt ?? null,
+    latestDeveloperReplyAt: overrides.latestUserMessageAt ?? null,
     createdAt: at(-30 * DAY_MS),
     updatedAt: at(-10 * DAY_MS),
     archivedAt: null,
@@ -2811,7 +2811,7 @@ describe("auto-settle with a Software Factory run", () => {
     const afterQuestion = DateTime.makeUnsafe("2026-06-10T11:30:00.000Z");
     expect(
       ThreadSettlementService.isAutoSettlementCandidate(
-        shell({ factoryRun: stopped, latestUserAuthoredMessageAt: null }),
+        shell({ factoryRun: stopped, latestDeveloperReplyAt: null }),
         NOW_MS,
       ),
     ).toBe(false);
@@ -2821,7 +2821,7 @@ describe("auto-settle with a Software Factory run", () => {
         shell({
           factoryRun: stopped,
           latestResumingMessageAt: afterQuestion,
-          latestUserAuthoredMessageAt: null,
+          latestDeveloperReplyAt: null,
         }),
         NOW_MS,
       ),
@@ -2831,7 +2831,7 @@ describe("auto-settle with a Software Factory run", () => {
         shell({
           factoryRun: stopped,
           latestResumingMessageAt: afterQuestion,
-          latestUserAuthoredMessageAt: afterQuestion,
+          latestDeveloperReplyAt: afterQuestion,
         }),
         NOW_MS,
       ),

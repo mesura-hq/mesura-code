@@ -16,7 +16,7 @@ export function threadRuntimeIsExecuting(runtime: EnvironmentThreadShell["runtim
 
 type AgentQuestionThread = Pick<
   EnvironmentThreadShell,
-  "agentSignal" | "factoryRun" | "latestUserAuthoredMessageAt"
+  "agentSignal" | "factoryRun" | "latestDeveloperReplyAt"
 >;
 
 /**
@@ -29,9 +29,9 @@ export function agentQuestionIsOpen(thread: AgentQuestionThread): boolean {
 
 /** A Factory run's question that the user has not answered by writing after `askedAt`. */
 export function factoryQuestionIsOpen(
-  thread: Pick<EnvironmentThreadShell, "factoryRun" | "latestUserAuthoredMessageAt">,
+  thread: Pick<EnvironmentThreadShell, "factoryRun" | "latestDeveloperReplyAt">,
 ): boolean {
-  const repliedAt = thread.latestUserAuthoredMessageAt;
+  const repliedAt = thread.latestDeveloperReplyAt;
   return factoryRunQuestionOpen(
     thread.factoryRun,
     repliedAt == null ? null : Date.parse(repliedAt),

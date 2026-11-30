@@ -785,7 +785,10 @@ describe("projectAccountLimits, one row per subscription", () => {
   function subscriptionSnapshot(input: {
     readonly key: string;
     readonly label: string;
-    readonly reader?: { readonly instanceId: string; readonly driver: "claudeAgent" | "codex" };
+    readonly reader?: {
+      readonly instanceId: string;
+      readonly driver: "claudeAgent" | "codex" | "antigravity";
+    };
     readonly usedPercent?: number;
     readonly reason?: "unreachable" | "unauthorized" | "unrecognized" | "unknown";
   }): AccountLimitsSnapshot {
@@ -1105,7 +1108,7 @@ describe("projectAccountLimits, one row per subscription", () => {
     expect(view.rows.map((row) => row.providerLabel)).toEqual(["ChatGPT", "OpenCode Go"]);
   });
 
-  it("lists Claude, ChatGPT, Antigravity and GLM in that order, then rows naming no vendor", () => {
+  it("orders visible vendors before unnamed rows and omits retired Antigravity readings", () => {
     const view = projectAccountLimits(
       [
         environment({
@@ -1117,6 +1120,11 @@ describe("projectAccountLimits, one row per subscription", () => {
             subscriptionSnapshot({ key: "#instance:mystery", label: "Mystery" }),
             subscriptionSnapshot({ key: "zai:b", label: "GLM Coding Plan" }),
             subscriptionSnapshot({ key: "antigravity:f00d", label: "Antigravity" }),
+            subscriptionSnapshot({
+              key: "#instance:old-profile",
+              label: "Old profile",
+              reader: { instanceId: "old-profile", driver: "antigravity" },
+            }),
             subscriptionSnapshot({ key: "openai:dev@example.com", label: "dev@example.com" }),
           ]),
         }),
@@ -1128,7 +1136,6 @@ describe("projectAccountLimits, one row per subscription", () => {
     expect(view.rows.map((row) => row.providerLabel)).toEqual([
       "Claude",
       "ChatGPT",
-      "Antigravity",
       "GLM Coding Plan",
       "Mystery",
     ]);
