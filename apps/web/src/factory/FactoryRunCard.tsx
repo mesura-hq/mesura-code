@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import type { FactoryRunTimelineItem } from "@t3tools/client-runtime/factory/run-activities";
 import {
@@ -29,7 +30,8 @@ export const FactoryRunCard = memo(function FactoryRunCard({
   /** The thread the run is attached to; without one the strip does not open into the trace. */
   threadRef?: ScopedThreadRef | null;
 }) {
-  const card = factoryRunCardModel(factoryRun.run);
+  const messages = useMessages();
+  const card = factoryRunCardModel(factoryRun.run, messages);
   return (
     <div className="rounded-report border border-border/80 bg-card/70 p-4 sm:p-5">
       <div className="flex flex-wrap items-center justify-between gap-3">
