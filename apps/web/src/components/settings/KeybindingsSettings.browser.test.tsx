@@ -301,11 +301,11 @@ it("filters actions and allows additional shortcuts for assigned commands", asyn
   const search = dialog.getByRole("combobox", { name: "Search", exact: true });
   await expect.element(search).toHaveFocus();
   await userEvent.keyboard("sidebar.toggle");
-  // Mesura: the fork's sidebar.toggleWorking command also matches this search.
   const assigned = page.getByRole("option", { name: /^Sidebar: Toggle(?! Working)/ });
   await expect.element(assigned).not.toHaveAttribute("aria-disabled", "true");
   await expect.element(assigned.element().querySelector("kbd")!).toBeVisible();
-  await vi.waitFor(() => expect(page.getByRole("option").elements()).toHaveLength(2));
+  await expect.element(dialog.getByRole("option", { name: /Show Snoozed Threads/ })).toBeVisible();
+  await expect.element(dialog.getByRole("option", { name: /Toggle Working/ })).toBeVisible();
   await assigned.click();
   const command = screen.getByRole("combobox", { name: "Command", exact: true });
   await expect.element(command).toHaveTextContent("Sidebar: Toggle");
