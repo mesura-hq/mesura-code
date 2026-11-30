@@ -280,8 +280,9 @@ describe("searchSettings", () => {
   });
 
   it("sends commands without a default binding to the section", () => {
-    expect(searchSettings("dictation.toggle")[0]).toMatchObject({
-      id: "keybinding-dictation.toggle",
+    // Mesura: dictation.toggle has a default (Ctrl+Shift+D) here, so the example is another command.
+    expect(searchSettings("thread.regenerateTitle")[0]).toMatchObject({
+      id: "keybinding-thread.regenerateTitle",
       targetId: "keybindings",
     });
     expect(searchSettings("sidebar.toggle")[0]?.targetId).toBeUndefined();
