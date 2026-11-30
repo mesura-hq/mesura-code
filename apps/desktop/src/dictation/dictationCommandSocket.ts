@@ -24,6 +24,7 @@ import {
   restrictSocketPath,
 } from "../symmetria/socketFiles.ts";
 import { closeServer, listenOnPathEffect } from "../symmetria/unixSocket.ts";
+import { DICTATION_FLAG } from "./dictationCommandLine.ts";
 import { forwardDictationCommand } from "./dictationCommandForwarding.ts";
 
 const { logInfo, logWarning } = makeComponentLogger("dictation-command-socket");
@@ -89,7 +90,12 @@ export const makeDictationCommandSocket = Effect.fn("desktop.dictation.makeComma
         // A client that resets is its own problem, not the main process's.
         connection.on("error", () => undefined);
         readLines(connection, (line) => {
-          runFork(forwardDictationCommand(line.trim().split(/\s+/)));
+          const words = line.trim().split(/\s+/);
+          runFork(
+            forwardDictationCommand(
+              words[0] === DICTATION_FLAG ? words : [DICTATION_FLAG, ...words],
+            ),
+          );
         });
       });
       // A `net.Server` emitting 'error' with no listener throws, which would end the app.

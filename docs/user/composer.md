@@ -194,7 +194,7 @@ Mesura Code transcribes on its server with your OpenAI key. Set the key once in 
 Dictation**; every device connected to that server uses it. The same page takes vocabulary hints,
 one name or term per line, for words the transcription should spell correctly.
 
-Select the microphone beside Send to start recording. The strip above the composer shows the
+Press `mod+shift+d` to start or stop recording outside the terminal. You can also select the microphone beside Send. The strip above the composer shows the
 elapsed time, a live waveform, and pause, restart, cancel and stop. Stop and transcribe ends the
 recording; the composer stays editable the whole time.
 
@@ -258,15 +258,16 @@ background longer than that, a warning tells you that part of the recording may 
 
 ### Dictate from another app on Hyprland
 
-With Mesura Code running, `mesura-code --dictation toggle` starts a recording, and running it again
-stops it. The transcript goes to the chat you had open when the recording started. To use it from any app, add a bind to
-your Hyprland config, for example:
+Super+Alt+M can start or stop dictation in the open chat while another app has focus.
+With `socat` installed, use this command in your Hyprland key binding:
 
-```
-bind = SUPER ALT, M, exec, mesura-code --dictation toggle
+```sh
+echo toggle | socat -u - "UNIX-CONNECT:$XDG_RUNTIME_DIR/mesura-code/dictation.sock" 2>/dev/null || mesura-code --dictation toggle
 ```
 
-Any free key works. Symmetria Shell's own dictation key stays as it is for other apps.
+The default Stable Linux profile listens there even between recordings. If the socket or client
+is unavailable, the command falls back to the launcher. Use your Stable launcher path if
+`mesura-code` is not on Hyprland's PATH.
 
 While a recording or its transcription is in progress, Mesura Code binds Alt+S (copy), Alt+I
 (insert), Alt+Enter (send), Alt+Space (pause), Alt+R (restart) and Alt+X (cancel), and releases them

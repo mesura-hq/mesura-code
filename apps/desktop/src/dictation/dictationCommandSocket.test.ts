@@ -253,6 +253,7 @@ describe("search unification phase 4 fence: the dictation command socket", () =>
 
         const forwarded = window.nextSend();
         yield* writeAndClose(socketPath, [
+          "toggle\n",
           "hello\n",
           "\n",
           "--dictation\n",
@@ -266,7 +267,10 @@ describe("search unification phase 4 fence: the dictation command socket", () =>
           "pause\n",
         ]);
         yield* Effect.promise(() => forwarded);
-        assert.deepEqual(window.sends, [[DICTATION_COMMAND_LINE_CHANNEL, "dictation.pause"]]);
+        assert.deepEqual(window.sends, [
+          [DICTATION_COMMAND_LINE_CHANNEL, "dictation.toggle"],
+          [DICTATION_COMMAND_LINE_CHANNEL, "dictation.pause"],
+        ]);
         assert.deepEqual(window.reveals, [], "nothing on the socket shows the window");
       }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
   );

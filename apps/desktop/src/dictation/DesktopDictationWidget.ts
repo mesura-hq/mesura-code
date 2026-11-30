@@ -8,6 +8,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 
 import * as Electron from "electron";
 
@@ -127,6 +128,27 @@ export const make = Effect.gen(function* () {
     pid: process.pid,
     userDataPath: Electron.app.getPath("userData"),
   });
+  // The external toggle needs a predictable address before the first recording.
+  // Session binds keep their PID-specific socket path as their compositor ownership token.
+  if (
+    environment.platform === "linux" &&
+    environment.isPackaged &&
+    !environment.isDevelopment &&
+    ownsSharedKeys
+  ) {
+    const path = yield* Path.Path;
+    const runtimeDir = process.env.XDG_RUNTIME_DIR;
+    if (
+      runtimeDir &&
+      path.isAbsolute(runtimeDir) &&
+      path.resolve(environment.appDataDirectory) === path.join(environment.homeDirectory, ".config")
+    ) {
+      const globalSocket = yield* makeDictationCommandSocket({
+        socketPath: path.join(runtimeDir, "mesura-code", "dictation.sock"),
+      });
+      yield* globalSocket.setSessionActive(true);
+    }
+  }
   // Closed with the session, and by this layer's scope on quit.
   const commandSocket = yield* makeDictationCommandSocket({ socketPath });
   const binds = createHyprlandSessionBinds({

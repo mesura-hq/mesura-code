@@ -12,7 +12,8 @@ To drive the app with Vim-style modes and a Space leader instead of chords, see 
 
 | Action                      | Default           | Notes                                                                                                                                                 |
 | --------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Start / finish dictation    | `mod+alt+shift+d` | `Esc` discards. See [Voice input](./voice-input.md). The composer microphone starts [Mesura dictation](./composer.md#voice-dictation).                |
+| Toggle Mesura dictation     | `mod+shift+d`     | Outside the terminal.                                                                                                                                 |
+| Start / finish voice input  | `mod+alt+shift+d` | `Esc` discards. See [Voice input](./voice-input.md). The composer microphone starts [Mesura dictation](./composer.md#voice-dictation).                |
 | Opposite queue/steer action | `mod+Enter`       | Uses the non-default follow-up behavior while a turn runs.                                                                                            |
 | Start thread in background  | `mod+Alt+Enter`   | Also `mod+Enter` in a new thread; opens a fresh draft immediately.                                                                                    |
 | Send first queued message   | `mod+Shift+Enter` | Steers if running, or starts a turn if stopped.                                                                                                       |
@@ -302,7 +303,7 @@ leave the editor and `Ctrl+H` to reach the chat, and the pair works again.
 Scrolling up also stops the timeline following the live edge, the same as scrolling with the
 wheel. Without that, the next chunk of a streaming reply would pull you back to the bottom.
 
-`diff.toggle` defaults to `mod+shift+d`, which leaves `mod+d` to the pair above.
+`diff.toggle` defaults to `mod+alt+d`, which leaves `mod+d` to the pair above.
 
 `treeDiff.toggle` opens the Diff panel on Tree diff and defaults to `alt+g`. Pressed while Tree
 diff is already showing, it closes the panel. `diff.modeMenu` opens the Diff panel's menu of modes
@@ -424,7 +425,7 @@ either. Quit from **File** → **Quit**, the titlebar, or your window manager in
 
 Everything below reaches you with nothing to do by hand.
 
-`diff.toggle` used to default to `mod+d`. Its rule is rewritten to `mod+shift+d` on the next start,
+`diff.toggle` used to default to `mod+d` and then `mod+shift+d`. Its rule is rewritten to `mod+alt+d` on the next start,
 which is also what frees `mod+d` for the reading scroll in the same run.
 
 `Ctrl+W` used to close the desktop window, and off macOS that quit the whole application. That one

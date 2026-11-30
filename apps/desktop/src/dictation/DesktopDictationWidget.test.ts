@@ -21,7 +21,8 @@ import {
 } from "../ipc/DesktopIpc.ts";
 import { DesktopDictationWidget, layer as dictationWidgetLayer } from "./DesktopDictationWidget.ts";
 
-const { executeHyprctl, appEvents } = vi.hoisted(() => ({
+const { executeHyprctl, appEvents, listen } = vi.hoisted(() => ({
+  listen: vi.fn((_path: string, _active: boolean) => Effect.succeed(true)),
   appEvents: new Map<string, () => void>(),
   executeHyprctl: vi.fn(async (_file: string, args: ReadonlyArray<string>) =>
     args[0] === "-j"
@@ -66,8 +67,8 @@ vi.mock("./hyprlandConfigReloads.ts", () => ({
 }));
 vi.mock("./dictationCommandSocket.ts", () => ({
   dictationCommandSocketPath: () => "/fixture/dictation.sock",
-  makeDictationCommandSocket: () =>
-    Effect.succeed({ setSessionActive: () => Effect.succeed(false) }),
+  makeDictationCommandSocket: ({ socketPath }: { socketPath: string }) =>
+    Effect.succeed({ setSessionActive: (active: boolean) => listen(socketPath, active) }),
 }));
 
 const SESSION_START = Date.parse("2026-11-23T00:00:00Z");
@@ -91,6 +92,8 @@ const publishDictationSession = Effect.fn("test.publishDictationSession")(functi
   );
   const environment = DesktopEnvironment.of({
     platform: "linux",
+    homeDirectory: "/fixture",
+    appDataDirectory: "/fixture/.config",
     isDevelopment: false,
     isPackaged: true,
     mesuraChannel: MESURA_DESKTOP_CHANNEL_IDENTITY[channel],
@@ -100,6 +103,8 @@ const publishDictationSession = Effect.fn("test.publishDictationSession")(functi
 
   yield* Effect.acquireRelease(
     Effect.sync(() => {
+      listen.mockClear();
+      vi.stubEnv("XDG_RUNTIME_DIR", "/fixture/runtime");
       executeHyprctl.mockClear();
       appEvents.clear();
       vi.stubEnv("HYPRLAND_INSTANCE_SIGNATURE", "fence_1792696316_1571868373");
@@ -116,6 +121,9 @@ const publishDictationSession = Effect.fn("test.publishDictationSession")(functi
   yield* Effect.scoped(
     Effect.gen(function* () {
       yield* DesktopDictationWidget;
+      expect(listen.mock.calls).toEqual(
+        channel === "stable" ? [["/fixture/runtime/mesura-code/dictation.sock", true]] : [],
+      );
       yield* Effect.promise(async () => {
         const publish = handlers.get(PUBLISH_DICTATION_WIDGET_STATE_CHANNEL);
         expect(publish).toBeDefined();

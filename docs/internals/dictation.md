@@ -122,7 +122,12 @@ While a recording or its transcription exists, the desktop binds Alt+S, Alt+I, A
 Alt+Space, Alt+R and Alt+X through `hyprctl`. Every session start unbinds before it binds, so binds
 that leaked after a crash cannot stack.
 
-Each bind writes its `--dictation …` words as one line to the session's command socket,
+The global toggle uses the same listener implementation on a separate, app-lifetime socket.
+Only the packaged Stable app with the default Linux profile opens
+`$XDG_RUNTIME_DIR/mesura-code/dictation.sock`. The PID-specific session path also identifies the
+owner of the temporary compositor binds, so it must stay unique per instance.
+
+Each session bind writes its `--dictation …` words as one line to the session's command socket,
 `$XDG_RUNTIME_DIR/mesura-dictation-<pid>.sock` (mode 0600, in userData when the variable is
 unset). The client is `socat`, else `python3`. The session resolves the client to an absolute
 path when it installs the binds: Hyprland runs binds with its own PATH, and the app's PATH has

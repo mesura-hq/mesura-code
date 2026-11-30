@@ -1,9 +1,12 @@
+import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts";
 import { MicIcon } from "lucide-react";
 import { memo } from "react";
 
 import { Button } from "~/components/ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
+import { shortcutLabelForCommand } from "~/keybindings";
+import { primaryServerKeybindingsAtom } from "~/state/server";
 import {
   cancelDictation,
   cycleDictationMode,
@@ -38,6 +41,11 @@ export const DictationStartButton = memo(function DictationStartButton(props: {
   // Mesura: a voice call holding the microphone blocks dictation, with its own explanation.
   const microphoneBlocked = useMicrophoneBlocker("dictation");
   const unavailable = recording || props.disabled === true || microphoneBlocked !== null;
+  const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const shortcut =
+    unavailable || props.targetLabel
+      ? null
+      : shortcutLabelForCommand(keybindings, "dictation.toggle");
   const label = recording
     ? "A dictation session is already active"
     : microphoneBlocked !== null
@@ -71,6 +79,7 @@ export const DictationStartButton = memo(function DictationStartButton(props: {
       />
       <TooltipPopup side="top" className="max-w-72">
         {label}
+        {shortcut ? ` (${shortcut})` : ""}
       </TooltipPopup>
     </Tooltip>
   );

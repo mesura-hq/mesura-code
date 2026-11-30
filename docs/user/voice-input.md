@@ -20,7 +20,7 @@ In **Settings → Voice → Transcription**, filter by language, download a mode
 
 ## Dictate and shortcuts
 
-- Press `mod+alt+shift+d` to start/stop (`Esc` discards; max recording length: **5 minutes**). In Mesura Code, `mod+shift+d` opens the diff, and the composer's microphone starts Mesura dictation instead. On a new device, the shortcut opens **Transcribe with** first, and offers to download a model if none is installed.
+- Press `mod+alt+shift+d` to start/stop (`Esc` discards; max recording length: **5 minutes**). In Mesura Code, `mod+shift+d` and the composer's microphone start Mesura dictation. On a new device, the shortcut opens **Transcribe with** first, and offers to download a model if none is installed.
 - Configure tap vs. hold behavior in **Settings → Voice → Dictation shortcut** (**Auto**, **Hold**, or **Toggle**), or remap the chord in [Keybindings](./keybindings.md).
 - Pressing **Send** (or Save/Comment/Submit) while recording finishes transcription and submits automatically.
 
