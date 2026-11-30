@@ -5,7 +5,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import type { AccountLimitsView } from "../../state/accountLimits";
 
 // The details popover translates its copy; static markup renders without the i18n runtime.
-vi.mock(import("./AccountLimitDetails"), () => ({ AccountLimitDetails: () => null }));
+vi.mock(import("./AccountLimitDetails"), async (importOriginal) => ({
+  ...(await importOriginal()),
+  AccountLimitDetails: (() => null) as never,
+}));
 import { AccountLimitsPanelContent, rowEntranceDelayMs } from "./AccountLimitsPanel";
 
 const environmentId = EnvironmentId.make("local");
