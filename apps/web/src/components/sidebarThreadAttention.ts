@@ -1,3 +1,5 @@
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "../i18n/messages";
 import { factoryRunShortLabel } from "@t3tools/client-runtime/factory/run-presentation";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
@@ -74,6 +76,7 @@ const NEEDS_INPUT: SidebarThreadAttention = {
 /** Precedence follows the prototype's `statusAfter`: what needs the developer first, then busy work, then finished. */
 export function resolveSidebarThreadAttention(
   input: SidebarThreadAttentionInput,
+  resolve: MessageResolver = m,
 ): SidebarThreadAttention | null {
   const { status, agentQuestionOpen, factoryRun } = input;
   if (status === "approval") return { kind: "approval", text: "Approval", emphasis: "loud" };
@@ -93,6 +96,11 @@ export function resolveSidebarThreadAttention(
       emphasis: "quiet",
     });
   }
+  if (factoryRunIsUnclosed(factoryRun)) {
+    return input.agentExecuting
+      ? busy({ kind: "working", text: resolve(msg("Working")), emphasis: "quiet" })
+      : { kind: "unclosed", text: resolve(msg("Not closed")), emphasis: "loud" };
+  }
   if (status === "working") {
     return busy({
       kind: "working",
@@ -101,11 +109,6 @@ export function resolveSidebarThreadAttention(
     });
   }
   if (status === "waiting") return busy({ kind: "waiting", text: "Waiting", emphasis: "quiet" });
-  // Below Working: while the coordinator still executes it is writing the report. Once its turn
-  // ends without `run.finished`, the run is left unfinished and the developer has to see it.
-  if (factoryRunIsUnclosed(factoryRun)) {
-    return { kind: "unclosed", text: "Not closed", emphasis: "loud" };
-  }
   if (input.isWoke) return { kind: "woke", text: "Woke", emphasis: "calm" };
   return input.isUnread ? { kind: "done", text: "Done", emphasis: "calm" } : null;
 }

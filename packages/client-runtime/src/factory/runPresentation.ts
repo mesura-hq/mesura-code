@@ -4,6 +4,8 @@
  * run tracker publishes. Web and Android render from here so they cannot
  * disagree. Hermes has no ES2023 array methods: none are used here.
  */
+import { msg, mFallback } from "gt-i18n";
+import type { MFunctionType } from "gt-i18n/types";
 import {
   isFactoryRunFinished,
   type FactoryRunPhaseStatus,
@@ -62,25 +64,20 @@ const TONE_BY_FINISHED_STATUS = {
 } as const satisfies Record<string, FactoryRunTone>;
 
 /**
- * What an unclosed run reads: every phase closed, no `run.finished`. The last step's label
- * would read as work in progress.
- */
-export const FACTORY_RUN_UNCLOSED_TEXT = "not closed";
-
-/**
  * The label a thread row shows for its run: `phase 5/11 · Review` while
  * running, then `waiting`, `not closed`, `done`, `degraded` or `stopped`.
  * Null for a thread without a run.
  */
 export function factoryRunLabel(
   run: FactoryRunShellSummary | null | undefined,
+  resolve: MFunctionType = mFallback,
 ): FactoryRunLabel | null {
   if (run == null) return null;
   switch (run.status) {
     case "waiting":
       return { text: "waiting", tone: "warning" };
     case "unclosed":
-      return { text: FACTORY_RUN_UNCLOSED_TEXT, tone: "warning" };
+      return { text: resolve(msg("not closed")), tone: "warning" };
     case "done":
     case "degraded":
     case "stopped":
@@ -166,13 +163,19 @@ export function factoryCostText(cost: {
 }
 
 /** The run card's content, from the compact summary of a `factory.run` activity. */
-export function factoryRunCardModel(summary: FactoryRunSummary): FactoryRunCardModel {
-  const status = factoryRunLabel({
-    status: summary.status,
-    phaseIndex: summary.phase?.index ?? 0,
-    phaseCount: summary.phaseCount,
-    node: summary.node,
-  })!;
+export function factoryRunCardModel(
+  summary: FactoryRunSummary,
+  resolve: MFunctionType = mFallback,
+): FactoryRunCardModel {
+  const status = factoryRunLabel(
+    {
+      status: summary.status,
+      phaseIndex: summary.phase?.index ?? 0,
+      phaseCount: summary.phaseCount,
+      node: summary.node,
+    },
+    resolve,
+  )!;
   return {
     request: summary.request ?? null,
     status,

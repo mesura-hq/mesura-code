@@ -80,6 +80,17 @@ describe("sidebar thread attention: Done only when nothing can wake the agent", 
     expect(row.top).toBe("factory");
   });
 
+  it("shows Not closed with background work and Working while preparing", () => {
+    const shell = {
+      ...completedUnread,
+      factoryRun: { ...runningFactoryRun, status: "unclosed" as const },
+    };
+    expect(sidebarRow({ ...shell, pendingBackgroundTasks: [pendingCommand] }).top).toBe("unclosed");
+    expect(sidebarRow({ ...shell, status: "preparing", activeRunId: shell.latestRunId }).top).toBe(
+      "working",
+    );
+  });
+
   // The 2026-11-24 thread: a Factory run stopped on 11-23, the developer answered an async
   // question at 18:12:15, and the agent kept running; the row read Needs input for ten minutes.
   it("sidebar thread attention: a stopped Factory run the developer answered since shows Working", () => {

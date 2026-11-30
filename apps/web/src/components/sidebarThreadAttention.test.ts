@@ -254,7 +254,9 @@ describe("sidebar thread attention mapping", () => {
     });
     expect(attention({ factoryRun: unclosed, isUnread: true })?.kind).toBe("unclosed");
     // While the coordinator still executes it is writing the report: the row reads Working.
-    expect(attention({ status: "working", factoryRun: unclosed })?.kind).toBe("working");
+    expect(attention({ status: "working", agentExecuting: true, factoryRun: unclosed })?.kind).toBe(
+      "working",
+    );
     expect(attention({ status: "input", factoryRun: unclosed })?.kind).toBe("input");
     const row = { isWoke: false, isActive: false, isSelected: false, isUnread: false };
     expect(shouldRecedeSidebarThread({ ...row, status: "ready", attentionKind: "unclosed" })).toBe(

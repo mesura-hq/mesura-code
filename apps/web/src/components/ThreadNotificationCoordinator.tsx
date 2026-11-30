@@ -419,7 +419,7 @@ export function startThreadNotifications(
       // background wake's completion is still in the gate's grace and announces it then.
       const unannounced = entry.factoryRunFinishes.takeUnannounced(
         threadId,
-        threadRuntimeIsExecuting(state.thread.runtime) || (state.settled && state.backgroundWake),
+        threadRuntimeIsExecuting(state.thread.runtime) || entry.gate.hasPendingCompletion(threadId),
       );
       const silenced = options.archived || options.quiet || options.snoozed;
       if (unannounced !== undefined && !silenced && state.loudKind === null) {

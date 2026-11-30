@@ -764,6 +764,11 @@ describe("t3_thread_signal and an attached Factory run", () => {
         assert.notInclude(resultText(refused), "phases still open");
         assert.isNull(yield* readSignal(threadId));
 
+        const settle = yield* callTool(threadId, "t3_thread_organize", { action: "settle" });
+        assert.isTrue(settle.isError === true, resultText(settle));
+        assert.include(resultText(settle), `${FACTORY_RUN_DIR}/events.jsonl`);
+        assert.isNull(yield* readSignal(threadId));
+
         // needs_input and clear are unaffected.
         const asked = yield* signal(threadId, "needs_input", "Finish the report?");
         assert.isFalse(asked.isError === true, resultText(asked));
