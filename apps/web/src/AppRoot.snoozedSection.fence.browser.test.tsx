@@ -103,6 +103,7 @@ import * as DateTime from "effect/DateTime";
 import { WORKING_SECTION_EXPANDED_KEY } from "./components/sidebar/workingSection";
 import { THREAD_CONTEXT_DROP_EVENT } from "./components/chat/threadContextDrag";
 import { installKeyEngine } from "./keys/keyEngine";
+import { useComposerDraftStore } from "./composerDraftStore";
 import { useProjectScopeStore } from "./projectScopeStore";
 import {
   addFenceThread,
@@ -232,6 +233,7 @@ async function setup(
   const previousViewport = { width: window.innerWidth, height: window.innerHeight };
   await page.viewport(options.phone ? 412 : 1440, options.phone ? 915 : 900);
   window.localStorage.clear();
+  useComposerDraftStore.setState(useComposerDraftStore.getInitialState(), true);
   useProjectScopeStore.setState(useProjectScopeStore.getInitialState(), true);
   fixture.threads.clear();
   fixture.threadStates.clear();

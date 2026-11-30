@@ -1883,6 +1883,7 @@ export function searchSettings(
   const normalizedQuery = normalizeSearchText(query);
   if (normalizedQuery.length === 0) return [];
   const queryTokens = normalizedQuery.split(" ");
+  const exactCommandId = `keybinding-${query.trim().toLowerCase()}`;
 
   return settingsForThisPlatform(items)
     .flatMap((item, index) => {
@@ -1906,6 +1907,7 @@ export function searchSettings(
       if (!queryTokens.every((token) => fields.some((field) => field.includes(token)))) return [];
 
       const rank = Math.max(
+        item.id.toLowerCase() === exactCommandId ? 6 : 0,
         titleMatchRank(title, normalizedQuery, queryTokens),
         titleMatchRank(displayedTitle, normalizedQuery, queryTokens),
         fields.some((field) => field.includes(normalizedQuery)) ? 1 : 0,
