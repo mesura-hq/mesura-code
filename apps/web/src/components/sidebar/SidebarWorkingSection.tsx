@@ -1,11 +1,11 @@
+import { useGT } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import { type KeyboardEvent, type ReactNode, useRef } from "react";
+import { type ReactNode, useRef } from "react";
 
 import { shortcutLabelForCommand } from "../../keybindings";
 import { primaryServerKeybindingsAtom } from "../../state/server";
-import { CollapsibleSectionHeader } from "../ui/collapsible-section-header";
 import { Kbd } from "../ui/kbd";
-import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
+import { SidebarSeparateSection } from "./SidebarSeparateSection";
 import { setWorkingSectionExpanded } from "./workingSection";
 import { useSeenOnScreen, useWorkingSweep } from "./workingSweep";
 
@@ -19,48 +19,33 @@ export function SidebarWorkingSection(props: {
   /** The rows to show: every working thread, or only the open thread's while collapsed. */
   readonly children: ReactNode;
 }) {
+  const gt = useGT();
   const { count, expanded } = props;
   const sectionRef = useRef<HTMLDivElement>(null);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   const seen = useSeenOnScreen(sectionRef);
   useWorkingSweep(sectionRef, expanded && seen && count > 0);
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggleWorking");
-  const action = expanded ? "Collapse working threads" : "Show working threads";
-
-  const onHeaderKeyDown = (event: KeyboardEvent<HTMLButtonElement>) => {
-    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
-    if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
-    event.preventDefault();
-    setWorkingSectionExpanded(event.key === "ArrowRight");
-  };
+  const action = expanded ? gt("Collapse working threads") : gt("Show working threads");
 
   return (
     <div ref={sectionRef} data-working-section="" data-testid="sidebar-working-section">
       {/* Sticky inside its own block on desktop: it rides the top while working rows scroll under
           it, then leaves with them. The phone drawer's surface sits outside `[data-app-sidebar]`,
           whose `--sidebar` differs, so a sticky background there shows as a dark bar. */}
-      <div
-        data-thread-selection-safe
-        className="mx-0.5 h-8 md:sticky md:top-0 md:z-20 md:bg-sidebar md:surface-grain"
-      >
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <CollapsibleSectionHeader
-                expanded={expanded}
-                onClick={() => setWorkingSectionExpanded(!expanded)}
-                onKeyDown={onHeaderKeyDown}
-                data-working-section-header=""
-                data-sidebar-row="shelf:working"
-                data-mesura-nav-stop=""
-                data-testid="sidebar-working-shelf-toggle"
-                accessory={<span className="font-normal tabular-nums">{count}</span>}
-              />
-            }
-          >
-            Working
-          </TooltipTrigger>
-          <TooltipPopup side="right">
+      <SidebarSeparateSection
+        rowId="shelf:working"
+        label={gt("Working")}
+        expanded={expanded}
+        onToggle={() => setWorkingSectionExpanded(!expanded)}
+        headerWrapperClassName="md:sticky md:top-0 md:z-20 md:bg-sidebar md:surface-grain"
+        headerAttributes={{
+          "data-working-section-header": "",
+          "data-testid": "sidebar-working-shelf-toggle",
+        }}
+        accessory={<span className="font-normal tabular-nums">{count}</span>}
+        tooltip={
+          <>
             {action}
             {shortcutLabel === null ? null : (
               <>
@@ -68,12 +53,11 @@ export function SidebarWorkingSection(props: {
                 <Kbd size="compact">{shortcutLabel}</Kbd>
               </>
             )}
-          </TooltipPopup>
-        </Tooltip>
-      </div>
-      <ul role="presentation" className="flex flex-col gap-px">
+          </>
+        }
+      >
         {props.children}
-      </ul>
+      </SidebarSeparateSection>
       <div aria-hidden className="mx-2 my-1 h-px bg-sidebar-border/60" />
     </div>
   );

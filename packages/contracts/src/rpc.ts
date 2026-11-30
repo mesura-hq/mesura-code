@@ -8,6 +8,8 @@ import {
   ProviderRetryNowInput,
   ProviderRetryNowResult,
 } from "./providerRetryNow.ts";
+// Mesura: the latest device zone is separate from the explicit setting.
+import { ClientTimeZoneError, IanaTimeZone } from "./timeZone.ts";
 import {
   ProjectIconDiscoverInput,
   ProjectIconDiscoveryAccepted,
@@ -777,6 +779,8 @@ export const WS_METHODS = {
   serverGetUsageSummary: "server.getUsageSummary",
   serverRefreshUsageRates: "server.refreshUsageRates",
   serverGetAccountLimits: "server.getAccountLimits",
+  // Mesura: device zone for agent snoozes.
+  serverReportClientTimeZone: "server.reportClientTimeZone",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -3254,6 +3258,13 @@ const UpstreamWsRpcGroup = RpcGroup.make(
   WsOrchestrationV2SubscribePromptSuggestionRpc,
 );
 
+// Mesura: persist the latest reported device zone.
+const WsReportClientTimeZoneRpc = Rpc.make(WS_METHODS.serverReportClientTimeZone, {
+  payload: Schema.Struct({ timeZone: IanaTimeZone }),
+  success: Schema.Void,
+  error: ClientTimeZoneError,
+});
+
 /**
  * Mesura: the fork's RPCs, in a group of their own. `toLayer` over one group of all RPCs fails with
  * "Type instantiation is excessively deep" (about 190 upstream plus 31 fork RPCs at the v0.0.46
@@ -3283,6 +3294,7 @@ const MesuraWsRpcGroup = RpcGroup.make(
   WsProviderRetryNowRpc,
   WsVoiceSubscribeHistoryRpc,
   WsFactoryReadRunUsageRpc,
+  WsReportClientTimeZoneRpc,
   WsServerGetAccountLimitsRpc,
   WsIssuesResolveReferenceRpc,
   WsDictationStartRpc,
