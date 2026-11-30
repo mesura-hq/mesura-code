@@ -6,7 +6,9 @@ import { useShallow } from "zustand/react/shallow";
 import type { ChatComposerHandle } from "~/components/chat/ChatComposer";
 import { isKeybindingCaptureTarget } from "~/components/sidebar/AccountLimitsPanel.logic";
 import type { ComposerThreadTarget } from "~/composerDraftStore";
-import { resolveShortcutCommand } from "~/keybindings";
+import { useConversationOwnsShortcuts } from "~/components/searches/conversationShortcutOwner";
+import { isInSideChatPane } from "~/lib/sideChatPane";
+import { matchesShortcut, resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import { isTerminalFocused } from "~/lib/terminalFocus";
 import { useDictationJobs } from "~/state/dictation";
 import { primaryServerKeybindingsAtom } from "~/state/server";
@@ -20,6 +22,9 @@ import {
 import { useOwnDictationJobsStore } from "./dictationSessionStore";
 import { registerSendContextReader } from "./sendWhenReady";
 
+type ReadShortcutContext = (target: EventTarget | null) => ShortcutMatchContext | null;
+const shortcutContexts = new Set<ReadShortcutContext>();
+
 /**
  * Makes this composer the one a stopped recording drops its marker into, and lends a
  * send-when-ready send from it what the composer knows about the provider.
@@ -27,10 +32,23 @@ import { registerSendContextReader } from "./sendWhenReady";
 export function useDictationComposer(input: {
   readonly environmentId: EnvironmentId;
   readonly composerDraftTarget: ComposerThreadTarget;
+  readonly embedded: boolean;
+  readonly getShortcutContext: (target: EventTarget | null) => ShortcutMatchContext;
   readonly composerRef: RefObject<ChatComposerHandle | null>;
   readonly readSubmissionContext: () => DirectedSubmissionContext | null;
 }): void {
   const { environmentId, composerDraftTarget, composerRef, readSubmissionContext } = input;
+  const { embedded, getShortcutContext } = input;
+  const ownsShortcuts = useConversationOwnsShortcuts();
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the mounted chat's shortcut context for the app-wide capture listener
+  useEffect(() => {
+    const read: ReadShortcutContext = (target) =>
+      ownsShortcuts() && isInSideChatPane(target) === embedded ? getShortcutContext(target) : null;
+    shortcutContexts.add(read);
+    return () => {
+      shortcutContexts.delete(read);
+    };
+  }, [embedded, getShortcutContext, ownsShortcuts]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: registers this composer's send-context reader in the module registry, removed on unmount
   useEffect(
     () => registerSendContextReader(composerDraftTarget, readSubmissionContext),
@@ -79,10 +97,19 @@ export function useDictationKeybindings(): void {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: capture-phase window keydown listener for the dictation keys
   useEffect(() => {
+    const dictationBindings = keybindings.filter((rule) =>
+      isDictationKeybindingCommand(rule.command),
+    );
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.defaultPrevented || isKeybindingCaptureTarget(event.target)) return;
+      if (!dictationBindings.some((rule) => matchesShortcut(event, rule.shortcut))) return;
+      let context: ShortcutMatchContext | null = null;
+      for (const read of shortcutContexts) {
+        context = read(event.target);
+        if (context) break;
+      }
       const command = resolveShortcutCommand(event, keybindings, {
-        context: { terminalFocus: isTerminalFocused() },
+        context: context ?? { terminalFocus: isTerminalFocused() },
       });
       if (!command || !isDictationKeybindingCommand(command)) return;
       event.preventDefault();

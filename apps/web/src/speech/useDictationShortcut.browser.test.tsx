@@ -32,7 +32,7 @@ function Probe({
   return null;
 }
 
-// Mesura: composer.dictation is mod+alt+shift+d; mod+shift+d stays the diff toggle.
+// Mesura: composer.dictation is mod+alt+shift+d; mod+shift+d toggles Mesura dictation.
 const press = (repeat = false) =>
   window.dispatchEvent(
     new KeyboardEvent("keydown", {

@@ -1326,8 +1326,9 @@ describe("shipped defaults on Linux", () => {
     assert.strictEqual(resolve(press("d", { ctrlKey: true }), true), "terminal.split");
   });
 
-  it("moved diff.toggle to Ctrl+Shift+D without colliding with the terminal split", () => {
-    assert.strictEqual(resolve(press("d", { ctrlKey: true, shiftKey: true })), "diff.toggle");
+  it("resolves dictation, Diff and the terminal split in their own contexts", () => {
+    assert.strictEqual(resolve(press("d", { ctrlKey: true, shiftKey: true })), "dictation.toggle");
+    assert.strictEqual(resolve(press("d", { ctrlKey: true, altKey: true })), "diff.toggle");
     assert.strictEqual(
       resolve(press("d", { ctrlKey: true, shiftKey: true }), true),
       "terminal.splitVertical",

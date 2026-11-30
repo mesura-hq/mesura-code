@@ -256,7 +256,7 @@ export function selectThreadDiffPanelSelection(
 }
 
 /**
- * Mesura: a generic opening (Ctrl+Shift+D) shows Branch changes, not an old turn or tool call.
+ * Mesura: a generic opening (Ctrl+Alt+D) shows Branch changes, not an old turn or tool call.
  * Git modes stay: resetting them broke stored Tree diff choices and the dirty-tree default.
  */
 export function replaceHistoricalDiffSelection(ref: ScopedThreadRef): void {

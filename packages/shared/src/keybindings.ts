@@ -76,7 +76,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+t", command: "rightPanel.new", when: "rightPanelOpen && !terminalFocus" },
   { key: "mod+d", command: "terminal.split", when: "terminalFocus" },
   { key: "mod+shift+d", command: "terminal.splitVertical", when: "terminalFocus" },
-  // Mesura keeps mod+shift+d for diff.toggle. Dictation must not claim that same context.
+  { key: "mod+shift+d", command: "dictation.toggle", when: "!terminalFocus" },
   { key: "mod+alt+shift+d", command: "composer.dictation", when: "!terminalFocus" },
   { key: "mod+n", command: "terminal.new", when: "terminalFocus" },
   // Mesura: Ctrl+Q closes what Ctrl+W closes, as Super+Q closes the focused
@@ -93,7 +93,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   // Moved off mod+d so the reading scroll can take the vim pair mod+u/mod+d.
   // The move reaches existing configs through RETIRED_KEYBINDING_DEFAULTS
   // below, which startup applies before it backfills missing defaults.
-  { key: "mod+shift+d", command: "diff.toggle", when: "!terminalFocus" },
+  { key: "mod+alt+d", command: "diff.toggle", when: "!terminalFocus" },
   { key: "mod+shift+j", command: "preview.toggle" },
   { key: "mod+r", command: "preview.refresh", when: "previewFocus" },
   { key: "mod+alt+l", command: "preview.focusUrl", when: "previewFocus" },
@@ -166,7 +166,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "alt+s", command: "hosts.peek" },
   // Mesura dictation, active only while a recording or the last stopped job is live. Listed after
   // hosts.peek because resolution is last-wins: alt+s selects save during a dictation and stays the Hosts
-  // peek otherwise. dictation.toggle ships unbound; the user guide gives the Hyprland bind.
+  // peek otherwise.
   { key: "alt+s", command: "dictation.mode.clipboard", when: "dictationActive" },
   { key: "alt+i", command: "dictation.mode.inject", when: "dictationActive" },
   { key: "alt+enter", command: "dictation.mode.submit", when: "dictationActive" },
@@ -314,7 +314,11 @@ export const RETIRED_KEYBINDING_DEFAULTS: ReadonlyArray<{
   {
     // Freed for chat.scrollHalfPageDown; see the diff.toggle default above.
     from: { key: "mod+d", command: "diff.toggle", when: "!terminalFocus" },
-    toKey: "mod+shift+d",
+    toKey: "mod+alt+d",
+  },
+  {
+    from: { key: "mod+shift+d", command: "diff.toggle", when: "!terminalFocus" },
+    toKey: "mod+alt+d",
   },
   {
     // Freed for projectScope.toggle; see the projectSearch.toggle default above.
@@ -659,7 +663,10 @@ export function migrateRetiredKeybindingDefaults(config: ReadonlyArray<Keybindin
       toKey: retired.toKey,
       ...(retired.toWhen === undefined ? {} : { toWhen: retired.toWhen }),
     });
-    next.push(destination);
+    // A migrated Diff shortcut is a default. A user rule with an overlapping condition
+    // (including an unconditional or platform-specific chord) must resolve after it.
+    if (rule.command === "diff.toggle") next.unshift(destination);
+    else next.push(destination);
   }
 
   return rewrites.length === 0

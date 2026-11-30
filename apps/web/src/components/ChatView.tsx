@@ -3494,6 +3494,8 @@ export default function ChatView(props: ChatViewProps) {
     };
   };
   useDictationComposer({
+    embedded,
+    getShortcutContext: getShortcutContextStable,
     environmentId: routeThreadRef.environmentId,
     composerDraftTarget,
     composerRef,
