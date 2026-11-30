@@ -576,7 +576,7 @@ it("Tree diff opening guard: a generic opening replaces an old turn selection wi
     .getState()
     .selectTurn(threadRef, RunId.make("old-tree-diff-run"), "src/edited.ts");
   await mountApp();
-  await pressKey("d", { ctrlKey: true, shiftKey: true });
+  await pressKey("d", { ctrlKey: true, altKey: true });
   await waitFor(diffSurfaceReady);
   expect(selectedMode()).toBe("Branch changes");
 });
