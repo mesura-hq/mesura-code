@@ -36,10 +36,10 @@ function attention(
     agentSignal: ThreadAgentSignal | null;
     agentExecuting: boolean;
     factoryRun: FactoryRunShellSummary | null;
-    latestUserAuthoredMessageAt: string | null;
+    latestDeveloperReplyAt: string | null;
   }> = {},
 ) {
-  const { agentSignal = null, latestUserAuthoredMessageAt = null, ...rest } = input;
+  const { agentSignal = null, latestDeveloperReplyAt = null, ...rest } = input;
   return resolveSidebarThreadAttention({
     status: "ready",
     isUnread: false,
@@ -50,7 +50,7 @@ function attention(
     agentQuestionOpen: agentQuestionIsOpen({
       agentSignal,
       factoryRun: rest.factoryRun ?? null,
-      latestUserAuthoredMessageAt,
+      latestDeveloperReplyAt,
     }),
   });
 }
@@ -156,7 +156,7 @@ describe("sidebar thread attention mapping", () => {
       expect(
         attention({
           factoryRun: factoryRunAt(status),
-          latestUserAuthoredMessageAt: "2026-11-23T13:40:00.000Z",
+          latestDeveloperReplyAt: "2026-11-23T13:40:00.000Z",
           isUnread: true,
         })?.kind,
       ).toBe("done");
@@ -171,7 +171,7 @@ describe("sidebar thread attention mapping", () => {
         status: "working",
         agentExecuting: true,
         factoryRun: factoryRunAt("stopped"),
-        latestUserAuthoredMessageAt: "2026-11-24T18:12:15.377Z",
+        latestDeveloperReplyAt: "2026-11-24T18:12:15.377Z",
       }),
     ).toEqual({ kind: "working", text: "Working", emphasis: "quiet" });
   });
@@ -217,8 +217,7 @@ describe("sidebar thread attention mapping", () => {
   it("sidebar attention AC5: a Factory run from a server without askedAt stays Needs input", () => {
     const { askedAt: _askedAt, ...undated } = factoryRunAt("stopped");
     expect(
-      attention({ factoryRun: undated, latestUserAuthoredMessageAt: "2026-11-24T18:12:15.377Z" })
-        ?.kind,
+      attention({ factoryRun: undated, latestDeveloperReplyAt: "2026-11-24T18:12:15.377Z" })?.kind,
     ).toBe("input");
   });
 
@@ -242,6 +241,27 @@ describe("sidebar thread attention mapping", () => {
         isUnread: true,
       })?.kind,
     ).toBe("done");
+  });
+
+  // 2026-11-22: two sf-team coordinators closed every phase, skipped `run.finished`, and the row
+  // read "3/3 Commit" until the developer opened the thread.
+  it("sidebar attention: an unclosed Factory run reads a loud Not closed once the agent stops working", () => {
+    const unclosed = factoryRunAt("unclosed", "commit");
+    expect(attention({ factoryRun: unclosed })).toEqual({
+      kind: "unclosed",
+      text: "Not closed",
+      emphasis: "loud",
+    });
+    expect(attention({ factoryRun: unclosed, isUnread: true })?.kind).toBe("unclosed");
+    // While the coordinator still executes it is writing the report: the row reads Working.
+    expect(attention({ status: "working", agentExecuting: true, factoryRun: unclosed })?.kind).toBe(
+      "working",
+    );
+    expect(attention({ status: "input", factoryRun: unclosed })?.kind).toBe("input");
+    const row = { isWoke: false, isActive: false, isSelected: false, isUnread: false };
+    expect(shouldRecedeSidebarThread({ ...row, status: "ready", attentionKind: "unclosed" })).toBe(
+      false,
+    );
   });
 
   it("sidebar attention AC8: approval and failure stay loud; quiet kinds never take the loud emphasis", () => {

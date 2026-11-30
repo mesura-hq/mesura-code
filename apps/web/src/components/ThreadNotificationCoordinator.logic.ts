@@ -111,6 +111,9 @@ export function createThreadNotificationGate<Key>(
       handled.set(key, at);
       notify(key, "completion");
     },
+    hasPendingCompletion(key: Key): boolean {
+      return releases.has(key);
+    },
     /** Stops grace timers while the snapshot is stale; the next observation restarts or drops them. */
     pause(): void {
       for (const [key, { at, timer }] of releases) {

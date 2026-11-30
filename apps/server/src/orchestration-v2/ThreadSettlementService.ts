@@ -9,6 +9,7 @@ import { visibleThreadPullRequests } from "@t3tools/shared/threadPullRequests";
 import {
   CommandId,
   factoryRunHoldsCompletion,
+  factoryRunIsUnclosed,
   factoryRunQuestionOpen,
   isDelegatedAppThread,
   isOrchestrationV2WorkActive,
@@ -188,10 +189,10 @@ function pullRequestSettles(
 export function isAutoSettlementCandidate(
   thread: Omit<
     ProjectionStore.ProjectionSettlementCandidate,
-    "latestResumingMessageAt" | "latestUserAuthoredMessageAt"
+    "latestResumingMessageAt" | "latestDeveloperReplyAt"
   > &
     Partial<Pick<ProjectionStore.ProjectionSettlementCandidate, "latestResumingMessageAt">> &
-    Pick<OrchestrationV2ThreadShell, "factoryRun" | "latestUserAuthoredMessageAt">,
+    Pick<OrchestrationV2ThreadShell, "factoryRun" | "latestDeveloperReplyAt">,
   nowMs: number,
 ): boolean {
   if (thread.archivedAt !== null || thread.settledOverride !== null) return false;
@@ -207,9 +208,11 @@ export function isAutoSettlementCandidate(
   // Settling ends a watch, which would silently drop a reviewer's later comments.
   if (pendingTasks.some(isPullRequestWatchTask)) return false;
   if (factoryRunHoldsCompletion(thread.factoryRun)) return false;
+  // Mesura: settling would hide a Factory run whose phases closed without `run.finished`.
+  if (factoryRunIsUnclosed(thread.factoryRun)) return false;
   // Mesura: a Factory run's open question blocks settling, as the sidebar shows Needs input. Only
   // the user's own message answers it, as on the client; an MCP agent message does not.
-  if (factoryRunQuestionOpen(thread.factoryRun, toMillis(thread.latestUserAuthoredMessageAt))) {
+  if (factoryRunQuestionOpen(thread.factoryRun, toMillis(thread.latestDeveloperReplyAt))) {
     return false;
   }
   if (threadHasQueuedTurnStart(thread, nowMs)) return false;

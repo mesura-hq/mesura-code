@@ -35,7 +35,7 @@ function thread(
   agentSignal: ThreadAgentSignal | null = needsInput,
   factory: {
     readonly factoryRun?: FactoryRunShellSummary | null;
-    readonly latestUserAuthoredMessageAt?: string | null;
+    readonly latestDeveloperReplyAt?: string | null;
   } = {},
 ) {
   return {
@@ -85,7 +85,7 @@ describe("an agent's open question in the Working section", () => {
       isThreadWorking(
         thread("waiting", null, {
           factoryRun: stoppedFactoryRun,
-          latestUserAuthoredMessageAt: "2026-11-24T18:12:15.377Z",
+          latestDeveloperReplyAt: "2026-11-24T18:12:15.377Z",
         }),
       ),
     ).toBe(true);

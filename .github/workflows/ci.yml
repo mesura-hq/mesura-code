@@ -271,7 +271,8 @@ jobs:
 
       - name: Typecheck
         if: ${{ !cancelled() && steps.typecheck.outcome == 'success' }}
-        timeout-minutes: 5
+        # Mesura: the fork's typecheck runs about 5 minutes after the 2026-11-30 sync.
+        timeout-minutes: 10
         run: |
           until test -s "$RUNNER_TEMP/typecheck-status"; do sleep 1; done
           cat "$RUNNER_TEMP/typecheck.log"

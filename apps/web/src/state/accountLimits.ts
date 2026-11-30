@@ -8,6 +8,7 @@ import {
   ACCOUNT_LIMITS_VENDOR_NAME,
   accountLimitsNamespaceOf,
   accountLimitsWindowKey,
+  isRetiredAccountLimitsSnapshot,
   isFoldableSubscriptionKey,
   type AccountLimitsNamespace,
   type AccountLimitsSnapshot,
@@ -407,6 +408,7 @@ export function projectAccountLimits(
     );
     for (const snapshot of snapshots.values()) {
       const reader = snapshot.reader;
+      if (isRetiredAccountLimitsSnapshot(snapshot)) continue;
       const entry =
         reader === undefined ? undefined : entriesByInstance.get(String(reader.providerInstanceId));
       // A reader this environment no longer lists costs the row its icon, not
@@ -536,7 +538,6 @@ export function projectAccountLimits(
 const NAMESPACE_BY_DRIVER: Readonly<Record<string, AccountLimitsNamespace>> = {
   claudeAgent: "anthropic",
   codex: "openai",
-  antigravity: "antigravity",
 };
 
 function vendorRank(row: {
