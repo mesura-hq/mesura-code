@@ -2999,6 +2999,7 @@
   "a0b511c077c861d8": "不明な IndexedDB カーソルエラー",
   "7492e8181334fd13": "文字起こしのコピー中に Clipboard API を利用できません。",
   "58c2f88d796a08e7": "文字起こしをクリップボードにコピーできませんでした。",
+  "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "プランのパスのコピー中に Clipboard API を利用できません。",
   "54219d5bba0d744f": "プランのパスをクリップボードにコピーできませんでした。",
   "4d71697ed52788cd": "{count, plural, other {{count} 件のスレッド}}を対応済みにしました",

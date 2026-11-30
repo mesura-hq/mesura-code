@@ -3001,6 +3001,7 @@
   "a0b511c077c861d8": "Error de cursor desconocido de IndexedDB",
   "7492e8181334fd13": "La API del portapapeles no está disponible al copiar la transcripción.",
   "58c2f88d796a08e7": "No se pudo copiar la transcripción al portapapeles.",
+  "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "La API del portapapeles no está disponible al copiar la ruta del plan.",
   "54219d5bba0d744f": "No se pudo copiar la ruta del plan al portapapeles.",
   "4d71697ed52788cd": "{count, plural, one {Se resolvió {count} hilo} other {Se resolvieron {count} hilos}}",

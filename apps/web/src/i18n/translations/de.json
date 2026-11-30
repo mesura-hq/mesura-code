@@ -3002,6 +3002,7 @@
   "a0b511c077c861d8": "Unbekannter IndexedDB-Cursorfehler",
   "7492e8181334fd13": "Die Clipboard-API ist beim Kopieren der Transkription nicht verfügbar.",
   "58c2f88d796a08e7": "Die Transkription konnte nicht in die Zwischenablage kopiert werden.",
+  "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "Die Clipboard-API ist beim Kopieren des Planpfads nicht verfügbar.",
   "54219d5bba0d744f": "Der Planpfad konnte nicht in die Zwischenablage kopiert werden.",
   "4d71697ed52788cd": "{count, plural, one {{count} Thread} other {{count} Threads}} erledigt",
