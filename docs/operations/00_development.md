@@ -137,6 +137,8 @@ sudo dnf install gcc gcc-c++ make libsecret-devel pkgconf-pkg-config ImageMagick
 sudo pacman -S base-devel libsecret pkgconf imagemagick gtk3 nss alsa-lib mesa
 ```
 
+For a local build targeting glibc 2.44, set `T3CODE_GLIBC_BUILD_CEILING=2.44`. The default is 2.39.
+
 ### macOS DMG prerequisites
 
 Install Xcode Command Line Tools (`xcode-select --install`) and Rust. For cross-arch/universal builds:

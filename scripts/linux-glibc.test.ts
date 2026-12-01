@@ -3,10 +3,24 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
-import { describe, expect, it } from "vite-plus/test";
+import { describe, expect, it, vi } from "vite-plus/test";
 
 import afterPack from "./linux-after-pack.ts";
-import { parseGlibcNeeds, scanGlibcNeeds } from "./linux-glibc.ts";
+import { parseGlibcNeeds, resolveGlibcBuildCeiling, scanGlibcNeeds } from "./linux-glibc.ts";
+
+it("uses the Ubuntu release ceiling by default", () => {
+  expect(resolveGlibcBuildCeiling({})).toBe("2.39");
+});
+
+it("accepts a local glibc ceiling", () => {
+  expect(resolveGlibcBuildCeiling({ T3CODE_GLIBC_BUILD_CEILING: "2.44" })).toBe("2.44");
+});
+
+it.each(["", "2", "2.44.0", " 2.44", "2x44", "2.44beta"])("rejects invalid ceiling %j", (value) => {
+  expect(() => resolveGlibcBuildCeiling({ T3CODE_GLIBC_BUILD_CEILING: value })).toThrow(
+    /T3CODE_GLIBC_BUILD_CEILING.*major.minor/,
+  );
+});
 
 it.each([
   ["GLIBC_2.9", "2.9"],
@@ -108,6 +122,7 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("packaged ELF s
     async (machine) => {
       const root = await NodeFSP.mkdtemp(NodePath.join(NodeOS.tmpdir(), "t3-glibc-"));
       try {
+        vi.stubEnv("T3CODE_GLIBC_BUILD_CEILING", undefined);
         const app = NodePath.join(root, "app");
         const native = NodePath.join(app, "resources/app.asar.unpacked/node_modules/addon");
         await NodeFSP.mkdir(native, { recursive: true });
@@ -126,9 +141,12 @@ describe.skipIf(HostProcess.Platform.defaultValue() !== "linux")("packaged ELF s
         await expect(
           afterPack({ appOutDir: app, electronPlatformName: "linux", targets: [deb] }),
         ).rejects.toThrow(/helper.*GLIBC_2\.40.*2\.39/s);
+        vi.stubEnv("T3CODE_GLIBC_BUILD_CEILING", "2.44");
+        expect(await scanGlibcNeeds(app)).toEqual({ minimum: "2.40", elfCount: 3 });
         await NodeFSP.writeFile(NodePath.join(native, "helper"), Buffer.from("\x7fELFbroken"));
         await expect(scanGlibcNeeds(app)).rejects.toThrow(/helper/);
       } finally {
+        vi.unstubAllEnvs();
         await NodeFSP.rm(root, { recursive: true, force: true });
       }
     },
