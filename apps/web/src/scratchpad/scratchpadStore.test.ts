@@ -64,7 +64,7 @@ describe("scratchpad open and close", () => {
     state().toggleScratchpad("view-a");
     state().closeScratchpad();
     state().openScratchpad("view-b", "general");
-    state().dropReopenUnless("view-c");
+    state().dropReopenFor("view-b");
     state().finishClosing();
     expect(state()).toMatchObject({ phase: "closed", owner: null });
   });

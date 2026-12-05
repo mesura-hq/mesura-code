@@ -342,8 +342,8 @@ export function ScratchpadOverlay({
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- lets the command palette hand the keyboard back to the open overlay
   useLayoutEffect(() => {
     if (phase !== "open") return;
-    return registerScratchpadFocus(() => focusOverlay());
-  }, [phase]);
+    return registerScratchpadFocus(() => focusOverlay(), previousFocus);
+  }, [phase, previousFocus]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener for Tab and Escape while the overlay is open
   useEffect(() => {

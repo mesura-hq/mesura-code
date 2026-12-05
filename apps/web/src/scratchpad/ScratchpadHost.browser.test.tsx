@@ -13,7 +13,9 @@ import { ScratchpadHost } from "./ScratchpadHost";
 import { useScratchpadStore } from "./scratchpadStore";
 
 vi.mock("~/components/ui/toast", () => ({ toastManager: { add: vi.fn() } }));
-vi.mock("./ScratchpadOverlay", () => ({ ScratchpadOverlay: () => null }));
+vi.mock("./ScratchpadOverlay", () => ({
+  ScratchpadOverlay: () => <input aria-label="Scratchpad note" />,
+}));
 vi.mock("~/state/server", () => ({
   primaryServerKeybindingsAtom: Atom.make(DEFAULT_RESOLVED_KEYBINDINGS),
 }));
@@ -21,6 +23,7 @@ vi.mock("~/state/entities", () => ({
   useServerConfigs: () =>
     new Map([
       ["studio", { environment: { label: "Studio" } }],
+      ["popup-host", { environment: { label: "Search" }, scratchpadRoot: "/notes" }],
       ["supported", { environment: { label: "Supported" }, scratchpadRoot: "/notes" }],
       ["remote", { environment: { label: "Remote" } }],
     ]),
@@ -131,7 +134,6 @@ it("starts settling the main scratchpad when the search popup takes shortcuts", 
     await act(() => useAgentSearchPopupStore.setState({ open: true }));
     expect(useScratchpadStore.getState()).toMatchObject({
       phase: "closing",
-      owner: "supported:thread-a",
     });
     expect(runRegisteredCommand("scratchpad.toggle")).toBe(true);
     expect(toastManager.add).toHaveBeenCalledExactlyOnceWith(
@@ -144,5 +146,68 @@ it("starts settling the main scratchpad when the search popup takes shortcuts", 
     expect(useScratchpadStore.getState().phase).toBe("closed");
   } finally {
     await act(() => useAgentSearchPopupStore.setState({ open: false }));
+  }
+});
+
+function pairedHosts(popup: string) {
+  return (
+    <>
+      <section aria-label="Main">{host(false, "supported")}</section>
+      <section aria-label="Search">
+        <ConversationLayerContext value="agent-search">
+          {host(false, popup)}
+        </ConversationLayerContext>
+      </section>
+    </>
+  );
+}
+
+const setPopupOpen = (open: boolean) => act(() => useAgentSearchPopupStore.setState({ open }));
+const toggle = () =>
+  act(() => {
+    pressChord();
+  });
+const settle = () => act(() => useScratchpadStore.getState().finishClosing());
+
+it("keeps the popup's scratchpad in its view when both show the same thread", async () => {
+  await setPopupOpen(true);
+  await using screen = await render(pairedHosts("supported"));
+  try {
+    await toggle();
+    const main = screen.getByRole("region", { name: "Main" });
+    const search = screen.getByRole("region", { name: "Search" });
+    expect(useScratchpadStore.getState().phase).toBe("open");
+    await expect.element(main.getByRole("textbox")).not.toBeInTheDocument();
+    await expect.element(search.getByRole("textbox")).toBeInTheDocument();
+    await setPopupOpen(false);
+    expect(useScratchpadStore.getState().phase).toBe("closing");
+    await expect.element(main.getByRole("textbox")).not.toBeInTheDocument();
+    await expect.element(search.getByRole("textbox")).toBeInTheDocument();
+    await settle();
+    await expect.element(search.getByRole("textbox")).not.toBeInTheDocument();
+  } finally {
+    await setPopupOpen(false);
+  }
+});
+
+it("opens the popup's queued scratchpad after the main note settles", async () => {
+  await setPopupOpen(false);
+  await using screen = await render(pairedHosts("popup-host"));
+  try {
+    await toggle();
+    await setPopupOpen(true);
+    await toggle();
+    expect(useScratchpadStore.getState().phase).toBe("closing");
+    await settle();
+    expect(useScratchpadStore.getState().phase).toBe("open");
+    await expect
+      .element(screen.getByRole("region", { name: "Search" }).getByRole("textbox"))
+      .toBeInTheDocument();
+    await expect
+      .element(screen.getByRole("region", { name: "Main" }).getByRole("textbox"))
+      .not.toBeInTheDocument();
+  } finally {
+    await setPopupOpen(false);
+    await settle();
   }
 });

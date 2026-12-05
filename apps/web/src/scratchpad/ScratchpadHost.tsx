@@ -19,7 +19,7 @@ import { primaryServerKeybindingsAtom } from "~/state/server";
 import { ScratchpadOverlay } from "./ScratchpadOverlay";
 import { type ScratchpadOwner } from "./scratchpadScopes";
 import { retireScratchpadSession } from "./scratchpadEditorSession";
-import { scratchpadOwnerKey, useScratchpadStore } from "./scratchpadStore";
+import { scratchpadOwnerKey, useScratchpadStore, useScratchpadViewKey } from "./scratchpadStore";
 import { scratchpadAvailability } from "./scratchpadAvailability";
 
 interface ScratchpadHostProps {
@@ -45,17 +45,20 @@ export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: Sc
   const root = availability.status === "available" ? availability.root : undefined;
   const phase = useScratchpadStore((state) => state.phase);
   const openOwner = useScratchpadStore((state) => state.owner);
-  const ownerKey = scratchpadOwnerKey(composerDraftTarget);
+  const ownerKey = useScratchpadViewKey(scratchpadOwnerKey(composerDraftTarget));
   const mounted = phase !== "closed";
   // Whether this host's overlay is the one on screen; derived during render, not synced. Claimed
   // only for an open made for this view, then kept until the close ends, even if the view's
   // thread changes meanwhile (the overlay closes itself then, settling its note).
   const [claimedOwner, setClaimedOwner] = useState<string | null>(null);
-  if (mounted && openOwner === ownerKey && !background && root !== undefined && !claimedOwner) {
-    setClaimedOwner(ownerKey);
+  const ownsOverlay = claimedOwner !== null && claimedOwner === openOwner && mounted;
+  if (!ownsOverlay) {
+    if (phase === "open" && handlesShortcuts && openOwner === ownerKey && root !== undefined) {
+      setClaimedOwner(ownerKey);
+    } else if (claimedOwner !== null) {
+      setClaimedOwner(null);
+    }
   }
-  if (!mounted && claimedOwner !== null) setClaimedOwner(null);
-  const ownsOverlay = claimedOwner !== null;
   // A view replaced outright (a draft route is keyed) unmounts with its overlay: the open ends
   // with it rather than passing to the next view, and its Neovim session is retired, so keys
   // still queued for it can never reach the next note. A no-op after an ordinary close.
@@ -71,13 +74,11 @@ export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: Sc
   }, [claimedOwner]);
   // A reopen queued behind a settling close belongs to the view that asked; if this view has
   // moved to another thread since, it is dropped rather than opened over the wrong thread.
-  const reopenOwner = useScratchpadStore((state) => state.reopen?.owner ?? null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- drops a queued reopen in the global store once this view moved past its owner
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- cancels this view's queued request when it loses its shortcuts, moves, or unmounts
   useEffect(() => {
-    if (claimedOwner !== null && reopenOwner !== null && reopenOwner !== ownerKey) {
-      useScratchpadStore.getState().dropReopenUnless(ownerKey);
-    }
-  }, [claimedOwner, reopenOwner, ownerKey]);
+    if (!handlesShortcuts) return;
+    return () => useScratchpadStore.getState().dropReopenFor(ownerKey);
+  }, [handlesShortcuts, ownerKey]);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles the open note when another view takes the keyboard
   useEffect(() => {
     if (!handlesShortcuts && ownsOverlay && phase === "open") {

@@ -1,9 +1,11 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
+import { useGT } from "gt-react";
 import { HistoryIcon, BotIcon } from "lucide-react";
 import { useEffect, useRef, useState, useSyncExternalStore } from "react";
 import { createPortal } from "react-dom";
 
-import { ComposerHandleContext } from "~/composerHandleContext";
+import { scratchpadSearchReturnFocus } from "~/scratchpad/scratchpadFocus";
+import { ComposerHandleContext, useComposerHandleContext } from "~/composerHandleContext";
 import { useMediaQuery } from "~/hooks/useMediaQuery";
 import { useThreadActions } from "~/hooks/useThreadActions";
 import { useThreadShell } from "~/state/entities";
@@ -28,6 +30,21 @@ import { useAgentSearchRunning } from "./useAgentSearchActivity";
 export function AgentSearchPopup() {
   const open = useAgentSearchPopupStore((state) => state.open);
   const activeSearch = useAgentSearchPopupStore((state) => state.activeSearch);
+  const gt = useGT();
+  const mainComposer = useComposerHandleContext();
+  const [finalFocus, setFinalFocus] = useState<ReturnType<typeof scratchpadSearchReturnFocus>>();
+  // Mesura: capture the scratchpad's return target before the dialog focuses itself.
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- listens for popup opens before React commits the dialog
+  useEffect(
+    () =>
+      useAgentSearchPopupStore.subscribe((state, previous) => {
+        if (state.open && !previous.open) {
+          const target = scratchpadSearchReturnFocus(() => mainComposer?.current?.focusAtEnd());
+          setFinalFocus(() => target);
+        }
+      }),
+    [mainComposer],
+  );
   const isMobile = useMediaQuery("max-md");
   const [historyOpen, setHistoryOpen] = useState(false);
   const running = useAgentSearchRunning();
@@ -53,7 +70,7 @@ export function AgentSearchPopup() {
         if (!next) dispatchAgentSearchPopup({ type: "close" });
       }}
     >
-      <DialogPopup variant="workspace" aria-label="Agent search">
+      <DialogPopup finalFocus={finalFocus} variant="workspace" aria-label={gt("Agent search")}>
         <div className="flex h-12 shrink-0 items-center gap-2 border-b px-4 pe-12">
           <BotIcon aria-hidden className="size-4 text-muted-foreground" />
           <h2 className="text-sm font-medium">Agent search</h2>
