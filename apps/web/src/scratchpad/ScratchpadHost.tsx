@@ -1,20 +1,24 @@
 import { useAtomValue } from "@effect/atom-react";
 import { type EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
+import { msg } from "gt-react";
 import { useContext, useEffect, useEffectEvent, useState } from "react";
 
 import { useCommandHandlers } from "~/commands/commandRegistry";
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
+import { toastManager } from "~/components/ui/toast";
+import { m } from "~/i18n/messages";
 import { type DraftId } from "~/composerDraftStore";
 import { resolveShortcutCommand } from "~/keybindings";
 import { isPreviewFocused } from "~/lib/previewFocus";
 import { isTerminalFocused } from "~/lib/terminalFocus";
+import { useServerConfigs } from "~/state/entities";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 
 import { ScratchpadOverlay } from "./ScratchpadOverlay";
 import { type ScratchpadOwner } from "./scratchpadScopes";
 import { retireScratchpadSession } from "./scratchpadEditorSession";
 import { scratchpadOwnerKey, useScratchpadStore } from "./scratchpadStore";
-import { useScratchpadRoot } from "./useScratchpadFile";
+import { scratchpadAvailability } from "./scratchpadAvailability";
 
 interface ScratchpadHostProps {
   readonly environmentId: EnvironmentId;
@@ -29,7 +33,8 @@ interface ScratchpadHostProps {
  */
 export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: ScratchpadHostProps) {
   const background = useContext(BackgroundThreadContext);
-  const root = useScratchpadRoot(environmentId);
+  const availability = scratchpadAvailability(useServerConfigs().get(environmentId));
+  const root = availability.status === "available" ? availability.root : undefined;
   const phase = useScratchpadStore((state) => state.phase);
   const openOwner = useScratchpadStore((state) => state.owner);
   const ownerKey = scratchpadOwnerKey(composerDraftTarget);
@@ -73,14 +78,19 @@ export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: Sc
   }, [background, ownsOverlay, phase]);
   const openCount = useScratchpadStore((state) => state.openCount);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
-  // Nothing to open on a host without the scratchpad folder; a store left "open" there would
-  // have no overlay to close it again.
+  // Without a folder, opening the store would leave it with no overlay to close it.
   const toggle = useEffectEvent(() => {
-    if (!background && root !== undefined) {
-      useScratchpadStore.getState().toggleScratchpad(scratchpadOwnerKey(composerDraftTarget));
+    if (background) return;
+    if (availability.status === "unsupported") {
+      toastManager.add({
+        type: "info",
+        title: m(msg("Scratchpad isn't available on {host}", { host: availability.label })),
+        description: m(msg("Update Mesura Code on that machine to use the scratchpad.")),
+      });
+    } else if (availability.status === "available") {
+      useScratchpadStore.getState().toggleScratchpad(ownerKey);
     }
   });
-  const canOpen = useEffectEvent(() => !background && root !== undefined);
   // The key engine's leader row and the palette run the command through the registry.
   useCommandHandlers(background ? {} : { "scratchpad.toggle": () => toggle() });
 
@@ -88,8 +98,9 @@ export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: Sc
   // scratchpad's Neovim lets it through because the command outranks Neovim.
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- window keydown listener for the scratchpad chord while the chat view is mounted
   useEffect(() => {
+    if (background || availability.status === "loading") return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented || !canOpen()) return;
+      if (event.defaultPrevented) return;
       const command = resolveShortcutCommand(event, keybindings, {
         context: { terminalFocus: isTerminalFocused(), previewFocus: isPreviewFocused() },
       });
@@ -100,7 +111,7 @@ export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: Sc
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [keybindings]);
+  }, [availability.status, background, keybindings]);
 
   if (!mounted || !ownsOverlay || root === undefined) return null;
   return (
