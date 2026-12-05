@@ -36,7 +36,11 @@ interface ScratchpadHostProps {
 export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: ScratchpadHostProps) {
   const background = useContext(BackgroundThreadContext);
   const ownsShortcuts = useConversationOwnsShortcuts();
-  const registerShortcuts = useSyncExternalStore(useAgentSearchPopupStore.subscribe, ownsShortcuts);
+  const conversationOwnsShortcuts = useSyncExternalStore(
+    useAgentSearchPopupStore.subscribe,
+    ownsShortcuts,
+  );
+  const handlesShortcuts = !background && conversationOwnsShortcuts;
   const availability = scratchpadAvailability(useServerConfigs().get(environmentId));
   const root = availability.status === "available" ? availability.root : undefined;
   const phase = useScratchpadStore((state) => state.phase);
@@ -74,12 +78,12 @@ export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: Sc
       useScratchpadStore.getState().dropReopenUnless(ownerKey);
     }
   }, [claimedOwner, reopenOwner, ownerKey]);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- starts the settling close when this chat view goes to the background
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- settles the open note when another view takes the keyboard
   useEffect(() => {
-    if (background && ownsOverlay && phase === "open") {
+    if (!handlesShortcuts && ownsOverlay && phase === "open") {
       useScratchpadStore.getState().closeScratchpad();
     }
-  }, [background, ownsOverlay, phase]);
+  }, [handlesShortcuts, ownsOverlay, phase]);
   const openCount = useScratchpadStore((state) => state.openCount);
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   // Without a folder, opening the store would leave it with no overlay to close it.
@@ -100,9 +104,7 @@ export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: Sc
     }
   });
   // The key engine's leader row and the palette run the command through the registry.
-  useCommandHandlers(
-    background || !registerShortcuts ? {} : { "scratchpad.toggle": () => toggle() },
-  );
+  useCommandHandlers(handlesShortcuts ? { "scratchpad.toggle": () => toggle() } : {});
 
   // The chord itself: each command owner listens on the window, as the sidebar's host does. The
   // scratchpad's Neovim lets it through because the command outranks Neovim.

@@ -2,6 +2,7 @@ import { type EnvironmentId, type ScopedThreadRef, type ThreadId } from "@t3tool
 import { NotebookPenIcon } from "lucide-react";
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState } from "react";
 
+import { useConversationOwnsShortcuts } from "~/components/searches/conversationShortcutOwner";
 import { FileEditorRetention } from "~/components/files/fileEditorRetention";
 import { optimisticFileAtom } from "~/components/files/projectFilesQueryState";
 import {
@@ -245,12 +246,16 @@ export function ScratchpadOverlay({
   const [previousFocus] = useState<Element | null>(() =>
     typeof document === "undefined" ? null : document.activeElement,
   );
+  const ownsShortcuts = useConversationOwnsShortcuts();
   const pendingSwitch = useEffectEvent(() => switchingRef.current);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- waits for Neovim's answers and the save before the closing overlay unmounts
   useEffect(() => {
     if (phase !== "closing") return;
-    if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
-    else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    // A close triggered by the search popup must leave keyboard focus in the popup.
+    if (ownsShortcuts()) {
+      if (previousFocus instanceof HTMLElement && previousFocus.isConnected) previousFocus.focus();
+      else if (document.activeElement instanceof HTMLElement) document.activeElement.blur();
+    }
     const abandon = new AbortController();
     let unmounted = false;
     // A scope change still settling owns the outgoing buffer; the close settles after it.
@@ -277,7 +282,7 @@ export function ScratchpadOverlay({
       clearTimeout(backstopTimer);
       abandon.abort();
     };
-  }, [phase, finishClosing, previousFocus]);
+  }, [phase, finishClosing, previousFocus, ownsShortcuts]);
 
   // A scope change first settles the outgoing buffer: switching the model before Neovim's last
   // text arrives would drop that text from the save. Tabs pressed meanwhile retarget the switch.

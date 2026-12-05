@@ -21,6 +21,7 @@ vi.mock("~/state/entities", () => ({
   useServerConfigs: () =>
     new Map([
       ["studio", { environment: { label: "Studio" } }],
+      ["supported", { environment: { label: "Supported" }, scratchpadRoot: "/notes" }],
       ["remote", { environment: { label: "Remote" } }],
     ]),
 }));
@@ -109,4 +110,39 @@ it("routes the chord and command to the same host as popup ownership changes", a
     await act(() => useAgentSearchPopupStore.setState({ open: false }));
   }
   expectOwner("Studio");
+});
+
+it("starts settling the main scratchpad when the search popup takes shortcuts", async () => {
+  useAgentSearchPopupStore.setState({ open: false });
+  vi.mocked(toastManager.add).mockClear();
+  await using _screen = await render(
+    <>
+      {host(false, "supported")}
+      <ConversationLayerContext value="agent-search">
+        {host(false, "remote")}
+      </ConversationLayerContext>
+    </>,
+  );
+  await act(() => {
+    pressChord();
+  });
+  expect(useScratchpadStore.getState().phase).toBe("open");
+  try {
+    await act(() => useAgentSearchPopupStore.setState({ open: true }));
+    expect(useScratchpadStore.getState()).toMatchObject({
+      phase: "closing",
+      owner: "supported:thread-a",
+    });
+    expect(runRegisteredCommand("scratchpad.toggle")).toBe(true);
+    expect(toastManager.add).toHaveBeenCalledExactlyOnceWith(
+      expect.objectContaining({
+        title: "Scratchpad isn't available on Remote",
+      }),
+    );
+    // The mock overlay leaves the save pending until the test settles it.
+    await act(() => useScratchpadStore.getState().finishClosing());
+    expect(useScratchpadStore.getState().phase).toBe("closed");
+  } finally {
+    await act(() => useAgentSearchPopupStore.setState({ open: false }));
+  }
 });
