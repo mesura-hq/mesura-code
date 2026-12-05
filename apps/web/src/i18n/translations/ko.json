@@ -3199,6 +3199,8 @@
     },
     "을(를) 다시 연결하세요."
   ],
+  "27e367cf56465dbc": "Scratchpad isn't available on {host}",
+  "701f0e132f4b4ec2": "Update Mesura Code on that machine to use the scratchpad.",
   "247e01cc01583645": "미리 보기는 데스크톱 전용입니다",
   "7a1c4a643f6b131c": "앱 내 미리 보기를 사용하려면 데스크톱 앱에서 Mesura Code를 여세요.",
   "25b9aae7f44e4030": "{mode, select, system {모양: 시스템} light {모양: 라이트} other {모양: 다크}}",

@@ -3200,6 +3200,8 @@
     },
     " pour modifier ses paramètres."
   ],
+  "27e367cf56465dbc": "Scratchpad isn't available on {host}",
+  "701f0e132f4b4ec2": "Update Mesura Code on that machine to use the scratchpad.",
   "247e01cc01583645": "L’aperçu est réservé à l’app desktop",
   "7a1c4a643f6b131c": "Ouvrez Mesura Code dans l’app desktop pour utiliser l’aperçu intégré.",
   "25b9aae7f44e4030": "{mode, select, system {Apparence : système} light {Apparence : clair} other {Apparence : sombre}}",
