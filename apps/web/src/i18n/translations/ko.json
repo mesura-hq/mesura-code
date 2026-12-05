@@ -3199,6 +3199,8 @@
     },
     "을(를) 다시 연결하세요."
   ],
+  "27e367cf56465dbc": "Scratchpad isn't available on {host}",
+  "d7f3df25f696fa9d": "That machine runs an older Mesura Code, or it could not create its scratchpad folder.",
   "247e01cc01583645": "미리 보기는 데스크톱 전용입니다",
   "7a1c4a643f6b131c": "앱 내 미리 보기를 사용하려면 데스크톱 앱에서 Mesura Code를 여세요.",
   "25b9aae7f44e4030": "{mode, select, system {모양: 시스템} light {모양: 라이트} other {모양: 다크}}",
@@ -7596,6 +7598,7 @@
   "f7cc78806ceb0fc1": "입력하여 프로젝트 전체를 검색하세요.",
   "87cdf1594c1d940e": "검색하는 중…",
   "131f2af2717d2232": "잘못된 정규식",
+  "2728f688b00f46a0": "Agent search",
   "c9f4f66bd6337fb4": "버전을 복사하는 중 클립보드 API를 사용할 수 없습니다.",
   "60b53cc903821cbb": "버전을 클립보드에 복사하지 못했습니다.",
   "0cb463936215a3cc": "버전을 복사할 수 없습니다",

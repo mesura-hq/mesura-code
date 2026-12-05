@@ -3200,6 +3200,8 @@
     },
     " to change its settings."
   ],
+  "27e367cf56465dbc": "Scratchpad isn't available on {host}",
+  "d7f3df25f696fa9d": "That machine runs an older Mesura Code, or it could not create its scratchpad folder.",
   "247e01cc01583645": "Preview is desktop-only",
   "7a1c4a643f6b131c": "Open Mesura Code in the desktop app to use the in-app preview.",
   "25b9aae7f44e4030": "{mode, select, system {Appearance: System} light {Appearance: Light} other {Appearance: Dark}}",
@@ -7634,6 +7636,7 @@
   "f7cc78806ceb0fc1": "Type to search across your project.",
   "87cdf1594c1d940e": "Searching…",
   "131f2af2717d2232": "Invalid regular expression",
+  "2728f688b00f46a0": "Agent search",
   "c9f4f66bd6337fb4": "Clipboard API is unavailable while copying version.",
   "60b53cc903821cbb": "Failed to copy version to the clipboard.",
   "0cb463936215a3cc": "Could not copy version",

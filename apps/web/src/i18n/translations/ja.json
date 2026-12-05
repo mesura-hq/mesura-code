@@ -3198,6 +3198,8 @@
     },
     " に再接続してください。"
   ],
+  "27e367cf56465dbc": "Scratchpad isn't available on {host}",
+  "d7f3df25f696fa9d": "That machine runs an older Mesura Code, or it could not create its scratchpad folder.",
   "247e01cc01583645": "プレビューはデスクトップ専用です",
   "7a1c4a643f6b131c": "アプリ内プレビューを使うには、デスクトップアプリで Mesura Code を開いてください。",
   "25b9aae7f44e4030": "{mode, select, system {外観: システム} light {外観: ライト} other {外観: ダーク}}",
@@ -7593,6 +7595,7 @@
   "f7cc78806ceb0fc1": "入力するとプロジェクト全体を検索します。",
   "87cdf1594c1d940e": "検索しています…",
   "131f2af2717d2232": "無効な正規表現です",
+  "2728f688b00f46a0": "Agent search",
   "c9f4f66bd6337fb4": "バージョンをコピーする際にクリップボード API を利用できませんでした。",
   "60b53cc903821cbb": "バージョンをクリップボードにコピーできませんでした。",
   "0cb463936215a3cc": "バージョンをコピーできませんでした",

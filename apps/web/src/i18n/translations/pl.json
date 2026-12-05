@@ -3200,6 +3200,8 @@
     },
     " aby zmienić jego ustawienia."
   ],
+  "27e367cf56465dbc": "Scratchpad isn't available on {host}",
+  "d7f3df25f696fa9d": "That machine runs an older Mesura Code, or it could not create its scratchpad folder.",
   "247e01cc01583645": "Podgląd tylko na desktopie",
   "7a1c4a643f6b131c": "Otwórz Mesura Code w aplikacji desktopowej, aby korzystać z podglądu w aplikacji.",
   "25b9aae7f44e4030": "{mode, select, system {Wygląd: Systemowy} light {Wygląd: Jasny} other {Wygląd: Ciemny}}",
@@ -7634,6 +7636,7 @@
   "f7cc78806ceb0fc1": "Pisz, aby przeszukać cały projekt.",
   "87cdf1594c1d940e": "Szukanie…",
   "131f2af2717d2232": "Nieprawidłowe wyrażenie regularne",
+  "2728f688b00f46a0": "Agent search",
   "c9f4f66bd6337fb4": "API schowka jest niedostępne podczas kopiowania wersji.",
   "60b53cc903821cbb": "Nie udało się skopiować wersji do schowka.",
   "0cb463936215a3cc": "Nie udało się skopiować wersji",

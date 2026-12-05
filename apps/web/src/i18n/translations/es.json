@@ -3200,6 +3200,8 @@
     },
     " para cambiar sus ajustes."
   ],
+  "27e367cf56465dbc": "Scratchpad isn't available on {host}",
+  "d7f3df25f696fa9d": "That machine runs an older Mesura Code, or it could not create its scratchpad folder.",
   "247e01cc01583645": "La vista previa solo está en el escritorio",
   "7a1c4a643f6b131c": "Abre Mesura Code en la app de escritorio para usar la vista previa integrada.",
   "25b9aae7f44e4030": "{mode, select, system {Apariencia: sistema} light {Apariencia: clara} other {Apariencia: oscura}}",
@@ -7627,6 +7629,7 @@
   "f7cc78806ceb0fc1": "Escribe para buscar en tu proyecto.",
   "87cdf1594c1d940e": "Buscando…",
   "131f2af2717d2232": "Expresión regular no válida",
+  "2728f688b00f46a0": "Agent search",
   "c9f4f66bd6337fb4": "La API del portapapeles no está disponible al copiar la versión.",
   "60b53cc903821cbb": "No se pudo copiar la versión al portapapeles.",
   "0cb463936215a3cc": "No se pudo copiar la versión",

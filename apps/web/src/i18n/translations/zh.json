@@ -3204,6 +3204,8 @@
     },
     " 以更改其设置。"
   ],
+  "27e367cf56465dbc": "Scratchpad isn't available on {host}",
+  "d7f3df25f696fa9d": "That machine runs an older Mesura Code, or it could not create its scratchpad folder.",
   "247e01cc01583645": "预览仅在桌面应用中可用",
   "7a1c4a643f6b131c": "请在桌面应用中打开 Mesura Code 以使用内置预览。",
   "25b9aae7f44e4030": "{mode, select, system {外观：系统} light {外观：浅色} other {外观：深色}}",
@@ -7641,6 +7643,7 @@
   "f7cc78806ceb0fc1": "输入内容以在项目中搜索。",
   "87cdf1594c1d940e": "正在搜索…",
   "131f2af2717d2232": "正则表达式无效",
+  "2728f688b00f46a0": "Agent search",
   "c9f4f66bd6337fb4": "复制版本时无法使用剪贴板 API。",
   "60b53cc903821cbb": "无法将版本复制到剪贴板。",
   "0cb463936215a3cc": "无法复制版本",

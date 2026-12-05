@@ -3200,6 +3200,8 @@
     },
     " pour modifier ses paramètres."
   ],
+  "27e367cf56465dbc": "Scratchpad isn't available on {host}",
+  "d7f3df25f696fa9d": "That machine runs an older Mesura Code, or it could not create its scratchpad folder.",
   "247e01cc01583645": "L’aperçu est réservé à l’app desktop",
   "7a1c4a643f6b131c": "Ouvrez Mesura Code dans l’app desktop pour utiliser l’aperçu intégré.",
   "25b9aae7f44e4030": "{mode, select, system {Apparence : système} light {Apparence : clair} other {Apparence : sombre}}",
@@ -7628,6 +7630,7 @@
   "f7cc78806ceb0fc1": "Tapez pour rechercher dans tout votre projet.",
   "87cdf1594c1d940e": "Recherche…",
   "131f2af2717d2232": "Expression régulière non valide",
+  "2728f688b00f46a0": "Agent search",
   "c9f4f66bd6337fb4": "L’API Presse-papiers n’est pas disponible pour copier la version.",
   "60b53cc903821cbb": "Impossible de copier la version dans le presse-papiers.",
   "0cb463936215a3cc": "Impossible de copier la version",
