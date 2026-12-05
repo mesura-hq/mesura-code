@@ -1,10 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { type EnvironmentId, type ScopedThreadRef } from "@t3tools/contracts";
 import { msg } from "gt-react";
-import { useContext, useEffect, useEffectEvent, useState } from "react";
+import { useContext, useEffect, useEffectEvent, useState, useSyncExternalStore } from "react";
 
 import { useCommandHandlers } from "~/commands/commandRegistry";
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
+import { useAgentSearchPopupStore } from "~/components/searches/agentSearchPopupStore";
+import { useConversationOwnsShortcuts } from "~/components/searches/conversationShortcutOwner";
 import { toastManager } from "~/components/ui/toast";
 import { m } from "~/i18n/messages";
 import { type DraftId } from "~/composerDraftStore";
@@ -33,6 +35,8 @@ interface ScratchpadHostProps {
  */
 export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: ScratchpadHostProps) {
   const background = useContext(BackgroundThreadContext);
+  const ownsShortcuts = useConversationOwnsShortcuts();
+  const registerShortcuts = useSyncExternalStore(useAgentSearchPopupStore.subscribe, ownsShortcuts);
   const availability = scratchpadAvailability(useServerConfigs().get(environmentId));
   const root = availability.status === "available" ? availability.root : undefined;
   const phase = useScratchpadStore((state) => state.phase);
@@ -80,19 +84,25 @@ export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: Sc
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
   // Without a folder, opening the store would leave it with no overlay to close it.
   const toggle = useEffectEvent(() => {
-    if (background) return;
+    if (background || !ownsShortcuts()) return;
     if (availability.status === "unsupported") {
       toastManager.add({
         type: "info",
         title: m(msg("Scratchpad isn't available on {host}", { host: availability.label })),
-        description: m(msg("Update Mesura Code on that machine to use the scratchpad.")),
+        description: m(
+          msg(
+            "That machine runs an older Mesura Code, or it could not create its scratchpad folder.",
+          ),
+        ),
       });
     } else if (availability.status === "available") {
       useScratchpadStore.getState().toggleScratchpad(ownerKey);
     }
   });
   // The key engine's leader row and the palette run the command through the registry.
-  useCommandHandlers(background ? {} : { "scratchpad.toggle": () => toggle() });
+  useCommandHandlers(
+    background || !registerShortcuts ? {} : { "scratchpad.toggle": () => toggle() },
+  );
 
   // The chord itself: each command owner listens on the window, as the sidebar's host does. The
   // scratchpad's Neovim lets it through because the command outranks Neovim.
@@ -100,7 +110,7 @@ export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: Sc
   useEffect(() => {
     if (background || availability.status === "loading") return;
     const onKeyDown = (event: KeyboardEvent) => {
-      if (event.defaultPrevented) return;
+      if (event.defaultPrevented || !ownsShortcuts()) return;
       const command = resolveShortcutCommand(event, keybindings, {
         context: { terminalFocus: isTerminalFocused(), previewFocus: isPreviewFocused() },
       });
@@ -111,7 +121,7 @@ export function ScratchpadHost({ environmentId, owner, composerDraftTarget }: Sc
     };
     window.addEventListener("keydown", onKeyDown);
     return () => window.removeEventListener("keydown", onKeyDown);
-  }, [availability.status, background, keybindings]);
+  }, [availability.status, background, keybindings, ownsShortcuts]);
 
   if (!mounted || !ownsOverlay || root === undefined) return null;
   return (

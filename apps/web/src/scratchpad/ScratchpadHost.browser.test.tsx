@@ -3,9 +3,11 @@ import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { Atom } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 
-import { render } from "../../test/render";
+import { act, render } from "../../test/render";
 import { runRegisteredCommand } from "~/commands/commandRegistry";
 import { BackgroundThreadContext } from "~/components/chat/backgroundThread";
+import { useAgentSearchPopupStore } from "~/components/searches/agentSearchPopupStore";
+import { ConversationLayerContext } from "~/components/searches/conversationShortcutOwner";
 import { toastManager } from "~/components/ui/toast";
 import { ScratchpadHost } from "./ScratchpadHost";
 import { useScratchpadStore } from "./scratchpadStore";
@@ -16,11 +18,15 @@ vi.mock("~/state/server", () => ({
   primaryServerKeybindingsAtom: Atom.make(DEFAULT_RESOLVED_KEYBINDINGS),
 }));
 vi.mock("~/state/entities", () => ({
-  useServerConfigs: () => new Map([["studio", { environment: { label: "Studio" } }]]),
+  useServerConfigs: () =>
+    new Map([
+      ["studio", { environment: { label: "Studio" } }],
+      ["remote", { environment: { label: "Remote" } }],
+    ]),
 }));
 
-function host(background: boolean) {
-  const environmentId = EnvironmentId.make("studio");
+function host(background: boolean, id = "studio") {
+  const environmentId = EnvironmentId.make(id);
   const threadId = ThreadId.make("thread-a");
   return (
     <BackgroundThreadContext.Provider value={background}>
@@ -55,7 +61,8 @@ it("handles the unsupported host chord and command only in the foreground", asyn
   expect(toastManager.add).toHaveBeenCalledExactlyOnceWith({
     type: "info",
     title: "Scratchpad isn't available on Studio",
-    description: "Update Mesura Code on that machine to use the scratchpad.",
+    description:
+      "That machine runs an older Mesura Code, or it could not create its scratchpad folder.",
   });
   expect(runRegisteredCommand("scratchpad.toggle")).toBe(true);
   expect(toastManager.add).toHaveBeenCalledTimes(2);
@@ -69,4 +76,37 @@ it("handles the unsupported host chord and command only in the foreground", asyn
   expect(pressChord().defaultPrevented).toBe(false);
   expect(runRegisteredCommand("scratchpad.toggle")).toBe(false);
   expect(toastManager.add).toHaveBeenCalledTimes(2);
+});
+
+it("routes the chord and command to the same host as popup ownership changes", async () => {
+  useAgentSearchPopupStore.setState({ open: false });
+  const addToast = vi.mocked(toastManager.add);
+  await using _screen = await render(
+    <>
+      <ConversationLayerContext value="main">{host(false)}</ConversationLayerContext>
+      <ConversationLayerContext value="agent-search">
+        {host(false, "remote")}
+      </ConversationLayerContext>
+    </>,
+  );
+
+  function expectOwner(label: string) {
+    addToast.mockClear();
+    expect(pressChord().defaultPrevented).toBe(true);
+    expect(addToast).toHaveBeenCalledTimes(1);
+    expect(runRegisteredCommand("scratchpad.toggle")).toBe(true);
+    expect(addToast.mock.calls.map(([toast]) => toast.title)).toEqual([
+      `Scratchpad isn't available on ${label}`,
+      `Scratchpad isn't available on ${label}`,
+    ]);
+  }
+
+  expectOwner("Studio");
+  try {
+    await act(() => useAgentSearchPopupStore.setState({ open: true }));
+    expectOwner("Remote");
+  } finally {
+    await act(() => useAgentSearchPopupStore.setState({ open: false }));
+  }
+  expectOwner("Studio");
 });

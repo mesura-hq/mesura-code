@@ -3202,7 +3202,7 @@
     " neu, um die Einstellungen zu ändern."
   ],
   "27e367cf56465dbc": "Scratchpad isn't available on {host}",
-  "701f0e132f4b4ec2": "Update Mesura Code on that machine to use the scratchpad.",
+  "d7f3df25f696fa9d": "That machine runs an older Mesura Code, or it could not create its scratchpad folder.",
   "247e01cc01583645": "Vorschau nur auf dem Desktop",
   "7a1c4a643f6b131c": "Öffne Mesura Code in der Desktop-App, um die App-Vorschau zu nutzen.",
   "25b9aae7f44e4030": "{mode, select, system {Darstellung: System} light {Darstellung: Hell} other {Darstellung: Dunkel}}",
