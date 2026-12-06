@@ -53,6 +53,7 @@ import * as ProviderSessionManager from "../../../orchestration-v2/ProviderSessi
 
 import * as PullRequestReviewGuideService from "../../../pullRequest/PullRequestReviewGuideService.ts";
 import * as FeedbackStore from "../../../feedback/FeedbackStore.ts";
+import * as ClientFailureLog from "../../../clientFailures/ClientFailureLog.ts";
 import * as GitManager from "../../../git/GitManager.ts";
 import * as IssueService from "../../../issue/IssueService.ts";
 import * as MilestoneHub from "../../../milestones/MilestoneHub.ts";
@@ -95,9 +96,10 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(SourceControlRepositoryService.SourceControlRepositoryService)({}),
   Layer.mock(ThreadLaunchService.ThreadLaunchService)({}),
   Layer.mock(ThreadSearch.ThreadSearch)({}),
-  // Mesura: the Software Factory and project icon toolkits.
+  // Mesura: the Software Factory, project icon and client failure toolkits.
   Layer.mock(FactoryRunTracker.FactoryRunTracker)({}),
   Layer.mock(FactorySnapshotStore.FactorySnapshotStore)({}),
+  Layer.mock(ClientFailureLog.ClientFailureLog)({}),
   Layer.mock(ProjectFaviconResolver.ProjectFaviconResolver)({}),
   // Mesura: the compact-then-continue tool.
   Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({}),

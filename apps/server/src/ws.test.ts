@@ -5,9 +5,10 @@ import { WebSocket } from "@effect/platform-node/NodeWS";
 import * as NodeHttp from "node:http";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { assert, it } from "@effect/vitest";
+import { assert, expect, it } from "@effect/vitest";
 import {
   AuthAccessReadScope,
+  AuthDiagnosticsReadScope,
   AuthEnvironmentScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
@@ -39,6 +40,7 @@ import {
   TurnItemId,
   WsPreviewAnswerTakeoverRequestRpc,
   WsRpcGroupUpstream as WsRpcGroup,
+  WsRpcGroupMesura,
   WsServerRefreshProvidersRpc,
   WsSubscribeServerConfigRpc,
   type AuthAccessStreamEvent,
@@ -213,6 +215,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { projectIdentitiesDigest } from "./orchestration-v2/ShellStream.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
+import * as ClientFailureLog from "./clientFailures/ClientFailureLog.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
 import * as ProjectService from "./project/ProjectService.ts";
@@ -1042,6 +1045,104 @@ const layerConfigSources = Layer.mergeAll(
   Layer.provideMerge(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer)),
 );
 
+const openWsFixture = Effect.fn("WsTest.openWsFixture")(function* ({
+  subject,
+  framed,
+  sessionId = AuthSessionId.make("compression-test"),
+  scopes = [],
+  query = "",
+}: {
+  subject: string;
+  framed: boolean;
+  sessionId?: AuthSessionId;
+  scopes?: readonly AuthEnvironmentScope[];
+  query?: string;
+}) {
+  const services = Layer.mergeAll(
+    layerUnusedConfigRpcServices,
+    layerUnusedMesuraRpcServices,
+    Layer.mock(ServerBrowser.ServerBrowser)({
+      profileReporter: Effect.succeed(() => Effect.void),
+    }),
+    Layer.mock(EnvironmentAuth.EnvironmentAuth)({
+      authenticateWebSocketUpgrade: () =>
+        Effect.succeed({
+          sessionId,
+          subject,
+          method: "bearer-access-token",
+          scopes,
+        }),
+    }),
+    Layer.mock(SessionStore.SessionStore)({
+      cookieName: "compression-test",
+      legacyCookieName: undefined,
+      markConnected: () => Effect.void,
+      markDisconnected: () => Effect.void,
+      awaitInvalidation: () => Effect.never,
+    }),
+    Layer.mock(AnalyticsService.AnalyticsService)({ recordOwners: () => Effect.void }),
+    Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
+      namedProjectsRoot: process.cwd(),
+    }),
+    Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
+    Layer.mock(ProviderRegistry.ProviderRegistry)({}),
+    Layer.mock(UsageLimitSources.UsageLimitSources)({}),
+    Layer.mock(ExternalLauncher.ExternalLauncher)({}),
+    Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
+    Layer.mock(DirectEndpoints.DirectEndpoints)({}),
+    Layer.mock(ServerEnvironment.ServerEnvironment)({}),
+    Layer.mock(VcsProcess.VcsProcess)({
+      run: (input) =>
+        Effect.fail(
+          new VcsProcessSpawnError({
+            operation: input.operation,
+            command: input.command,
+            cwd: input.cwd,
+            cause: "No VCS commands in the compression fixture",
+          }),
+        ),
+    }),
+    ProviderInstallationGate.layer,
+    FetchHttpClient.layer,
+  );
+  const sources = ClientFailureLog.layer.pipe(Layer.provideMerge(layerConfigSources));
+  const context = yield* Layer.build(
+    HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
+      Layer.provideMerge(
+        NodeHttpServer.layer(NodeHttp.createServer, {
+          host: "127.0.0.1",
+          port: 0,
+          websocket: { perMessageDeflate: true },
+        }),
+      ),
+      Layer.provide(services),
+      Layer.provideMerge(sources),
+    ),
+  );
+  const server = Context.get(context, HttpServer.HttpServer);
+  const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
+  const socket = yield* Effect.acquireRelease(
+    Effect.sync(
+      () =>
+        new WebSocket(
+          `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}${framed ? `&${SOCKET_FRAME_PARTS_QUERY_PARAM}=1` : ""}${query}`,
+          {
+            origin: "t3code://app",
+          },
+        ),
+    ),
+    (socket) => Effect.sync(() => socket.terminate()),
+  );
+  yield* Effect.promise(
+    () =>
+      new Promise<void>((resolve, reject) => {
+        socket.once("open", resolve);
+        socket.once("error", reject);
+      }),
+  );
+  return { socket, sql: Context.get(context, SqlClient.SqlClient) };
+});
+
 it.live.each([
   { subject: "desktop-bootstrap", extensions: "", framed: false },
   { subject: "desktop-bootstrap", extensions: "", framed: true },
@@ -1051,87 +1152,7 @@ it.live.each([
   "negotiates compression for $subject sessions (framed=$framed)",
   ({ subject, extensions, framed }) =>
     Effect.gen(function* () {
-      const services = Layer.mergeAll(
-        layerUnusedConfigRpcServices,
-        layerUnusedMesuraRpcServices,
-        Layer.mock(ServerBrowser.ServerBrowser)({
-          profileReporter: Effect.succeed(() => Effect.void),
-        }),
-        Layer.mock(EnvironmentAuth.EnvironmentAuth)({
-          authenticateWebSocketUpgrade: () =>
-            Effect.succeed({
-              sessionId: AuthSessionId.make("compression-test"),
-              subject,
-              method: "bearer-access-token",
-              scopes: [],
-            }),
-        }),
-        Layer.mock(SessionStore.SessionStore)({
-          cookieName: "compression-test",
-          legacyCookieName: undefined,
-          markConnected: () => Effect.void,
-          markDisconnected: () => Effect.void,
-          awaitInvalidation: () => Effect.never,
-        }),
-        Layer.mock(AnalyticsService.AnalyticsService)({ recordOwners: () => Effect.void }),
-        Layer.mock(ManagedProjectFolders.ManagedProjectFolders)({
-          namedProjectsRoot: process.cwd(),
-        }),
-        Layer.mock(ScratchThreadPromotion.ScratchThreadPromotion)({}),
-        Layer.mock(ProviderRegistry.ProviderRegistry)({}),
-        Layer.mock(UsageLimitSources.UsageLimitSources)({}),
-        Layer.mock(ExternalLauncher.ExternalLauncher)({}),
-        Layer.mock(RemoteOpenTargets.RemoteOpenTargets)({}),
-        Layer.mock(DirectEndpoints.DirectEndpoints)({}),
-        Layer.mock(ServerEnvironment.ServerEnvironment)({}),
-        Layer.mock(VcsProcess.VcsProcess)({
-          run: (input) =>
-            Effect.fail(
-              new VcsProcessSpawnError({
-                operation: input.operation,
-                command: input.command,
-                cwd: input.cwd,
-                cause: "No VCS commands in the compression fixture",
-              }),
-            ),
-        }),
-        ProviderInstallationGate.layer,
-        FetchHttpClient.layer,
-      );
-      const context = yield* Layer.build(
-        HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
-          Layer.provideMerge(
-            NodeHttpServer.layer(NodeHttp.createServer, {
-              host: "127.0.0.1",
-              port: 0,
-              websocket: { perMessageDeflate: true },
-            }),
-          ),
-          Layer.provide(services),
-          Layer.provide(layerConfigSources),
-        ),
-      );
-      const server = Context.get(context, HttpServer.HttpServer);
-      const origin = HttpServer.formatAddress(server.address).replace(/^http/, "ws");
-      const socket = yield* Effect.acquireRelease(
-        Effect.sync(
-          () =>
-            new WebSocket(
-              `${origin}/ws?${ORCHESTRATION_PROTOCOL_QUERY_PARAM}=${ORCHESTRATION_PROTOCOL_VERSION}${framed ? `&${SOCKET_FRAME_PARTS_QUERY_PARAM}=1` : ""}`,
-              {
-                origin: "t3code://app",
-              },
-            ),
-        ),
-        (socket) => Effect.sync(() => socket.terminate()),
-      );
-      yield* Effect.promise(
-        () =>
-          new Promise<void>((resolve, reject) => {
-            socket.once("open", resolve);
-            socket.once("error", reject);
-          }),
-      );
+      const { socket } = yield* openWsFixture({ subject, framed });
       assert.equal(socket.extensions, extensions);
     }).pipe(Effect.scoped),
 );
@@ -3436,4 +3457,182 @@ it.effect("a session that can only read sees a workflow run but cannot steer it"
     );
     assert.deepEqual(calls, []);
   }).pipe(Effect.provide(layerWorkflowRpcTest), Effect.scoped),
+);
+
+const failureSessionId = AuthSessionId.make("client-failures-authenticated");
+const failureReportTime = "2026-12-06T12:00:00.000Z";
+const failureReport = {
+  kind: "asset-url",
+  reasonCode: "http-404",
+  message: "Image unavailable",
+  surface: "chat-image",
+  environmentId: EnvironmentId.make("client-failures-ws-owner"),
+  firstSeenAt: failureReportTime,
+  lastSeenAt: failureReportTime,
+  count: 1,
+} as const;
+
+const openClientFailuresSocket = Effect.fn("WsTest.openClientFailuresSocket")(function* (
+  query = "",
+) {
+  const fixture = yield* openWsFixture({
+    subject: "client-failures-pairing",
+    framed: false,
+    sessionId: failureSessionId,
+    scopes: [AuthOrchestrationReadScope, AuthDiagnosticsReadScope],
+    query,
+  });
+  yield* fixture.sql`
+    INSERT INTO auth_sessions
+      (session_id, subject, scopes, method, client_label, client_surface, issued_at, expires_at)
+    VALUES
+      (${failureSessionId}, 'paired-device', '[]', 'bearer-access-token', 'Paired desktop',
+        'desktop', ${failureReportTime}, '2099-01-01T00:00:00.000Z'),
+      ('forged-session', 'different-device', '[]', 'bearer-access-token', 'Other device',
+        'web', ${failureReportTime}, '2099-01-01T00:00:00.000Z')
+  `;
+  return fixture;
+});
+
+const requestWsFixture = (socket: WebSocket, tag: string, payload: unknown) =>
+  Effect.promise(
+    () =>
+      new Promise<RpcMessage.FromServerEncoded>((resolve, reject) => {
+        const cleanup = () => {
+          socket.off("message", onMessage);
+          socket.off("error", onError);
+          socket.off("close", onClose);
+        };
+        const onError = (error: Error) => {
+          cleanup();
+          reject(error);
+        };
+        const onClose = (code: number) =>
+          onError(new Error(`WebSocket closed before reply: ${code}`));
+        const onMessage = (raw: { toString(): string }) => {
+          cleanup();
+          try {
+            resolve(JSON.parse(raw.toString()) as RpcMessage.FromServerEncoded);
+          } catch (error) {
+            reject(error);
+          }
+        };
+        socket.once("message", onMessage);
+        socket.once("error", onError);
+        socket.once("close", onClose);
+        socket.send(
+          JSON.stringify({
+            _tag: "Request",
+            id: "ws-fixture-request",
+            tag,
+            payload,
+            headers: [],
+          } satisfies RpcMessage.RequestEncoded),
+        );
+      }),
+  );
+
+it.live("client failures fence AC1: the WebSocket report stores authenticated identity", () =>
+  Effect.gen(function* () {
+    expect([...WsRpcGroupMesura.requests.keys()]).toContain("clientFailures.report");
+    const { socket, sql } = yield* openClientFailuresSocket();
+    const response = yield* requestWsFixture(socket, WS_METHODS.clientFailuresReport, {
+      sessionId: "forged-session",
+      clientLabel: "Forged top-level label",
+      clientSurface: "web",
+      reports: [
+        {
+          ...failureReport,
+          resource: "one.png",
+          sessionId: "forged-session",
+          clientLabel: "Forged label",
+          clientSurface: "mobile",
+        },
+        { ...failureReport, resource: "two.png" },
+      ],
+    });
+    expect(response).toMatchObject({ _tag: "Exit", exit: { _tag: "Success" } });
+    expect(
+      yield* sql`
+      SELECT resource, session_id, client_label, client_surface
+      FROM mesura_client_failures ORDER BY resource
+    `,
+    ).toEqual(
+      ["one.png", "two.png"].map((resource) => ({
+        resource,
+        session_id: failureSessionId,
+        client_label: "Paired desktop",
+        client_surface: "desktop",
+      })),
+    );
+  }).pipe(Effect.scoped),
+);
+
+it.live(
+  "client failures fence AC2: oversized WebSocket reports fail atomically with a typed error",
+  () =>
+    Effect.gen(function* () {
+      expect([...WsRpcGroupMesura.requests.keys()]).toContain("clientFailures.report");
+      const { socket, sql } = yield* openClientFailuresSocket();
+      const batches = [
+        Array.from({ length: 51 }, () => failureReport),
+        [failureReport, { ...failureReport, reasonCode: "x".repeat(121) }],
+        [failureReport, { ...failureReport, message: "x".repeat(2001) }],
+        [failureReport, { ...failureReport, surface: "x".repeat(201) }],
+        [failureReport, { ...failureReport, resource: "x".repeat(4001) }],
+        [failureReport, { ...failureReport, detail: { context: "x".repeat(8000) } }],
+      ];
+      for (const batch of batches) {
+        const response = yield* requestWsFixture(socket, WS_METHODS.clientFailuresReport, {
+          reports: batch,
+        });
+        expect(response).toMatchObject({
+          _tag: "Exit",
+          exit: {
+            _tag: "Failure",
+            cause: [{ _tag: "Fail", error: { _tag: "ClientFailureReportInvalidError" } }],
+          },
+        });
+        expect(yield* sql`SELECT count(*) AS total FROM mesura_client_failures`).toEqual([
+          { total: 0 },
+        ]);
+      }
+      const atLimit = yield* requestWsFixture(socket, WS_METHODS.clientFailuresReport, {
+        reports: Array.from({ length: 50 }, () => failureReport),
+      });
+      expect(atLimit).toMatchObject({ _tag: "Exit", exit: { _tag: "Success" } });
+      expect(yield* sql`SELECT count(*) AS total FROM mesura_client_failures`).toEqual([
+        { total: 50 },
+      ]);
+    }).pipe(Effect.scoped),
+);
+
+it.live("client failures guard: an orchestration reader can still probe the WebSocket server", () =>
+  Effect.gen(function* () {
+    const { socket } = yield* openWsFixture({
+      subject: "websocket-probe-guard",
+      framed: false,
+      scopes: [AuthOrchestrationReadScope],
+    });
+    expect(yield* requestWsFixture(socket, WS_METHODS.serverProbe, {})).toMatchObject({
+      _tag: "Exit",
+      requestId: "ws-fixture-request",
+      exit: { _tag: "Success", value: { serverTime: expect.any(String) } },
+    });
+  }).pipe(Effect.scoped),
+);
+
+it.live("client failures review P1-3: a report records the surface its connection presented", () =>
+  Effect.gen(function* () {
+    const { socket, sql } = yield* openClientFailuresSocket("&clientSurface=web");
+    // A normally issued session row carries no surface; the connection's is the one it reported.
+    yield* sql`UPDATE auth_sessions SET client_surface = NULL WHERE session_id = ${failureSessionId}`;
+    const response = yield* requestWsFixture(socket, WS_METHODS.clientFailuresReport, {
+      reports: [{ ...failureReport, resource: "phone.png" }],
+    });
+    expect(response).toMatchObject({ _tag: "Exit", exit: { _tag: "Success" } });
+    expect(yield* sql`SELECT client_label, client_surface FROM mesura_client_failures`).toEqual([
+      { client_label: "Paired desktop", client_surface: "web" },
+    ]);
+  }).pipe(Effect.scoped),
 );
