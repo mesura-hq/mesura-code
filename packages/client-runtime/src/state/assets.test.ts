@@ -1,3 +1,4 @@
+// Entry points: assetUrlStateFromResult, blockedAssetUrlState, and the asset URL atom families.
 import { describe, expect, it } from "@effect/vitest";
 import {
   type AssetCreateUrlResult,
@@ -28,6 +29,8 @@ import { resolveMediaSource } from "../mediaSource.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import {
   ASSET_URL_MAX_IN_FLIGHT,
+  assetUrlStateFromResult,
+  blockedAssetUrlState,
   createAssetEnvironmentAtoms,
   createProjectFaviconUrlAtomFamily,
   makeRevisionedAssetUrlFamily,
@@ -337,6 +340,77 @@ const revisionedResource: AssetResource = {
   threadId: ThreadId.make("thread-1"),
   path: "docs/diagram.png",
 };
+
+it("asset URL state gives every settled failure a cause while preserving the access marker", () => {
+  const denied = new AssetWorkspaceAssetNotFoundError({ resource: revisionedResource });
+  const baseUrl = "https://asset-owner.example";
+  const sessionError = "The session check failed.";
+  expect([
+    assetUrlStateFromResult(AsyncResult.failure(Cause.fail(denied)), baseUrl),
+    assetUrlStateFromResult(AsyncResult.failure(Cause.die(new Error("Broken decoder"))), baseUrl),
+    assetUrlStateFromResult(AsyncResult.failure(Cause.interrupt()), baseUrl),
+    assetUrlStateFromResult(
+      AsyncResult.success({ relativeUrl: "https://[", expiresAt: 1 }),
+      baseUrl,
+    ),
+    blockedAssetUrlState(revisionedResource, {
+      canReadFiles: false,
+      isPending: false,
+      error: sessionError,
+    }),
+    blockedAssetUrlState(revisionedResource, {
+      canReadFiles: false,
+      isPending: false,
+      error: null,
+    }),
+  ]).toMatchObject([
+    { _tag: "Failure", cause: { code: denied._tag, message: denied.message } },
+    { _tag: "Failure", cause: { code: "defect", message: "Broken decoder" } },
+    { _tag: "Failure", cause: { code: "interrupted", message: expect.stringMatching(/\S/) } },
+    {
+      _tag: "Failure",
+      cause: { code: expect.stringMatching(/\S/), message: expect.stringMatching(/\S/) },
+    },
+    { _tag: "Failure", cause: { code: "file-access", message: sessionError } },
+    {
+      _tag: "Failure",
+      reason: "missing-file-access",
+      cause: { code: "missing-file-access", message: expect.stringMatching(/\S/) },
+    },
+  ]);
+});
+
+it("asset URL state keeps the connection phase that blocked a host file apart from its text", () => {
+  const blockedText = "This environment is not connected.";
+  const blockedIn = (connectionPhase: "available" | "offline" | "connected") =>
+    blockedAssetUrlState(
+      revisionedResource,
+      { canReadFiles: false, isPending: false, error: blockedText },
+      connectionPhase,
+    );
+  expect([blockedIn("available"), blockedIn("offline"), blockedIn("connected")]).toEqual([
+    {
+      _tag: "Failure",
+      cause: {
+        code: "file-access",
+        message: blockedText,
+        detail: { connectionPhase: "available" },
+      },
+    },
+    {
+      _tag: "Failure",
+      cause: { code: "file-access", message: blockedText, detail: { connectionPhase: "offline" } },
+    },
+    {
+      _tag: "Failure",
+      cause: {
+        code: "file-access",
+        message: blockedText,
+        detail: { connectionPhase: "connected" },
+      },
+    },
+  ]);
+});
 
 type MintResult = AsyncResult.AsyncResult<{
   relativeUrl: string;

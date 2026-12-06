@@ -29,6 +29,7 @@ import {
   type RemoteEnvironmentRequestError,
 } from "../rpc/http.ts";
 import type { RpcSession } from "../rpc/session.ts";
+import { withEnvironmentQueryOwner } from "../clientFailures/queryOwners.ts";
 import { safeErrorLogAttributes } from "../errors/safeLog.ts";
 import { executeAuthenticatedEnvironmentHttpRequest } from "./environmentHttpAuth.ts";
 import { followStreamInEnvironment } from "./environmentStreams.ts";
@@ -254,6 +255,7 @@ function makeEnvironmentSessionAtoms<R, E>(
         Atom.swr({ staleTime: 30_000, revalidateOnMount: true }),
         Atom.setIdleTTL(5 * 60_000),
         Atom.withLabel(`environment-session-state:${environmentId}`),
+        withEnvironmentQueryOwner(environmentId),
       );
   });
 

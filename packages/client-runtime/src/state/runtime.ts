@@ -1,5 +1,6 @@
 import { msg } from "gt-i18n";
 import { translatableMessage } from "../errors/translatable.ts";
+import { withEnvironmentQueryOwner } from "../clientFailures/queryOwners.ts";
 import type { QueryPersistence } from "./queryPersistence.ts";
 import { createCommandPermissions } from "./commandPermissions.ts";
 import { followStreamInEnvironment } from "./environmentStreams.ts";
@@ -933,6 +934,7 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
     const member = cache.pipe(
       revalidateOnMount(options.staleTimeMs ?? 30_000),
       Atom.withLabel(`${options.label}:${key}${mountScope === undefined ? "" : `:${mountScope}`}`),
+      withEnvironmentQueryOwner(target.environmentId),
     );
     members.set(mountScope, member);
     return member;
