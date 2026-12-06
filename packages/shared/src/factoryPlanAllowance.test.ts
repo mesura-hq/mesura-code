@@ -6,6 +6,7 @@ import {
   factoryPlanUsdByTurn,
   factoryPlanUsdText,
   factoryRunPlanShares,
+  factoryRunPricingRevision,
   factoryRunTurnSpendsNow,
   factoryRunUsageOutdated,
 } from "./factoryPlanAllowance.ts";
@@ -104,7 +105,21 @@ describe("factory plan allowance", () => {
     ]);
   });
 
-  it("calls an answer outdated when a turn finished after it was read", () => {
+  it("calls an answer outdated when it priced a snapshot without the latest finish", () => {
+    // The snapshot predates the implementer's finish although it was stamped after it.
+    const snapshot = factoryRunPricingRevision(emptyFactoryRunState("/runs/plan-run"));
+    expect(
+      factoryRunUsageOutdated(RUN, { readAt: "2026-12-06T01:20:00.001Z", revision: snapshot }),
+    ).toBe(true);
+    expect(
+      factoryRunUsageOutdated(RUN, {
+        readAt: "2026-12-06T01:00:00.000Z",
+        revision: factoryRunPricingRevision(RUN),
+      }),
+    ).toBe(false);
+  });
+
+  it("falls back to read times for an answer from an older server", () => {
     expect(factoryRunUsageOutdated(RUN, { readAt: "2026-12-06T01:19:59.000Z" })).toBe(true);
     expect(factoryRunUsageOutdated(RUN, { readAt: "2026-12-06T01:20:00.000Z" })).toBe(false);
   });

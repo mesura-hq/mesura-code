@@ -297,6 +297,8 @@ describe("factory run usage", () => {
             apiUsd: expect.closeTo(0.2 + 0.18 + 0.3, 6),
           },
         ]);
+        // Two finished turns and the run's end: the snapshot the prices belong to.
+        expect(usage.revision).toBe("2:2026-10-24T07:10:00.000Z");
         const codex = usage.providers.find((provider) => provider.provider === "codex")!;
         expect(codex.runSpendUsd).toBeCloseTo(0.68, 6);
       }).pipe(Effect.provide(NodeServices.layer)),

@@ -156,8 +156,21 @@ export function factoryRunTurnSpendsNow(
   );
 }
 
-/** When the run last did something that can change its prices: a turn finished or the run ended. */
-export function factoryRunLastPricingEventMs(state: FactoryRunState): number | null {
+/**
+ * What a run's prices depend on: how many turns finished and whether the run ended.
+ * The server stamps it from the snapshot it priced, the client from the run it shows.
+ */
+export function factoryRunPricingRevision(state: FactoryRunState): string {
+  const finished = state.phases.reduce(
+    (count, phase) =>
+      count + phase.dispatches.filter((dispatch) => dispatch.finishedAt !== null).length,
+    0,
+  );
+  return `${finished}:${state.finishedAt ?? ""}`;
+}
+
+/** When the run last finished a turn or ended; compared with `readAt` only for older servers. */
+function lastPricingEventMs(state: FactoryRunState): number | null {
   const instants = [
     state.finishedAt,
     ...state.phases.flatMap((phase) => phase.dispatches.map((dispatch) => dispatch.finishedAt)),
@@ -165,11 +178,16 @@ export function factoryRunLastPricingEventMs(state: FactoryRunState): number | n
   return instants.length === 0 ? null : Math.max(...instants);
 }
 
-/** Whether a usage answer was read before the run's last price-changing event. */
+/**
+ * Whether a usage answer priced a different snapshot of the run than `state`. Read
+ * times prove nothing: the server can stamp `readAt` after a turn's finish while its
+ * snapshot still predates it, and event times come from another clock.
+ */
 export function factoryRunUsageOutdated(
   state: FactoryRunState,
-  usage: Pick<FactoryRunUsage, "readAt">,
+  usage: Pick<FactoryRunUsage, "readAt" | "revision">,
 ): boolean {
-  const lastMs = factoryRunLastPricingEventMs(state);
+  if (usage.revision !== undefined) return usage.revision !== factoryRunPricingRevision(state);
+  const lastMs = lastPricingEventMs(state);
   return lastMs !== null && lastMs > Date.parse(usage.readAt);
 }

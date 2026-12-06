@@ -9,7 +9,7 @@ import {
   FACTORY_PLAN_ALLOWANCES_STALE_AT_MS,
   factoryPlanAllowancesStale,
   factoryPlanUsdText,
-  factoryRunLastPricingEventMs,
+  factoryRunPricingRevision,
   factoryRunPlanShares,
   factoryRunTurnSpendsNow,
   factoryRunUsageOutdated,
@@ -24,8 +24,8 @@ import { Skeleton } from "../components/ui/skeleton";
 import { factoryEnvironment } from "../state/factory";
 
 /**
- * The run's usage, read again whenever the cached answer predates a turn finishing or
- * the run ending, including after the reader was unmounted. A refresh keeps the last
+ * The run's usage, read again whenever the cached answer priced another snapshot of the
+ * run than the one shown, including after the reader was unmounted. A refresh keeps the last
  * answer on screen until the new one arrives.
  */
 export function useFactoryRunUsage(
@@ -39,16 +39,17 @@ export function useFactoryRunUsage(
   });
   const refresh = useAtomRefresh(atom);
   const usage = readFactoryRunUsageState(useAtomValue(atom));
-  const lastEventMs = run === null ? null : factoryRunLastPricingEventMs(run);
+  const revision = run === null ? null : factoryRunPricingRevision(run);
   const outdated =
     run !== null && usage.status === "ready" && factoryRunUsageOutdated(run, usage.usage);
-  const refreshedFor = useRef<number | null>(null);
+  // One refresh per state of the run: a server snapshot ahead of the stream must not loop.
+  const refreshedFor = useRef<string | null>(null);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: re-reads the server's prices when the cached answer predates the run's last finished turn; the query lives outside React
   useEffect(() => {
-    if (!outdated || refreshedFor.current === lastEventMs) return;
-    refreshedFor.current = lastEventMs;
+    if (!outdated || refreshedFor.current === revision) return;
+    refreshedFor.current = revision;
     refresh();
-  }, [outdated, lastEventMs, refresh]);
+  }, [outdated, revision, refresh]);
   return usage;
 }
 

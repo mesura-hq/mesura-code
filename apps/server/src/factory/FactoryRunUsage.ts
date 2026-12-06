@@ -16,6 +16,7 @@ import {
   type UsageBucket,
   UsageDay,
 } from "@t3tools/contracts";
+import { factoryRunPricingRevision } from "@t3tools/shared/factoryPlanAllowance";
 import { factoryTraceTurnKey } from "@t3tools/shared/factoryRunTrace";
 import {
   FACTORY_QUOTA_HARNESS,
@@ -503,6 +504,7 @@ const readFactoryRunUsageWithAudit = Effect.fn("FactoryRunUsage.read")(function*
       runId: state.runId,
       providers: providers.map((provider) => provider.result),
       turns: turnPrices,
+      revision: factoryRunPricingRevision(state),
       machineSpend: buckets === null ? "unavailable" : "read",
       readAt,
     }),

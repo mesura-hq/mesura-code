@@ -710,6 +710,8 @@ export const FactoryRunUsage = Schema.Struct({
   providers: Schema.Array(FactoryRunUsageProvider),
   /** Absent from servers that predate per-turn pricing. */
   turns: Schema.optional(Schema.Array(FactoryRunTurnSpend)),
+  /** `factoryRunPricingRevision` of the snapshot `turns` priced; absent from older servers. */
+  revision: Schema.optional(Schema.String),
   /** Why the spend split is missing when it is: the machine's usage could not be read. */
   machineSpend: Schema.Literals(["read", "unavailable"]),
   readAt: IsoDateTime,
