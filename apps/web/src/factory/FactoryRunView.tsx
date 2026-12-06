@@ -1,4 +1,5 @@
 import type { FactoryRunState, FactoryRunStreamItem, ScopedThreadRef } from "@t3tools/contracts";
+import { occurrenceKeys } from "@t3tools/client-runtime/factory/occurrence-keys";
 import { deriveFactoryRunTrace } from "@t3tools/shared/factoryRunTrace";
 import { memo, useEffect, useState, type ReactNode } from "react";
 
@@ -7,7 +8,12 @@ import { cn } from "~/lib/utils";
 import { FactoryCostFloor } from "./FactoryCostFloor";
 import { FactoryNodeSpine } from "./FactoryNodeSpine";
 import { FactoryRoleSessions } from "./FactoryRoleSessions";
-import { FactoryRunTrace, useFactoryTraceClock } from "./FactoryRunTrace";
+import { FactoryRunTrace, useFactoryTraceClock, planUsdByTurnOf } from "./FactoryRunTrace";
+import {
+  FactoryPlanShareBlock,
+  factoryRunUsageHasPrices,
+  useFactoryRunUsage,
+} from "./FactoryRunUsageBlock";
 import { onFoldTreeKeyDown } from "./foldKeyboard";
 import {
   deriveFactoryRunTotals,
@@ -38,17 +44,30 @@ function useSecondClock(live: boolean): number {
   return nowMs;
 }
 
-/** Elapsed, waiting and cost. The only part of the tab that repaints with the clock. */
-function FactoryRunTotalsLine({ state, live }: { state: FactoryRunState; live: boolean }) {
+/**
+ * Elapsed, waiting and, where the plan share below does not show it, the cost.
+ * The only part of the tab that repaints with the clock.
+ */
+function FactoryRunTotalsLine({
+  state,
+  live,
+  showCost,
+}: {
+  state: FactoryRunState;
+  live: boolean;
+  showCost: boolean;
+}) {
   const totals = deriveFactoryRunTotals(state, useSecondClock(live));
   return (
     <p className="flex flex-wrap gap-x-4 gap-y-1 text-xs text-muted-foreground tabular-nums">
       <span>elapsed {totals.elapsed}</span>
       <span>waiting {totals.waiting}</span>
-      <span>
-        {totals.cost}
-        {totals.costIsFloor ? <FactoryCostFloor /> : null}
-      </span>
+      {showCost ? (
+        <span>
+          {totals.cost}
+          {totals.costIsFloor ? <FactoryCostFloor /> : null}
+        </span>
+      ) : null}
     </p>
   );
 }
@@ -61,13 +80,15 @@ const FactoryPhaseRecord = memo(function FactoryPhaseRecord({
 }: {
   detail: FactoryPhaseDetail;
 }) {
+  // A pass repeats when its verifier runs again after a repair.
+  const verdictKeys = occurrenceKeys(detail.verdicts.map((verdict) => String(verdict.pass)));
   return (
     <>
       {detail.verdicts.length === 0 ? null : (
         <Section title="Verdicts">
           <ul className="space-y-1 text-xs">
-            {detail.verdicts.map((verdict) => (
-              <li key={verdict.pass}>
+            {detail.verdicts.map((verdict, index) => (
+              <li key={verdictKeys[index]}>
                 <span className="font-medium text-foreground">
                   {verdict.label} {verdict.verdict.replaceAll("_", " ")}
                 </span>
@@ -194,6 +215,9 @@ function FactoryRunContent({
   const view = useFactoryRunViewModel(item, selectedPhase);
   const nowMs = useFactoryTraceClock(view.live);
   const trace = deriveFactoryRunTrace(item.state, nowMs);
+  const usage = useFactoryRunUsage(threadRef, item.state.runId, item.state);
+  const planUsdByTurn = planUsdByTurnOf(usage);
+  const shareShown = factoryRunUsageHasPrices(usage);
   // The selected phase's spine, role sessions and record open under its lane.
   const phaseDetail = () => (
     <>
@@ -206,7 +230,8 @@ function FactoryRunContent({
   );
   return (
     <div className="space-y-4 px-4 py-4">
-      <FactoryRunTotalsLine state={item.state} live={view.live} />
+      <FactoryRunTotalsLine state={item.state} live={view.live} showCost={!shareShown} />
+      <FactoryPlanShareBlock state={usage} run={item.state} />
       {trace === null ? (
         <p className="text-xs text-muted-foreground">The run has not started yet.</p>
       ) : (
@@ -216,6 +241,7 @@ function FactoryRunContent({
             selectedPhase={view.selectedPhase}
             onSelectPhase={setSelectedPhase}
             phaseDetail={phaseDetail}
+            planUsdByTurn={planUsdByTurn}
           />
         </div>
       )}

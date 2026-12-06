@@ -3015,6 +3015,39 @@
   "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "A API da área de transferência está indisponível ao copiar o caminho do plano.",
   "54219d5bba0d744f": "Falha ao copiar o caminho do plano para a área de transferência.",
+  "70991f89701c7fb5": "Plano de {price} · não usado nesta execução",
+  "e04fde581dd45379": "Plano de {price} · {count, plural, =1 {seu turno não tem preço} other {seus {count} turnos não têm preço}}",
+  "e68284e504631f86": "Plano de {price}",
+  "4703c1a8ee41fb34": "API {spend} de ≈ {allowance} por mês",
+  "0b49c85364f61816": "medidor semanal +{moved} durante a execução",
+  "dd11ad4a7fbd5545": "{count, plural, =1 {1 turno sem preço} other {{count} turnos sem preço}}",
+  "2eb48e1126861196": "{plan}: cerca de {percent} do mês",
+  "d41efbbe45281f7e": "Carregando a parte dos planos",
+  "598ec6ecaf9344e6": "Parte dos seus planos",
+  "1420ad2295cc8976": "estimativa desatualizada",
+  "a535b16a33ef80dc": "estimativa parcial",
+  "e77ca9bf2a4e4c96": "estimativa",
+  "bbf2f540cc95e8d8": "Cotas mensais medidas em {date}; meça de novo antes de confiar nisto.",
+  "cf1a3224e39f45ed": "Cotas mensais medidas em {date}, medidas de novo todo mês.",
+  "a220239f575766ac": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " ",
+    "dos seus ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " por mês em planos"
+  ],
   "4d71697ed52788cd": "{count, plural, one {{count} thread concluída} other {{count} threads concluídas}}",
   "96f74e61e5e2394a": "{count, plural, one {{count} thread adiada} other {{count} threads adiadas}}",
   "158d77e7a872186e": "{count, plural, one {{count} thread desafixada} other {{count} threads desafixadas}}",

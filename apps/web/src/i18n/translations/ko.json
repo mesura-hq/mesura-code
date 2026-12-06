@@ -3014,6 +3014,39 @@
   "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "계획 경로를 복사하는 동안 클립보드 API를 사용할 수 없습니다.",
   "54219d5bba0d744f": "계획 경로를 클립보드에 복사하지 못했습니다.",
+  "70991f89701c7fb5": "{price} 요금제 · 이번 실행에서 사용 안 함",
+  "e04fde581dd45379": "{price} 요금제 · {count, plural, other {턴 {count}개에 가격 없음}}",
+  "e68284e504631f86": "{price} 요금제",
+  "4703c1a8ee41fb34": "API {spend} / 월 ≈ {allowance}",
+  "0b49c85364f61816": "실행 중 주간 미터 +{moved}",
+  "dd11ad4a7fbd5545": "{count, plural, other {가격 없는 턴 {count}개}}",
+  "2eb48e1126861196": "{plan}: 월의 약 {percent}",
+  "d41efbbe45281f7e": "요금제 비율 불러오는 중",
+  "598ec6ecaf9344e6": "요금제 비율",
+  "1420ad2295cc8976": "오래된 추정치",
+  "a535b16a33ef80dc": "부분 추정치",
+  "e77ca9bf2a4e4c96": "추정치",
+  "bbf2f540cc95e8d8": "월간 한도는 {date}에 측정됨. 믿기 전에 다시 측정하세요.",
+  "cf1a3224e39f45ed": "월간 한도는 {date}에 측정됨, 매달 다시 측정합니다.",
+  "a220239f575766ac": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " ",
+    "(월 ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " 요금제 중)"
+  ],
   "4d71697ed52788cd": "{count, plural, other {스레드 {count}개}} 정리함",
   "96f74e61e5e2394a": "{count, plural, other {스레드 {count}개}}에 다시 알림 설정함",
   "158d77e7a872186e": "{count, plural, other {스레드 {count}개}} 고정 해제함",

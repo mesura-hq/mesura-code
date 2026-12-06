@@ -14,6 +14,8 @@ import {
   type FactoryTraceTurn,
 } from "@t3tools/shared/factoryRunTrace";
 import { minuteTick } from "@t3tools/client-runtime/clock";
+import type { FactoryRunUsageState } from "@t3tools/client-runtime/state/factory";
+import { factoryPlanUsdByTurn, factoryPlanUsdText } from "@t3tools/shared/factoryPlanAllowance";
 import { ChevronRightIcon } from "lucide-react";
 import {
   Fragment,
@@ -27,20 +29,50 @@ import {
 import { Spinner } from "../components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { FOLD_TRIGGER_ATTRIBUTE } from "./foldKeyboard";
+import { useFactoryRunUsage } from "./FactoryRunUsageBlock";
 import { useFactoryRun } from "./useFactoryRun";
 
+/** Each priced turn's share of its plan in plan dollars, by trace turn key. */
+export type FactoryPlanUsdByTurn = ReadonlyMap<string, number>;
+
+/** Plan dollars per turn once the run's usage has been read; undefined until then. */
+export function planUsdByTurnOf(usage: FactoryRunUsageState): FactoryPlanUsdByTurn | undefined {
+  const turns = usage.status === "ready" ? usage.usage.turns : undefined;
+  return turns === undefined ? undefined : factoryPlanUsdByTurn(turns);
+}
+
+/** The turns' plan dollars summed, or null when none of them is priced. */
 /**
- * Shades of the text colour, from full for the implementer to faint for the
- * coordinator: white through near-black in dark mode, the reverse in light. The
- * developer chose this over a palette of the primary accent. Waiting is a soft
- * band in the sidebar's "Needs input" colour, not a hatch.
+ * Plan dollars when any of the turns is priced, marked `≥` while some are not
+ * (still running, or reported nothing priceable); otherwise what the harnesses reported.
+ */
+function spendLabel(
+  turns: ReadonlyArray<FactoryTraceTurn>,
+  planUsdByTurn: FactoryPlanUsdByTurn | undefined,
+  reported: string,
+): string {
+  if (planUsdByTurn === undefined) return reported;
+  const priced = turns.flatMap((turn) => {
+    const usd = planUsdByTurn.get(turn.key);
+    return usd === undefined ? [] : [usd];
+  });
+  if (priced.length === 0) return reported;
+  const planUsd = priced.reduce((sum, usd) => sum + usd, 0);
+  const partial = priced.length < turns.length;
+  return `${partial ? "≥" : "≈"} ${factoryPlanUsdText(planUsd, partial)}`;
+}
+
+/**
+ * One hue per role, from `mesura.css`, so a lane reads by colour alone; shades of
+ * the text colour, the first look, blurred the roles together. Waiting is the
+ * sidebar's "Needs input" colour and the coordinator stays a faint neutral.
  */
 const ROLE_FILL: Record<FactoryRunRole, string> = {
-  implementer: "bg-foreground",
-  verifier: "bg-foreground/60",
-  reviewer: "bg-foreground/35",
+  implementer: "bg-(--mesura-factory-implementer)",
+  verifier: "bg-(--mesura-factory-verifier)",
+  reviewer: "bg-(--mesura-factory-reviewer)",
 };
-const WAITING_FILL = "bg-needs-input/30";
+const WAITING_FILL = "bg-needs-input";
 const WAITING_TEXT = "text-needs-input";
 const COORDINATOR_FILL = "bg-foreground/12";
 
@@ -191,7 +223,15 @@ function StopLane({
 }
 
 /** A phase's role turns, each on the phase's own axis, labelled by the step it ran in. */
-function PhaseTurns({ phase, endMs }: { phase: FactoryTracePhase; endMs: number }) {
+function PhaseTurns({
+  phase,
+  endMs,
+  planUsdByTurn,
+}: {
+  phase: FactoryTracePhase;
+  endMs: number;
+  planUsdByTurn: FactoryPlanUsdByTurn | undefined;
+}) {
   if (phase.turns.length === 0) {
     return <p className="py-1 text-xs text-muted-foreground">No role has been dispatched yet.</p>;
   }
@@ -213,7 +253,8 @@ function PhaseTurns({ phase, endMs }: { phase: FactoryTracePhase; endMs: number 
           </span>
           <span className="text-xs text-muted-foreground tabular-nums">
             {turn.endMs === null ? (turn.interrupted ? "stopped · " : "running · ") : null}
-            {factoryTraceDurationText((turn.endMs ?? endMs) - turn.startMs)} · {turnSpend(turn)}
+            {factoryTraceDurationText((turn.endMs ?? endMs) - turn.startMs)} ·{" "}
+            {spendLabel([turn], planUsdByTurn, turnSpend(turn))}
           </span>
           <Track className="col-span-2 h-1.5">
             <div
@@ -235,11 +276,13 @@ function PhaseLane({
   foldable,
   onToggle,
   detail,
+  planUsdByTurn,
 }: {
   phase: FactoryTracePhase;
   trace: FactoryTrace;
   length: number;
   open: boolean;
+  planUsdByTurn: FactoryPlanUsdByTurn | undefined;
   /** False where the caller selects one phase at a time: the lane is then a choice, not a fold. */
   foldable: boolean;
   onToggle: () => void;
@@ -278,7 +321,7 @@ function PhaseLane({
           </span>
           <span className="shrink-0 text-muted-foreground tabular-nums">
             {started
-              ? `${factoryTraceDurationText(end - phase.startMs!)} · ${spendText(phase.costUsd, phase.tokens)}`
+              ? `${factoryTraceDurationText(end - phase.startMs!)} · ${spendLabel(phase.turns, planUsdByTurn, spendText(phase.costUsd, phase.tokens))}`
               : "pending"}
           </span>
         </span>
@@ -300,7 +343,7 @@ function PhaseLane({
       </button>
       {open ? (
         <div className="ml-4 flex flex-col gap-3 border-l border-border/60 pl-3">
-          <PhaseTurns phase={phase} endMs={trace.endMs} />
+          <PhaseTurns phase={phase} endMs={trace.endMs} planUsdByTurn={planUsdByTurn} />
           {detail}
         </div>
       ) : null}
@@ -308,7 +351,14 @@ function PhaseLane({
   );
 }
 
-function RoleTotals({ trace }: { trace: FactoryTrace }) {
+function RoleTotals({
+  trace,
+  planUsdByTurn,
+}: {
+  trace: FactoryTrace;
+  planUsdByTurn: FactoryPlanUsdByTurn | undefined;
+}) {
+  const turns = trace.phases.flatMap((phase) => phase.turns);
   return (
     <div className="flex flex-col gap-1 border-t border-border/60 pt-2">
       {trace.totals.byRole
@@ -321,7 +371,12 @@ function RoleTotals({ trace }: { trace: FactoryTrace }) {
               <span className="text-muted-foreground">· {row.turns} turns</span>
             </span>
             <span className="text-muted-foreground tabular-nums">
-              {factoryTraceDurationText(row.ms)} · {spendText(row.costUsd, row.tokens)}
+              {factoryTraceDurationText(row.ms)} ·{" "}
+              {spendLabel(
+                turns.filter((turn) => turn.role === row.role),
+                planUsdByTurn,
+                spendText(row.costUsd, row.tokens),
+              )}
             </span>
           </div>
         ))}
@@ -341,11 +396,14 @@ export const FactoryRunTrace = memo(function FactoryRunTrace({
   onSelectPhase,
   phaseDetail,
   showStrip = true,
+  planUsdByTurn,
 }: {
   trace: FactoryTrace;
   selectedPhase?: number | null;
   onSelectPhase?: (phase: number) => void;
   phaseDetail?: (phase: number) => ReactNode;
+  /** Plan dollars per turn, from the run's usage; without it spends read as the harnesses reported. */
+  planUsdByTurn?: FactoryPlanUsdByTurn | undefined;
   /** False where the strip already shows above, as the run card's fold summary. */
   showStrip?: boolean;
 }) {
@@ -386,6 +444,7 @@ export const FactoryRunTrace = memo(function FactoryRunTrace({
                   });
                 }}
                 detail={open ? phaseDetail?.(phase.index) : null}
+                planUsdByTurn={planUsdByTurn}
               />
               {trace.stops
                 .filter((stop) => stop.phase === phase.index)
@@ -409,7 +468,7 @@ export const FactoryRunTrace = memo(function FactoryRunTrace({
         <span>{factoryTraceDurationText(length / 2)}</span>
         <span>{factoryTraceDurationText(length)}</span>
       </div>
-      <RoleTotals trace={trace} />
+      <RoleTotals trace={trace} planUsdByTurn={planUsdByTurn} />
     </div>
   );
 });
@@ -442,6 +501,7 @@ export function FactoryRunTraceFromStream({
 }) {
   const stream = useFactoryRun(threadRef, runId);
   const state = stream.status === "ready" ? stream.item.state : null;
+  const planUsdByTurn = planUsdByTurnOf(useFactoryRunUsage(threadRef, runId, state));
   const nowMs = useFactoryTraceClock(state !== null && state.finishedAt === null);
   const trace = state === null ? null : deriveFactoryRunTrace(state, nowMs);
   if (stream.status === "loading") {
@@ -454,5 +514,5 @@ export function FactoryRunTraceFromStream({
   if (trace === null) {
     return <p className="text-xs text-muted-foreground">The run's trace could not be loaded.</p>;
   }
-  return <FactoryRunTrace trace={trace} showStrip={showStrip} />;
+  return <FactoryRunTrace trace={trace} showStrip={showStrip} planUsdByTurn={planUsdByTurn} />;
 }
