@@ -1,4 +1,5 @@
 import type { FactoryRunState, FactoryRunStreamItem, ScopedThreadRef } from "@t3tools/contracts";
+import { occurrenceKeys } from "@t3tools/client-runtime/factory/occurrence-keys";
 import { deriveFactoryRunTrace } from "@t3tools/shared/factoryRunTrace";
 import { memo, useEffect, useState, type ReactNode } from "react";
 
@@ -8,7 +9,12 @@ import { FactoryCostFloor } from "./FactoryCostFloor";
 import { FactoryNodeSpine } from "./FactoryNodeSpine";
 import { FactoryRoleSessions } from "./FactoryRoleSessions";
 import { FactoryRunTrace, useFactoryTraceClock, planUsdByTurnOf } from "./FactoryRunTrace";
-import { FactoryPlanShareBlock, useFactoryRunUsage } from "./FactoryRunUsageBlock";
+import {
+  FactoryPlanShareBlock,
+  factoryRunPricingRevision,
+  factoryRunUsageHasPrices,
+  useFactoryRunUsage,
+} from "./FactoryRunUsageBlock";
 import { onFoldTreeKeyDown } from "./foldKeyboard";
 import {
   deriveFactoryRunTotals,
@@ -75,13 +81,15 @@ const FactoryPhaseRecord = memo(function FactoryPhaseRecord({
 }: {
   detail: FactoryPhaseDetail;
 }) {
+  // A pass repeats when its verifier runs again after a repair.
+  const verdictKeys = occurrenceKeys(detail.verdicts.map((verdict) => String(verdict.pass)));
   return (
     <>
       {detail.verdicts.length === 0 ? null : (
         <Section title="Verdicts">
           <ul className="space-y-1 text-xs">
-            {detail.verdicts.map((verdict) => (
-              <li key={verdict.pass}>
+            {detail.verdicts.map((verdict, index) => (
+              <li key={verdictKeys[index]}>
                 <span className="font-medium text-foreground">
                   {verdict.label} {verdict.verdict.replaceAll("_", " ")}
                 </span>
@@ -208,9 +216,13 @@ function FactoryRunContent({
   const view = useFactoryRunViewModel(item, selectedPhase);
   const nowMs = useFactoryTraceClock(view.live);
   const trace = deriveFactoryRunTrace(item.state, nowMs);
-  const usage = useFactoryRunUsage(threadRef, item.state.runId);
+  const usage = useFactoryRunUsage(
+    threadRef,
+    item.state.runId,
+    factoryRunPricingRevision(item.state),
+  );
   const planUsdByTurn = planUsdByTurnOf(usage);
-  const shareShown = usage.status === "ready" && (usage.usage.turns ?? []).length > 0;
+  const shareShown = factoryRunUsageHasPrices(usage);
   // The selected phase's spine, role sessions and record open under its lane.
   const phaseDetail = () => (
     <>
@@ -224,7 +236,7 @@ function FactoryRunContent({
   return (
     <div className="space-y-4 px-4 py-4">
       <FactoryRunTotalsLine state={item.state} live={view.live} showCost={!shareShown} />
-      <FactoryPlanShareBlock state={usage} nowMs={nowMs} />
+      <FactoryPlanShareBlock state={usage} />
       {trace === null ? (
         <p className="text-xs text-muted-foreground">The run has not started yet.</p>
       ) : (

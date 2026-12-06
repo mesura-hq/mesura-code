@@ -28,7 +28,11 @@ import {
   useFactoryTraceClock,
   planUsdByTurnOf,
 } from "./FactoryRunTrace";
-import { FactoryRunUsageBlock, useFactoryRunUsage } from "./FactoryRunUsageBlock";
+import {
+  FactoryRunUsageBlock,
+  factoryRunPricingRevision,
+  useFactoryRunUsage,
+} from "./FactoryRunUsageBlock";
 import { onFoldTreeKeyDown } from "./foldKeyboard";
 
 const ERROR_TEXT = "text-destructive-foreground";
@@ -316,7 +320,9 @@ function RunTraceWithPlan({
   state: FactoryRunState;
   threadRef: ScopedThreadRef;
 }) {
-  const planUsdByTurn = planUsdByTurnOf(useFactoryRunUsage(threadRef, state.runId));
+  const planUsdByTurn = planUsdByTurnOf(
+    useFactoryRunUsage(threadRef, state.runId, factoryRunPricingRevision(state)),
+  );
   return <RunTrace state={state} planUsdByTurn={planUsdByTurn} />;
 }
 
@@ -342,8 +348,6 @@ export const FactoryReportDocument = memo(function FactoryReportDocument({
   variant?: "page" | "card";
 }) {
   const { resolvedTheme } = useTheme();
-  // Only judges whether the plan allowances are stale, so it need not tick.
-  const nowMs = useFactoryTraceClock(false);
   const scope = useMemo(
     () => ({ environmentId, cwd, threadRef: threadRef ?? undefined }),
     [environmentId, cwd, threadRef],
@@ -383,9 +387,7 @@ export const FactoryReportDocument = memo(function FactoryReportDocument({
           {view.missingNotice}
         </p>
       )}
-      {threadRef === null ? null : (
-        <FactoryRunUsageBlock threadRef={threadRef} runId={state.runId} nowMs={nowMs} />
-      )}
+      {threadRef === null ? null : <FactoryRunUsageBlock threadRef={threadRef} state={state} />}
       {view.sections.map((entry, index) =>
         section(
           entry.heading,

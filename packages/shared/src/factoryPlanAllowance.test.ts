@@ -39,7 +39,7 @@ describe("factory plan allowance", () => {
   });
 
   it("goes stale 35 days after the allowances were measured", () => {
-    expect(factoryPlanAllowancesStale(Date.parse("2027-01-09T00:00:00Z"))).toBe(false);
-    expect(factoryPlanAllowancesStale(Date.parse("2027-01-10T00:00:01Z"))).toBe(true);
+    expect(factoryPlanAllowancesStale(Date.parse("2027-01-08T23:59:59Z"))).toBe(false);
+    expect(factoryPlanAllowancesStale(Date.parse("2027-01-09T00:00:00Z"))).toBe(true);
   });
 });

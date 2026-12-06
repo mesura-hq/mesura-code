@@ -260,23 +260,39 @@ const keyedTurnsOf = (state: FactoryRunState): ReadonlyArray<KeyedTurn> =>
     }),
   );
 
-/** OpenAI counts cached and cache-write tokens inside `input_tokens`, and reasoning inside output. */
+const tokenCount = (tokens: NonNullable<FactoryRunDispatch["tokens"]>, name: string) => {
+  const value = tokens[name];
+  return value !== undefined && Number.isFinite(value) && value >= 0 ? value : null;
+};
+
+/**
+ * A Codex turn as a priced record, or null when it reported no billable count.
+ * OpenAI counts cached and cache-write tokens inside `input_tokens`, and reasoning inside output.
+ */
 const codexPricedRecord = (
   dispatch: FactoryRunDispatch,
   tokens: NonNullable<FactoryRunDispatch["tokens"]>,
-): PricedRecord => {
-  const input = tokens.input_tokens ?? 0;
-  const cached = Math.min(input, tokens.cached_input_tokens ?? 0);
-  const cacheWrite = Math.min(input - cached, tokens.cache_write_input_tokens ?? 0);
+): PricedRecord | null => {
+  const reportedInput = tokenCount(tokens, "input_tokens");
+  const reportedOutput = tokenCount(tokens, "output_tokens");
+  if (reportedInput === null && reportedOutput === null) return null;
+  const input = reportedInput ?? 0;
+  const cached = Math.min(input, tokenCount(tokens, "cached_input_tokens") ?? 0);
+  const cacheWrite = Math.min(input - cached, tokenCount(tokens, "cache_write_input_tokens") ?? 0);
   return {
     model: dispatch.model,
     totals: {
       uncachedInputTokens: input - cached - cacheWrite,
       cachedInputTokens: cached,
       cacheCreationTokens: cacheWrite,
-      outputTokens: tokens.output_tokens ?? 0,
-      reasoningTokens: tokens.reasoning_output_tokens ?? 0,
+      outputTokens: reportedOutput ?? 0,
+      reasoningTokens: tokenCount(tokens, "reasoning_output_tokens") ?? 0,
     },
+    // WORKAROUND: a turn sums an unknown number of requests, and the pricer picks a
+    // long-context tier from the prompt per request; unbounded calls keep it on base rates,
+    // the basis the plan allowances were measured on. Remove once dispatches carry the
+    // turn's request count.
+    modelCalls: Number.POSITIVE_INFINITY,
     reportedCostUsd: null,
     speed: "standard",
   };
@@ -291,11 +307,11 @@ const priceTurns = Effect.fn("FactoryRunUsage.priceTurns")(function* (
   turns: ReadonlyArray<KeyedTurn>,
   usage: Option.Option<UsageService.UsageService["Service"]>,
 ) {
-  const codex = turns.flatMap((turn) =>
-    turn.provider === "codex" && turn.dispatch.tokens !== null
-      ? [{ key: turn.key, record: codexPricedRecord(turn.dispatch, turn.dispatch.tokens) }]
-      : [],
-  );
+  const codex = turns.flatMap((turn) => {
+    if (turn.provider !== "codex" || turn.dispatch.tokens === null) return [];
+    const record = codexPricedRecord(turn.dispatch, turn.dispatch.tokens);
+    return record === null ? [] : [{ key: turn.key, record }];
+  });
   const priced =
     Option.isNone(usage) || codex.length === 0
       ? null

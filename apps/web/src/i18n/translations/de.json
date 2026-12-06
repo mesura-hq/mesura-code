@@ -3014,29 +3014,28 @@
   "7ec42609eb445699": "Die Clipboard-API ist beim Kopieren des Planpfads nicht verfügbar.",
   "54219d5bba0d744f": "Der Planpfad konnte nicht in die Zwischenablage kopiert werden.",
   "70991f89701c7fb5": "{price}-Tarif · in diesem Lauf nicht genutzt",
+  "e04fde581dd45379": "{price}-Tarif · {count, plural, =1 {sein Zug hat keinen Preis} other {seine {count} Züge haben keinen Preis}}",
   "e68284e504631f86": "{price}-Tarif",
   "4703c1a8ee41fb34": "API {spend} von ≈ {allowance} pro Monat",
-  "8d33d428279af07e": "Konto diese Woche um +{moved}% gestiegen",
+  "0b49c85364f61816": "Wochenzähler +{moved} während des Laufs",
   "dd11ad4a7fbd5545": "{count, plural, =1 {1 Zug ohne Preis} other {{count} Züge ohne Preis}}",
   "2eb48e1126861196": "{plan}: etwa {percent} des Monats",
   "d41efbbe45281f7e": "Anteil an den Tarifen wird geladen",
   "598ec6ecaf9344e6": "Anteil an deinen Tarifen",
   "1420ad2295cc8976": "veraltete Schätzung",
+  "a535b16a33ef80dc": "Teilschätzung",
   "e77ca9bf2a4e4c96": "Schätzung",
   "bbf2f540cc95e8d8": "Monatskontingente gemessen am {date}; miss sie neu, bevor du dich darauf verlässt.",
   "cf1a3224e39f45ed": "Monatskontingente gemessen am {date}, monatlich neu gemessen.",
-  "fa6fe5c44b96a9e6": [
+  "a220239f575766ac": [
     {
       "t": "span",
       "i": 1,
-      "c": [
-        "≈ ",
-        {
-          "i": 2,
-          "k": "_gt_value_2",
-          "v": "v"
-        }
-      ]
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
     },
     " ",
     "von deinen ",

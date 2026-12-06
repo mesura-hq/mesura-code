@@ -625,6 +625,53 @@ it("shows the run's share of each plan in place of the dollar floor once its tur
   expect(text).not.toContain("floor");
 });
 
+it("keeps the dollar floor while no turn of the run has a price", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+
+  fixture.turnItems = [runCard("review")];
+  streamRunAt("review");
+  fixture.factoryRunUsage = {
+    runId: "invoice-csv-export",
+    providers: [],
+    turns: [{ key: "1:verifier:1:2026-09-28T10:00:00.000Z", provider: "codex", apiUsd: null }],
+    machineSpend: "read",
+    readAt: "2026-09-28T14:00:00.000Z",
+  };
+  await mountApp();
+  await openRunFromCard();
+
+  const text = factoryPane().textContent ?? "";
+  expect(text).toContain("$10.03 + 3,161,680 tokens");
+  expect(text).not.toContain("a month in plans");
+});
+
+it("marks the share as a lower bound while some turns are unpriced", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+
+  fixture.turnItems = [runCard("review")];
+  streamRunAt("review");
+  fixture.factoryRunUsage = {
+    runId: "invoice-csv-export",
+    providers: [],
+    turns: [
+      { key: "1:implementer:1:2026-09-28T09:00:00.000Z", provider: "claude", apiUsd: null },
+      { key: "1:verifier:1:2026-09-28T10:00:00.000Z", provider: "codex", apiUsd: 44.8 },
+      { key: "1:verifier:2:2026-09-28T11:00:00.000Z", provider: "codex", apiUsd: null },
+    ],
+    machineSpend: "read",
+    readAt: "2026-09-28T14:00:00.000Z",
+  };
+  await mountApp();
+  await openRunFromCard();
+
+  const text = factoryPane().textContent ?? "";
+  expect(text).toContain("≥ $2.00 of your $500 a month in plans");
+  expect(text).toContain("partial estimate");
+  expect(text).toContain("≥ 1.0% ≥ $2.00");
+  expect(text).toContain("1 turn unpriced");
+  expect(text).toContain("$200 plan · its 1 turn has no price");
+});
+
 it("phase9 web AC5 opens every turn's prompt and report file of the shown phase in the files panel", async () => {
   await using _browserFixture0 = await setupBrowserFixture0();
 
@@ -1240,7 +1287,7 @@ it("report card shows each criterion's captures, marks an on-screen criterion wi
   expect(row.textContent).toContain("≈ $2.00 of your $500 a month in plans");
   expect(row.textContent).toContain("1.0% ≈ $2.00");
   expect(row.textContent).toContain(
-    "$200 plan · API $114 of ≈ $11,390 a month · account moved +8% this week",
+    "$200 plan · API $114 of ≈ $11,390 a month · weekly meter +8.0% during the run",
   );
   expect(row.textContent).toContain("$200 plan · not used in this run");
 

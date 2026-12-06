@@ -57,9 +57,13 @@ export const FACTORY_PLAN_ALLOWANCES: ReadonlyArray<FactoryPlanAllowance> = [
 
 const DAY_MS = 24 * 60 * 60 * 1000;
 
-export const factoryPlanAllowancesStale = (nowMs: number) =>
-  nowMs - Date.parse(`${FACTORY_PLAN_ALLOWANCES_MEASURED_ON}T00:00:00Z`) >
+/** The instant the allowances above stop being current. */
+export const FACTORY_PLAN_ALLOWANCES_STALE_AT_MS =
+  Date.parse(`${FACTORY_PLAN_ALLOWANCES_MEASURED_ON}T00:00:00Z`) +
   FACTORY_PLAN_STALE_AFTER_DAYS * DAY_MS;
+
+export const factoryPlanAllowancesStale = (nowMs: number) =>
+  nowMs >= FACTORY_PLAN_ALLOWANCES_STALE_AT_MS;
 
 const planOf = new Map(FACTORY_PLAN_ALLOWANCES.map((plan) => [plan.provider, plan]));
 

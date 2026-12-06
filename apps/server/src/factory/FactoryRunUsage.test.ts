@@ -9,6 +9,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
+import { priceUsage, type RateTable, type TokenRates } from "../usage/usagePricing.ts";
 import type * as UsageService from "../usage/UsageService.ts";
 import { readFactoryRunUsageOf } from "./FactoryRunUsage.ts";
 
@@ -121,20 +122,37 @@ const bucket = (provider: "claude" | "codex", model: string, costUsd: number): U
 type SummaryInput = Parameters<UsageService.UsageService["Service"]["readSummary"]>[0];
 type PriceInput = Parameters<UsageService.UsageService["Service"]["priceRecords"]>[0];
 
-/** The price table: $1 per million uncached input, $0.1 per million cached, $10 per million output. */
+const perMillion = (input: number, cacheRead: number, output: number): TokenRates => ({
+  inputCostPerToken: input / 1_000_000,
+  outputCostPerToken: output / 1_000_000,
+  cacheReadCostPerToken: cacheRead / 1_000_000,
+  cacheCreationCostPerToken: input / 1_000_000,
+  cacheCreation1hCostPerToken: input / 1_000_000,
+});
+
+/**
+ * The price table: $1 per million uncached input, $0.1 per million cached, $10 per million output,
+ * doubled for a request whose prompt passes 272k tokens, as GPT models are listed.
+ */
+const RATES: RateTable = new Map([
+  [
+    "gpt-6-luna",
+    {
+      ...perMillion(1, 0.1, 10),
+      fast: null,
+      ultrafast: null,
+      contextTiers: [
+        {
+          thresholdTokens: 272_000,
+          rate: { ...perMillion(2, 0.2, 20), fast: null, ultrafast: null },
+        },
+      ],
+    },
+  ],
+]);
+
 const priceAtListRates = (records: PriceInput) =>
-  Effect.succeed(
-    records.map((record) => ({
-      costUsd:
-        (record.totals.uncachedInputTokens * 1 +
-          record.totals.cachedInputTokens * 0.1 +
-          record.totals.outputTokens * 10) /
-        1_000_000,
-      costSource: "modelPriced" as const,
-      categoryCostUsd: null,
-      speedPremiumUsd: 0,
-    })),
-  );
+  Effect.succeed(records.map((record) => priceUsage(RATES, record)));
 
 const usageStub = (
   buckets: ReadonlyArray<UsageBucket> | ((input: SummaryInput) => ReadonlyArray<UsageBucket>),
@@ -259,25 +277,69 @@ describe("factory run usage", () => {
       }).pipe(Effect.provide(NodeServices.layer)),
   );
 
-  it.effect("prices every role turn at list price even when the machine's usage is empty", () =>
+  // The verifier turn's 2M-token prompt passes the long-context threshold only as a sum of requests.
+  it.effect(
+    "prices every role turn at base list rates even when the machine's usage is empty",
+    () =>
+      Effect.gen(function* () {
+        const { state, codexHome } = yield* setUp;
+        const usage = yield* readFactoryRunUsageOf(state, Option.some(usageStub([])), codexHome);
+
+        expect(usage.turns).toEqual([
+          {
+            key: "1:implementer:1:2026-10-24T06:44:00.000Z",
+            provider: "claude",
+            apiUsd: 20,
+          },
+          {
+            key: "1:verifier:1:2026-10-24T07:03:00.000Z",
+            provider: "codex",
+            apiUsd: expect.closeTo(0.2 + 0.18 + 0.3, 6),
+          },
+        ]);
+        const codex = usage.providers.find((provider) => provider.provider === "codex")!;
+        expect(codex.runSpendUsd).toBeCloseTo(0.68, 6);
+      }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("leaves a Codex turn unpriced when it reported no token counts", () =>
     Effect.gen(function* () {
       const { state, codexHome } = yield* setUp;
-      const usage = yield* readFactoryRunUsageOf(state, Option.some(usageStub([])), codexHome);
+      const withEmptyTurn = [
+        line({
+          at: "2026-10-24T07:08:30.000Z",
+          type: "dispatch.started",
+          phase: 1,
+          role: "verifier",
+          turn: 2,
+          harness: "codex",
+          model: "gpt-6-luna",
+          promptFile: "phase-1/verifier-prompt-2.md",
+          outputFile: "phase-1/verifier-2.events.jsonl",
+        }),
+        line({
+          at: "2026-10-24T07:09:00.000Z",
+          type: "dispatch.finished",
+          phase: 1,
+          role: "verifier",
+          turn: 2,
+          sessionId: "01a16cb8-0000-7583-a7a4-72fa8c7016f4",
+          stopReason: "incomplete",
+          tokens: {},
+          reportFile: "phase-1/verifier-2.md",
+        }),
+      ].reduce(foldFactoryRunLine, state);
+      const usage = yield* readFactoryRunUsageOf(
+        withEmptyTurn,
+        Option.some(usageStub([])),
+        codexHome,
+      );
 
-      expect(usage.turns).toEqual([
-        {
-          key: "1:implementer:1:2026-10-24T06:44:00.000Z",
-          provider: "claude",
-          apiUsd: 20,
-        },
-        {
-          key: "1:verifier:1:2026-10-24T07:03:00.000Z",
-          provider: "codex",
-          apiUsd: expect.closeTo(0.2 + 0.18 + 0.3, 6),
-        },
-      ]);
-      const codex = usage.providers.find((provider) => provider.provider === "codex")!;
-      expect(codex.runSpendUsd).toBeCloseTo(0.68, 6);
+      expect(usage.turns?.at(-1)).toEqual({
+        key: "1:verifier:2:2026-10-24T07:08:30.000Z",
+        provider: "codex",
+        apiUsd: null,
+      });
     }).pipe(Effect.provide(NodeServices.layer)),
   );
 

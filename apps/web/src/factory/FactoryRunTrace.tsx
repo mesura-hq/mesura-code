@@ -29,7 +29,7 @@ import {
 import { Spinner } from "../components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { FOLD_TRIGGER_ATTRIBUTE } from "./foldKeyboard";
-import { useFactoryRunUsage } from "./FactoryRunUsageBlock";
+import { factoryRunPricingRevision, useFactoryRunUsage } from "./FactoryRunUsageBlock";
 import { useFactoryRun } from "./useFactoryRun";
 
 /** Each priced turn's share of its plan in plan dollars, by trace turn key. */
@@ -42,26 +42,23 @@ export function planUsdByTurnOf(usage: FactoryRunUsageState): FactoryPlanUsdByTu
 }
 
 /** The turns' plan dollars summed, or null when none of them is priced. */
-function planUsdOf(
-  turns: ReadonlyArray<FactoryTraceTurn>,
-  planUsdByTurn: FactoryPlanUsdByTurn | undefined,
-): number | null {
-  if (planUsdByTurn === undefined) return null;
-  const priced = turns.flatMap((turn) => {
-    const usd = planUsdByTurn.get(turn.key);
-    return usd === undefined ? [] : [usd];
-  });
-  return priced.length === 0 ? null : priced.reduce((sum, usd) => sum + usd, 0);
-}
-
-/** Plan dollars when the turns are priced; otherwise what the harnesses reported. */
+/**
+ * Plan dollars when any of the turns is priced, marked `≥` while some are not
+ * (still running, or reported nothing priceable); otherwise what the harnesses reported.
+ */
 function spendLabel(
   turns: ReadonlyArray<FactoryTraceTurn>,
   planUsdByTurn: FactoryPlanUsdByTurn | undefined,
   reported: string,
 ): string {
-  const planUsd = planUsdOf(turns, planUsdByTurn);
-  return planUsd === null ? reported : `≈ ${factoryPlanUsdText(planUsd)}`;
+  if (planUsdByTurn === undefined) return reported;
+  const priced = turns.flatMap((turn) => {
+    const usd = planUsdByTurn.get(turn.key);
+    return usd === undefined ? [] : [usd];
+  });
+  if (priced.length === 0) return reported;
+  const planUsd = priced.reduce((sum, usd) => sum + usd, 0);
+  return `${priced.length < turns.length ? "≥" : "≈"} ${factoryPlanUsdText(planUsd)}`;
 }
 
 /**
@@ -502,8 +499,10 @@ export function FactoryRunTraceFromStream({
   showStrip?: boolean;
 }) {
   const stream = useFactoryRun(threadRef, runId);
-  const planUsdByTurn = planUsdByTurnOf(useFactoryRunUsage(threadRef, runId));
   const state = stream.status === "ready" ? stream.item.state : null;
+  const planUsdByTurn = planUsdByTurnOf(
+    useFactoryRunUsage(threadRef, runId, state === null ? "" : factoryRunPricingRevision(state)),
+  );
   const nowMs = useFactoryTraceClock(state !== null && state.finishedAt === null);
   const trace = state === null ? null : deriveFactoryRunTrace(state, nowMs);
   if (stream.status === "loading") {

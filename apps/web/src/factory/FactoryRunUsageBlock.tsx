@@ -1,11 +1,12 @@
-import { useAtomValue } from "@effect/atom-react";
-import type { FactoryRunUsage, ScopedThreadRef } from "@t3tools/contracts";
+import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
+import type { FactoryRunState, FactoryRunUsage, ScopedThreadRef } from "@t3tools/contracts";
 import {
   readFactoryRunUsageState,
   type FactoryRunUsageState,
 } from "@t3tools/client-runtime/state/factory";
 import {
   FACTORY_PLAN_ALLOWANCES_MEASURED_ON,
+  FACTORY_PLAN_ALLOWANCES_STALE_AT_MS,
   factoryPlanAllowancesStale,
   factoryPlanUsdText,
   factoryRunPlanShares,
@@ -13,25 +14,66 @@ import {
 } from "@t3tools/shared/factoryPlanAllowance";
 import { factoryTraceUsdText } from "@t3tools/shared/factoryRunTrace";
 import { T, useGT, Var } from "gt-react";
-import { memo } from "react";
+import { memo, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { Badge } from "../components/ui/badge";
 import { Skeleton } from "../components/ui/skeleton";
 import { factoryEnvironment } from "../state/factory";
 
+/** Changes whenever a role turn finishes or the run ends: the points where prices can change. */
+export function factoryRunPricingRevision(state: FactoryRunState): string {
+  const finished = state.phases.reduce(
+    (count, phase) =>
+      count + phase.dispatches.filter((dispatch) => dispatch.finishedAt !== null).length,
+    0,
+  );
+  return `${finished}:${state.finishedAt ?? ""}`;
+}
+
+/**
+ * The run's usage, read again each time `revision` changes. A refresh keeps the
+ * last answer on screen until the new one arrives.
+ */
 export function useFactoryRunUsage(
   threadRef: ScopedThreadRef,
   runId: string,
+  revision: string,
 ): FactoryRunUsageState {
-  return readFactoryRunUsageState(
-    useAtomValue(
-      factoryEnvironment.factoryRunUsage({
-        environmentId: threadRef.environmentId,
-        input: { threadId: threadRef.threadId, runId },
-      }),
-    ),
-  );
+  const atom = factoryEnvironment.factoryRunUsage({
+    environmentId: threadRef.environmentId,
+    input: { threadId: threadRef.threadId, runId },
+  });
+  const refresh = useAtomRefresh(atom);
+  const readRevision = useRef(revision);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: re-reads the server's prices when a role turn finishes or the run ends; the query lives outside React
+  useEffect(() => {
+    if (readRevision.current === revision) return;
+    readRevision.current = revision;
+    refresh();
+  }, [revision, refresh]);
+  return readFactoryRunUsageState(useAtomValue(atom));
 }
+
+/** Whether the server priced any turn: until then the harnesses' own figures stay on show. */
+export function factoryRunUsageHasPrices(state: FactoryRunUsageState): boolean {
+  return state.status === "ready" && (state.usage.turns ?? []).some((turn) => turn.apiUsd !== null);
+}
+
+const subscribeStaleDeadline = (onChange: () => void) => {
+  const delayMs = FACTORY_PLAN_ALLOWANCES_STALE_AT_MS - Date.now();
+  if (delayMs <= 0) return () => {};
+  // setTimeout fires at once past 2^31 - 1 ms; a later wake-up just re-subscribes.
+  const timer = window.setTimeout(onChange, Math.min(delayMs, 2 ** 31 - 1));
+  return () => window.clearTimeout(timer);
+};
+
+/** Turns true at the allowances' deadline, even on a finished run nothing else re-renders. */
+const useAllowancesStale = () =>
+  useSyncExternalStore(
+    subscribeStaleDeadline,
+    () => factoryPlanAllowancesStale(Date.now()),
+    () => factoryPlanAllowancesStale(Date.now()),
+  );
 
 const percentText = (percent: number) =>
   percent > 0 && percent < 0.1
@@ -41,19 +83,27 @@ const percentText = (percent: number) =>
 /** Bars span 0 to this share of the month, so one run reads at a glance. */
 const BAR_SCALE_PERCENT = 5;
 
+/** The calibration day is a UTC calendar date; formatting it in local time can shift it. */
 const MEASURED_ON_TEXT = new Date(
-  `${FACTORY_PLAN_ALLOWANCES_MEASURED_ON}T12:00:00Z`,
-).toLocaleDateString(undefined, { month: "short", day: "numeric", year: "numeric" });
+  `${FACTORY_PLAN_ALLOWANCES_MEASURED_ON}T00:00:00Z`,
+).toLocaleDateString(undefined, {
+  month: "short",
+  day: "numeric",
+  year: "numeric",
+  timeZone: "UTC",
+});
 
-/** The account's measured climb this week, beside the estimate it should roughly agree with. */
+/** The weekly meter's climb between two readings taken during the run, or null without two. */
 function weekMovedPercent(
   usage: FactoryRunUsage,
   provider: FactoryRunPlanShare["plan"]["provider"],
 ): number | null {
-  const moved = usage.providers
+  const week = usage.providers
     .find((entry) => entry.provider === provider)
-    ?.windows.find((window) => window.window === "seven_day")?.movedPercent;
-  return moved === undefined ? null : Math.round(moved);
+    ?.windows.find((window) => window.window === "seven_day");
+  return week === undefined || week.samples < 2 || week.firstAt === week.lastAt
+    ? null
+    : week.movedPercent;
 }
 
 function PlanRow({ share, usage }: { share: FactoryRunPlanShare; usage: FactoryRunUsage }) {
@@ -70,19 +120,35 @@ function PlanRow({ share, usage }: { share: FactoryRunPlanShare; usage: FactoryR
       </div>
     );
   }
+  if (share.pricedTurns === 0) {
+    return (
+      <div className="grid grid-cols-[7.5rem_1fr] gap-x-3 text-xs">
+        <span className="text-foreground">{plan.plan}</span>
+        <span className="text-muted-foreground">
+          {gt(
+            "{price} plan · {count, plural, =1 {its 1 turn has no price} other {its {count} turns have no price}}",
+            { price, count: share.unpricedTurns },
+          )}
+        </span>
+      </div>
+    );
+  }
   const moved = weekMovedPercent(usage, plan.provider);
+  const partial = share.unpricedTurns > 0;
   const basis = [
     gt("{price} plan", { price }),
     gt("API {spend} of ≈ {allowance} a month", {
       spend: factoryTraceUsdText(share.apiUsd),
       allowance: `$${plan.monthlyApiUsd.toLocaleString("en-US")}`,
     }),
-    moved === null ? null : gt("account moved +{moved}% this week", { moved }),
-    share.unpricedTurns === 0
+    moved === null
       ? null
-      : gt("{count, plural, =1 {1 turn unpriced} other {{count} turns unpriced}}", {
+      : gt("weekly meter +{moved} during the run", { moved: percentText(moved) }),
+    partial
+      ? gt("{count, plural, =1 {1 turn unpriced} other {{count} turns unpriced}}", {
           count: share.unpricedTurns,
-        }),
+        })
+      : null,
   ].filter((part) => part !== null);
   return (
     <div className="grid grid-cols-[7.5rem_1fr_auto] items-center gap-x-3 gap-y-0.5 text-xs">
@@ -101,8 +167,11 @@ function PlanRow({ share, usage }: { share: FactoryRunPlanShare; usage: FactoryR
         />
       </div>
       <span className="text-right text-foreground tabular-nums">
+        {partial ? "≥ " : null}
         {percentText(share.monthPercent)}{" "}
-        <span className="text-muted-foreground">≈ {factoryPlanUsdText(share.planUsd)}</span>
+        <span className="text-muted-foreground">
+          {partial ? "≥" : "≈"} {factoryPlanUsdText(share.planUsd)}
+        </span>
       </span>
       <span className="col-start-2 col-end-4 text-search-label text-muted-foreground tabular-nums">
         {basis.join(" · ")}
@@ -113,16 +182,15 @@ function PlanRow({ share, usage }: { share: FactoryRunPlanShare; usage: FactoryR
 
 /**
  * What the run used of each plan: its spend at API list price over the inference the
- * plan gives in a month. Renders nothing for a server that predates per-turn prices.
+ * plan gives in a month. Renders nothing until the server has priced a turn.
  */
 export const FactoryPlanShareBlock = memo(function FactoryPlanShareBlock({
   state,
-  nowMs,
 }: {
   state: FactoryRunUsageState;
-  nowMs: number;
 }) {
   const gt = useGT();
+  const stale = useAllowancesStale();
   if (state.status === "failed") return null;
   if (state.status === "loading") {
     return (
@@ -135,13 +203,13 @@ export const FactoryPlanShareBlock = memo(function FactoryPlanShareBlock({
       </div>
     );
   }
+  if (!factoryRunUsageHasPrices(state)) return null;
   const { usage } = state;
-  const turns = usage.turns ?? [];
-  if (turns.length === 0) return null;
-  const shares = factoryRunPlanShares(turns);
+  const shares = factoryRunPlanShares(usage.turns ?? []);
   const planUsd = shares.reduce((sum, share) => sum + share.planUsd, 0);
   const planPrice = shares.reduce((sum, share) => sum + share.plan.priceUsd, 0);
-  const stale = factoryPlanAllowancesStale(nowMs);
+  const partial = shares.some((share) => share.unpricedTurns > 0);
+  const total = `${partial ? "≥" : "≈"} ${factoryPlanUsdText(planUsd)}`;
   return (
     <section
       className="flex flex-col gap-2.5 rounded-xl border border-border/70 p-3"
@@ -151,7 +219,7 @@ export const FactoryPlanShareBlock = memo(function FactoryPlanShareBlock({
         <p className="text-xs text-muted-foreground">
           <T>
             <span className="text-sm font-medium text-foreground tabular-nums">
-              ≈ <Var>{factoryPlanUsdText(planUsd)}</Var>
+              <Var>{total}</Var>
             </span>{" "}
             of your <Var>{`$${planPrice}`}</Var> a month in plans
           </T>
@@ -159,7 +227,9 @@ export const FactoryPlanShareBlock = memo(function FactoryPlanShareBlock({
         <Badge variant={stale ? "warning" : "outline"}>
           {stale
             ? gt("stale estimate")
-            : gt("estimate", { $context: "label: the figures are approximate" })}
+            : partial
+              ? gt("partial estimate")
+              : gt("estimate", { $context: "label: the figures are approximate" })}
         </Badge>
       </div>
       {shares.map((share) => (
@@ -181,12 +251,14 @@ export const FactoryPlanShareBlock = memo(function FactoryPlanShareBlock({
 /** The plan share of a run, read on its own: the report's copy of the Run tab's header. */
 export function FactoryRunUsageBlock({
   threadRef,
-  runId,
-  nowMs,
+  state,
 }: {
   threadRef: ScopedThreadRef;
-  runId: string;
-  nowMs: number;
+  state: FactoryRunState;
 }) {
-  return <FactoryPlanShareBlock state={useFactoryRunUsage(threadRef, runId)} nowMs={nowMs} />;
+  return (
+    <FactoryPlanShareBlock
+      state={useFactoryRunUsage(threadRef, state.runId, factoryRunPricingRevision(state))}
+    />
+  );
 }
