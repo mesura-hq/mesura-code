@@ -9,6 +9,7 @@ import {
   EnvironmentId,
   AuthStandardClientScopes,
   type ClientFailuresReportInput,
+  ThreadId,
   WS_METHODS,
 } from "@t3tools/contracts";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
@@ -337,4 +338,45 @@ it("client failure capture sends a failed query to the environment its atom read
   expect(probeReports).toEqual([
     expect.objectContaining({ kind: "query", environmentId: owner, count: 2 }),
   ]);
+});
+
+it("client failure capture reports a media load whose status probe stalls once the probe deadline passes", async () => {
+  const { MEDIA_LOAD_PROBE_TIMEOUT_MS, reportMediaLoadFailure } = await import("./clientFailures");
+  const probes: AbortSignal[] = [];
+  using _fetch = stubGlobal("fetch", (_input: RequestInfo | URL, init?: RequestInit) => {
+    const signal = init!.signal!;
+    probes.push(signal);
+    return new Promise<Response>((_resolve, reject) =>
+      signal.addEventListener("abort", () => reject(signal.reason)),
+    );
+  });
+  using _clock = fakeTimers();
+  const observedAt = "2026-03-01T08:15:00.000Z";
+  let settled: { readonly code: string; readonly detail?: unknown } | null = null;
+  void reportMediaLoadFailure({
+    environmentId: ENVIRONMENT_ID,
+    resource: {
+      _tag: "workspace-file",
+      threadId: ThreadId.make("stalled-probe"),
+      path: "stalled.png",
+    },
+    surface: "chat-image",
+    url: "/stalled-probe.png",
+    observedAt,
+  }).then((cause) => {
+    settled = cause;
+  });
+
+  await vi.advanceTimersByTimeAsync(MEDIA_LOAD_PROBE_TIMEOUT_MS - 1);
+  expect(settled).toBeNull();
+  await vi.advanceTimersByTimeAsync(1);
+
+  await vi.waitFor(() =>
+    expect(settled).toEqual({
+      code: "media-load-failed",
+      message: "The file failed to load.",
+      detail: { observedAt },
+    }),
+  );
+  expect(probes.every((signal) => signal.aborted)).toBe(true);
 });

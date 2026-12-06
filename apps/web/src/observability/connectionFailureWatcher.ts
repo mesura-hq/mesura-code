@@ -35,6 +35,8 @@ export interface ConnectionFailureWatcherInput {
   readonly report: (input: ClientFailureReportInput) => void;
   /** Called when an environment's connection becomes connected, so held reports can go. */
   readonly onConnected?: (environmentId: EnvironmentId) => void;
+  /** Called when a connected session lookup passes, or leaves, the unresolved deadline. */
+  readonly onSessionUnresolvedChange?: (environmentId: EnvironmentId, unresolved: boolean) => void;
 }
 
 /**
@@ -69,10 +71,18 @@ function watchEnvironment(
   let transport: unknown = null;
   let settledTransport: unknown = null;
   let unresolvedTimer: ReturnType<typeof setTimeout> | null = null;
+  let unresolved = false;
+
+  const setUnresolved = (next: boolean) => {
+    if (next === unresolved) return;
+    unresolved = next;
+    input.onSessionUnresolvedChange?.(environmentId, next);
+  };
 
   const clearUnresolvedTimer = () => {
     if (unresolvedTimer !== null) clearTimeout(unresolvedTimer);
     unresolvedTimer = null;
+    setUnresolved(false);
   };
 
   const syncUnresolvedTimer = () => {
@@ -83,6 +93,7 @@ function watchEnvironment(
     if (unresolvedTimer !== null) return;
     unresolvedTimer = setTimeout(() => {
       unresolvedTimer = null;
+      setUnresolved(true);
       report({
         kind: "session",
         reasonCode: "session-unresolved",

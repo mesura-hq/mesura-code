@@ -16,6 +16,7 @@ import {
   type AssetUrlFailure,
   assetUrlStateFailures,
   useReportAssetUrlFailures,
+  useSessionUnresolved,
 } from "~/observability/clientFailures";
 import { assetEnvironment } from "~/state/assets";
 import { useFilesystemReadAccess } from "~/state/filesystem";
@@ -49,16 +50,37 @@ function useConnectionPhase(environmentId: EnvironmentId | null) {
   return useEnvironmentPresentation(environmentId).presentation?.connection.phase ?? null;
 }
 
+/**
+ * Mesura: a gate that waits on a session lookup past its deadline fails instead of loading
+ * forever, so the media can say why and retry. File access stays blocked either way.
+ */
+function useGatedAssetUrlState(
+  environmentId: EnvironmentId | null,
+  resource: AssetResource | null,
+): RuntimeAssetUrlState | null {
+  const gate = blockedAssetUrlState(
+    resource,
+    useFilesystemReadAccess(environmentId, useMessages()),
+    useConnectionPhase(environmentId),
+  );
+  const sessionUnresolved = useSessionUnresolved(environmentId);
+  if (gate?._tag !== "Loading" || !sessionUnresolved) return gate;
+  return {
+    _tag: "Failure",
+    cause: {
+      code: "session-unresolved",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- log text; the media shows its own translated reason
+      message: "The session state stayed unresolved while connected.",
+    },
+  };
+}
+
 function useUnreportedAssetUrlState(
   environmentId: EnvironmentId | null,
   resource: AssetResource | null,
   revision?: string | null,
 ): AssetUrlState {
-  const blocked = blockedAssetUrlState(
-    resource,
-    useFilesystemReadAccess(environmentId, useMessages()),
-    useConnectionPhase(environmentId),
-  );
+  const blocked = useGatedAssetUrlState(environmentId, resource);
   const preparedConnection = usePreparedConnection(environmentId);
   const result = useAtomValue(
     blocked !== null || environmentId === null || resource === null

@@ -21,7 +21,8 @@ import {
 import { type AssetResource, type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
-import type { AsyncResult, Atom } from "effect/reactivity";
+import { type AsyncResult, Atom } from "effect/reactivity";
+import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useRef } from "react";
 
 import { environmentCatalog } from "../connection/catalog";
@@ -102,6 +103,19 @@ export function reportClientFailure(input: ClientFailureReportInput): void {
 
 let stopConnectionWatcher: (() => void) | null = null;
 
+/** True while a connected environment's session lookup is past the unresolved deadline. */
+export const sessionUnresolvedAtom = Atom.family((_environmentId: EnvironmentId) =>
+  Atom.make(false).pipe(Atom.keepAlive),
+);
+
+const NO_SESSION_UNRESOLVED_ATOM = Atom.make(false);
+
+export function useSessionUnresolved(environmentId: EnvironmentId | null): boolean {
+  return useAtomValue(
+    environmentId === null ? NO_SESSION_UNRESOLVED_ATOM : sessionUnresolvedAtom(environmentId),
+  );
+}
+
 /** Idempotent: starts the connection and session watcher once per page. */
 export function startClientFailureReporting(): void {
   if (stopConnectionWatcher !== null) return;
@@ -113,6 +127,8 @@ export function startClientFailureReporting(): void {
     transportSessionAtom: environmentSession.transportSessionAtom,
     report: reportClientFailure,
     onConnected: (environmentId) => clientFailureReporter().retryDestination(environmentId),
+    onSessionUnresolvedChange: (environmentId, unresolved) =>
+      appAtomRegistry.set(sessionUnresolvedAtom(environmentId), unresolved),
   });
 }
 
@@ -204,4 +220,84 @@ export function useReportQueryFailure(
       environmentId: owner,
     });
   }, [settledCause, label, owner]);
+}
+
+/** The reason code of a media element that failed with no HTTP status to name it. */
+export const MEDIA_LOAD_FAILED = "media-load-failed";
+
+/** A failed media load before its status probe answers, or when it cannot. */
+export function mediaLoadFailedCause(observedAt: string): ClientFailureReason {
+  return {
+    code: MEDIA_LOAD_FAILED,
+    // oxlint-disable-next-line t3code/no-untranslated-copy -- log text; the chat shows its own translated reason
+    message: "The file failed to load.",
+    detail: { observedAt },
+  };
+}
+
+export type MediaLoadSurface = "chat-image" | "chat-video" | "chat-audio";
+
+/** One deadline for the whole probe: a stalled status request must not hold the report back. */
+export const MEDIA_LOAD_PROBE_TIMEOUT_MS = 5_000;
+
+/** HEAD first; a server that refuses HEAD still answers a one-byte ranged GET. */
+export async function probeHttpStatus(url: string): Promise<number | null> {
+  if (!/^https?:/i.test(new URL(url, window.location.href).protocol)) return null;
+  const deadline = new AbortController();
+  const timer = setTimeout(() => deadline.abort(), MEDIA_LOAD_PROBE_TIMEOUT_MS);
+  const request = (init: RequestInit) =>
+    fetch(url, { ...init, cache: "no-store", signal: deadline.signal });
+  try {
+    try {
+      const head = await request({ method: "HEAD" });
+      if (head.status !== 405 && head.status !== 501) return head.status;
+    } catch {
+      // A refused HEAD can still be answered by GET.
+    }
+    if (deadline.signal.aborted) return null;
+    try {
+      const get = await request({ headers: { Range: "bytes=0-0" } });
+      void get.body?.cancel();
+      return get.status;
+    } catch {
+      return null;
+    }
+  } finally {
+    clearTimeout(timer);
+  }
+}
+
+/**
+ * Reports a media element that failed after its URL was issued, with that URL's HTTP status and
+ * the time the element failed. One probe per call: callers call it once per failed source. The
+ * URL itself is not reported, because it carries a signed token.
+ */
+export async function reportMediaLoadFailure(input: {
+  readonly environmentId: EnvironmentId;
+  readonly resource: AssetResource;
+  readonly surface: MediaLoadSurface;
+  readonly url: string;
+  readonly observedAt: string;
+}): Promise<ClientFailureReason> {
+  const httpStatus = await probeHttpStatus(input.url).catch(() => null);
+  const cause: ClientFailureReason =
+    httpStatus === null
+      ? mediaLoadFailedCause(input.observedAt)
+      : {
+          code: `http-${httpStatus}`,
+          // oxlint-disable-next-line t3code/no-untranslated-copy -- log text; the chat shows its own translated reason
+          message: `The file failed to load (HTTP ${httpStatus}).`,
+          detail: { httpStatus, observedAt: input.observedAt },
+        };
+  reportClientFailure({
+    kind: "media-load",
+    reasonCode: cause.code,
+    message: cause.message,
+    surface: input.surface,
+    environmentId: input.environmentId,
+    ...("threadId" in input.resource ? { threadId: input.resource.threadId } : {}),
+    resource: assetResourceLabel(input.resource),
+    ...(cause.detail === undefined ? {} : { detail: { ...cause.detail } }),
+  });
+  return cause;
 }

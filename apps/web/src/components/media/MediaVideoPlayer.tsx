@@ -2,7 +2,7 @@ import { settlePromise } from "@t3tools/client-runtime/state/runtime";
 import { AsyncResult } from "effect/reactivity";
 import { PlayIcon, RotateCwIcon, TriangleAlertIcon } from "lucide-react";
 import { useGT } from "gt-react";
-import { useState, type CSSProperties } from "react";
+import { useState, type CSSProperties, type ReactNode } from "react";
 
 import { observeIntersection } from "../../lib/observeIntersection";
 import { cn } from "../../lib/utils";
@@ -16,6 +16,10 @@ interface MediaVideoPlayerProps {
   readonly label: string;
   readonly sourceFailed?: boolean | undefined;
   readonly unavailableDetail?: string | undefined;
+  /** Mesura: why the video is unavailable, shown under the label. */
+  readonly unavailableReason?: ReactNode;
+  /** Mesura: the video at this URL failed to load. */
+  readonly onLoadError?: ((src: string) => void) | undefined;
   readonly originalUrl?: string | undefined;
   readonly revision?: string | null | undefined;
   readonly preload?: "visible" | "metadata" | undefined;
@@ -35,6 +39,8 @@ export function MediaVideoPlayer({
   label,
   sourceFailed = false,
   unavailableDetail,
+  unavailableReason,
+  onLoadError,
   originalUrl,
   revision = null,
   preload = "visible",
@@ -144,6 +150,7 @@ export function MediaVideoPlayer({
             <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
             {[gt("Video unavailable"), label, unavailableDetail].filter(Boolean).join(" · ")}
           </span>
+          {unavailableReason}
           <span className="flex flex-wrap items-center justify-center gap-2">
             {latestSrc !== null || onRetry ? (
               <Button
@@ -190,7 +197,10 @@ export function MediaVideoPlayer({
           onError={() => {
             setPlaying(false);
             setPlaybackSource(null);
-            if (latestSrc === null || src === latestSrc) setFailedSrc(src);
+            if (latestSrc === null || src === latestSrc) {
+              setFailedSrc(src);
+              onLoadError?.(src);
+            }
           }}
         />
       ) : (

@@ -204,3 +204,33 @@ it("client failure watcher times a replacement transport's own session lookup ev
   );
   expect(onConnected.mock.calls).toEqual([[owner]]);
 });
+
+it("client failure watcher marks a connected session unresolved at its deadline and clears it once the lookup answers", async () => {
+  const { startConnectionFailureWatcher } = await import("./connectionFailureWatcher");
+  using atoms = setup();
+  vi.useFakeTimers({ toFake: ["Date", "setTimeout", "clearTimeout"], now: startMs });
+  using _clock = { [Symbol.dispose]: () => void vi.useRealTimers() };
+  const onSessionUnresolvedChange = vi.fn();
+  const stop = startConnectionFailureWatcher({
+    ...atoms,
+    report: vi.fn(),
+    onSessionUnresolvedChange,
+  });
+  using _watcher = { [Symbol.dispose]: stop };
+
+  atoms.registry.set(
+    atoms.transportSessionAtom(owner),
+    AsyncResult.success(Option.some({} as RpcSession)),
+  );
+  await vi.advanceTimersByTimeAsync(29_999);
+  expect(onSessionUnresolvedChange).not.toHaveBeenCalled();
+  await vi.advanceTimersByTimeAsync(2);
+  expect(onSessionUnresolvedChange).toHaveBeenCalledExactlyOnceWith(owner, true);
+
+  atoms.registry.set(
+    atoms.sessionStateAtom(owner),
+    AsyncResult.success({ authenticated: true } as AuthSessionState),
+  );
+  expect(onSessionUnresolvedChange).toHaveBeenLastCalledWith(owner, false);
+  expect(onSessionUnresolvedChange).toHaveBeenCalledTimes(2);
+});
