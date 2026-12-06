@@ -1,12 +1,12 @@
-import { errorDisplayMessage } from "@t3tools/client-runtime/errors";
+import { failureDisplayMessage } from "@t3tools/client-runtime/clientFailures/reasons";
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
-import { msg } from "gt-react";
 import { useContext } from "react";
 
 import { m, type MessageResolver } from "../i18n/messages";
+import { useReportQueryFailure } from "../observability/clientFailures";
 
 const EMPTY_ASYNC_RESULT_ATOM = Atom.make(AsyncResult.initial<never, never>(false)).pipe(
   Atom.withLabel("web-environment-query:empty"),
@@ -26,11 +26,7 @@ export function formatEnvironmentQueryError(
   cause: Cause.Cause<unknown>,
   resolve: MessageResolver = m,
 ): string {
-  const error = Cause.squash(cause);
-  return (
-    (error instanceof Error ? errorDisplayMessage(error, resolve) : null) ??
-    resolve(msg("The environment request failed."))
-  );
+  return failureDisplayMessage(Cause.squash(cause), resolve);
 }
 
 function queryUpdatedAt(result: AsyncResult.AsyncResult<unknown, unknown>): number {
@@ -48,6 +44,7 @@ export function useEnvironmentQuery<A, E>(
   const selectedAtom = atom ?? EMPTY_ASYNC_RESULT_ATOM;
   const result = useAtomValue(selectedAtom);
   const refresh = useAtomRefresh(selectedAtom);
+  useReportQueryFailure(selectedAtom, result);
   return {
     data: AsyncResult.getOrElse(result, () => null),
     dataUpdatedAt: queryUpdatedAt(result),

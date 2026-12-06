@@ -13,13 +13,19 @@ import {
   type MouseEvent as ReactMouseEvent,
 } from "react";
 
-import { useAssetUrlRefresh, useAssetUrlState } from "../../assets/assetUrls";
+import { useAssetUrlState } from "../../assets/assetUrls";
 import type { MessageResolver } from "../../i18n/messages";
 import { cn } from "../../lib/utils";
 import { useRightPanelStore } from "../../rightPanelStore";
 import { MediaActions, type MediaActionSource } from "../media/MediaActions";
 import { MediaVideoPlayer } from "../media/MediaVideoPlayer";
 import type { ExpandedImagePreview } from "./ExpandedImagePreview";
+import {
+  MediaUnavailableReason,
+  useAssetMediaRetry,
+  useMediaLoadFailure,
+  type MediaUnavailableReasonProps,
+} from "./MediaUnavailableReason";
 import { markdownImageGallery, markdownImageItems } from "./markdownImageGallery";
 
 const CHAT_MARKDOWN_MEDIA_MAX_WIDTH_CLASS_NAME = "max-w-[min(100%,30rem)]";
@@ -133,6 +139,7 @@ function ChatMarkdownMediaUnavailableLabel(props: {
   readonly alt: string;
   readonly kind?: "image" | "video" | "audio" | undefined;
   readonly detail?: string | undefined;
+  readonly reason?: MediaUnavailableReasonProps | undefined;
 }) {
   const gt = useGT();
   const label =
@@ -141,11 +148,20 @@ function ChatMarkdownMediaUnavailableLabel(props: {
       : props.kind === "video"
         ? gt("Video unavailable")
         : gt("Image unavailable");
-  return (
+  const unavailable = (
     <span data-thread-find-ignore className="inline-flex items-center gap-1.5">
       <TriangleAlertIcon aria-hidden className="size-3.5 shrink-0" />
       {[label, props.alt, props.detail].filter(Boolean).join(" · ")}
     </span>
+  );
+  // Mesura: the reason and the retry sit under the label.
+  return props.reason ? (
+    <span className="inline-flex max-w-full flex-col items-center gap-1">
+      {unavailable}
+      <MediaUnavailableReason {...props.reason} />
+    </span>
+  ) : (
+    unavailable
   );
 }
 
@@ -155,6 +171,7 @@ export function ChatMarkdownImageFallback(props: {
   readonly kind?: "image" | "video" | "audio";
   readonly actionsSource?: MediaActionSource | undefined;
   readonly detail?: string | undefined;
+  readonly reason?: MediaUnavailableReasonProps | undefined;
 }) {
   const content = (
     <span
@@ -164,7 +181,12 @@ export function ChatMarkdownImageFallback(props: {
         "rounded-md border border-border/40 bg-muted/40 px-2 py-1 text-xs text-muted-foreground",
       )}
     >
-      <ChatMarkdownMediaUnavailableLabel alt={props.alt} kind={props.kind} detail={props.detail} />
+      <ChatMarkdownMediaUnavailableLabel
+        alt={props.alt}
+        kind={props.kind}
+        detail={props.detail}
+        reason={props.reason}
+      />
     </span>
   );
   return props.actionsSource ? (
@@ -189,6 +211,10 @@ export function ChatMarkdownImage(props: {
   readonly src: string | null;
   readonly sourceFailed?: boolean | undefined;
   readonly unavailableDetail?: string | undefined;
+  /** Mesura: why the image is unavailable, and how to retry it. */
+  readonly unavailableReason?: MediaUnavailableReasonProps | undefined;
+  /** Mesura: the image at this URL failed to load. */
+  readonly onLoadError?: ((src: string) => void) | undefined;
   readonly alt: string;
   readonly copyMarkdown: string | undefined;
   readonly standalone: boolean;
@@ -229,8 +255,20 @@ export function ChatMarkdownImage(props: {
     onError: () => {
       setFailedSrc(loadingSrc);
       setLoadedSrc(null);
+      props.onLoadError?.(loadingSrc);
     },
   });
+  // Mesura: a retry that succeeds loads the image again, even from the same URL.
+  const retry = props.unavailableReason?.onRetry;
+  const unavailableReason = props.unavailableReason && {
+    ...props.unavailableReason,
+    onRetry:
+      retry &&
+      (async (cause: Parameters<typeof retry>[0]) => {
+        await retry(cause);
+        setFailedSrc(null);
+      }),
+  };
 
   if (settled) {
     return (
@@ -264,6 +302,7 @@ export function ChatMarkdownImage(props: {
         copyMarkdown={props.copyMarkdown}
         actionsSource={props.actionsSource}
         detail={props.unavailableDetail}
+        reason={unavailableReason}
       />
     ) : (
       <span
@@ -284,6 +323,8 @@ export function ChatMarkdownImage(props: {
           CHAT_MARKDOWN_MEDIA_LAYOUT_CLASS_NAME,
           CHAT_MARKDOWN_IMAGE_FRAME_CLASS_NAME,
           "relative",
+          // Mesura: a small authored frame grows to fit the reason and Retry instead of clipping.
+          failed && unavailableReason && "min-w-fit overflow-visible",
         )}
         style={props.frameStyle ?? props.style}
         {...(failed
@@ -292,7 +333,11 @@ export function ChatMarkdownImage(props: {
       >
         {failed ? (
           <span className="flex size-full items-center justify-center p-2 text-center text-xs text-muted-foreground">
-            <ChatMarkdownMediaUnavailableLabel alt={props.alt} detail={props.unavailableDetail} />
+            <ChatMarkdownMediaUnavailableLabel
+              alt={props.alt}
+              detail={props.unavailableDetail}
+              reason={unavailableReason}
+            />
           </span>
         ) : src !== null ? (
           <img
@@ -318,6 +363,9 @@ export function ChatMarkdownVideo(props: {
   readonly originalUrl?: string | undefined;
   readonly sourceFailed?: boolean | undefined;
   readonly unavailableDetail?: string | undefined;
+  /** Mesura: the player keeps its own Retry; this adds the reason. */
+  readonly unavailableReason?: MediaUnavailableReasonProps | undefined;
+  readonly onLoadError?: ((src: string) => void) | undefined;
   readonly style?: CSSProperties | undefined;
   readonly mediaIdentity?: string | undefined;
   readonly actionsSource?: MediaActionSource | undefined;
@@ -330,6 +378,15 @@ export function ChatMarkdownVideo(props: {
       src={props.src}
       sourceFailed={props.sourceFailed}
       unavailableDetail={props.unavailableDetail}
+      unavailableReason={
+        props.unavailableReason && (
+          <MediaUnavailableReason
+            cause={props.unavailableReason.cause}
+            environmentId={props.unavailableReason.environmentId}
+          />
+        )
+      }
+      onLoadError={props.onLoadError}
       label={props.alt}
       originalUrl={props.originalUrl}
       style={props.style}
@@ -446,7 +503,13 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       ? workspaceMutationId
       : undefined,
   );
-  const refreshAssetUrl = useAssetUrlRefresh(props.environmentId, resource);
+  // Mesura: a retry asks for a new URL and the session state, and forgets the failed load.
+  const retryAsset = useAssetMediaRetry(props.environmentId, resource);
+  const mediaLoad = useMediaLoadFailure(
+    props.environmentId,
+    props.pending ? null : resource,
+    props.kind === "video" ? "chat-video" : "chat-image",
+  );
   const fallbackSrc = assetUrl._tag === "Failure" ? props.fallbackSrc : undefined;
   const missingFileAccess =
     assetUrl._tag === "Failure" &&
@@ -464,6 +527,14 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
   const knownSize = assetUrl._tag === "Success" ? assetUrl.imageDimensions : undefined;
   const maxHeightRem = props.maxHeightRem ?? 30;
   const unavailable = assetUrl._tag === "Failure" && fallbackSrc === undefined;
+  const unavailableReason: MediaUnavailableReasonProps = {
+    cause: unavailable ? assetUrl.cause : mediaLoad.causeFor(src),
+    environmentId: props.environmentId,
+    onRetry: async (cause) => {
+      await retryAsset(cause);
+      mediaLoad.clear();
+    },
+  };
   const style =
     props.style ??
     (knownSize
@@ -496,7 +567,13 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
         originalUrl={props.originalUrl}
         style={props.style}
         mediaIdentity={JSON.stringify([props.environmentId, props.resource, props.srcFragment])}
-        onRetry={missingFileAccess ? undefined : refreshAssetUrl}
+        unavailableReason={unavailableReason}
+        onLoadError={mediaLoad.onLoadError}
+        onRetry={
+          missingFileAccess
+            ? undefined
+            : () => retryAsset(unavailableReason.cause).then(mediaLoad.clear)
+        }
         onOpen={
           props.onVideoExpand === undefined || src === null
             ? undefined
@@ -517,6 +594,8 @@ export const ChatMarkdownAssetImage = memo(function ChatMarkdownAssetImage(props
       src={src}
       sourceFailed={unavailable}
       unavailableDetail={unavailableDetail}
+      unavailableReason={unavailableReason}
+      onLoadError={mediaLoad.onLoadError}
       alt={props.alt}
       copyMarkdown={props.copyMarkdown}
       standalone={props.standalone ?? true}

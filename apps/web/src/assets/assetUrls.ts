@@ -12,8 +12,15 @@ import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime"
 import { AssetResource, EnvironmentId } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 
+import {
+  type AssetUrlFailure,
+  assetUrlStateFailures,
+  useReportAssetUrlFailures,
+  useSessionUnresolved,
+} from "~/observability/clientFailures";
 import { assetEnvironment } from "~/state/assets";
 import { useFilesystemReadAccess } from "~/state/filesystem";
+import { useEnvironmentPresentation } from "~/state/presentation";
 import { usePreparedConnection } from "~/state/session";
 import { useAtomQueryRunner } from "~/state/use-atom-query-runner";
 
@@ -32,10 +39,48 @@ export function useAssetUrlState(
   resource: AssetResource | null,
   revision?: string | null,
 ): AssetUrlState {
-  const blocked = blockedAssetUrlState(
+  // Mesura: every failed or blocked asset reaches the owning environment's failure log.
+  const state = useUnreportedAssetUrlState(environmentId, resource, revision);
+  useReportAssetUrlFailures(environmentId, assetUrlStateFailures(resource, state));
+  return state;
+}
+
+/** Mesura: the phase the file-access gate saw, so a blocked asset's report can name it. */
+function useConnectionPhase(environmentId: EnvironmentId | null) {
+  return useEnvironmentPresentation(environmentId).presentation?.connection.phase ?? null;
+}
+
+/**
+ * Mesura: a gate that waits on a session lookup past its deadline fails instead of loading
+ * forever, so the media can say why and retry. File access stays blocked either way.
+ */
+function useGatedAssetUrlState(
+  environmentId: EnvironmentId | null,
+  resource: AssetResource | null,
+): RuntimeAssetUrlState | null {
+  const gate = blockedAssetUrlState(
     resource,
     useFilesystemReadAccess(environmentId, useMessages()),
+    useConnectionPhase(environmentId),
   );
+  const sessionUnresolved = useSessionUnresolved(environmentId);
+  if (gate?._tag !== "Loading" || !sessionUnresolved) return gate;
+  return {
+    _tag: "Failure",
+    cause: {
+      code: "session-unresolved",
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- log text; the media shows its own translated reason
+      message: "The session state stayed unresolved while connected.",
+    },
+  };
+}
+
+function useUnreportedAssetUrlState(
+  environmentId: EnvironmentId | null,
+  resource: AssetResource | null,
+  revision?: string | null,
+): AssetUrlState {
+  const blocked = useGatedAssetUrlState(environmentId, resource);
   const preparedConnection = usePreparedConnection(environmentId);
   const result = useAtomValue(
     blocked !== null || environmentId === null || resource === null
@@ -77,7 +122,9 @@ export function useAssetUrls(
   resources: ReadonlyArray<AssetResource>,
 ): ReadonlyArray<string | null> {
   const preparedConnection = usePreparedConnection(environmentId);
-  const { canReadFiles } = useFilesystemReadAccess(environmentId);
+  const fileAccess = useFilesystemReadAccess(environmentId);
+  const { canReadFiles } = fileAccess;
+  const connectionPhase = useConnectionPhase(environmentId);
   const allowedResources = canReadFiles
     ? resources
     : resources.filter((resource) => !isFileResource(resource));
@@ -87,22 +134,33 @@ export function useAssetUrls(
       resources: allowedResources,
     }),
   );
-  if (preparedConnection._tag === "None") return resources.map(() => null);
+  const httpBaseUrl =
+    preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : null;
   const urls: Array<string | null> = [];
+  // Mesura: a failed or blocked attachment reaches the owning environment's failure log too.
+  const failures: Array<AssetUrlFailure> = [];
   let resultIndex = 0;
   for (const resource of resources) {
     if (!canReadFiles && isFileResource(resource)) {
+      const blocked = blockedAssetUrlState(resource, fileAccess, connectionPhase);
+      if (blocked !== null) failures.push(...assetUrlStateFailures(resource, blocked));
       urls.push(null);
       continue;
     }
     const result = results[resultIndex];
     resultIndex += 1;
+    if (result?._tag === "Failure") {
+      failures.push(
+        ...assetUrlStateFailures(resource, assetUrlStateFromResult(result, httpBaseUrl)),
+      );
+    }
     urls.push(
-      result && AsyncResult.isSuccess(result)
-        ? resolveAssetUrl(preparedConnection.value.httpBaseUrl, result.value.relativeUrl)
+      httpBaseUrl !== null && result && AsyncResult.isSuccess(result)
+        ? resolveAssetUrl(httpBaseUrl, result.value.relativeUrl)
         : null,
     );
   }
+  useReportAssetUrlFailures(environmentId, failures);
   return urls;
 }
 

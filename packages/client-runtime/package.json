@@ -183,6 +183,18 @@
       "types": "./src/mediaActions.ts",
       "default": "./src/mediaActions.ts"
     },
+    "./clientFailures/queryOwners": {
+      "types": "./src/clientFailures/queryOwners.ts",
+      "default": "./src/clientFailures/queryOwners.ts"
+    },
+    "./clientFailures/reasons": {
+      "types": "./src/clientFailures/reasons.ts",
+      "default": "./src/clientFailures/reasons.ts"
+    },
+    "./clientFailures/reporter": {
+      "types": "./src/clientFailures/reporter.ts",
+      "default": "./src/clientFailures/reporter.ts"
+    },
     "./errors": {
       "types": "./src/errors/index.ts",
       "default": "./src/errors/index.ts"

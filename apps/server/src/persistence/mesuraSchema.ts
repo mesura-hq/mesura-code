@@ -116,6 +116,30 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_mesura_mcp_refresh_tokens_session
     ON mesura_mcp_refresh_tokens(session_id)`,
+  // Failures clients reported (`clientFailures/ClientFailureLog.ts`), kept 7 days and at most
+  // 5000 rows. The session columns are copied from `auth_sessions` when the report arrives.
+  `CREATE TABLE IF NOT EXISTS mesura_client_failures (
+    id TEXT PRIMARY KEY,
+    recorded_at TEXT NOT NULL,
+    session_id TEXT,
+    client_label TEXT,
+    client_surface TEXT,
+    environment_id TEXT NOT NULL,
+    thread_id TEXT,
+    kind TEXT NOT NULL,
+    reason_code TEXT NOT NULL,
+    surface TEXT NOT NULL,
+    message TEXT NOT NULL,
+    resource TEXT,
+    detail_json TEXT,
+    first_seen_at TEXT NOT NULL,
+    last_seen_at TEXT NOT NULL,
+    count INTEGER NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_client_failures_recorded
+    ON mesura_client_failures(recorded_at)`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_client_failures_thread_recorded
+    ON mesura_client_failures(thread_id, recorded_at)`,
 ];
 
 const SCHEMA_OBJECT_NAMES = MESURA_SCHEMA_STATEMENTS.flatMap((statement) => {

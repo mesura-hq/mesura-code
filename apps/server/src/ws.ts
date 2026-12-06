@@ -258,7 +258,7 @@ import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import * as WorktreeSetupTracker from "./project/WorktreeSetupTracker.ts";
 import * as FactorySnapshotStore from "./factory/FactorySnapshotStore.ts";
-import { captureMesuraServerScope, layerWsRpcMesura } from "./wsMesura.ts";
+import { captureMesuraServerScope, layerWsRpcMesura, MesuraRpcSession } from "./wsMesura.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as DirectEndpoints from "./environment/DirectEndpoints.ts";
 import * as RemoteOpenTargets from "./environment/RemoteOpenTargets.ts";
@@ -4027,7 +4027,14 @@ export const layer = Layer.unwrap(
                 reportProfiles,
                 readSettingsClient(url.value),
               ),
-              layerWsRpcMesura,
+              layerWsRpcMesura.pipe(
+                Layer.provide(
+                  Layer.succeed(MesuraRpcSession, {
+                    sessionId: session.sessionId,
+                    clientSurface: clientAnalyticsProps.surface ?? null,
+                  }),
+                ),
+              ),
             ).pipe(
               Layer.provideMerge(RpcSerialization.layerJson),
               // Handler-context reporters see only request defects, not server-wide defects.

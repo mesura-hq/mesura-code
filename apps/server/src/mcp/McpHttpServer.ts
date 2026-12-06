@@ -109,6 +109,8 @@ import * as FactoryHandlers from "./toolkits/factory/handlers.ts";
 import { FactoryToolkit } from "./toolkits/factory/tools.ts";
 import * as ThreadSearchHandlers from "./toolkits/threadSearch/handlers.ts";
 import { ThreadSearchToolkit } from "./toolkits/threadSearch/tools.ts";
+import * as ClientFailuresHandlers from "./toolkits/clientFailures/handlers.ts";
+import { ClientFailuresToolkit } from "./toolkits/clientFailures/tools.ts";
 import * as ProjectIconsHandlers from "./toolkits/projectIcons/handlers.ts";
 import { ProjectIconsToolkit } from "./toolkits/projectIcons/tools.ts";
 import * as ToolSearchHandlers from "./toolkits/toolSearch/handlers.ts";
@@ -1552,6 +1554,12 @@ export const layerProjectIconsToolkit = toolkitRegistration(
 
 export const layerFactoryToolkit = toolkitRegistration(FactoryToolkit, FactoryHandlers.layer);
 
+// Mesura: failures the user's clients reported (`clientFailures/ClientFailureLog.ts`).
+export const layerClientFailuresToolkit = toolkitRegistration(
+  ClientFailuresToolkit,
+  ClientFailuresHandlers.layer,
+);
+
 // Mesura: `find_threads`, which only search conversations hold the capability for.
 const layerThreadSearchToolkit = toolkitRegistration(
   ThreadSearchToolkit,
@@ -1641,6 +1649,7 @@ export const layerTools = Layer.mergeAll(
   layerPullRequestsToolkit,
   layerFactoryToolkit,
   layerProjectIconsToolkit,
+  layerClientFailuresToolkit,
   layerThreadSearchToolkit,
   layerIssuesToolkit,
   layerDeviceToolkit,

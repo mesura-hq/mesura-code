@@ -59,6 +59,17 @@ describe("RPC authorization scopes", () => {
       AuthOrchestrationReadScope,
     );
   });
+  it("client failures fence AC5: report and list require their respective grants", () => {
+    expect([WS_METHODS.clientFailuresReport, WS_METHODS.clientFailuresList]).toEqual([
+      "clientFailures.report",
+      "clientFailures.list",
+    ]);
+    expect(requiredScopeForRpcMethod(WS_METHODS.clientFailuresReport)).toBe(
+      AuthOrchestrationReadScope,
+    );
+    expect(requiredScopeForRpcMethod(WS_METHODS.clientFailuresList)).toBe(AuthDiagnosticsReadScope);
+  });
+
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });

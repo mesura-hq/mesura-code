@@ -162,6 +162,10 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverReportClientActivity]: AuthOrchestrationReadScope,
   // Mesura: device zones change snooze resolution and require permission to operate.
   [WS_METHODS.serverReportClientTimeZone]: AuthOrchestrationOperateScope,
+  // Mesura: any client that reads threads may report what it failed to show; reading the
+  // failure log back exposes paths and session labels, so it is a diagnostics read.
+  [WS_METHODS.clientFailuresReport]: AuthOrchestrationReadScope,
+  [WS_METHODS.clientFailuresList]: AuthDiagnosticsReadScope,
   [WS_METHODS.scheduledTasksSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsSubscribe]: AuthOrchestrationReadScope,
   [WS_METHODS.workflowsCounts]: AuthOrchestrationReadScope,

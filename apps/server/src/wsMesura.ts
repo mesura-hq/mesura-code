@@ -12,11 +12,13 @@ import {
   WS_METHODS,
   WsRpcGroupMesura,
 } from "@t3tools/contracts";
+import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Stream from "effect/Stream";
 
+import * as ClientFailureLog from "./clientFailures/ClientFailureLog.ts";
 import { DictationJobs } from "./dictation/DictationJobs.ts";
 import * as EditorSessionManager from "./editor/Manager.ts";
 import * as FactoryRunTracker from "./factory/FactoryRunTracker.ts";
@@ -43,6 +45,15 @@ import * as WorkspaceFileWatcher from "./workspace/WorkspaceFileWatcher.ts";
 import { projectFileFailureContext } from "./ws.ts";
 
 /**
+ * The connection's authenticated session and presented surface, which `ws.ts` provides to each
+ * connection's handlers. A reference rather than a required service so handler tests that never
+ * report can omit it.
+ */
+export class MesuraRpcSession extends Context.Reference<
+  ClientFailureLog.ClientFailureConnection | undefined
+>("t3/wsMesura/MesuraRpcSession", { defaultValue: () => undefined }) {}
+
+/**
  * The fork's services that every WebSocket connection shares, built once at
  * server scope (server.ts) and handed to each connection's handler layer by
  * `captureMesuraServerScope` (ws.ts).
@@ -52,6 +63,7 @@ export const layerMesuraServerScope = Layer.mergeAll(
   ThreadSearchBroker.layer,
   StartThreadSearchChat.layer,
   ProviderRetryNow.layer,
+  ClientFailureLog.layer,
 );
 
 /** The server-scope instances, as a layer to provide to one connection's handlers. */
@@ -60,6 +72,7 @@ export const captureMesuraServerScope = Effect.gen(function* () {
   const broker = yield* ThreadSearchBroker.ThreadSearchBroker;
   const starter = yield* StartThreadSearchChat.StartThreadSearchChat;
   const providerRetryNow = yield* ProviderRetryNow.ProviderRetryNow;
+  const clientFailureLog = yield* ClientFailureLog.ClientFailureLog;
   // Built with the voice history in server.ts, so notices reach every connection.
   const voiceHistoryNotices = yield* VoiceHistoryNotices;
   return Layer.mergeAll(
@@ -68,6 +81,7 @@ export const captureMesuraServerScope = Effect.gen(function* () {
     Layer.succeed(StartThreadSearchChat.StartThreadSearchChat, starter),
     Layer.succeed(ProviderRetryNow.ProviderRetryNow, providerRetryNow),
     Layer.succeed(VoiceHistoryNotices, voiceHistoryNotices),
+    Layer.succeed(ClientFailureLog.ClientFailureLog, clientFailureLog),
   );
 });
 
@@ -101,9 +115,19 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
     const review = yield* ReviewService.ReviewService;
     const providerRetryNow = yield* ProviderRetryNow.ProviderRetryNow;
     const voiceHistoryNotices = yield* VoiceHistoryNotices;
+    const clientFailureLog = yield* ClientFailureLog.ClientFailureLog;
+    const connection = yield* MesuraRpcSession;
 
     return ServerWsRpcGroupMesura.of({
       [WS_METHODS.serverReportClientTimeZone]: (input) => clientTimeZone.report(input.timeZone),
+
+      // The reporter is whoever this connection authenticated as; the payload names no one.
+      [WS_METHODS.clientFailuresReport]: (input) =>
+        connection === undefined
+          ? Effect.die(new Error("clientFailures.report needs the connection's session."))
+          : clientFailureLog.recordForConnection(input.reports, connection),
+      [WS_METHODS.clientFailuresList]: (input) =>
+        clientFailureLog.list(input).pipe(Effect.map((records) => ({ records }))),
       // Agent thread search reads (threadSearchEvidence.ts contracts) and one
       // bounded reasoning step on this environment's configured text model.
       [THREAD_SEARCH_WS_METHODS.listThreadSearchCatalog]: (input) =>

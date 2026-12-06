@@ -3,6 +3,11 @@ import { useEffect, useRef, useState } from "react";
 
 import { useAssetUrlState } from "~/assets/assetUrls";
 
+import {
+  MediaUnavailableReason,
+  useAssetMediaRetry,
+  useMediaLoadFailure,
+} from "../chat/MediaUnavailableReason";
 import { AudioPreview } from "./AudioPreview";
 
 export function InlineAudioPreview(props: {
@@ -23,6 +28,11 @@ export function InlineAudioPreview(props: {
   );
   const src = visible ? (asset._tag === "Success" ? asset.url : props.src) : undefined;
   const failed = asset._tag === "Failure" || (src !== undefined && failedSrc === src);
+  // Mesura: an asset-backed audio shows why it is unavailable and can ask again.
+  const environmentId = props.environmentId ?? null;
+  const resource = props.resource ?? null;
+  const retryAsset = useAssetMediaRetry(environmentId, resource);
+  const mediaLoad = useMediaLoadFailure(environmentId, resource, "chat-audio");
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- IntersectionObserver defers loading the audio until the element scrolls into view
   useEffect(() => {
@@ -53,8 +63,22 @@ export function InlineAudioPreview(props: {
         failed={failed}
         onOpen={props.onOpen}
         onRetry={() => setFailedSrc(null)}
-        onError={() => setFailedSrc(src ?? null)}
+        onError={() => {
+          setFailedSrc(src ?? null);
+          if (src) mediaLoad.onLoadError(src);
+        }}
       />
+      {failed && environmentId !== null && resource !== null ? (
+        <MediaUnavailableReason
+          cause={asset._tag === "Failure" ? asset.cause : mediaLoad.causeFor(src)}
+          environmentId={environmentId}
+          onRetry={async (cause) => {
+            await retryAsset(cause);
+            mediaLoad.clear();
+            setFailedSrc(null);
+          }}
+        />
+      ) : null}
     </span>
   );
 }

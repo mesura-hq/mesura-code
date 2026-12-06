@@ -14,6 +14,7 @@ import {
   isProjectFaviconFallbackUrl,
 } from "@t3tools/shared/projectFavicon";
 import * as Cause from "effect/Cause";
+import { mFallback, msg } from "gt-i18n";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Result from "effect/Result";
@@ -21,9 +22,14 @@ import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
+import type { EnvironmentConnectionPhase } from "../connection/presentation.ts";
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { request } from "../rpc/client.ts";
+import {
+  type ClientFailureReason,
+  clientFailureReasonFromCause,
+} from "../clientFailures/reasons.ts";
 import type { ProjectFaviconCache, ProjectFaviconTarget } from "../projectFaviconCache.ts";
 import { createEnvironmentQueryAtomFamily } from "./runtime.ts";
 
@@ -74,6 +80,8 @@ export type AssetUrlState =
   | {
       readonly _tag: "Failure";
       readonly reason?: "missing-file-access";
+      /** Mesura: why it failed, as the client failure log records it. */
+      readonly cause?: ClientFailureReason;
     }
   | {
       readonly _tag: "Success";
@@ -94,6 +102,8 @@ export function blockedAssetUrlState(
     readonly isPending: boolean;
     readonly error: string | null;
   },
+  /** Mesura: the environment's connection phase when the gate decided, kept in the cause. */
+  connectionPhase?: EnvironmentConnectionPhase | null,
 ): AssetUrlState | null {
   if (
     resource === null ||
@@ -106,19 +116,35 @@ export function blockedAssetUrlState(
     return null;
   }
   if (fileAccess.isPending) return { _tag: "Loading" };
+  // A session error and a disconnected environment can block with the same text; the phase tells.
+  const detail = connectionPhase == null ? {} : { detail: { connectionPhase } };
   return fileAccess.error === null
-    ? { _tag: "Failure", reason: "missing-file-access" }
-    : { _tag: "Failure" };
+    ? {
+        _tag: "Failure",
+        reason: "missing-file-access",
+        cause: { code: "missing-file-access", message: MISSING_FILE_ACCESS_MESSAGE, ...detail },
+      }
+    : { _tag: "Failure", cause: { code: "file-access", message: fileAccess.error, ...detail } };
 }
 
 export function assetUrlStateFromResult(
   result: AsyncResult.AsyncResult<AssetCreateUrlResult, unknown>,
   httpBaseUrl: string | null,
 ): AssetUrlState {
-  if (result._tag === "Failure") return { _tag: "Failure" };
+  if (result._tag === "Failure") {
+    return { _tag: "Failure", cause: clientFailureReasonFromCause(result.cause) };
+  }
   if (httpBaseUrl === null || result._tag !== "Success") return { _tag: "Loading" };
   const url = resolveAssetUrl(httpBaseUrl, result.value.relativeUrl);
-  if (url === null) return { _tag: "Failure" };
+  if (url === null) {
+    return {
+      _tag: "Failure",
+      cause: {
+        code: "invalid-asset-url",
+        message: mFallback(msg("The host returned an asset URL that is not valid.")),
+      },
+    };
+  }
   return {
     _tag: "Success",
     url,

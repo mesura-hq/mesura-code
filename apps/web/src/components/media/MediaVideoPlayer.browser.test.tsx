@@ -1,4 +1,5 @@
 import { describe, expect, it, vi } from "vite-plus/test";
+import { userEvent } from "vite-plus/test/browser";
 
 import { act, render, stubGlobal, type Screen } from "../../../test/render";
 import { MediaVideoPlayer } from "./MediaVideoPlayer";
@@ -90,4 +91,17 @@ describe("MediaVideoPlayer", () => {
 
     expect(pause).not.toHaveBeenCalled();
   });
+});
+
+it("media reason guard preserves in-place video recovery through the existing Retry action", async () => {
+  using _observer = stubGlobal("IntersectionObserver", HiddenIntersectionObserver);
+  const source = "/asset/clip.mp4";
+  await using screen = await render(<MediaVideoPlayer src={source} label="clip" />);
+  const first = screen.getByLabelText("clip").element();
+  await act(() => first.dispatchEvent(new Event("error")));
+
+  await userEvent.click(screen.getByRole("button", { name: "Retry video", exact: true }));
+
+  await expectVideoSrc(screen, source);
+  expect(screen.getByLabelText("clip").element()).not.toBe(first);
 });

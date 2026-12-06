@@ -11,6 +11,13 @@ import {
 // Mesura: the latest device zone is separate from the explicit setting.
 import { ClientTimeZoneError, IanaTimeZone } from "./timeZone.ts";
 import {
+  ClientFailureLogError,
+  ClientFailureReportInvalidError,
+  ClientFailuresListInput,
+  ClientFailuresListResult,
+  ClientFailuresReportInput,
+} from "./clientFailures.ts";
+import {
   ProjectIconDiscoverInput,
   ProjectIconDiscoveryAccepted,
   ProjectIconDiscoveryError,
@@ -781,6 +788,9 @@ export const WS_METHODS = {
   serverGetAccountLimits: "server.getAccountLimits",
   // Mesura: device zone for agent snoozes.
   serverReportClientTimeZone: "server.reportClientTimeZone",
+  // Mesura: failures clients report to the environment that owns the resource.
+  clientFailuresReport: "clientFailures.report",
+  clientFailuresList: "clientFailures.list",
 
   workflowsSubscribe: "workflows.subscribe",
   workflowsCounts: "workflows.counts",
@@ -3265,6 +3275,23 @@ const WsReportClientTimeZoneRpc = Rpc.make(WS_METHODS.serverReportClientTimeZone
   error: ClientTimeZoneError,
 });
 
+// Mesura: the client failure log (`clientFailures.ts`).
+const WsClientFailuresReportRpc = Rpc.make(WS_METHODS.clientFailuresReport, {
+  payload: ClientFailuresReportInput,
+  success: Schema.Void,
+  error: Schema.Union([
+    ClientFailureReportInvalidError,
+    ClientFailureLogError,
+    EnvironmentAuthorizationError,
+  ]),
+});
+
+const WsClientFailuresListRpc = Rpc.make(WS_METHODS.clientFailuresList, {
+  payload: ClientFailuresListInput,
+  success: ClientFailuresListResult,
+  error: Schema.Union([ClientFailureLogError, EnvironmentAuthorizationError]),
+});
+
 /**
  * Mesura: the fork's RPCs, in a group of their own. `toLayer` over one group of all RPCs fails with
  * "Type instantiation is excessively deep" (about 190 upstream plus 31 fork RPCs at the v0.0.46
@@ -3295,6 +3322,8 @@ const MesuraWsRpcGroup = RpcGroup.make(
   WsVoiceSubscribeHistoryRpc,
   WsFactoryReadRunUsageRpc,
   WsReportClientTimeZoneRpc,
+  WsClientFailuresReportRpc,
+  WsClientFailuresListRpc,
   WsServerGetAccountLimitsRpc,
   WsIssuesResolveReferenceRpc,
   WsDictationStartRpc,

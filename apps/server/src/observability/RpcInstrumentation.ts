@@ -331,6 +331,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeHostStats]: "server",
   [WS_METHODS.providerRetryNow]: "orchestration",
   [VOICE_WS_METHODS.subscribeVoiceHistory]: "voice",
+  [WS_METHODS.clientFailuresReport]: "clientFailures",
+  [WS_METHODS.clientFailuresList]: "clientFailures",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";
