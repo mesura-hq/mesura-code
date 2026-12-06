@@ -29,7 +29,7 @@ import {
 import { Spinner } from "../components/ui/spinner";
 import { cn } from "~/lib/utils";
 import { FOLD_TRIGGER_ATTRIBUTE } from "./foldKeyboard";
-import { factoryRunPricingRevision, useFactoryRunUsage } from "./FactoryRunUsageBlock";
+import { useFactoryRunUsage } from "./FactoryRunUsageBlock";
 import { useFactoryRun } from "./useFactoryRun";
 
 /** Each priced turn's share of its plan in plan dollars, by trace turn key. */
@@ -58,7 +58,8 @@ function spendLabel(
   });
   if (priced.length === 0) return reported;
   const planUsd = priced.reduce((sum, usd) => sum + usd, 0);
-  return `${priced.length < turns.length ? "≥" : "≈"} ${factoryPlanUsdText(planUsd)}`;
+  const partial = priced.length < turns.length;
+  return `${partial ? "≥" : "≈"} ${factoryPlanUsdText(planUsd, partial)}`;
 }
 
 /**
@@ -500,9 +501,7 @@ export function FactoryRunTraceFromStream({
 }) {
   const stream = useFactoryRun(threadRef, runId);
   const state = stream.status === "ready" ? stream.item.state : null;
-  const planUsdByTurn = planUsdByTurnOf(
-    useFactoryRunUsage(threadRef, runId, state === null ? "" : factoryRunPricingRevision(state)),
-  );
+  const planUsdByTurn = planUsdByTurnOf(useFactoryRunUsage(threadRef, runId, state));
   const nowMs = useFactoryTraceClock(state !== null && state.finishedAt === null);
   const trace = state === null ? null : deriveFactoryRunTrace(state, nowMs);
   if (stream.status === "loading") {

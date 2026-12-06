@@ -11,7 +11,6 @@ import { FactoryRoleSessions } from "./FactoryRoleSessions";
 import { FactoryRunTrace, useFactoryTraceClock, planUsdByTurnOf } from "./FactoryRunTrace";
 import {
   FactoryPlanShareBlock,
-  factoryRunPricingRevision,
   factoryRunUsageHasPrices,
   useFactoryRunUsage,
 } from "./FactoryRunUsageBlock";
@@ -216,11 +215,7 @@ function FactoryRunContent({
   const view = useFactoryRunViewModel(item, selectedPhase);
   const nowMs = useFactoryTraceClock(view.live);
   const trace = deriveFactoryRunTrace(item.state, nowMs);
-  const usage = useFactoryRunUsage(
-    threadRef,
-    item.state.runId,
-    factoryRunPricingRevision(item.state),
-  );
+  const usage = useFactoryRunUsage(threadRef, item.state.runId, item.state);
   const planUsdByTurn = planUsdByTurnOf(usage);
   const shareShown = factoryRunUsageHasPrices(usage);
   // The selected phase's spine, role sessions and record open under its lane.
@@ -236,7 +231,7 @@ function FactoryRunContent({
   return (
     <div className="space-y-4 px-4 py-4">
       <FactoryRunTotalsLine state={item.state} live={view.live} showCost={!shareShown} />
-      <FactoryPlanShareBlock state={usage} />
+      <FactoryPlanShareBlock state={usage} run={item.state} />
       {trace === null ? (
         <p className="text-xs text-muted-foreground">The run has not started yet.</p>
       ) : (

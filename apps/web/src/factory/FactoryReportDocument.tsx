@@ -28,11 +28,7 @@ import {
   useFactoryTraceClock,
   planUsdByTurnOf,
 } from "./FactoryRunTrace";
-import {
-  FactoryRunUsageBlock,
-  factoryRunPricingRevision,
-  useFactoryRunUsage,
-} from "./FactoryRunUsageBlock";
+import { FactoryRunUsageBlock, useFactoryRunUsage } from "./FactoryRunUsageBlock";
 import { onFoldTreeKeyDown } from "./foldKeyboard";
 
 const ERROR_TEXT = "text-destructive-foreground";
@@ -320,9 +316,7 @@ function RunTraceWithPlan({
   state: FactoryRunState;
   threadRef: ScopedThreadRef;
 }) {
-  const planUsdByTurn = planUsdByTurnOf(
-    useFactoryRunUsage(threadRef, state.runId, factoryRunPricingRevision(state)),
-  );
+  const planUsdByTurn = planUsdByTurnOf(useFactoryRunUsage(threadRef, state.runId, state));
   return <RunTrace state={state} planUsdByTurn={planUsdByTurn} />;
 }
 

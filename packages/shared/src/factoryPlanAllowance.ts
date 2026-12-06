@@ -4,9 +4,15 @@
  * re-measured monthly, see docs/operations/factory-plan-allowances.md. A run's share
  * of a plan is its own spend at list price over that plan's monthly figure.
  */
-import type { FactoryRunTurnSpend } from "@t3tools/contracts";
+import type {
+  FactoryRunQuotaProvider,
+  FactoryRunState,
+  FactoryRunTurnSpend,
+  FactoryRunUsage,
+} from "@t3tools/contracts";
 
-import { factoryTraceUsdText } from "./factoryRunTrace.ts";
+import { factoryTraceTurnKey, factoryTraceUsdText } from "./factoryRunTrace.ts";
+import { FACTORY_QUOTA_HARNESS } from "./factoryRunUsage.ts";
 
 export type FactoryPlanProvider = FactoryRunTurnSpend["provider"] | "gemini";
 
@@ -115,6 +121,55 @@ export function factoryPlanUsdByTurn(
   return byTurn;
 }
 
-/** Plan dollars, which for one turn are often under a cent. */
-export const factoryPlanUsdText = (usd: number) =>
-  usd > 0 && usd < 0.01 ? "<$0.01" : factoryTraceUsdText(usd);
+/**
+ * Plan dollars, which for one turn are often under a cent. A lower bound is rounded
+ * down at the shown precision, so it never claims more than was priced.
+ */
+export function factoryPlanUsdText(usd: number, lowerBound = false): string {
+  if (lowerBound)
+    return usd < 10 ? `$${(Math.floor(usd * 100) / 100).toFixed(2)}` : `$${Math.floor(usd)}`;
+  return usd > 0 && usd < 0.01 ? "<$0.01" : factoryTraceUsdText(usd);
+}
+
+const QUOTA_PROVIDERS = Object.keys(
+  FACTORY_QUOTA_HARNESS,
+) as ReadonlyArray<FactoryRunQuotaProvider>;
+
+/**
+ * The server's priced turns matched to the run as it stands now. A turn the answer does
+ * not know yet, because it started after the read, counts as unpriced.
+ */
+export function factoryRunTurnSpendsNow(
+  state: FactoryRunState,
+  priced: ReadonlyArray<FactoryRunTurnSpend>,
+): ReadonlyArray<FactoryRunTurnSpend> {
+  const known = new Map(priced.map((turn) => [turn.key, turn]));
+  return state.phases.flatMap((phase) =>
+    phase.dispatches.flatMap((dispatch) => {
+      const provider = QUOTA_PROVIDERS.find(
+        (each) => FACTORY_QUOTA_HARNESS[each] === dispatch.harness,
+      );
+      if (provider === undefined) return [];
+      const key = factoryTraceTurnKey(phase.index, dispatch);
+      return [known.get(key) ?? { key, provider, apiUsd: null }];
+    }),
+  );
+}
+
+/** When the run last did something that can change its prices: a turn finished or the run ended. */
+export function factoryRunLastPricingEventMs(state: FactoryRunState): number | null {
+  const instants = [
+    state.finishedAt,
+    ...state.phases.flatMap((phase) => phase.dispatches.map((dispatch) => dispatch.finishedAt)),
+  ].flatMap((at) => (at === null ? [] : [Date.parse(at)]));
+  return instants.length === 0 ? null : Math.max(...instants);
+}
+
+/** Whether a usage answer was read before the run's last price-changing event. */
+export function factoryRunUsageOutdated(
+  state: FactoryRunState,
+  usage: Pick<FactoryRunUsage, "readAt">,
+): boolean {
+  const lastMs = factoryRunLastPricingEventMs(state);
+  return lastMs !== null && lastMs > Date.parse(usage.readAt);
+}

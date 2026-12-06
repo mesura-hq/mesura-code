@@ -602,16 +602,26 @@ it("phase9 web AC7 shows the run totals with the dollar figure marked as a floor
   expect(text).toContain("floor");
 });
 
+/** The `review` point's four turns, keyed as the trace keys them, priced as given. */
+const reviewPointTurns = (claude: ReadonlyArray<number | null>, codex: number | null) => [
+  ...["09:09", "09:29", "09:54"].map((time, index) => ({
+    key: `1:implementer:${index + 1}:2026-09-28T${time}:00.000Z`,
+    provider: "claude" as const,
+    apiUsd: claude[index] ?? null,
+  })),
+  { key: "1:verifier:1:2026-09-28T10:19:00.000Z", provider: "codex" as const, apiUsd: codex },
+];
+
 it("shows the run's share of each plan in place of the dollar floor once its turns are priced", async () => {
   await using _browserFixture0 = await setupBrowserFixture0();
 
   fixture.turnItems = [runCard("review")];
   streamRunAt("review");
-  // 1% of ChatGPT Pro's $4,480 a month at API list price.
+  // The Claude turns' $10.03, and 1% of ChatGPT Pro's $4,480 a month, at API list price.
   fixture.factoryRunUsage = {
     runId: "invoice-csv-export",
     providers: [],
-    turns: [{ key: "1:verifier:1:2026-09-28T10:00:00.000Z", provider: "codex", apiUsd: 44.8 }],
+    turns: reviewPointTurns([2.84, 6.12, 1.07], 44.8),
     machineSpend: "read",
     readAt: "2026-09-28T14:00:00.000Z",
   };
@@ -619,8 +629,8 @@ it("shows the run's share of each plan in place of the dollar floor once its tur
   await openRunFromCard();
 
   const text = factoryPane().textContent ?? "";
-  expect(text).toContain("≈ $2.00 of your $500 a month in plans");
-  expect(text).toContain("ChatGPT Pro");
+  expect(text).toContain("≈ $2.18 of your $500 a month in plans");
+  expect(text).toContain("1.0% ≈ $2.00");
   expect(text).not.toContain("$10.03 + 3,161,680 tokens");
   expect(text).not.toContain("floor");
 });
@@ -633,7 +643,7 @@ it("keeps the dollar floor while no turn of the run has a price", async () => {
   fixture.factoryRunUsage = {
     runId: "invoice-csv-export",
     providers: [],
-    turns: [{ key: "1:verifier:1:2026-09-28T10:00:00.000Z", provider: "codex", apiUsd: null }],
+    turns: reviewPointTurns([null, null, null], null),
     machineSpend: "read",
     readAt: "2026-09-28T14:00:00.000Z",
   };
@@ -653,11 +663,8 @@ it("marks the share as a lower bound while some turns are unpriced", async () =>
   fixture.factoryRunUsage = {
     runId: "invoice-csv-export",
     providers: [],
-    turns: [
-      { key: "1:implementer:1:2026-09-28T09:00:00.000Z", provider: "claude", apiUsd: null },
-      { key: "1:verifier:1:2026-09-28T10:00:00.000Z", provider: "codex", apiUsd: 44.8 },
-      { key: "1:verifier:2:2026-09-28T11:00:00.000Z", provider: "codex", apiUsd: null },
-    ],
+    // Claude's turns reported nothing priceable; Codex's is 1% of ChatGPT Pro's month.
+    turns: reviewPointTurns([null, null, null], 44.8),
     machineSpend: "read",
     readAt: "2026-09-28T14:00:00.000Z",
   };
@@ -667,9 +674,8 @@ it("marks the share as a lower bound while some turns are unpriced", async () =>
   const text = factoryPane().textContent ?? "";
   expect(text).toContain("≥ $2.00 of your $500 a month in plans");
   expect(text).toContain("partial estimate");
-  expect(text).toContain("≥ 1.0% ≥ $2.00");
-  expect(text).toContain("1 turn unpriced");
-  expect(text).toContain("$200 plan · its 1 turn has no price");
+  expect(text).toContain("1.0% ≈ $2.00");
+  expect(text).toContain("$200 plan · its 3 turns have no price");
 });
 
 it("phase9 web AC5 opens every turn's prompt and report file of the shown phase in the files panel", async () => {
@@ -1284,12 +1290,15 @@ it("report card shows each criterion's captures, marks an on-screen criterion wi
   await mountApp();
   const row = await reportRow();
 
-  expect(row.textContent).toContain("≈ $2.00 of your $500 a month in plans");
-  expect(row.textContent).toContain("1.0% ≈ $2.00");
+  // Only one of the run's turns is priced: the rest count as unpriced, so the share is a floor.
+  expect(row.textContent).toContain("≥ $2.00 of your $500 a month in plans");
+  expect(row.textContent).toContain("partial estimate");
+  expect(row.textContent).toContain("≥ 1.0% ≥ $2.00");
   expect(row.textContent).toContain(
-    "$200 plan · API $114 of ≈ $11,390 a month · weekly meter +8.0% during the run",
+    "$200 plan · API $114 of ≈ $11,390 a month · weekly meter +8% during the run · 6 turns unpriced",
   );
-  expect(row.textContent).toContain("$200 plan · not used in this run");
+  expect(row.textContent).toContain("$200 plan · its 5 turns have no price");
+  expect(row.textContent).toContain("$100 plan · not used in this run");
 
   await openSections(row, ["How it was verified", "Check it yourself"]);
   for (const fold of buttonsMatching(row, /^[12]\. .*passed/)) await click(fold);

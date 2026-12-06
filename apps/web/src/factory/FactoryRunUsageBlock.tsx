@@ -9,7 +9,10 @@ import {
   FACTORY_PLAN_ALLOWANCES_STALE_AT_MS,
   factoryPlanAllowancesStale,
   factoryPlanUsdText,
+  factoryRunLastPricingEventMs,
   factoryRunPlanShares,
+  factoryRunTurnSpendsNow,
+  factoryRunUsageOutdated,
   type FactoryRunPlanShare,
 } from "@t3tools/shared/factoryPlanAllowance";
 import { factoryTraceUsdText } from "@t3tools/shared/factoryRunTrace";
@@ -20,38 +23,33 @@ import { Badge } from "../components/ui/badge";
 import { Skeleton } from "../components/ui/skeleton";
 import { factoryEnvironment } from "../state/factory";
 
-/** Changes whenever a role turn finishes or the run ends: the points where prices can change. */
-export function factoryRunPricingRevision(state: FactoryRunState): string {
-  const finished = state.phases.reduce(
-    (count, phase) =>
-      count + phase.dispatches.filter((dispatch) => dispatch.finishedAt !== null).length,
-    0,
-  );
-  return `${finished}:${state.finishedAt ?? ""}`;
-}
-
 /**
- * The run's usage, read again each time `revision` changes. A refresh keeps the
- * last answer on screen until the new one arrives.
+ * The run's usage, read again whenever the cached answer predates a turn finishing or
+ * the run ending, including after the reader was unmounted. A refresh keeps the last
+ * answer on screen until the new one arrives.
  */
 export function useFactoryRunUsage(
   threadRef: ScopedThreadRef,
   runId: string,
-  revision: string,
+  run: FactoryRunState | null,
 ): FactoryRunUsageState {
   const atom = factoryEnvironment.factoryRunUsage({
     environmentId: threadRef.environmentId,
     input: { threadId: threadRef.threadId, runId },
   });
   const refresh = useAtomRefresh(atom);
-  const readRevision = useRef(revision);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: re-reads the server's prices when a role turn finishes or the run ends; the query lives outside React
+  const usage = readFactoryRunUsageState(useAtomValue(atom));
+  const lastEventMs = run === null ? null : factoryRunLastPricingEventMs(run);
+  const outdated =
+    run !== null && usage.status === "ready" && factoryRunUsageOutdated(run, usage.usage);
+  const refreshedFor = useRef<number | null>(null);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: re-reads the server's prices when the cached answer predates the run's last finished turn; the query lives outside React
   useEffect(() => {
-    if (readRevision.current === revision) return;
-    readRevision.current = revision;
+    if (!outdated || refreshedFor.current === lastEventMs) return;
+    refreshedFor.current = lastEventMs;
     refresh();
-  }, [revision, refresh]);
-  return readFactoryRunUsageState(useAtomValue(atom));
+  }, [outdated, lastEventMs, refresh]);
+  return usage;
 }
 
 /** Whether the server priced any turn: until then the harnesses' own figures stay on show. */
@@ -59,11 +57,20 @@ export function factoryRunUsageHasPrices(state: FactoryRunUsageState): boolean {
   return state.status === "ready" && (state.usage.turns ?? []).some((turn) => turn.apiUsd !== null);
 }
 
+/** setTimeout fires at once past this delay, so longer waits are taken in steps. */
+const MAX_TIMER_DELAY_MS = 2 ** 31 - 1;
+
 const subscribeStaleDeadline = (onChange: () => void) => {
-  const delayMs = FACTORY_PLAN_ALLOWANCES_STALE_AT_MS - Date.now();
-  if (delayMs <= 0) return () => {};
-  // setTimeout fires at once past 2^31 - 1 ms; a later wake-up just re-subscribes.
-  const timer = window.setTimeout(onChange, Math.min(delayMs, 2 ** 31 - 1));
+  let timer: number | undefined;
+  const arm = () => {
+    const delayMs = FACTORY_PLAN_ALLOWANCES_STALE_AT_MS - Date.now();
+    if (delayMs <= 0) {
+      onChange();
+      return;
+    }
+    timer = window.setTimeout(arm, Math.min(delayMs, MAX_TIMER_DELAY_MS));
+  };
+  if (!factoryPlanAllowancesStale(Date.now())) arm();
   return () => window.clearTimeout(timer);
 };
 
@@ -75,10 +82,15 @@ const useAllowancesStale = () =>
     () => factoryPlanAllowancesStale(Date.now()),
   );
 
-const percentText = (percent: number) =>
-  percent > 0 && percent < 0.1
+/** A lower bound is rounded down at the shown precision, so it never claims more than was priced. */
+function percentText(percent: number, lowerBound = false): string {
+  if (lowerBound) {
+    return `${percent < 10 ? (Math.floor(percent * 10) / 10).toFixed(1) : Math.floor(percent)}%`;
+  }
+  return percent > 0 && percent < 0.1
     ? "<0.1%"
     : `${percent < 10 ? percent.toFixed(1) : Math.round(percent)}%`;
+}
 
 /** Bars span 0 to this share of the month, so one run reads at a glance. */
 const BAR_SCALE_PERCENT = 5;
@@ -143,7 +155,7 @@ function PlanRow({ share, usage }: { share: FactoryRunPlanShare; usage: FactoryR
     }),
     moved === null
       ? null
-      : gt("weekly meter +{moved} during the run", { moved: percentText(moved) }),
+      : gt("weekly meter +{moved} during the run", { moved: `${Number(moved.toFixed(2))}%` }),
     partial
       ? gt("{count, plural, =1 {1 turn unpriced} other {{count} turns unpriced}}", {
           count: share.unpricedTurns,
@@ -168,9 +180,9 @@ function PlanRow({ share, usage }: { share: FactoryRunPlanShare; usage: FactoryR
       </div>
       <span className="text-right text-foreground tabular-nums">
         {partial ? "≥ " : null}
-        {percentText(share.monthPercent)}{" "}
+        {percentText(share.monthPercent, partial)}{" "}
         <span className="text-muted-foreground">
-          {partial ? "≥" : "≈"} {factoryPlanUsdText(share.planUsd)}
+          {partial ? "≥" : "≈"} {factoryPlanUsdText(share.planUsd, partial)}
         </span>
       </span>
       <span className="col-start-2 col-end-4 text-search-label text-muted-foreground tabular-nums">
@@ -186,8 +198,11 @@ function PlanRow({ share, usage }: { share: FactoryRunPlanShare; usage: FactoryR
  */
 export const FactoryPlanShareBlock = memo(function FactoryPlanShareBlock({
   state,
+  run,
 }: {
   state: FactoryRunUsageState;
+  /** The run as it stands now: turns the answer predates count as unpriced. */
+  run: FactoryRunState;
 }) {
   const gt = useGT();
   const stale = useAllowancesStale();
@@ -205,11 +220,11 @@ export const FactoryPlanShareBlock = memo(function FactoryPlanShareBlock({
   }
   if (!factoryRunUsageHasPrices(state)) return null;
   const { usage } = state;
-  const shares = factoryRunPlanShares(usage.turns ?? []);
+  const shares = factoryRunPlanShares(factoryRunTurnSpendsNow(run, usage.turns ?? []));
   const planUsd = shares.reduce((sum, share) => sum + share.planUsd, 0);
   const planPrice = shares.reduce((sum, share) => sum + share.plan.priceUsd, 0);
   const partial = shares.some((share) => share.unpricedTurns > 0);
-  const total = `${partial ? "≥" : "≈"} ${factoryPlanUsdText(planUsd)}`;
+  const total = `${partial ? "≥" : "≈"} ${factoryPlanUsdText(planUsd, partial)}`;
   return (
     <section
       className="flex flex-col gap-2.5 rounded-xl border border-border/70 p-3"
@@ -257,8 +272,6 @@ export function FactoryRunUsageBlock({
   state: FactoryRunState;
 }) {
   return (
-    <FactoryPlanShareBlock
-      state={useFactoryRunUsage(threadRef, state.runId, factoryRunPricingRevision(state))}
-    />
+    <FactoryPlanShareBlock state={useFactoryRunUsage(threadRef, state.runId, state)} run={state} />
   );
 }
