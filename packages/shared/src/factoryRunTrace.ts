@@ -4,7 +4,7 @@
  * that waited for the developer are their own intervals. Pure, derived from
  * the fold, so the server's run summary and the clients draw the same run.
  */
-import type { FactoryRunRole, FactoryRunState } from "@t3tools/contracts";
+import type { FactoryRunDispatch, FactoryRunRole, FactoryRunState } from "@t3tools/contracts";
 
 export interface FactoryTraceTurn {
   readonly key: string;
@@ -75,6 +75,12 @@ export interface FactoryTrace {
   readonly totals: FactoryTraceTotals;
 }
 
+/** A role turn's identity, shared by the trace and the run's usage so each can find the other's turn. */
+export const factoryTraceTurnKey = (
+  phase: number,
+  dispatch: Pick<FactoryRunDispatch, "role" | "turn" | "startedAt">,
+) => `${phase}:${dispatch.role}:${dispatch.turn}:${dispatch.startedAt}`;
+
 const ROLES: ReadonlyArray<FactoryRunRole> = ["implementer", "verifier", "reviewer"];
 
 const parse = (iso: string | null) => (iso === null ? null : Date.parse(iso));
@@ -135,7 +141,7 @@ export function deriveFactoryRunTrace(state: FactoryRunState, nowMs: number): Fa
     const turns = phase.dispatches.map((dispatch): FactoryTraceTurn => {
       const turnStart = Date.parse(dispatch.startedAt);
       return {
-        key: `${phase.index}:${dispatch.role}:${dispatch.turn}:${dispatch.startedAt}`,
+        key: factoryTraceTurnKey(phase.index, dispatch),
         role: dispatch.role,
         turn: dispatch.turn,
         node: phase.nodes.findLast((entry) => Date.parse(entry.at) <= turnStart)?.node ?? null,

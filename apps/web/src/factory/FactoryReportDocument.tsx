@@ -22,8 +22,13 @@ import { useTheme } from "../hooks/useTheme";
 import { cn } from "~/lib/utils";
 import { FactoryCostFloor } from "./FactoryCostFloor";
 import { ArchitectureBody, Fold, Markdown, type MarkdownScope } from "./FactoryPlanDocument";
-import { FactoryRunTrace, useFactoryTraceClock } from "./FactoryRunTrace";
-import { FactoryRunUsageBlock } from "./FactoryRunUsageBlock";
+import {
+  FactoryRunTrace,
+  type FactoryPlanUsdByTurn,
+  useFactoryTraceClock,
+  planUsdByTurnOf,
+} from "./FactoryRunTrace";
+import { FactoryRunUsageBlock, useFactoryRunUsage } from "./FactoryRunUsageBlock";
 import { onFoldTreeKeyDown } from "./foldKeyboard";
 
 const ERROR_TEXT = "text-destructive-foreground";
@@ -290,11 +295,29 @@ function StepRecord({ view }: { view: FactoryReportView }) {
   );
 }
 
-function RunTrace({ state }: { state: FactoryRunState }) {
+function RunTrace({
+  state,
+  planUsdByTurn,
+}: {
+  state: FactoryRunState;
+  planUsdByTurn?: FactoryPlanUsdByTurn;
+}) {
   const nowMs = useFactoryTraceClock(state.finishedAt === null);
   const trace = useMemo(() => deriveFactoryRunTrace(state, nowMs), [state, nowMs]);
   if (trace === null) return null;
-  return <FactoryRunTrace trace={trace} />;
+  return <FactoryRunTrace trace={trace} planUsdByTurn={planUsdByTurn} />;
+}
+
+/** The trace with each spend in plan dollars, read through the thread the run is attached to. */
+function RunTraceWithPlan({
+  state,
+  threadRef,
+}: {
+  state: FactoryRunState;
+  threadRef: ScopedThreadRef;
+}) {
+  const planUsdByTurn = planUsdByTurnOf(useFactoryRunUsage(threadRef, state.runId));
+  return <RunTrace state={state} planUsdByTurn={planUsdByTurn} />;
 }
 
 /**
@@ -319,6 +342,8 @@ export const FactoryReportDocument = memo(function FactoryReportDocument({
   variant?: "page" | "card";
 }) {
   const { resolvedTheme } = useTheme();
+  // Only judges whether the plan allowances are stale, so it need not tick.
+  const nowMs = useFactoryTraceClock(false);
   const scope = useMemo(
     () => ({ environmentId, cwd, threadRef: threadRef ?? undefined }),
     [environmentId, cwd, threadRef],
@@ -359,7 +384,7 @@ export const FactoryReportDocument = memo(function FactoryReportDocument({
         </p>
       )}
       {threadRef === null ? null : (
-        <FactoryRunUsageBlock threadRef={threadRef} runId={state.runId} />
+        <FactoryRunUsageBlock threadRef={threadRef} runId={state.runId} nowMs={nowMs} />
       )}
       {view.sections.map((entry, index) =>
         section(
@@ -376,7 +401,14 @@ export const FactoryReportDocument = memo(function FactoryReportDocument({
         ),
       )}
       {section("Check it yourself", <TryIt tryIt={view.tryIt} />)}
-      {section("The run", <RunTrace state={state} />)}
+      {section(
+        "The run",
+        threadRef === null ? (
+          <RunTrace state={state} />
+        ) : (
+          <RunTraceWithPlan state={state} threadRef={threadRef} />
+        ),
+      )}
       {card ? null : section("The run, step by step", <StepRecord view={view} />)}
       {preview === null ? null : (
         <ExpandedImageDialog preview={preview} onClose={() => setPreview(null)} />

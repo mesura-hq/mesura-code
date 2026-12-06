@@ -3010,6 +3010,40 @@
   "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "プランのパスのコピー中に Clipboard API を利用できません。",
   "54219d5bba0d744f": "プランのパスをクリップボードにコピーできませんでした。",
+  "70991f89701c7fb5": "{price} プラン · この実行では未使用",
+  "e68284e504631f86": "{price} プラン",
+  "4703c1a8ee41fb34": "API {spend} / 月 ≈ {allowance}",
+  "8d33d428279af07e": "今週アカウントが +{moved}% 増加",
+  "dd11ad4a7fbd5545": "{count, plural, other {価格なしのターン {count} 件}}",
+  "2eb48e1126861196": "{plan}: 月の約 {percent}",
+  "d41efbbe45281f7e": "プランの割合を読み込み中",
+  "598ec6ecaf9344e6": "プランの割合",
+  "1420ad2295cc8976": "古い見積もり",
+  "e77ca9bf2a4e4c96": "見積もり",
+  "bbf2f540cc95e8d8": "月間枠は {date} に測定。信頼する前に測り直してください。",
+  "cf1a3224e39f45ed": "月間枠は {date} に測定、毎月測り直します。",
+  "fa6fe5c44b96a9e6": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "≈ ",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        }
+      ]
+    },
+    " ",
+    "（月額プラン ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " のうち）"
+  ],
   "4d71697ed52788cd": "{count, plural, other {{count} 件のスレッド}}を対応済みにしました",
   "96f74e61e5e2394a": "{count, plural, other {{count} 件のスレッド}}をスヌーズしました",
   "158d77e7a872186e": "{count, plural, other {{count} 件のスレッド}}のピン留めを解除しました",

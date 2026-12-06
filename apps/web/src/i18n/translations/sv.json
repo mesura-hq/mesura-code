@@ -3012,6 +3012,40 @@
   "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "Urklipps-API:t är inte tillgängligt när planens sökväg kopieras.",
   "54219d5bba0d744f": "Det gick inte att kopiera planens sökväg till urklipp.",
+  "70991f89701c7fb5": "{price}-plan · användes inte i den här körningen",
+  "e68284e504631f86": "{price}-plan",
+  "4703c1a8ee41fb34": "API {spend} av ≈ {allowance} per månad",
+  "8d33d428279af07e": "kontot steg +{moved}% den här veckan",
+  "dd11ad4a7fbd5545": "{count, plural, =1 {1 tur utan pris} other {{count} turer utan pris}}",
+  "2eb48e1126861196": "{plan}: ungefär {percent} av månaden",
+  "d41efbbe45281f7e": "Läser in andelen av planerna",
+  "598ec6ecaf9344e6": "Andel av dina planer",
+  "1420ad2295cc8976": "inaktuell uppskattning",
+  "e77ca9bf2a4e4c96": "uppskattning",
+  "bbf2f540cc95e8d8": "Månadskvoter uppmätta {date}; mät dem igen innan du litar på detta.",
+  "cf1a3224e39f45ed": "Månadskvoter uppmätta {date}, mäts om varje månad.",
+  "fa6fe5c44b96a9e6": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "≈ ",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        }
+      ]
+    },
+    " ",
+    "av dina ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " per månad i planer"
+  ],
   "4d71697ed52788cd": "Markerade {count, plural, one {{count} tråd som klar} other {{count} trådar som klara}}",
   "96f74e61e5e2394a": "Snoozade {count, plural, one {{count} tråd} other {{count} trådar}}",
   "158d77e7a872186e": "Lossade {count, plural, one {{count} tråd} other {{count} trådar}}",

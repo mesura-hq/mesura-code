@@ -3012,6 +3012,40 @@
   "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "Interfejs Clipboard API jest niedostępny podczas kopiowania ścieżki planu.",
   "54219d5bba0d744f": "Nie udało się skopiować ścieżki planu do schowka.",
+  "70991f89701c7fb5": "Plan {price} · nieużyty w tym przebiegu",
+  "e68284e504631f86": "Plan {price}",
+  "4703c1a8ee41fb34": "API {spend} z ≈ {allowance} miesięcznie",
+  "8d33d428279af07e": "konto wzrosło o +{moved}% w tym tygodniu",
+  "dd11ad4a7fbd5545": "{count, plural, =1 {1 tura bez ceny} few {{count} tury bez ceny} other {{count} tur bez ceny}}",
+  "2eb48e1126861196": "{plan}: około {percent} miesiąca",
+  "d41efbbe45281f7e": "Wczytywanie udziału w planach",
+  "598ec6ecaf9344e6": "Udział w Twoich planach",
+  "1420ad2295cc8976": "nieaktualny szacunek",
+  "e77ca9bf2a4e4c96": "szacunek",
+  "bbf2f540cc95e8d8": "Miesięczne limity zmierzone {date}; zmierz je ponownie, zanim temu zaufasz.",
+  "cf1a3224e39f45ed": "Miesięczne limity zmierzone {date}, mierzone co miesiąc.",
+  "fa6fe5c44b96a9e6": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "≈ ",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        }
+      ]
+    },
+    " ",
+    "z Twoich ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " miesięcznie na plany"
+  ],
   "4d71697ed52788cd": "Dokończono {count, plural, one {{count} wątek} few {{count} wątki} many {{count} wątków} other {{count} wątków}}",
   "96f74e61e5e2394a": "Odroczono {count, plural, one {{count} wątek} few {{count} wątki} many {{count} wątków} other {{count} wątków}}",
   "158d77e7a872186e": "Odpięto {count, plural, one {{count} wątek} few {{count} wątki} many {{count} wątków} other {{count} wątków}}",

@@ -3012,6 +3012,40 @@
   "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "L’API Presse-papiers est indisponible pendant la copie du chemin du plan.",
   "54219d5bba0d744f": "Échec de la copie du chemin du plan dans le presse-papiers.",
+  "70991f89701c7fb5": "Forfait {price} · non utilisé dans cette exécution",
+  "e68284e504631f86": "Forfait {price}",
+  "4703c1a8ee41fb34": "API {spend} sur ≈ {allowance} par mois",
+  "8d33d428279af07e": "le compte a augmenté de +{moved}% cette semaine",
+  "dd11ad4a7fbd5545": "{count, plural, =1 {1 tour sans prix} other {{count} tours sans prix}}",
+  "2eb48e1126861196": "{plan} : environ {percent} du mois",
+  "d41efbbe45281f7e": "Chargement de la part des forfaits",
+  "598ec6ecaf9344e6": "Part de vos forfaits",
+  "1420ad2295cc8976": "estimation périmée",
+  "e77ca9bf2a4e4c96": "estimation",
+  "bbf2f540cc95e8d8": "Quotas mensuels mesurés le {date} ; mesurez-les à nouveau avant de vous y fier.",
+  "cf1a3224e39f45ed": "Quotas mensuels mesurés le {date}, remesurés chaque mois.",
+  "fa6fe5c44b96a9e6": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "≈ ",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        }
+      ]
+    },
+    " ",
+    "de vos ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " par mois de forfaits"
+  ],
   "4d71697ed52788cd": "{count, plural, one {{count} fil clos} other {{count} fils clos}}",
   "96f74e61e5e2394a": "{count, plural, one {{count} fil reporté} other {{count} fils reportés}}",
   "158d77e7a872186e": "{count, plural, one {{count} fil désépinglé} other {{count} fils désépinglés}}",

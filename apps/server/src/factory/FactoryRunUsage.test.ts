@@ -119,6 +119,22 @@ const bucket = (provider: "claude" | "codex", model: string, costUsd: number): U
   }) as UsageBucket;
 
 type SummaryInput = Parameters<UsageService.UsageService["Service"]["readSummary"]>[0];
+type PriceInput = Parameters<UsageService.UsageService["Service"]["priceRecords"]>[0];
+
+/** The price table: $1 per million uncached input, $0.1 per million cached, $10 per million output. */
+const priceAtListRates = (records: PriceInput) =>
+  Effect.succeed(
+    records.map((record) => ({
+      costUsd:
+        (record.totals.uncachedInputTokens * 1 +
+          record.totals.cachedInputTokens * 0.1 +
+          record.totals.outputTokens * 10) /
+        1_000_000,
+      costSource: "modelPriced" as const,
+      categoryCostUsd: null,
+      speedPremiumUsd: 0,
+    })),
+  );
 
 const usageStub = (
   buckets: ReadonlyArray<UsageBucket> | ((input: SummaryInput) => ReadonlyArray<UsageBucket>),
@@ -129,6 +145,7 @@ const usageStub = (
         buckets: typeof buckets === "function" ? buckets(input) : buckets,
       } as unknown as UsageSummary),
     refreshRates: Effect.die("not used"),
+    priceRecords: priceAtListRates,
   }) as unknown as UsageService.UsageService["Service"];
 
 /** The day directory the Codex session's rollout is filed under: the day the session began. */
@@ -240,6 +257,28 @@ describe("factory run usage", () => {
         expect(codex.runSpendUsd).toBeCloseTo(0.2 + 0.18 + 0.3, 6);
         expect(codex.machineSpendUsd).toBe(9);
       }).pipe(Effect.provide(NodeServices.layer)),
+  );
+
+  it.effect("prices every role turn at list price even when the machine's usage is empty", () =>
+    Effect.gen(function* () {
+      const { state, codexHome } = yield* setUp;
+      const usage = yield* readFactoryRunUsageOf(state, Option.some(usageStub([])), codexHome);
+
+      expect(usage.turns).toEqual([
+        {
+          key: "1:implementer:1:2026-10-24T06:44:00.000Z",
+          provider: "claude",
+          apiUsd: 20,
+        },
+        {
+          key: "1:verifier:1:2026-10-24T07:03:00.000Z",
+          provider: "codex",
+          apiUsd: expect.closeTo(0.2 + 0.18 + 0.3, 6),
+        },
+      ]);
+      const codex = usage.providers.find((provider) => provider.provider === "codex")!;
+      expect(codex.runSpendUsd).toBeCloseTo(0.68, 6);
+    }).pipe(Effect.provide(NodeServices.layer)),
   );
 
   it.effect("compares the run's spend with the machine's over the span the readings cover", () =>

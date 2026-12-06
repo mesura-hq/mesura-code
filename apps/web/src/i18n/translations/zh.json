@@ -3016,6 +3016,40 @@
   "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "复制计划路径时剪贴板 API 不可用。",
   "54219d5bba0d744f": "无法将计划路径复制到剪贴板。",
+  "70991f89701c7fb5": "{price} 套餐 · 本次运行未使用",
+  "e68284e504631f86": "{price} 套餐",
+  "4703c1a8ee41fb34": "API {spend} / 每月 ≈ {allowance}",
+  "8d33d428279af07e": "本周账户上升 +{moved}%",
+  "dd11ad4a7fbd5545": "{count, plural, other {{count} 个回合未计价}}",
+  "2eb48e1126861196": "{plan}：约占本月 {percent}",
+  "d41efbbe45281f7e": "正在加载套餐占比",
+  "598ec6ecaf9344e6": "套餐占比",
+  "1420ad2295cc8976": "过期估算",
+  "e77ca9bf2a4e4c96": "估算",
+  "bbf2f540cc95e8d8": "月度额度测于 {date}；请重新测量后再信任此数据。",
+  "cf1a3224e39f45ed": "月度额度测于 {date}，每月重新测量。",
+  "fa6fe5c44b96a9e6": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": [
+        "≈ ",
+        {
+          "i": 2,
+          "k": "_gt_value_2",
+          "v": "v"
+        }
+      ]
+    },
+    " ",
+    "（每月 ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " 套餐中）"
+  ],
   "4d71697ed52788cd": "已收尾 {count, plural, other {{count} 个会话}}",
   "96f74e61e5e2394a": "已暂缓 {count, plural, other {{count} 个会话}}",
   "158d77e7a872186e": "已取消置顶 {count, plural, other {{count} 个会话}}",
