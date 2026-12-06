@@ -3012,6 +3012,39 @@
   "aa7dafd2e9392c51": "The dictated answer was not sent",
   "7ec42609eb445699": "Clipboard API is unavailable while copying the plan path.",
   "54219d5bba0d744f": "Failed to copy the plan path to the clipboard.",
+  "70991f89701c7fb5": "{price} plan · not used in this run",
+  "e04fde581dd45379": "{price} plan · {count, plural, =1 {its 1 turn has no price} other {its {count} turns have no price}}",
+  "e68284e504631f86": "{price} plan",
+  "4703c1a8ee41fb34": "API {spend} of ≈ {allowance} a month",
+  "0b49c85364f61816": "weekly meter +{moved} during the run",
+  "dd11ad4a7fbd5545": "{count, plural, =1 {1 turn unpriced} other {{count} turns unpriced}}",
+  "2eb48e1126861196": "{plan}: about {percent} of the month",
+  "d41efbbe45281f7e": "Loading the plan share",
+  "598ec6ecaf9344e6": "Share of your plans",
+  "1420ad2295cc8976": "stale estimate",
+  "a535b16a33ef80dc": "partial estimate",
+  "e77ca9bf2a4e4c96": "estimate",
+  "bbf2f540cc95e8d8": "Monthly allowances measured {date}; re-measure them before trusting this.",
+  "cf1a3224e39f45ed": "Monthly allowances measured {date}, re-measured monthly.",
+  "a220239f575766ac": [
+    {
+      "t": "span",
+      "i": 1,
+      "c": {
+        "i": 2,
+        "k": "_gt_value_2",
+        "v": "v"
+      }
+    },
+    " ",
+    "of your ",
+    {
+      "i": 3,
+      "k": "_gt_value_3",
+      "v": "v"
+    },
+    " a month in plans"
+  ],
   "4d71697ed52788cd": "Settled {count, plural, one {{count} thread} other {{count} threads}}",
   "96f74e61e5e2394a": "Snoozed {count, plural, one {{count} thread} other {{count} threads}}",
   "158d77e7a872186e": "Unpinned {count, plural, one {{count} thread} other {{count} threads}}",

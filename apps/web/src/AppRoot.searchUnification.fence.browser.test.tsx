@@ -174,6 +174,7 @@ import { ProjectId, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";
+import { useComposerDraftStore } from "./composerDraftStore";
 import { installKeyEngine } from "./keys/keyEngine";
 import { readKeyEngineSnapshot } from "./keys/keyEngineStore";
 import { useProjectScopeStore } from "./projectScopeStore";
@@ -206,6 +207,9 @@ async function setupBrowserFixture0() {
   await page.viewport(1440, 900);
   installKeyEngine();
   useProjectScopeStore.setState(useProjectScopeStore.getInitialState(), true);
+  // CI runs several browser test files in one page, and earlier files (ChatView's) leave
+  // persisted composer drafts that list as sidebar rows; these tests pick rows by position.
+  useComposerDraftStore.setState(useComposerDraftStore.getInitialState(), true);
   container = document.createElement("div");
   // AppRoot normally mounts in #root, whose CSS gives it a definite height.
   container.style.cssText = "width: 100%; height: 100dvh;";

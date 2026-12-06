@@ -693,12 +693,25 @@ export const FactoryRunUsageProvider = Schema.Struct({
 });
 export type FactoryRunUsageProvider = typeof FactoryRunUsageProvider.Type;
 
+/** One role turn's spend at API list price, keyed by `factoryTraceTurnKey`. */
+export const FactoryRunTurnSpend = Schema.Struct({
+  key: Schema.String,
+  provider: FactoryRunQuotaProvider,
+  /** Null when the turn reported nothing the price table could price. */
+  apiUsd: Schema.NullOr(Schema.Number),
+});
+export type FactoryRunTurnSpend = typeof FactoryRunTurnSpend.Type;
+
 export const FactoryReadRunUsageInput = FactorySubscribeRunInput;
 export type FactoryReadRunUsageInput = typeof FactoryReadRunUsageInput.Type;
 
 export const FactoryRunUsage = Schema.Struct({
   runId: Schema.String,
   providers: Schema.Array(FactoryRunUsageProvider),
+  /** Absent from servers that predate per-turn pricing. */
+  turns: Schema.optional(Schema.Array(FactoryRunTurnSpend)),
+  /** `factoryRunPricingRevision` of the snapshot `turns` priced; absent from older servers. */
+  revision: Schema.optional(Schema.String),
   /** Why the spend split is missing when it is: the machine's usage could not be read. */
   machineSpend: Schema.Literals(["read", "unavailable"]),
   readAt: IsoDateTime,

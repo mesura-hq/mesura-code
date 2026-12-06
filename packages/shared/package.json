@@ -655,6 +655,10 @@
       "types": "./src/factoryRun.ts",
       "import": "./src/factoryRun.ts"
     },
+    "./factoryPlanAllowance": {
+      "types": "./src/factoryPlanAllowance.ts",
+      "import": "./src/factoryPlanAllowance.ts"
+    },
     "./factoryRunTrace": {
       "types": "./src/factoryRunTrace.ts",
       "import": "./src/factoryRunTrace.ts"

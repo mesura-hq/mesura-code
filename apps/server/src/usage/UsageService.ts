@@ -51,6 +51,9 @@ import {
   createOverrideRateTable,
   isUnlistedModel,
   parseRateTable,
+  priceUsage,
+  type PricedRecord,
+  type PricedUsage,
   type RateTable,
 } from "./usagePricing.ts";
 import {
@@ -168,6 +171,10 @@ export class UsageService extends Context.Service<
   {
     readonly readSummary: (input: UsageSummaryInput) => Effect.Effect<UsageSummary, UsageReadError>;
     readonly refreshRates: Effect.Effect<UsagePricing>;
+    /** Mesura: prices records outside a scan, at the summaries' list rates and overrides. */
+    readonly priceRecords: (
+      records: ReadonlyArray<PricedRecord>,
+    ) => Effect.Effect<ReadonlyArray<PricedUsage>, UsageReadError>;
   }
 >()("t3/usage/UsageService") {}
 
@@ -1309,7 +1316,15 @@ export const make = Effect.gen(function* () {
     return yield* Deferred.await(deferred);
   });
 
-  return { readSummary, refreshRates, awaitPersisted } as const;
+  const priceRecords = Effect.fn("UsageService.priceRecords")(function* (
+    records: ReadonlyArray<PricedRecord>,
+  ) {
+    yield* ensureRates(false);
+    const overrides = createOverrideRateTable((yield* readSettings).usagePriceOverrides);
+    return records.map((record) => priceUsage(rates, record, overrides));
+  });
+
+  return { readSummary, refreshRates, priceRecords, awaitPersisted } as const;
 });
 
 export const layer = Layer.effect(UsageService, make);

@@ -11,11 +11,15 @@ import {
   type FactoryRunDispatch,
   type FactoryRunQuotaProvider,
   type FactoryRunState,
+  type FactoryRunTurnSpend,
   type FactoryRunUsage,
   type UsageBucket,
   UsageDay,
 } from "@t3tools/contracts";
+import { factoryRunPricingRevision } from "@t3tools/shared/factoryPlanAllowance";
+import { factoryTraceTurnKey } from "@t3tools/shared/factoryRunTrace";
 import {
+  FACTORY_QUOTA_HARNESS,
   factoryEstimateWindow,
   factoryQuotaWindows,
   factoryRunTurnsOf,
@@ -35,6 +39,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import * as ServerConfig from "../config.ts";
+import type { PricedRecord } from "../usage/usagePricing.ts";
 import * as UsageService from "../usage/UsageService.ts";
 import { FactoryRunTracker, subscribeFactoryRun } from "./FactoryRunTracker.ts";
 
@@ -239,68 +244,111 @@ function codexSamples(
   }).pipe(Effect.map((found): ReadonlyArray<FactoryQuotaSample> => found.flat()));
 }
 
+/** A role turn with its provider, keyed as the trace keys it. */
+interface KeyedTurn {
+  readonly key: string;
+  readonly provider: FactoryRunQuotaProvider;
+  readonly dispatch: FactoryRunDispatch;
+}
+
+const keyedTurnsOf = (state: FactoryRunState): ReadonlyArray<KeyedTurn> =>
+  state.phases.flatMap((phase) =>
+    phase.dispatches.flatMap((dispatch) => {
+      const provider = PROVIDERS.find((each) => FACTORY_QUOTA_HARNESS[each] === dispatch.harness);
+      return provider === undefined
+        ? []
+        : [{ key: factoryTraceTurnKey(phase.index, dispatch), provider, dispatch }];
+    }),
+  );
+
+const tokenCount = (tokens: NonNullable<FactoryRunDispatch["tokens"]>, name: string) => {
+  const value = tokens[name];
+  return value !== undefined && Number.isFinite(value) && value >= 0 ? value : null;
+};
+
 /**
- * The run's finished turns on a provider with their own spend at list price:
- * Claude reports dollars, Codex is priced at the rates the machine's own
- * buckets for the same model imply, so the run and the machine are measured
- * in one price basis. A turn with nothing priceable is left out.
+ * A Codex turn as a priced record, or null when it reported no billable count.
+ * OpenAI counts cached and cache-write tokens inside `input_tokens`, and reasoning inside output.
  */
-function turnSpends(
-  state: FactoryRunState,
-  provider: FactoryRunQuotaProvider,
-  buckets: ReadonlyArray<UsageBucket> | null,
-): ReadonlyArray<FactoryTurnSpend> {
-  return factoryRunTurnsOf(state, provider).flatMap((turn) => {
-    if (turn.finishedAt === null) return [];
-    const spendUsd = turnSpendUsd(turn, provider, buckets);
-    if (spendUsd === null) return [];
-    return [{ startMs: Date.parse(turn.startedAt), endMs: Date.parse(turn.finishedAt), spendUsd }];
-  });
-}
-
-function turnSpendUsd(
-  turn: FactoryRunDispatch,
-  provider: FactoryRunQuotaProvider,
-  buckets: ReadonlyArray<UsageBucket> | null,
-): number | null {
-  if (provider === "claude") return turn.costUsd;
-  if (buckets === null || turn.tokens === null) return null;
-  const rates = bucketRates(buckets, provider, turn.model);
-  if (rates === null) return null;
-  const input = turn.tokens.input_tokens ?? 0;
-  const cached = Math.min(input, turn.tokens.cached_input_tokens ?? 0);
-  const output = turn.tokens.output_tokens ?? 0;
-  return (input - cached) * rates.input + cached * rates.cacheRead + output * rates.output;
-}
-
-/** Dollars per token by category, from the machine's buckets for one model. */
-function bucketRates(
-  buckets: ReadonlyArray<UsageBucket>,
-  provider: FactoryRunQuotaProvider,
-  model: string,
-): { input: number; cacheRead: number; output: number } | null {
-  let input = 0;
-  let inputTokens = 0;
-  let cacheRead = 0;
-  let cacheReadTokens = 0;
-  let output = 0;
-  let outputTokens = 0;
-  for (const bucket of buckets) {
-    if (bucket.provider !== provider || bucket.model !== model) continue;
-    if (bucket.categoryCostUsd === undefined) continue;
-    input += bucket.categoryCostUsd.input;
-    inputTokens += bucket.totals.uncachedInputTokens;
-    cacheRead += bucket.categoryCostUsd.cacheRead;
-    cacheReadTokens += bucket.totals.cachedInputTokens;
-    output += bucket.categoryCostUsd.output;
-    outputTokens += bucket.totals.outputTokens;
-  }
-  if (inputTokens + cacheReadTokens + outputTokens === 0) return null;
+const codexPricedRecord = (
+  dispatch: FactoryRunDispatch,
+  tokens: NonNullable<FactoryRunDispatch["tokens"]>,
+): PricedRecord | null => {
+  const reportedInput = tokenCount(tokens, "input_tokens");
+  const reportedOutput = tokenCount(tokens, "output_tokens");
+  if (reportedInput === null && reportedOutput === null) return null;
+  const input = reportedInput ?? 0;
+  const cached = Math.min(input, tokenCount(tokens, "cached_input_tokens") ?? 0);
+  const cacheWrite = Math.min(input - cached, tokenCount(tokens, "cache_write_input_tokens") ?? 0);
   return {
-    input: inputTokens === 0 ? 0 : input / inputTokens,
-    cacheRead: cacheReadTokens === 0 ? 0 : cacheRead / cacheReadTokens,
-    output: outputTokens === 0 ? 0 : output / outputTokens,
+    model: dispatch.model,
+    totals: {
+      uncachedInputTokens: input - cached - cacheWrite,
+      cachedInputTokens: cached,
+      cacheCreationTokens: cacheWrite,
+      outputTokens: reportedOutput ?? 0,
+      reasoningTokens: tokenCount(tokens, "reasoning_output_tokens") ?? 0,
+    },
+    // WORKAROUND: a turn sums an unknown number of requests, and the pricer picks a
+    // long-context tier from the prompt per request; unbounded calls keep it on base rates,
+    // the basis the plan allowances were measured on. Remove once dispatches carry the
+    // turn's request count.
+    modelCalls: Number.POSITIVE_INFINITY,
+    reportedCostUsd: null,
+    speed: "standard",
   };
+};
+
+/**
+ * Every role turn's spend at API list price. Claude reports dollars; Codex
+ * reports tokens, priced at the usage service's rates for the turn's model.
+ * Null where a turn reported nothing priceable or the rates cannot be read.
+ */
+const priceTurns = Effect.fn("FactoryRunUsage.priceTurns")(function* (
+  turns: ReadonlyArray<KeyedTurn>,
+  usage: Option.Option<UsageService.UsageService["Service"]>,
+) {
+  const codex = turns.flatMap((turn) => {
+    if (turn.provider !== "codex" || turn.dispatch.tokens === null) return [];
+    const record = codexPricedRecord(turn.dispatch, turn.dispatch.tokens);
+    return record === null ? [] : [{ key: turn.key, record }];
+  });
+  const priced =
+    Option.isNone(usage) || codex.length === 0
+      ? null
+      : yield* usage.value
+          .priceRecords(codex.map((entry) => entry.record))
+          .pipe(Effect.option, Effect.map(Option.getOrNull));
+  const codexUsd = new Map<string, number>();
+  priced?.forEach((result, index) => {
+    if (result.costSource !== "unpriced") codexUsd.set(codex[index]!.key, result.costUsd);
+  });
+  return turns.map((turn): FactoryRunTurnSpend => ({
+    key: turn.key,
+    provider: turn.provider,
+    apiUsd: turn.provider === "claude" ? turn.dispatch.costUsd : (codexUsd.get(turn.key) ?? null),
+  }));
+});
+
+/** The run's finished turns on a provider that have a price, for the movement split. */
+function turnSpends(
+  turns: ReadonlyArray<KeyedTurn>,
+  prices: ReadonlyArray<FactoryRunTurnSpend>,
+  provider: FactoryRunQuotaProvider,
+): ReadonlyArray<FactoryTurnSpend> {
+  return turns.flatMap((turn, index) => {
+    const spendUsd = prices[index]!.apiUsd;
+    if (turn.provider !== provider || turn.dispatch.finishedAt === null || spendUsd === null) {
+      return [];
+    }
+    return [
+      {
+        startMs: Date.parse(turn.dispatch.startedAt),
+        endMs: Date.parse(turn.dispatch.finishedAt),
+        spendUsd,
+      },
+    ];
+  });
 }
 
 /**
@@ -332,6 +380,9 @@ function machineBuckets(
     Effect.map(Option.getOrNull),
   );
 }
+
+/** Types a usage literal as the contract, so every return of a read shares one type. */
+const usageOf = (usage: FactoryRunUsage): FactoryRunUsage => usage;
 
 const spendOf = (buckets: ReadonlyArray<UsageBucket>, provider: FactoryRunQuotaProvider) =>
   buckets
@@ -390,18 +441,20 @@ const readFactoryRunUsageWithAudit = Effect.fn("FactoryRunUsage.read")(function*
   });
   if (state.startedAt === null) {
     return {
-      usage: {
+      usage: usageOf({
         runId: state.runId,
         providers: [],
         machineSpend: "unavailable",
         readAt,
-      } satisfies FactoryRunUsage,
+      }),
       audit: audit([]),
     };
   }
   const startMs = Date.parse(state.startedAt);
   const endMs = Date.parse(state.finishedAt ?? state.lastEventAt ?? state.startedAt);
   const buckets = yield* machineBuckets(usage, startMs, Math.max(endMs, startMs + 1));
+  const keyedTurns = keyedTurnsOf(state);
+  const turnPrices = yield* priceTurns(keyedTurns, usage);
   const providers = yield* Effect.forEach(
     PROVIDERS.filter((provider) => factoryRunTurnsOf(state, provider).length > 0),
     Effect.fnUntraced(function* (provider) {
@@ -427,7 +480,7 @@ const readFactoryRunUsageWithAudit = Effect.fn("FactoryRunUsage.read")(function*
       const input = {
         provider,
         windows,
-        turns: turnSpends(state, provider, buckets),
+        turns: turnSpends(keyedTurns, turnPrices, provider),
         machineSpendUsd: buckets === null ? null : spendOf(buckets, provider),
         machineSpendInSpanUsd: spanBuckets === null ? null : spendOf(spanBuckets, provider),
       };
@@ -447,12 +500,14 @@ const readFactoryRunUsageWithAudit = Effect.fn("FactoryRunUsage.read")(function*
     }),
   );
   return {
-    usage: {
+    usage: usageOf({
       runId: state.runId,
       providers: providers.map((provider) => provider.result),
+      turns: turnPrices,
+      revision: factoryRunPricingRevision(state),
       machineSpend: buckets === null ? "unavailable" : "read",
       readAt,
-    } satisfies FactoryRunUsage,
+    }),
     audit: audit(providers.map((provider) => provider.audit)),
   };
 });
@@ -492,12 +547,12 @@ export const makeReadFactoryRunUsage = Effect.gen(function* () {
         Option.isNone(item)
           ? Effect.gen(function* () {
               const readAt = DateTime.formatIso(yield* DateTime.now);
-              return {
+              return usageOf({
                 runId: input.runId,
                 providers: [],
                 machineSpend: "unavailable",
                 readAt,
-              } satisfies FactoryRunUsage;
+              });
             })
           : readFactoryRunUsageWithAudit(item.value.state, usage).pipe(
               Effect.tap((result) => writeFactoryRunUsageAudit(auditDirectory, result.audit)),

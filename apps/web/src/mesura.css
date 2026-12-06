@@ -541,3 +541,14 @@ html[data-theme-id]:not([data-theme-id=""]) {
   --vscode-editorGutter-background: transparent;
   --vscode-editorStickyScroll-background: transparent;
 }
+
+/* ── Factory roles: one hue per role in the run trace ───────────────────────
+   Read by `factory/FactoryRunTrace.tsx`. Makers are warm, checkers cool;
+   "waiting for you" is the sidebar's `--color-needs-input`, not a role hue.
+   Both steps pass the dataviz validator's all-pairs colour-blind separation
+   with the needs-input indigo, the light set on #fcfcfd and the dark on #000. */
+:root {
+  --mesura-factory-implementer: light-dark(#aa3900, #ff9550);
+  --mesura-factory-verifier: light-dark(#00977c, #52d0b3);
+  --mesura-factory-reviewer: light-dark(#911b6a, #ca5b9f);
+}
