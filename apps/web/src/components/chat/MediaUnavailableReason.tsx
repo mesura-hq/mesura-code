@@ -98,16 +98,13 @@ export function MediaUnavailableReason(props: MediaUnavailableReasonProps) {
   const onRetry = isPermanentMediaFailure(props.cause) ? undefined : props.onRetry;
   if (props.cause === undefined && onRetry === undefined) return null;
 
+  // A promise chain, not try/finally: React Compiler skips components with a finally clause.
   const retry = async () => {
     if (onRetry === undefined || retrying) return;
     setRetrying(true);
-    try {
-      await onRetry(props.cause);
-    } catch {
-      // The failure stays on screen with its reason; a new cause replaces it if there is one.
-    } finally {
-      setRetrying(false);
-    }
+    // The failure stays on screen with its reason; a new cause replaces it if there is one.
+    await onRetry(props.cause).catch(() => undefined);
+    setRetrying(false);
   };
 
   return (
