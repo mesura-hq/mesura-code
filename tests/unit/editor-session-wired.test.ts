@@ -49,7 +49,7 @@ it("answers every editor session method on the socket", () => {
 
   assert.match(
     transport,
-    /Layer\.merge\(\s*layerWsRpc\([\s\S]*?layerWsRpcMesura,/,
+    /Layer\.merge\(\s*layerWsRpc\([\s\S]*?layerWsRpcMesura(?:,|\.pipe\()/,
     "ws.ts no longer merges the fork handler layer into the socket transport",
   );
 
