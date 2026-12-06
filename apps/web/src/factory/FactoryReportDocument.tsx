@@ -300,7 +300,7 @@ function RunTrace({
   planUsdByTurn,
 }: {
   state: FactoryRunState;
-  planUsdByTurn?: FactoryPlanUsdByTurn;
+  planUsdByTurn?: FactoryPlanUsdByTurn | undefined;
 }) {
   const nowMs = useFactoryTraceClock(state.finishedAt === null);
   const trace = useMemo(() => deriveFactoryRunTrace(state, nowMs), [state, nowMs]);

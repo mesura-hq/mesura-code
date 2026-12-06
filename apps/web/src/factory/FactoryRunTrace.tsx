@@ -405,7 +405,7 @@ export const FactoryRunTrace = memo(function FactoryRunTrace({
   onSelectPhase?: (phase: number) => void;
   phaseDetail?: (phase: number) => ReactNode;
   /** Plan dollars per turn, from the run's usage; without it spends read as the harnesses reported. */
-  planUsdByTurn?: FactoryPlanUsdByTurn;
+  planUsdByTurn?: FactoryPlanUsdByTurn | undefined;
   /** False where the strip already shows above, as the run card's fold summary. */
   showStrip?: boolean;
 }) {

@@ -364,6 +364,9 @@ function machineBuckets(
   );
 }
 
+/** Types a usage literal as the contract, so every return of a read shares one type. */
+const usageOf = (usage: FactoryRunUsage): FactoryRunUsage => usage;
+
 const spendOf = (buckets: ReadonlyArray<UsageBucket>, provider: FactoryRunQuotaProvider) =>
   buckets
     .filter((bucket) => bucket.provider === provider)
@@ -421,12 +424,12 @@ const readFactoryRunUsageWithAudit = Effect.fn("FactoryRunUsage.read")(function*
   });
   if (state.startedAt === null) {
     return {
-      usage: {
+      usage: usageOf({
         runId: state.runId,
         providers: [],
         machineSpend: "unavailable",
         readAt,
-      } satisfies FactoryRunUsage,
+      }),
       audit: audit([]),
     };
   }
@@ -480,13 +483,13 @@ const readFactoryRunUsageWithAudit = Effect.fn("FactoryRunUsage.read")(function*
     }),
   );
   return {
-    usage: {
+    usage: usageOf({
       runId: state.runId,
       providers: providers.map((provider) => provider.result),
       turns: turnPrices,
       machineSpend: buckets === null ? "unavailable" : "read",
       readAt,
-    } satisfies FactoryRunUsage,
+    }),
     audit: audit(providers.map((provider) => provider.audit)),
   };
 });
@@ -526,12 +529,12 @@ export const makeReadFactoryRunUsage = Effect.gen(function* () {
         Option.isNone(item)
           ? Effect.gen(function* () {
               const readAt = DateTime.formatIso(yield* DateTime.now);
-              return {
+              return usageOf({
                 runId: input.runId,
                 providers: [],
                 machineSpend: "unavailable",
                 readAt,
-              } satisfies FactoryRunUsage;
+              });
             })
           : readFactoryRunUsageWithAudit(item.value.state, usage).pipe(
               Effect.tap((result) => writeFactoryRunUsageAudit(auditDirectory, result.audit)),

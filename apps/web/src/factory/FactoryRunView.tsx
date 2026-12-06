@@ -210,9 +210,7 @@ function FactoryRunContent({
   const trace = deriveFactoryRunTrace(item.state, nowMs);
   const usage = useFactoryRunUsage(threadRef, item.state.runId);
   const planUsdByTurn = planUsdByTurnOf(usage);
-  const shareShown =
-    usage.status === "loading" ||
-    (usage.status === "ready" && (usage.usage.turns ?? []).length > 0);
+  const shareShown = usage.status === "ready" && (usage.usage.turns ?? []).length > 0;
   // The selected phase's spine, role sessions and record open under its lane.
   const phaseDetail = () => (
     <>

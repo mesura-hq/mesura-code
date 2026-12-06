@@ -602,6 +602,29 @@ it("phase9 web AC7 shows the run totals with the dollar figure marked as a floor
   expect(text).toContain("floor");
 });
 
+it("shows the run's share of each plan in place of the dollar floor once its turns are priced", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+
+  fixture.turnItems = [runCard("review")];
+  streamRunAt("review");
+  // 1% of ChatGPT Pro's $4,480 a month at API list price.
+  fixture.factoryRunUsage = {
+    runId: "invoice-csv-export",
+    providers: [],
+    turns: [{ key: "1:verifier:1:2026-09-28T10:00:00.000Z", provider: "codex", apiUsd: 44.8 }],
+    machineSpend: "read",
+    readAt: "2026-09-28T14:00:00.000Z",
+  };
+  await mountApp();
+  await openRunFromCard();
+
+  const text = factoryPane().textContent ?? "";
+  expect(text).toContain("≈ $2.00 of your $500 a month in plans");
+  expect(text).toContain("ChatGPT Pro");
+  expect(text).not.toContain("$10.03 + 3,161,680 tokens");
+  expect(text).not.toContain("floor");
+});
+
 it("phase9 web AC5 opens every turn's prompt and report file of the shown phase in the files panel", async () => {
   await using _browserFixture0 = await setupBrowserFixture0();
 
@@ -1206,15 +1229,20 @@ it("report card shows each criterion's captures, marks an on-screen criterion wi
         },
       },
     ],
+    // 1% of Claude Ultra's $11,390 a month at API list price.
+    turns: [{ key: "1:implementer:1:2026-09-28T09:09:00.000Z", provider: "claude", apiUsd: 113.9 }],
     machineSpend: "read",
     readAt: "2026-09-28T14:00:00.000Z",
   };
   await mountApp();
   const row = await reportRow();
 
-  expect(row.textContent).toContain("Share of your plans");
-  expect(row.textContent).toContain("3.6% of week");
-  expect(row.textContent).toContain("account +8% · run $54 of $120");
+  expect(row.textContent).toContain("≈ $2.00 of your $500 a month in plans");
+  expect(row.textContent).toContain("1.0% ≈ $2.00");
+  expect(row.textContent).toContain(
+    "$200 plan · API $114 of ≈ $11,390 a month · account moved +8% this week",
+  );
+  expect(row.textContent).toContain("$200 plan · not used in this run");
 
   await openSections(row, ["How it was verified", "Check it yourself"]);
   for (const fold of buttonsMatching(row, /^[12]\. .*passed/)) await click(fold);
