@@ -13,6 +13,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as PlatformError from "effect/PlatformError";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
@@ -1082,6 +1083,50 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         );
         expect(yield* fs.readLink(profileConfigAgents)).toBe(lockedTarget);
       }),
+  );
+
+  it.effect("does not abort profile startup when temp copy directory cleanup fails", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const temporaryDirectory = yield* fs.makeTempDirectoryScoped();
+      const userHome = path.join(temporaryDirectory, "home");
+      const profileDirectory = path.join(temporaryDirectory, "profile");
+      const userGemini = path.join(userHome, ".gemini");
+      yield* fs.makeDirectory(path.join(userGemini, "config"), { recursive: true });
+      yield* fs.writeFileString(path.join(userGemini, "config", "AGENTS.md"), "global agents");
+
+      let blockedCleanup = 0;
+      yield* prepareAntigravityProfile({
+        profileDirectory,
+        userHome,
+        platform: "win32",
+      }).pipe(
+        Effect.provideService(FileSystem.FileSystem, {
+          ...fs,
+          remove: (targetPath, options) => {
+            if (path.basename(targetPath).startsWith(".t3-copy-")) {
+              blockedCleanup += 1;
+              return Effect.fail(
+                PlatformError.systemError({
+                  _tag: "PermissionDenied",
+                  module: "FileSystem",
+                  method: "remove",
+                  pathOrDescriptor: targetPath,
+                  description: "Simulated EACCES removing temp copy directory.",
+                }),
+              );
+            }
+            return fs.remove(targetPath, options);
+          },
+        }),
+      );
+
+      expect(blockedCleanup).toBeGreaterThan(0);
+      expect(yield* fs.readFileString(path.join(profileDirectory, "config", "AGENTS.md"))).toBe(
+        "global agents",
+      );
+    }),
   );
 
   it.effect("rewrites the GCP block on every launch and never stores the API key", () =>

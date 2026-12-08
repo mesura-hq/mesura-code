@@ -274,11 +274,19 @@ const writeFileAtomically = Effect.fnUntraced(function* (filePath: string, conte
   yield* fs.makeDirectory(directory, { recursive: true });
   yield* Effect.scoped(
     Effect.gen(function* () {
-      const tempPath = yield* fs.makeTempFileScoped({
-        directory,
-        prefix: ".t3-copy-",
-        suffix: ".tmp",
-      });
+      const tempDir = yield* Effect.acquireRelease(
+        fs.makeTempDirectory({ directory, prefix: ".t3-copy-" }),
+        (dir) =>
+          fs.remove(dir, { recursive: true }).pipe(
+            Effect.catch((error) =>
+              Effect.logWarning("Antigravity temporary copy directory could not be removed.", {
+                directory: dir,
+                error,
+              }),
+            ),
+          ),
+      );
+      const tempPath = path.join(tempDir, "content.tmp");
       yield* fs.writeFileString(tempPath, content);
       yield* fs.rename(tempPath, filePath);
     }),
