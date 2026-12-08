@@ -272,10 +272,16 @@ const writeFileAtomically = Effect.fnUntraced(function* (filePath: string, conte
   const path = yield* Path.Path;
   const directory = path.dirname(filePath);
   yield* fs.makeDirectory(directory, { recursive: true });
-  const tempPath = yield* fs.makeTempFile({ directory, prefix: ".t3-copy-", suffix: ".tmp" });
-  yield* fs.writeFileString(tempPath, content).pipe(
-    Effect.andThen(fs.rename(tempPath, filePath)),
-    Effect.onError(() => fs.remove(tempPath).pipe(Effect.ignore)),
+  yield* Effect.scoped(
+    Effect.gen(function* () {
+      const tempPath = yield* fs.makeTempFileScoped({
+        directory,
+        prefix: ".t3-copy-",
+        suffix: ".tmp",
+      });
+      yield* fs.writeFileString(tempPath, content);
+      yield* fs.rename(tempPath, filePath);
+    }),
   );
 });
 
@@ -287,8 +293,6 @@ const syncManagedCopyFile = Effect.fnUntraced(function* (input: {
   readonly copies: Record<string, string>;
 }) {
   const fs = yield* FileSystem.FileSystem;
-  const readOptional = (file: string) =>
-    fs.readFileString(file).pipe(Effect.orElseSucceed((): string | undefined => undefined));
   const linkInfo = yield* fs
     .lstat(input.link)
     .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined));
@@ -296,13 +300,20 @@ const syncManagedCopyFile = Effect.fnUntraced(function* (input: {
     delete input.copies[input.key];
     return;
   }
-  const current = linkInfo !== undefined ? yield* readOptional(input.link) : undefined;
-  if (linkInfo !== undefined && (current === undefined || current !== input.copies[input.key])) {
+  const current = linkInfo !== undefined ? yield* fs.readFileString(input.link) : undefined;
+  if (linkInfo !== undefined && current !== input.copies[input.key]) {
     delete input.copies[input.key];
     return;
   }
-  const targetInfo = yield* fs.stat(input.target).pipe(Effect.orElseSucceed(() => undefined));
-  const source = targetInfo?.type === "File" ? yield* readOptional(input.target) : undefined;
+  const targetInfo = yield* fs
+    .stat(input.target)
+    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined));
+  const source =
+    targetInfo?.type === "File"
+      ? yield* fs
+          .readFileString(input.target)
+          .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined))
+      : undefined;
   if (source === undefined) {
     if (linkInfo !== undefined) yield* fs.remove(input.link);
     delete input.copies[input.key];
@@ -358,7 +369,14 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
       // preserve user-created aliases (e.g. my-review -> .../review).
       if (linkedTo !== path.resolve(targetDirectory, entry)) continue;
       if (!targetExists || !targetEntries.has(entry)) {
-        yield* fs.remove(entryPath);
+        yield* fs.remove(entryPath).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Antigravity stale user configuration link could not be removed.", {
+              link: entryPath,
+              error,
+            }),
+          ),
+        );
       }
     }
     if (input.platform === "win32") {
@@ -367,11 +385,19 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
       for (const key of Object.keys(copies)) {
         if (!key.startsWith(prefix)) continue;
         const entry = key.slice(prefix.length);
-        if (entry.includes("/") || (targetExists && targetEntries.has(entry))) continue;
+        if (entry.includes("/")) continue;
+        const entryTarget = path.join(targetDirectory, entry);
+        if (targetExists && targetEntries.has(entry)) {
+          const targetInfo = yield* fs.stat(entryTarget).pipe(
+            Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
+            Effect.orElseSucceed(() => "error" as const),
+          );
+          if (targetInfo === "error" || targetInfo?.type === "File") continue;
+        }
         yield* syncManagedCopyFile({
           key,
           link: path.join(linkDirectory, entry),
-          target: path.join(targetDirectory, entry),
+          target: entryTarget,
           copies,
         }).pipe(
           Effect.catch((error) =>
@@ -512,7 +538,7 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
       if (existing === resolvedTarget) return;
       if (existing !== undefined) {
         // Preserve live user-created symlinks pointing elsewhere; replace only dangling ones.
-        const linkTargetExists = yield* fs.exists(link).pipe(Effect.orElseSucceed(() => false));
+        const linkTargetExists = yield* fs.exists(link);
         if (linkTargetExists) return;
         yield* fs.remove(link);
       }

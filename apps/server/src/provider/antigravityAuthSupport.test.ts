@@ -1017,10 +1017,70 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
           "rule v2",
         );
 
+        // No temporary .t3-copy-* directories leak in profile or config directories.
+        const profileEntries = yield* fs.readDirectory(profileDirectory);
+        const configEntries = yield* fs.readDirectory(path.join(profileDirectory, "config"));
+        const rulesEntries = yield* fs.readDirectory(profileRules);
+        expect(
+          [...profileEntries, ...configEntries, ...rulesEntries].filter((entry) =>
+            entry.startsWith(".t3-copy-"),
+          ),
+        ).toEqual([]);
+
+        // Unreadable global source preserves the last good managed copy rather than deleting it.
+        if ((yield* HostProcess.Platform) !== "win32" && process.getuid?.() !== 0) {
+          yield* fs.chmod(path.join(userRules, "agent-env-01.md"), 0o000);
+          yield* Effect.ensuring(
+            prepare,
+            fs.chmod(path.join(userRules, "agent-env-01.md"), 0o600).pipe(Effect.ignore),
+          );
+          expect(yield* fs.readFileString(path.join(profileRules, "agent-env-01.md"))).toBe(
+            "rule v2",
+          );
+        }
+
+        // When a global regular file becomes a directory, the unedited managed copy yields to a junction.
         yield* fs.remove(path.join(userRules, "agent-env-01.md"));
+        yield* fs.makeDirectory(path.join(userRules, "agent-env-01.md"), { recursive: true });
+        yield* prepare;
+        expect(yield* fs.readLink(path.join(profileRules, "agent-env-01.md"))).toBe(
+          path.join(userRules, "agent-env-01.md"),
+        );
+
+        yield* fs.remove(path.join(userRules, "agent-env-01.md"), { recursive: true });
         yield* prepare;
         expect(yield* fs.exists(path.join(profileRules, "agent-env-01.md"))).toBe(false);
         expect(yield* fs.readFileString(path.join(profileRules, "own.md"))).toBe("local rule");
+      }),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "preserves an unrelated symlink when its target directory is unreadable",
+    () =>
+      Effect.gen(function* () {
+        if ((yield* HostProcess.Platform) === "win32" || process.getuid?.() === 0) return;
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const temporaryDirectory = yield* fs.makeTempDirectoryScoped();
+        const userHome = path.join(temporaryDirectory, "home");
+        const profileDirectory = path.join(temporaryDirectory, "profile");
+        const userGemini = path.join(userHome, ".gemini");
+        const lockedDir = path.join(temporaryDirectory, "locked");
+        const lockedTarget = path.join(lockedDir, "custom-agents.md");
+        const profileConfigAgents = path.join(profileDirectory, "config", "AGENTS.md");
+        yield* fs.makeDirectory(lockedDir, { recursive: true });
+        yield* fs.writeFileString(lockedTarget, "custom");
+        yield* fs.makeDirectory(path.join(profileDirectory, "config"), { recursive: true });
+        yield* fs.symlink(lockedTarget, profileConfigAgents);
+        yield* fs.makeDirectory(path.join(userGemini, "config"), { recursive: true });
+        yield* fs.writeFileString(path.join(userGemini, "config", "AGENTS.md"), "global");
+
+        yield* fs.chmod(lockedDir, 0o000);
+        yield* Effect.ensuring(
+          prepareAntigravityProfile({ profileDirectory, userHome }),
+          fs.chmod(lockedDir, 0o700).pipe(Effect.ignore),
+        );
+        expect(yield* fs.readLink(profileConfigAgents)).toBe(lockedTarget);
       }),
   );
 
