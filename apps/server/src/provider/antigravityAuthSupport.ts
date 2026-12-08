@@ -263,6 +263,59 @@ const antigravityUserConfigFiles = [
   ["config", "skills.json"],
 ] as const;
 
+const RuleCopiesJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
+const decodeRuleCopies = Schema.decodeUnknownOption(RuleCopiesJson);
+const encodeRuleCopies = Schema.encodeSync(RuleCopiesJson);
+
+const writeFileAtomically = Effect.fnUntraced(function* (filePath: string, content: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const directory = path.dirname(filePath);
+  yield* fs.makeDirectory(directory, { recursive: true });
+  const tempPath = yield* fs.makeTempFile({ directory, prefix: ".t3-copy-", suffix: ".tmp" });
+  yield* fs.writeFileString(tempPath, content).pipe(
+    Effect.andThen(fs.rename(tempPath, filePath)),
+    Effect.onError(() => fs.remove(tempPath).pipe(Effect.ignore)),
+  );
+});
+
+/** Copies a regular file into the profile without following profile symlinks or overwriting local edits. */
+const syncManagedCopyFile = Effect.fnUntraced(function* (input: {
+  readonly key: string;
+  readonly link: string;
+  readonly target: string;
+  readonly copies: Record<string, string>;
+}) {
+  const fs = yield* FileSystem.FileSystem;
+  const readOptional = (file: string) =>
+    fs.readFileString(file).pipe(Effect.orElseSucceed((): string | undefined => undefined));
+  const linkInfo = yield* fs
+    .lstat(input.link)
+    .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined));
+  if (linkInfo !== undefined && linkInfo.type !== "File") {
+    delete input.copies[input.key];
+    return;
+  }
+  const current = linkInfo !== undefined ? yield* readOptional(input.link) : undefined;
+  if (linkInfo !== undefined && (current === undefined || current !== input.copies[input.key])) {
+    delete input.copies[input.key];
+    return;
+  }
+  const targetInfo = yield* fs.stat(input.target).pipe(Effect.orElseSucceed(() => undefined));
+  const source = targetInfo?.type === "File" ? yield* readOptional(input.target) : undefined;
+  if (source === undefined) {
+    if (linkInfo !== undefined) yield* fs.remove(input.link);
+    delete input.copies[input.key];
+    return;
+  }
+  if (linkInfo !== undefined && current === source) {
+    input.copies[input.key] = source;
+    return;
+  }
+  yield* writeFileAtomically(input.link, source);
+  input.copies[input.key] = source;
+});
+
 /** Private GEMINI_HOME isolates credentials/hooks/MCP; link global skills and rules from the real ~/.gemini. */
 const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(function* (input: {
   readonly profileDirectory: string;
@@ -271,10 +324,25 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
 }): Effect.fn.Return<void, never, FileSystem.FileSystem | Path.Path> {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
+  const manifestPath = path.join(input.profileDirectory, ".t3-rule-copies.json");
+  let loadedCopies: Record<string, string> | undefined;
+  let copiesDirty = false;
+  const getCopies = Effect.fnUntraced(function* () {
+    if (loadedCopies === undefined) {
+      const manifestText = yield* fs
+        .readFileString(manifestPath)
+        .pipe(Effect.orElseSucceed((): string | undefined => undefined));
+      loadedCopies = {
+        ...Option.getOrElse(decodeRuleCopies(manifestText), () => ({})),
+      };
+    }
+    return loadedCopies;
+  });
   const syncPerEntryLinks = Effect.fnUntraced(function* (
     linkDirectory: string,
     targetDirectory: string,
     targetExists: boolean,
+    copyPrefix: string,
   ) {
     const existingEntries = yield* fs.readDirectory(linkDirectory);
     const targetEntries = targetExists
@@ -293,44 +361,89 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
         yield* fs.remove(entryPath);
       }
     }
+    if (input.platform === "win32") {
+      const copies = yield* getCopies();
+      const prefix = `${copyPrefix}/`;
+      for (const key of Object.keys(copies)) {
+        if (!key.startsWith(prefix)) continue;
+        const entry = key.slice(prefix.length);
+        if (entry.includes("/") || (targetExists && targetEntries.has(entry))) continue;
+        yield* syncManagedCopyFile({
+          key,
+          link: path.join(linkDirectory, entry),
+          target: path.join(targetDirectory, entry),
+          copies,
+        }).pipe(
+          Effect.catch((error) =>
+            Effect.logWarning("Antigravity user rule copy cleanup failed.", {
+              link: path.join(linkDirectory, entry),
+              error,
+            }),
+          ),
+        );
+        copiesDirty = true;
+      }
+    }
     if (!targetExists) return;
     for (const entry of targetEntries) {
       const entryLink = path.join(linkDirectory, entry);
       const entryTarget = path.join(targetDirectory, entry);
-      // Local profile skills win on name collisions and are never overwritten.
-      const occupied = yield* fs.lstat(entryLink).pipe(
-        Effect.as(true),
-        Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
-      );
-      if (occupied) continue;
-      const targetInfo = yield* fs.stat(entryTarget).pipe(Effect.orElseSucceed(() => undefined));
-      if (targetInfo === undefined) continue;
-      yield* Effect.tryPromise({
-        try: () =>
-          NodeFSP.symlink(
-            entryTarget,
-            entryLink,
-            input.platform === "win32"
-              ? targetInfo.type === "Directory"
-                ? "junction"
-                : "file"
-              : undefined,
+      yield* Effect.gen(function* () {
+        const targetInfo = yield* fs.stat(entryTarget).pipe(Effect.orElseSucceed(() => undefined));
+        if (targetInfo === undefined) return;
+        // File symlinks need elevation or Developer Mode on Windows; copy regular files instead.
+        if (input.platform === "win32" && targetInfo.type !== "Directory") {
+          const copies = yield* getCopies();
+          yield* syncManagedCopyFile({
+            key: `${copyPrefix}/${entry}`,
+            link: entryLink,
+            target: entryTarget,
+            copies,
+          });
+          copiesDirty = true;
+          return;
+        }
+        // Local profile entries win on name collisions and are never overwritten.
+        const occupied = yield* fs.lstat(entryLink).pipe(
+          Effect.as(true),
+          Effect.catchReason("PlatformError", "NotFound", () => Effect.succeed(false)),
+        );
+        if (occupied) return;
+        yield* Effect.tryPromise({
+          try: () =>
+            NodeFSP.symlink(
+              entryTarget,
+              entryLink,
+              input.platform === "win32" ? "junction" : undefined,
+            ),
+          catch: (cause) => new AntigravitySkillLinkError({ link: entryLink, cause }),
+        });
+      }).pipe(
+        Effect.catch((error) =>
+          Effect.logWarning(
+            "Antigravity user configuration entry is not linked into the profile.",
+            {
+              link: entryLink,
+              target: entryTarget,
+              error,
+            },
           ),
-        catch: (cause) => new AntigravitySkillLinkError({ link: entryLink, cause }),
-      });
+        ),
+      );
     }
   });
   const userGemini = path.join(input.userHome, ".gemini");
   const links = antigravityUserSkillDirectories(path, input.profileDirectory);
   const targets = antigravityUserSkillDirectories(path, userGemini);
   const directoryType = input.platform === "win32" ? "junction" : "dir";
-  for (const [link, target, type] of [
-    [links[0], targets[0], directoryType],
-    [links[1], targets[1], directoryType],
+  for (const [link, target, type, copyPrefix] of [
+    [links[0], targets[0], directoryType, "config/skills"],
+    [links[1], targets[1], directoryType, "antigravity-cli/skills"],
     [
       path.join(input.profileDirectory, "config", "rules"),
       path.join(userGemini, "config", "rules"),
       directoryType,
+      "config/rules",
     ],
     // File symlinks need elevation or Developer Mode on Windows, so config files are copied there.
     ...(input.platform === "win32"
@@ -341,24 +454,28 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
               path.join(input.profileDirectory, ...segments),
               path.join(userGemini, ...segments),
               "file",
+              segments.join("/"),
             ] as const,
         )),
   ] as const) {
     yield* Effect.gen(function* () {
+      const resolvedTarget = path.resolve(target);
       const targetExists = yield* fs.exists(target);
       // The harness creates these folders itself, and mkdir fails on a dangling link.
       if (!targetExists) {
-        const linked = yield* fs.readLink(link).pipe(
-          Effect.as(true),
-          Effect.orElseSucceed(() => false),
+        const linkedTo = yield* fs.readLink(link).pipe(
+          Effect.map((value) => path.resolve(path.dirname(link), value)),
+          Effect.orElseSucceed(() => undefined),
         );
-        if (linked) {
-          yield* fs.remove(link);
+        if (linkedTo !== undefined) {
+          if (linkedTo === resolvedTarget) {
+            yield* fs.remove(link);
+          }
           return;
         }
         const info = yield* fs.stat(link).pipe(Effect.orElseSucceed(() => undefined));
         if (info?.type === "Directory") {
-          yield* syncPerEntryLinks(link, target, false);
+          yield* syncPerEntryLinks(link, target, false, copyPrefix);
         }
         return;
       }
@@ -368,7 +485,7 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
         ),
         Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined),
         // An empty folder is the harness's placeholder from a launch without the link.
-        // A non-empty folder keeps its local skills and receives global skills per item.
+        // A non-empty folder keeps its local entries and receives global entries per item.
         Effect.catch((error) =>
           Effect.tryPromise({
             try: () => NodeFSP.rmdir(link),
@@ -389,11 +506,14 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
         ),
       );
       if (existing === "non-empty-dir") {
-        yield* syncPerEntryLinks(link, target, true);
+        yield* syncPerEntryLinks(link, target, true, copyPrefix);
         return;
       }
-      if (existing === target) return;
+      if (existing === resolvedTarget) return;
       if (existing !== undefined) {
+        // Preserve live user-created symlinks pointing elsewhere; replace only dangling ones.
+        const linkTargetExists = yield* fs.exists(link).pipe(Effect.orElseSucceed(() => false));
+        if (linkTargetExists) return;
         yield* fs.remove(link);
       }
       yield* fs.makeDirectory(path.dirname(link), { recursive: true });
@@ -411,11 +531,14 @@ const linkAntigravityUserConfig = Effect.fn("linkAntigravityUserConfig")(functio
       ),
     );
   }
+  if (copiesDirty && loadedCopies !== undefined) {
+    yield* writeFileAtomically(manifestPath, encodeRuleCopies(loadedCopies)).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
+      ),
+    );
+  }
 });
-
-const RuleCopiesJson = Schema.fromJsonString(Schema.Record(Schema.String, Schema.String));
-const decodeRuleCopies = Schema.decodeUnknownOption(RuleCopiesJson);
-const encodeRuleCopies = Schema.encodeSync(RuleCopiesJson);
 
 /** Copies refresh each launch; the recorded copy keeps a file the profile owns or edited untouched. */
 const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles")(
@@ -426,9 +549,9 @@ const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
     const manifestPath = path.join(input.profileDirectory, ".t3-rule-copies.json");
-    const readOptional = (file: string) =>
-      fs.readFileString(file).pipe(Effect.orElseSucceed((): string | undefined => undefined));
-    const manifestText = yield* readOptional(manifestPath);
+    const manifestText = yield* fs
+      .readFileString(manifestPath)
+      .pipe(Effect.orElseSucceed((): string | undefined => undefined));
     const copies: Record<string, string> = {
       ...Option.getOrElse(decodeRuleCopies(manifestText), () => ({})),
     };
@@ -436,22 +559,7 @@ const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles
       const key = segments.join("/");
       const link = path.join(input.profileDirectory, ...segments);
       const target = path.join(input.userHome, ".gemini", ...segments);
-      yield* Effect.gen(function* () {
-        const current = yield* readOptional(link);
-        if (current !== undefined && current !== copies[key]) {
-          delete copies[key];
-          return;
-        }
-        const source = yield* readOptional(target);
-        if (source === undefined) {
-          if (current !== undefined) yield* fs.remove(link);
-          delete copies[key];
-          return;
-        }
-        yield* fs.makeDirectory(path.dirname(link), { recursive: true });
-        yield* fs.writeFileString(link, source);
-        copies[key] = source;
-      }).pipe(
+      yield* syncManagedCopyFile({ key, link, target, copies }).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Antigravity user configuration is not copied into the profile.", {
             link,
@@ -461,13 +569,11 @@ const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles
         ),
       );
     }
-    yield* fs
-      .writeFileString(manifestPath, encodeRuleCopies(copies))
-      .pipe(
-        Effect.catch((error) =>
-          Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
-        ),
-      );
+    yield* writeFileAtomically(manifestPath, encodeRuleCopies(copies)).pipe(
+      Effect.catch((error) =>
+        Effect.logWarning("Antigravity rule copy record could not be written.", { error }),
+      ),
+    );
   },
 );
 

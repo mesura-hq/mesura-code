@@ -918,14 +918,110 @@ it.layer(NodeServices.layer)("Antigravity profile preparation", (it) => {
         path.join(userGemini, "config", "GEMINI.md"),
         "global config gemini rule",
       );
+      yield* fs.writeFileString(profileConfigAgents, "edited managed config agents copy");
+      yield* fs.writeFileString(
+        path.join(userGemini, "config", "AGENTS.md"),
+        "later global config agents update",
+      );
       yield* fs.remove(userRulesJson);
       yield* fs.remove(userSkillsJson);
       yield* prepare;
       expect(yield* fs.readFileString(profileGemini)).toBe("profile's own rule");
       expect(yield* fs.readFileString(profileConfigGemini)).toBe("profile's own config rule");
+      expect(yield* fs.readFileString(profileConfigAgents)).toBe(
+        "edited managed config agents copy",
+      );
       expect(yield* fs.exists(profileRulesJson)).toBe(false);
       expect(yield* fs.exists(profileSkillsJson)).toBe(false);
     }),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "preserves unrelated live profile symlinks when global rules appear or disappear",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const temporaryDirectory = yield* fs.makeTempDirectoryScoped();
+        const userHome = path.join(temporaryDirectory, "home");
+        const profileDirectory = path.join(temporaryDirectory, "profile");
+        const userGemini = path.join(userHome, ".gemini");
+        const customRulesDir = path.join(temporaryDirectory, "custom-rules");
+        const customAgentsFile = path.join(temporaryDirectory, "custom-agents.md");
+        const profileRules = path.join(profileDirectory, "config", "rules");
+        const profileConfigAgents = path.join(profileDirectory, "config", "AGENTS.md");
+        yield* fs.makeDirectory(customRulesDir, { recursive: true });
+        yield* fs.writeFileString(customAgentsFile, "custom agents");
+        yield* fs.makeDirectory(path.join(profileDirectory, "config"), { recursive: true });
+        yield* fs.symlink(customRulesDir, profileRules);
+        yield* fs.symlink(customAgentsFile, profileConfigAgents);
+
+        // Global targets absent: unrelated live symlinks stay intact.
+        yield* prepareAntigravityProfile({ profileDirectory, userHome });
+        expect(yield* fs.readLink(profileRules)).toBe(customRulesDir);
+        expect(yield* fs.readLink(profileConfigAgents)).toBe(customAgentsFile);
+
+        // Global targets appear: unrelated live symlinks are still preserved.
+        yield* fs.makeDirectory(path.join(userGemini, "config", "rules"), { recursive: true });
+        yield* fs.writeFileString(path.join(userGemini, "config", "AGENTS.md"), "global agents");
+        yield* prepareAntigravityProfile({ profileDirectory, userHome });
+        expect(yield* fs.readLink(profileRules)).toBe(customRulesDir);
+        expect(yield* fs.readLink(profileConfigAgents)).toBe(customAgentsFile);
+      }),
+  );
+
+  it.effect.skipIf(!symlinksSupported)(
+    "never writes through a dangling profile symlink on Windows and copies per-entry rules in a local rules dir",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const temporaryDirectory = yield* fs.makeTempDirectoryScoped();
+        const userHome = path.join(temporaryDirectory, "home");
+        const profileDirectory = path.join(temporaryDirectory, "profile");
+        const userGemini = path.join(userHome, ".gemini");
+        const outsideTarget = path.join(temporaryDirectory, "outside-should-not-exist.md");
+        const profileConfigAgents = path.join(profileDirectory, "config", "AGENTS.md");
+        const userRules = path.join(userGemini, "config", "rules");
+        const profileRules = path.join(profileDirectory, "config", "rules");
+        const prepare = prepareAntigravityProfile({
+          profileDirectory,
+          userHome,
+          platform: "win32",
+        });
+
+        yield* fs.makeDirectory(path.join(userRules, "extra-dir"), { recursive: true });
+        yield* fs.writeFileString(path.join(userGemini, "config", "AGENTS.md"), "global agents");
+        yield* fs.writeFileString(path.join(userRules, "agent-env-01.md"), "rule v1");
+        yield* fs.writeFileString(path.join(userRules, "own.md"), "global colliding");
+
+        yield* fs.makeDirectory(profileRules, { recursive: true });
+        yield* fs.writeFileString(path.join(profileRules, "own.md"), "local rule");
+        yield* fs.symlink(outsideTarget, profileConfigAgents);
+
+        yield* prepare;
+        expect(yield* fs.exists(outsideTarget)).toBe(false);
+        expect(yield* fs.readLink(profileConfigAgents)).toBe(outsideTarget);
+        expect(yield* fs.readFileString(path.join(profileRules, "own.md"))).toBe("local rule");
+        expect(yield* fs.readFileString(path.join(profileRules, "agent-env-01.md"))).toBe(
+          "rule v1",
+        );
+        expect(yield* fs.readLink(path.join(profileRules, "extra-dir"))).toBe(
+          path.join(userRules, "extra-dir"),
+        );
+
+        // Global update refreshes managed copy; global removal prunes it.
+        yield* fs.writeFileString(path.join(userRules, "agent-env-01.md"), "rule v2");
+        yield* prepare;
+        expect(yield* fs.readFileString(path.join(profileRules, "agent-env-01.md"))).toBe(
+          "rule v2",
+        );
+
+        yield* fs.remove(path.join(userRules, "agent-env-01.md"));
+        yield* prepare;
+        expect(yield* fs.exists(path.join(profileRules, "agent-env-01.md"))).toBe(false);
+        expect(yield* fs.readFileString(path.join(profileRules, "own.md"))).toBe("local rule");
+      }),
   );
 
   it.effect("rewrites the GCP block on every launch and never stores the API key", () =>
