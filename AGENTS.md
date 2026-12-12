@@ -218,7 +218,7 @@ An empty database is a bad test. Seed your worktree's `.t3` with a copy of real 
 
 ## Deterministic Checks
 
-The change gate for `/seal`, `/code-review`, sf-team Checks nodes and ad-hoc review. Substitute `<base>` with the commit the change diffs against: the parent of one reviewed commit, or `<oldest>^` for a range. Without it the script compares against the merge base with `origin/dev`, untracked files included.
+The change gate for `/seal`, `/code-review`, sf-team Checks nodes and ad-hoc review. Substitute `<base>` with the commit the change diffs against: the parent of one reviewed commit, or `<oldest>^` for a range. Without it the script compares against the merge base with `origin/main`, untracked files included.
 
 ```bash
 node scripts/mesura-checks.ts fmt <base>
@@ -247,7 +247,7 @@ node scripts/mesura-checks.ts typecheck --all
 ## Pull requests
 
 - Never make a PR unless the developer explicitly asks you to do so.
-- Open every PR against `dev`, the default branch. The developer tests several PRs together on `dev`, then merges `dev` into `main`. Never target `main` and never merge into it unless the developer asks. Start branches from `origin/dev`.
+- Start branches from `origin/main` and open every PR against `main`, the default branch. Merge into `main` only when the developer asks. There is no intermediate integration branch.
 - Conventional commit titles, plain language: `fix(web): new threads no longer spike CPU`.
 - Body: the problem in a sentence or two, then how you fixed it. End with the model and harness that did the work.
 - UI changes need before/after images. Motion or timing needs a short video.

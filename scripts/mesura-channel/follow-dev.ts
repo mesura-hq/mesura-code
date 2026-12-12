@@ -1,6 +1,6 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- A plain CLI with no Effect runtime; one tick of the Dev follower.
 /**
- * Builds Dev after each merge to `dev` and stages it once the laptop answers. The timer
+ * Builds Dev after each merge to `main` and stages it once the laptop answers. The timer
  * `systemd/mesura-channel-dev.timer` runs one tick every 15 minutes; see
  * docs/operations/mesura-channels.md. The decisions read only the record, so they test without a build.
  */
@@ -18,7 +18,7 @@ import { isSshReachable, run, tryHoldFileLock, writeJsonAtomic } from "./shell.t
 import { stageBuildArtifact } from "./stage.ts";
 
 const CHANNEL = "dev";
-/** dev can move during every build; past this many builds in one tick, the next tick goes on. */
+/** main can move during every build; past this many builds in one tick, the next tick goes on. */
 const MAX_BUILDS_PER_TICK = 3;
 
 export type FollowDevDecision =
@@ -28,42 +28,42 @@ export type FollowDevDecision =
 
 export function decideFollowDevTick(
   state: Pick<FollowDevState, "lastBuiltSha" | "lastStagedSha"> & Partial<FollowDevState>,
-  observations: { readonly originDevSha: string },
+  observations: { readonly originMainSha: string },
 ): FollowDevDecision {
-  if (observations.originDevSha !== state.lastBuiltSha) {
-    return { kind: "build", sha: observations.originDevSha };
+  if (observations.originMainSha !== state.lastBuiltSha) {
+    return { kind: "build", sha: observations.originMainSha };
   }
   if (state.lastStagedSha === state.lastBuiltSha) return { kind: "idle" };
   // The unstaged build is gone (or was never recorded): build the same SHA again.
-  if (!state.pendingAppImage) return { kind: "build", sha: observations.originDevSha };
+  if (!state.pendingAppImage) return { kind: "build", sha: observations.originMainSha };
   return { kind: "stage", artifact: state.pendingAppImage };
 }
 
 export interface FollowDevOptions {
   /** The build host's home, where the record and the build state live. */
   readonly deployHome: string;
-  readonly fetchOriginDev?: () => Promise<string>;
+  readonly fetchOriginMain?: () => Promise<string>;
   readonly build?: (input: BuildInput) => Promise<BuildArtifact>;
   readonly isLaptopReachable?: () => Promise<boolean>;
   readonly stage?: (artifact: BuildArtifact) => Promise<void>;
   readonly report?: (line: string) => void;
 }
 
-async function fetchOriginDevFromSource(): Promise<string> {
-  run("git", ["-C", CHANNEL_SOURCE_REPOSITORY, "fetch", "-q", "origin", "dev"]);
+async function fetchOriginMainFromSource(): Promise<string> {
+  run("git", ["-C", CHANNEL_SOURCE_REPOSITORY, "fetch", "-q", "origin", "main"]);
   return run("git", [
     "-C",
     CHANNEL_SOURCE_REPOSITORY,
     "rev-parse",
     "--verify",
     "-q",
-    "origin/dev^{commit}",
+    "origin/main^{commit}",
   ]).trim();
 }
 
 function assertCommitSha(value: string): string {
   if (!/^[0-9a-f]{40}(?:[0-9a-f]{24})?$/u.test(value)) {
-    throw new Error(`origin/dev resolved to '${value}', which is not a commit SHA.`);
+    throw new Error(`origin/main resolved to '${value}', which is not a commit SHA.`);
   }
   return value;
 }
@@ -73,15 +73,15 @@ function errorMessage(error: unknown): string {
 }
 
 /**
- * One tick, under the follower lock: fetch `origin/dev`, build it when its SHA is not the last built
- * one, fetch again after the build (dev may have moved meanwhile), then stage the newest build when
+ * One tick, under the follower lock: fetch `origin/main`, build it when its SHA is not the last built
+ * one, fetch again after the build (main may have moved meanwhile), then stage the newest build when
  * the laptop answers. A failure is recorded and rethrown, so the unit fails and the next tick
  * retries; the last built SHA moves only after a build succeeds.
  */
 export async function runFollowDevTick(options: FollowDevOptions): Promise<FollowDevState> {
   const {
     deployHome,
-    fetchOriginDev = fetchOriginDevFromSource,
+    fetchOriginMain = fetchOriginMainFromSource,
     build = buildInWorkload,
     isLaptopReachable = async () => isSshReachable(laptopSshTarget()),
     stage = async (artifact: BuildArtifact) => stageBuildArtifact(artifact, resolveLaptopTarget()),
@@ -117,13 +117,13 @@ export async function runFollowDevTick(options: FollowDevOptions): Promise<Follo
     });
     return error;
   };
-  const observe = async () => ({ originDevSha: assertCommitSha(await fetchOriginDev()) });
+  const observe = async () => ({ originMainSha: assertCommitSha(await fetchOriginMain()) });
 
   let observations = await observe();
   let decision = decideFollowDevTick(state, observations);
   for (let builds = 0; decision.kind === "build"; builds += 1) {
     if (builds === MAX_BUILDS_PER_TICK) {
-      report(`dev moved during ${builds} builds; the next tick builds ${decision.sha}.`);
+      report(`main moved during ${builds} builds; the next tick builds ${decision.sha}.`);
       return state;
     }
     const { sha } = decision;
@@ -156,6 +156,6 @@ export async function runFollowDevTick(options: FollowDevOptions): Promise<Follo
     return state;
   }
 
-  report(`Dev is staged at ${observations.originDevSha}; nothing to do.`);
+  report(`Dev is staged at ${observations.originMainSha}; nothing to do.`);
   return state;
 }

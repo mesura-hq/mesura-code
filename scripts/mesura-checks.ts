@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- A plain CLI over git and the repository toolchain; no Effect runtime.
 /**
  * AGENTS.md `Deterministic Checks`, one check per run: `<fmt|lint|typecheck|knip> [<base> | --all]`.
- * `<base>` defaults to the merge base with `origin/dev`; untracked files count as changed.
+ * `<base>` defaults to the merge base with `origin/main`; untracked files count as changed.
  * It resolves `vp` and Node itself, and type-checks one package at a time under a host-wide lock with
  * a hard kill, because parallel TypeScript 7 `tsc` runs exhausted host memory and TS 7 can ignore SIGTERM.
  */
@@ -100,14 +100,11 @@ function hasCommand(command: string): boolean {
 }
 
 function defaultBase(): string {
-  for (const reference of ["origin/dev", "origin/main"]) {
-    const result = NodeChildProcess.spawnSync("git", ["merge-base", "HEAD", reference], {
-      cwd: repositoryRoot,
-      encoding: "utf8",
-    });
-    if (result.status === 0) return result.stdout.trim();
-  }
-  return "HEAD";
+  const result = NodeChildProcess.spawnSync("git", ["merge-base", "HEAD", "origin/main"], {
+    cwd: repositoryRoot,
+    encoding: "utf8",
+  });
+  return result.status === 0 ? result.stdout.trim() : "HEAD";
 }
 
 function isChecked(repositoryPath: string): boolean {

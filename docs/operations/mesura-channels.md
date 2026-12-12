@@ -1,7 +1,7 @@
 # Mesura Code Dev and Lab channels
 
 The laptop runs three packaged apps side by side: **Mesura Code** (stable, from `main`),
-**Mesura Code Dev** (from `dev`) and **Mesura Code Lab** (one feature branch at a time). Each has
+**Mesura Code Dev** (automatic builds from `main`) and **Mesura Code Lab** (one feature branch at a time). Each has
 its own profile, home (`~/.mesura-code-channel-dev`, `~/.mesura-code-channel-lab`), window, icon
 and backend port (Dev 3783, Lab 3793; Tailscale ports 8783 and 8793). The channel is fixed at
 build time; nothing isolates it through `XDG_*` variables (finding F12).
@@ -62,7 +62,7 @@ app writes starts the launcher and a menu start activates a staged build.
 node scripts/mesura-channel/channel.ts follow-dev
 ```
 
-One tick of the Dev follower: it fetches `origin/dev` in `/opt/dev/repos/mesura-code`, builds Dev
+One tick of the Dev follower: it fetches `origin/main` in `/opt/dev/repos/mesura-code`, builds Dev
 when that SHA differs from the last built one, fetches again after the build, and stages the newest
 build when `ssh -o BatchMode=yes -o ConnectTimeout=8 jc@arch-laptop true` answers. Dev runs the
 staged build after its next cold start. The record is `~/.local/state/mesura-channel/dev-follow.json`:
@@ -91,7 +91,7 @@ with the same commands; the install restores the lockfile as the build does:
 ```bash
 git -C /opt/dev/repos/mesura-code fetch origin
 [ -e /opt/dev/deploy/mesura-channel-follower/.git ] ||
-  git -C /opt/dev/repos/mesura-code worktree add --detach /opt/dev/deploy/mesura-channel-follower origin/dev
+  git -C /opt/dev/repos/mesura-code worktree add --detach /opt/dev/deploy/mesura-channel-follower origin/main
 cd /opt/dev/deploy/mesura-channel-follower
 git checkout -q --detach <commit>
 source ~/.nvm/nvm.sh && nvm use && . ~/.config/vite-plus/env

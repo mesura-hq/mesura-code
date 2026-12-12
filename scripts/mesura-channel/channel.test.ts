@@ -781,19 +781,19 @@ function followDevArtifact(home: string, commit: string): BuildArtifact {
 
 async function followDevFixture(home: string, initialSha: string) {
   const { runFollowDevTick } = await import("./follow-dev.ts");
-  const fetchOriginDev = vi.fn(async () => initialSha);
+  const fetchOriginMain = vi.fn(async () => initialSha);
   const build = vi.fn(async ({ revision }: BuildInput) => followDevArtifact(home, revision));
   const isLaptopReachable = vi.fn(async () => true);
   const stage = vi.fn(async (artifact: BuildArtifact) => {
     expect(NodeFS.readFileSync(artifact.path, "utf8")).toBe(artifact.commit);
   });
   return {
-    fetchOriginDev,
+    fetchOriginMain,
     build,
     isLaptopReachable,
     stage,
     tick: () =>
-      runFollowDevTick({ deployHome: home, fetchOriginDev, build, isLaptopReachable, stage }),
+      runFollowDevTick({ deployHome: home, fetchOriginMain, build, isLaptopReachable, stage }),
   };
 }
 
@@ -818,8 +818,10 @@ it("phase 4 follow-dev fetches on every tick and builds the fetched Dev revision
 
   const { decideFollowDevTick } = await import("./follow-dev.ts");
   const state = { lastBuiltSha: firstDevSha, lastStagedSha: firstDevSha };
-  expect(decideFollowDevTick(state, { originDevSha: firstDevSha })).toMatchObject({ kind: "idle" });
-  expect(decideFollowDevTick(state, { originDevSha: nextDevSha })).toMatchObject({
+  expect(decideFollowDevTick(state, { originMainSha: firstDevSha })).toMatchObject({
+    kind: "idle",
+  });
+  expect(decideFollowDevTick(state, { originMainSha: nextDevSha })).toMatchObject({
     kind: "build",
     sha: nextDevSha,
   });
@@ -827,8 +829,8 @@ it("phase 4 follow-dev fetches on every tick and builds the fetched Dev revision
   using home = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "mesura-follow-dev-"));
   const first = await followDevFixture(home.path, firstDevSha);
   await first.tick();
-  // Once before deciding and once after the build, since dev can move while it packages.
-  expect(first.fetchOriginDev).toHaveBeenCalledTimes(2);
+  // Once before deciding and once after the build, since main can move while it packages.
+  expect(first.fetchOriginMain).toHaveBeenCalledTimes(2);
   expect(first.build).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ channel: "dev", revision: firstDevSha }),
   );
@@ -836,11 +838,11 @@ it("phase 4 follow-dev fetches on every tick and builds the fetched Dev revision
 
   const next = await followDevFixture(home.path, firstDevSha);
   await next.tick();
-  expect(next.fetchOriginDev).toHaveBeenCalledTimes(1);
+  expect(next.fetchOriginMain).toHaveBeenCalledTimes(1);
   expect(next.build).not.toHaveBeenCalled();
-  next.fetchOriginDev.mockResolvedValue(nextDevSha);
+  next.fetchOriginMain.mockResolvedValue(nextDevSha);
   await next.tick();
-  expect(next.fetchOriginDev).toHaveBeenCalledTimes(3);
+  expect(next.fetchOriginMain).toHaveBeenCalledTimes(3);
   expect(next.build).toHaveBeenCalledExactlyOnceWith(
     expect.objectContaining({ channel: "dev", revision: nextDevSha }),
   );
@@ -854,7 +856,7 @@ it("phase 4 follow-dev records a failed build and its log and retries the same D
 
   const logPath = NodePath.join(home.path, ".local/state/mesura-channel/dev-build.log");
   const failure = "Fixture packaging failed";
-  fixture.fetchOriginDev.mockResolvedValue(nextDevSha);
+  fixture.fetchOriginMain.mockResolvedValue(nextDevSha);
   fixture.build.mockRejectedValueOnce(new Error(failure));
   await fixture.tick().catch((error: unknown) => expect(String(error)).toContain(failure));
 
@@ -904,7 +906,7 @@ it("phase 4 follow-dev stages only the newest Dev SHA when a newer merge replace
   await fixture.tick();
   expect(fixture.stage).not.toHaveBeenCalled();
 
-  fixture.fetchOriginDev.mockResolvedValue(nextDevSha);
+  fixture.fetchOriginMain.mockResolvedValue(nextDevSha);
   await fixture.tick();
 
   expect(fixture.build.mock.calls.map(([input]) => input.revision)).toEqual([
@@ -956,7 +958,7 @@ it("phase 4 rework: a merge that lands during a Dev build is built in the same t
   using home = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "mesura-follow-dev-"));
   const fixture = await followDevFixture(home.path, firstDevSha);
   fixture.build.mockImplementationOnce(async ({ revision }: BuildInput) => {
-    fixture.fetchOriginDev.mockResolvedValue(nextDevSha);
+    fixture.fetchOriginMain.mockResolvedValue(nextDevSha);
     return followDevArtifact(home.path, revision);
   });
   await fixture.tick();
@@ -985,7 +987,7 @@ it("phase 4 rework: a follow-dev tick skips while another tick holds the followe
     );
     expect(held).toBeDefined();
     await fixture.tick();
-    expect(fixture.fetchOriginDev).not.toHaveBeenCalled();
+    expect(fixture.fetchOriginMain).not.toHaveBeenCalled();
     expect(fixture.build).not.toHaveBeenCalled();
     expect(
       NodeFS.existsSync(NodePath.join(home.path, ".local/state/mesura-channel/dev-follow.json")),
@@ -1087,9 +1089,9 @@ it("phase 4 rework: follow-dev's production fetch, probe and stage adapters send
   });
 
   const log = NodeFS.readFileSync(calls, "utf8");
-  expect(log).toContain("git -C /opt/dev/repos/mesura-code fetch -q origin dev\n");
+  expect(log).toContain("git -C /opt/dev/repos/mesura-code fetch -q origin main\n");
   expect(log).toContain(
-    "git -C /opt/dev/repos/mesura-code rev-parse --verify -q origin/dev^{commit}\n",
+    "git -C /opt/dev/repos/mesura-code rev-parse --verify -q origin/main^{commit}\n",
   );
   expect(log).toContain(
     "ssh -o BatchMode=yes -o ConnectTimeout=8 -o ServerAliveInterval=15 fixture@laptop true\n",
@@ -1119,7 +1121,7 @@ it("phase 4 regression: a tick builds at most three Dev SHAs while dev keeps mov
   let moves = 0;
   fixture.build.mockImplementation(async ({ revision }: BuildInput) => {
     moves += 1;
-    fixture.fetchOriginDev.mockResolvedValue(shas[moves] ?? "");
+    fixture.fetchOriginMain.mockResolvedValue(shas[moves] ?? "");
     return followDevArtifact(home.path, revision);
   });
   await fixture.tick();
@@ -1140,7 +1142,7 @@ it("phase 4 regression: a tick builds at most three Dev SHAs while dev keeps mov
   );
 });
 
-it("phase 4 regression: follow-dev refuses an origin/dev value that is not a commit SHA before building", async () => {
+it("phase 4 regression: follow-dev refuses an origin/main value that is not a commit SHA before building", async () => {
   using home = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "mesura-follow-dev-"));
   for (const value of ["", "dev", "a".repeat(39), "A".repeat(40)]) {
     const fixture = await followDevFixture(home.path, value);
