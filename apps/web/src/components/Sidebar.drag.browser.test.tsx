@@ -107,8 +107,9 @@ it("shows the titled preview inside and outside search results from a collapsed 
   });
 });
 
-it("keeps focus in the search box when a click picks a search result", async () => {
+it("keeps search focus on click and accepts each dropped file only once", async () => {
   const onSelect = vi.fn();
+  const onFileDropThreads = vi.fn();
   await using screen = await render(
     <>
       <input aria-label="Search threads" />
@@ -129,7 +130,7 @@ it("keeps focus in the search box when a click picks a search result", async () 
           onHighlight={() => {}}
           onSelect={onSelect}
           onContextMenu={() => {}}
-          onFileDropThreads={() => {}}
+          onFileDropThreads={onFileDropThreads}
         />
       </ul>
     </>,
@@ -140,4 +141,14 @@ it("keeps focus in the search box when a click picks a search result", async () 
   expect(onSelect).toHaveBeenCalledOnce();
   // A focused result would take focus from the search box, and its recovery scrolls the list.
   await expect.element(search).toHaveFocus();
+  const dataTransfer = new DataTransfer();
+  const file = new File(["test"], "invoice.txt", { type: "text/plain" });
+  dataTransfer.items.add(file);
+  await act(() => {
+    screen
+      .getByRole("option")
+      .element()
+      .dispatchEvent(new DragEvent("drop", { bubbles: true, cancelable: true, dataTransfer }));
+  });
+  expect(onFileDropThreads).toHaveBeenCalledExactlyOnceWith(expect.anything(), [file]);
 });

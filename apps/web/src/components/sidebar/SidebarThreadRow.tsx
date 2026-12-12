@@ -2264,12 +2264,12 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     threadRef,
     props.onFileDropThreads,
   );
+  // Only the button handles drops. A handler on this list item queued the same files again.
   return (
     <li
       ref={props.isHighlighted ? scrollHighlightedResultIntoView : undefined}
       role="presentation"
       className="list-none"
-      {...fileDropHandlers}
     >
       <ThreadHoverCardTrigger
         card={

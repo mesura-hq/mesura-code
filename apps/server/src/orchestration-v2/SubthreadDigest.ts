@@ -7,6 +7,7 @@ import type {
 import { truncate } from "@t3tools/shared/String";
 import * as Effect from "effect/Effect";
 import type * as SqlClient from "effect/sql/SqlClient";
+import type * as Statement from "effect/sql/Statement";
 import { isSpokenMessage } from "../voice/voiceProviderText.ts";
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
 import { isDeveloperReply } from "./developerReply.ts";
@@ -14,6 +15,15 @@ import { isDeveloperReply } from "./developerReply.ts";
 const MAX_EXCHANGES = 5;
 const QUESTION_LIMIT = 300;
 const ANSWER_LIMIT = 500;
+
+// A dropped prompt leaves its exchanges eligible for the next turn, even across provider switches.
+function alreadyDelivered(sql: SqlClient.SqlClient): Statement.Fragment {
+  return sql`EXISTS (
+    SELECT 1 FROM orchestration_v2_projection_provider_turns turn
+    WHERE turn.run_attempt_id = recent.attempt_id
+      AND json_extract(turn.payload_json, '$.promptDropped') IS NOT 1
+  )`;
+}
 
 // Record references in the event transaction. A task promoted later must not expose its
 // earlier conversation. Agent prompts and delegated results keep their own delivery path.
@@ -43,6 +53,8 @@ export const indexSubthreadMessages = Effect.fnUntraced(function* (
           )
         `;
       } else {
+        // Sorting by sequence alone lost a slow reply when five newer ones were
+        // already delivered. Keep undelivered replies ahead of consumed ones.
         yield* sql`
           DELETE FROM mesura_subthread_messages WHERE message_id IN (
             SELECT recent.message_id FROM mesura_subthread_messages recent
@@ -51,7 +63,7 @@ export const indexSubthreadMessages = Effect.fnUntraced(function* (
             WHERE recent.parent_id = (
               SELECT parent_id FROM mesura_subthread_messages WHERE child_id = ${run.threadId} LIMIT 1
             ) AND finished.status = 'completed'
-            ORDER BY recent.sequence DESC LIMIT -1 OFFSET ${MAX_EXCHANGES}
+            ORDER BY ${alreadyDelivered(sql)} ASC, recent.sequence DESC LIMIT -1 OFFSET ${MAX_EXCHANGES}
           )
         `;
       }
@@ -106,16 +118,10 @@ export const prepareSubthreadDigest = Effect.fn("prepareSubthreadDigest")(functi
   parentId: ThreadId,
   attemptId: RunAttemptId,
 ) {
-  // Only a provider turn that kept the prompt consumes a message, even across provider switches.
   const exchanges = yield* sql<Exchange>`
     WITH pending AS MATERIALIZED (
       SELECT * FROM mesura_subthread_messages recent
-      WHERE parent_id = ${parentId}
-        AND NOT EXISTS (
-          SELECT 1 FROM orchestration_v2_projection_provider_turns turn
-          WHERE turn.run_attempt_id = recent.attempt_id
-            AND json_extract(turn.payload_json, '$.promptDropped') IS NOT 1
-        )
+      WHERE parent_id = ${parentId} AND NOT ${alreadyDelivered(sql)}
     )
     SELECT recent.message_id, recent.child_id, substr(child.title, 1, 81) AS title,
       substr(json_extract(prompt.payload_json, '$.text'), 1, ${QUESTION_LIMIT + 1}) AS question,

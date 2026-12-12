@@ -607,7 +607,7 @@ class ClaudeMcpRegistrationTimeoutError extends Schema.TaggedError<ClaudeMcpRegi
 ) {}
 
 describe("orchestration v2 provider switching", () => {
-  it.live.each(["switch", "dropped", "reset", "overflow", "failed", "edit"] as const)(
+  it.live.each(["switch", "dropped", "reset", "overflow", "failed", "edit", "late"] as const)(
     "delivers direct subthread exchanges on the next user turn (%s)",
     (scenario) =>
       Effect.gen(function* () {
@@ -615,6 +615,8 @@ describe("orchestration v2 provider switching", () => {
         const cwd = yield* checkpointWorkspace(name);
         const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
         const child = ThreadId.make("child:digest");
+        const started = yield* Deferred.make<void>();
+        const release = yield* Deferred.make<void>();
         const registry = ProviderAdapterRegistry.layerFromAdapters([
           makeTestAdapter({
             instanceId: CODEX_MODEL_SELECTION.instanceId,
@@ -634,6 +636,7 @@ describe("orchestration v2 provider switching", () => {
             ...(scenario === "dropped"
               ? { failedRunOrdinals: new Set([1]), promptDroppedRunOrdinals: new Set([1]) }
               : {}),
+            ...(scenario === "late" ? { holdFirstTurn: started, releaseFirstTurn: release } : {}),
             responseByRunOrdinal: {},
             capturedTurns,
           }),
@@ -681,18 +684,41 @@ describe("orchestration v2 provider switching", () => {
             branch: null,
             worktreePath: null,
           });
-          yield* orchestrator.dispatch({
-            type: "thread.fork",
-            createdBy: "user",
-            creationSource: "web",
-            commandId: CommandId.make("digest:fork"),
-            sourceThreadId: threadId,
-            targetThreadId: child,
-            sourcePoint: { type: "latest_stable" },
-            title: "Palette",
-            sideChat: true,
-            subthread: true,
-          });
+          const fork = (targetThreadId: ThreadId) =>
+            orchestrator.dispatch({
+              type: "thread.fork",
+              createdBy: "user",
+              creationSource: "web",
+              commandId: CommandId.make(`digest:fork:${targetThreadId}`),
+              sourceThreadId: threadId,
+              targetThreadId,
+              sourcePoint: { type: "latest_stable" },
+              title: "Palette",
+              sideChat: true,
+              subthread: true,
+            });
+          yield* fork(child);
+          if (scenario === "late") {
+            const sibling = ThreadId.make("child:faster");
+            yield* fork(sibling);
+            const slow = yield* send(child, "Slow question", CLAUDE_MODEL_SELECTION).pipe(
+              Effect.forkScoped,
+            );
+            yield* Deferred.await(started);
+            for (let index = 1; index <= 5; index++) {
+              yield* send(sibling, `Quick question ${index}`, CODEX_MODEL_SELECTION);
+            }
+            const early = yield* send(threadId, "First batch", CODEX_MODEL_SELECTION);
+            assert.include(early, "Quick question 1");
+            assert.include(early, "Quick question 5");
+            assert.notInclude(early, "Slow question");
+            yield* Deferred.succeed(release, undefined);
+            yield* Fiber.join(slow);
+            const late = yield* send(threadId, "Second batch", CODEX_MODEL_SELECTION);
+            assert.include(late, "Slow question");
+            assert.notInclude(late, "Quick question");
+            return;
+          }
           yield* send(child, "Agent request", CODEX_MODEL_SELECTION, { agent: true });
           yield* send(child, "Which color?", CODEX_MODEL_SELECTION);
           assert.lengthOf(yield* Ref.get(capturedTurns), 2);
