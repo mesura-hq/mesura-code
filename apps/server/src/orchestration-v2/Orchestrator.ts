@@ -866,7 +866,7 @@ function cancelledAppOwnedTask(
   };
 }
 
-function validateSubthread(
+const validateSubthread = Effect.fn("Orchestrator.validateSubthread")(function (
   command: Extract<
     OrchestrationV2Command,
     {
@@ -912,7 +912,7 @@ function validateSubthread(
     );
   }
   return Effect.void;
-}
+});
 
 function askedForLinkedMachine(
   card: Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>,
