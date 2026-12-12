@@ -171,6 +171,14 @@ describe("omitIdleSubagentShells", () => {
       ...overrides,
     });
 
+  it("keeps an idle subthread and omits it again when it returns to tasks", () => {
+    const child = row("idle", "root");
+    for (const subthread of [true, false]) {
+      const marked = { ...child, lineage: { ...child.lineage, subthread } };
+      expect(omitIdleSubagentShells([marked])).toEqual(subthread ? [marked] : []);
+    }
+  });
+
   it("drops idle leaf children but keeps live ones and the middle of nested chains", () => {
     const threads = [
       row("root", null),

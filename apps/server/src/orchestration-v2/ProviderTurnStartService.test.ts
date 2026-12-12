@@ -1396,6 +1396,8 @@ function makeLocalCommandHarness(input: {
           prepareProviderHandoff,
         }),
         Layer.mock(EventSink.EventSinkV2)({
+          clearSubthreadDigest: () => Effect.void,
+          prepareSubthreadDigest: () => Effect.succeed(""),
           writeIfRunCurrent,
           write: ({ events: incoming }) =>
             Effect.sync(() => {

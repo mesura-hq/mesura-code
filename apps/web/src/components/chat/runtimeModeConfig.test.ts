@@ -32,6 +32,21 @@ describe("draftSupportedRuntimeModes", () => {
     expect(resolveCompatibleRuntimeMode("full-access", modes).mode).toBe("full-access");
   });
 
+  it("keeps the stored subthread mode and blocks a provider that only offers Supervised", () => {
+    const blocked = resolveCompatibleRuntimeMode(
+      "full-access",
+      supervisedOnly.supportedRuntimeModes,
+      true,
+    );
+    expect(blocked.mode).toBe("full-access");
+    expect(blocked.blocked).toBe(true);
+    expect(resolveCompatibleRuntimeMode("approval-required", undefined, true).blocked).toBe(true);
+    const allowed = resolveCompatibleRuntimeMode("full-access", noAuto.supportedRuntimeModes, true);
+    expect(allowed.mode).toBe("full-access");
+    expect(allowed.blocked).toBe(false);
+    expect(allowed.modes).toEqual(["full-access"]);
+  });
+
   it("falls back only when no selected provider can run the mode", () => {
     const modes = draftSupportedRuntimeModes(undefined, [supervisedOnly, noAuto], providers);
     expect(resolveCompatibleRuntimeMode("auto", modes).mode).toBe("approval-required");

@@ -11,6 +11,16 @@ T3 Code supports running parallel agents—either spawned natively by a provider
 
 > Tip: Type `@` and part of a model name (such as `@opus` or `@opus:opencode`) in your prompt to tell the agent which model to delegate to without changing the current thread's model.
 
+## Subthreads
+
+Use a subthread for work you want to revisit directly. Open the parent's thread details and select **New sub-thread**, or use the command palette. The new chat starts with context from the parent. An agent can also use `delegate_task` with `subthread: true` to start a subthread from a task description.
+
+Expand the count beside the parent in the sidebar to open a subthread. A question icon indicates that a child needs input. You can message the child directly. The parent receives a short update on its next turn.
+
+Select **Make sub-thread** on a delegated task to keep it in this list. Select **Make it a task** to move it back. Both actions preserve the conversation and sync across devices connected to the same server.
+
+Subthreads require a mode other than **Supervised**. New chats inherit the parent's mode. Converting a task keeps its permissions. Provider-native agents and tasks on a linked machine cannot become subthreads.
+
 ## Follow and manage subagents
 
 - **Inspect**: Click a subagent card in the conversation or open **Agents** in the thread to view its timeline.

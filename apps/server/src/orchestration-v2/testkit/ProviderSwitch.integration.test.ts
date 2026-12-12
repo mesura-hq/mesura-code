@@ -607,6 +607,172 @@ class ClaudeMcpRegistrationTimeoutError extends Schema.TaggedError<ClaudeMcpRegi
 ) {}
 
 describe("orchestration v2 provider switching", () => {
+  it.live.each(["switch", "dropped", "reset", "overflow"] as const)(
+    "delivers direct subthread exchanges on the next user turn (%s)",
+    (scenario) =>
+      Effect.gen(function* () {
+        const name = `subthread-digest-${scenario}`;
+        const cwd = yield* checkpointWorkspace(name);
+        const capturedTurns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
+        const child = ThreadId.make("child:digest");
+        const registry = ProviderAdapterRegistry.layerFromAdapters([
+          makeTestAdapter({
+            instanceId: CODEX_MODEL_SELECTION.instanceId,
+            driver: CODEX_DRIVER,
+            capabilities: CodexProviderCapabilitiesV2,
+            modelSelection: CODEX_MODEL_SELECTION,
+            responseByRunOrdinal: {},
+            responseByThreadId: { [child]: { 1: "Private task output", 2: "Use violet." } },
+            capturedTurns,
+          }),
+          makeTestAdapter({
+            instanceId: CLAUDE_MODEL_SELECTION.instanceId,
+            driver: CLAUDE_DRIVER,
+            capabilities: ClaudeProviderCapabilitiesV2,
+            modelSelection: CLAUDE_MODEL_SELECTION,
+            ...(scenario === "dropped"
+              ? { failedRunOrdinals: new Set([1]), promptDroppedRunOrdinals: new Set([1]) }
+              : {}),
+            responseByRunOrdinal: {},
+            capturedTurns,
+          }),
+        ]);
+        yield* Effect.gen(function* () {
+          const orchestrator = yield* Orchestrator.OrchestratorV2;
+          const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
+          let dispatchId = 0;
+          const send = Effect.fn(function* (
+            target: ThreadId,
+            text: string,
+            modelSelection: ModelSelection,
+            options: { agent?: boolean; freshContext?: boolean; failed?: boolean } = {},
+          ) {
+            yield* orchestrator.dispatch({
+              type: "message.dispatch",
+              createdBy: options.agent ? "agent" : "user",
+              creationSource: options.agent ? "mcp" : "web",
+              ...(options.freshContext ? { freshContext: true } : {}),
+              commandId: CommandId.make(`dispatch:${++dispatchId}`),
+              threadId: target,
+              messageId: MessageId.make(`message:${dispatchId}`),
+              text,
+              attachments: [],
+              modelSelection,
+              dispatchMode: { type: "start_immediately" },
+            });
+            yield* worker.drain();
+            const result = yield* waitForIdle(target);
+            assert.equal(result.runs.at(-1)?.status, options.failed ? "failed" : "completed");
+            yield* worker.drain();
+            return (yield* Ref.get(capturedTurns)).at(-1)!.text;
+          });
+          yield* orchestrator.dispatch({
+            type: "thread.create",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("digest:create"),
+            threadId,
+            projectId,
+            title: "Parent",
+            modelSelection: CODEX_MODEL_SELECTION,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+            branch: null,
+            worktreePath: null,
+          });
+          yield* orchestrator.dispatch({
+            type: "thread.fork",
+            createdBy: "user",
+            creationSource: "web",
+            commandId: CommandId.make("digest:fork"),
+            sourceThreadId: threadId,
+            targetThreadId: child,
+            sourcePoint: { type: "latest_stable" },
+            title: "Palette",
+            sideChat: true,
+            subthread: true,
+          });
+          yield* send(child, "Agent request", CODEX_MODEL_SELECTION, { agent: true });
+          yield* send(child, "Which color?", CODEX_MODEL_SELECTION);
+          assert.lengthOf(yield* Ref.get(capturedTurns), 2);
+          if (scenario === "reset") {
+            for (const subthread of [false, true]) {
+              yield* orchestrator.dispatch({
+                type: "thread.metadata.update",
+                commandId: CommandId.make(`change-${subthread}`),
+                threadId: child,
+                subthread,
+              });
+              if (!subthread) yield* send(child, "While disabled", CODEX_MODEL_SELECTION);
+            }
+            const afterToggle = yield* send(threadId, "After toggle", CODEX_MODEL_SELECTION);
+            assert.notInclude(afterToggle, "Which color?");
+            assert.notInclude(afterToggle, "While disabled");
+            yield* send(child, "Before reset", CODEX_MODEL_SELECTION);
+            assert.notInclude(
+              yield* send(threadId, "Reset", CODEX_MODEL_SELECTION, { freshContext: true }),
+              "Before reset",
+            );
+            assert.notInclude(
+              yield* send(threadId, "After reset", CODEX_MODEL_SELECTION),
+              "Before reset",
+            );
+            return;
+          }
+          if (scenario === "overflow") {
+            for (let index = 1; index <= 5; index++) {
+              yield* send(
+                child,
+                `Question ${index} ${"🌐".repeat(1000)} tail`,
+                CODEX_MODEL_SELECTION,
+              );
+            }
+            const digest = yield* send(threadId, "Summarize", CODEX_MODEL_SELECTION);
+            assert.include(digest, "Question 1");
+            assert.include(digest, "Question 5");
+            assert.notInclude(digest, "Which color?");
+            assert.notInclude(digest, "tail");
+            assert.isTrue(digest.isWellFormed());
+            assert.isBelow(digest.length, 5000);
+            assert.notInclude(yield* send(threadId, "Next", CODEX_MODEL_SELECTION), "Which color?");
+            return;
+          }
+          const first = yield* send(threadId, "Apply it", CLAUDE_MODEL_SELECTION, {
+            failed: scenario === "dropped",
+          });
+          assert.include(first, child);
+          assert.include(first, "Which color?");
+          assert.include(first, "Use violet.");
+          assert.notInclude(first, "Agent request");
+          assert.notInclude(first, "Private task output");
+          assert.isTrue(first.endsWith("User message:\nApply it"));
+          if (scenario === "dropped") {
+            const retry = yield* send(threadId, "Retry", CODEX_MODEL_SELECTION);
+            assert.include(retry, "Which color?");
+            assert.include(retry, "Use violet.");
+          }
+          const next = yield* send(threadId, "Continue", CODEX_MODEL_SELECTION);
+          assert.notInclude(next, "Which color?");
+          assert.notInclude(next, "Use violet.");
+          assert.lengthOf(yield* Ref.get(capturedTurns), scenario === "dropped" ? 5 : 4);
+        }).pipe(
+          Effect.provide(
+            ProviderReplayHarness.layerWithRegistry(
+              {
+                name,
+                runtimePolicyOverride: {
+                  cwd,
+                  approvalPolicy: "never",
+                  sandboxPolicy: { type: "readOnly" },
+                },
+              },
+              registry,
+            ),
+          ),
+        );
+      }),
+  );
+
   it.live.each([
     "compact-native",
     "compact-legacy",

@@ -861,6 +861,73 @@ const forkSideChat = (commandId: string, sourceThreadId: ThreadId, targetThreadI
     });
   });
 
+it.effect("a subthread inherits access and can return to tasks without replacing its chat", () =>
+  Effect.gen(function* () {
+    const orchestrator = yield* Orchestrator.OrchestratorV2;
+    const parent = ThreadId.make("subthread-parent");
+    const child = ThreadId.make("subthread-child");
+    yield* createParent(parent);
+    const fork = {
+      type: "thread.fork",
+      sourceThreadId: parent,
+      targetThreadId: child,
+      sourcePoint: { type: "latest_stable" },
+      subthread: true,
+      sideChat: true,
+      createdBy: "user",
+      creationSource: "web",
+    } as const;
+    yield* orchestrator.dispatch({ ...fork, commandId: CommandId.make("new-subthread") });
+    const initial = yield* orchestrator.getThreadShell(child);
+    assert.isTrue(initial?.lineage.subthread);
+    assert.equal(initial?.runtimeMode, "full-access");
+    const set = (threadId: ThreadId, subthread: boolean) =>
+      orchestrator.dispatch({
+        type: "thread.metadata.update",
+        commandId: CommandId.make(`mark-${threadId}-${subthread}`),
+        threadId,
+        subthread,
+      });
+    for (const selected of [false, true]) {
+      yield* set(child, selected);
+      yield* orchestrator.dispatch({
+        type: "thread.delete",
+        commandId: CommandId.make(`close-tab-${selected}`),
+        threadId: child,
+        onlyIfUnused: true,
+      });
+      const updated = yield* orchestrator.getThreadShell(child);
+      assert.deepEqual(updated?.lineage, { ...initial?.lineage, subthread: selected });
+      assert.equal(updated?.runtimeMode, "full-access");
+    }
+    assert.equal((yield* set(parent, true).pipe(Effect.flip))._tag, "OrchestratorDispatchError");
+    const restrictedChild = yield* orchestrator
+      .dispatch({
+        type: "thread.runtime-mode.set",
+        commandId: CommandId.make("restrict-child"),
+        threadId: child,
+        runtimeMode: "approval-required",
+      })
+      .pipe(Effect.flip);
+    assert.equal(restrictedChild._tag, "OrchestratorDispatchError");
+    yield* orchestrator.dispatch({
+      type: "thread.runtime-mode.set",
+      commandId: CommandId.make("restrict-parent"),
+      threadId: parent,
+      runtimeMode: "approval-required",
+    });
+    const denied = yield* orchestrator
+      .dispatch({
+        ...fork,
+        targetThreadId: ThreadId.make("restricted"),
+        commandId: CommandId.make("no-supervised-subthread"),
+      })
+      .pipe(Effect.flip);
+    assert.equal(denied._tag, "OrchestratorDispatchError");
+    assert.isNull(yield* orchestrator.getThreadShell(ThreadId.make("restricted")));
+  }).pipe(Effect.provide(forkCases[0]!.layer)),
+);
+
 const askSideChat = (
   threadId: ThreadId,
   commandId: string,

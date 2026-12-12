@@ -15,6 +15,18 @@ const LEGACY_VOICE_EVENT_TYPES = [
 ] as const;
 
 export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
+  // The projections own the text. Only direct user messages in opted-in subthreads get a row.
+  `CREATE TABLE IF NOT EXISTS mesura_subthread_messages (
+    parent_id TEXT NOT NULL,
+    child_id TEXT NOT NULL,
+    message_id TEXT PRIMARY KEY NOT NULL,
+    sequence INTEGER NOT NULL,
+    attempt_id TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_subthread_parent
+    ON mesura_subthread_messages(parent_id, sequence)`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_subthread_child
+    ON mesura_subthread_messages(child_id)`,
   // The current agent icon search for each project (`ProjectIconDiscoveryState`
   // JSON). One row per project with a search; absent means no search yet.
   `CREATE TABLE IF NOT EXISTS mesura_project_icon_discovery (

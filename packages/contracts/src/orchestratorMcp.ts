@@ -171,6 +171,12 @@ export type OrchestratorMcpTerminalDelegatedTaskStatus =
 
 export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   task: OrchestratorMcpPrompt,
+  subthread: Schema.optional(
+    Schema.Boolean.annotate({
+      description:
+        "Set true for an ongoing workstream the user can open and message under this thread. Local environment only. Requires an unsupervised runtime mode.",
+    }),
+  ),
   // Some providers send the whole target object as JSON text.
   target: Schema.optional(
     Schema.Union([OrchestratorMcpTarget, Schema.fromJsonString(OrchestratorMcpTarget)]),

@@ -107,6 +107,7 @@ import {
   FileSearchIcon,
   FolderGit2Icon,
   FolderIcon,
+  MessageSquarePlusIcon,
   FolderPlusIcon,
   ListCollapseIcon,
   MessageSquareDashedIcon,
@@ -167,6 +168,7 @@ import { filesystemEnvironment, useFilesystemReadAccess } from "../state/filesys
 import { projectEnvironment } from "../state/projects";
 import { useEnvironmentQuery } from "../state/query";
 import { serverEnvironment } from "../state/server";
+import { useNewSubthread } from "../subthreads/useSubthreadActions";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "~/state/session";
 import { sourceControlEnvironment } from "../state/sourceControl";
@@ -606,6 +608,7 @@ function OpenCommandPaletteDialog(props: {
   const paletteRouteTarget = useThreadRouteTarget();
   const routeThreadRef =
     paletteRouteTarget?.kind === "server" ? paletteRouteTarget.threadRef : null;
+  const newSubthread = useNewSubthread(routeThreadRef);
   const isMobileViewport = useMediaQuery("max-md");
   const workingSectionEnabled = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
   const projects = useProjects();
@@ -1621,6 +1624,15 @@ function OpenCommandPaletteDialog(props: {
   // The mode itself says when the project is not a repository.
   if (activeThread) {
     const treeDiffThreadRef = scopeThreadRef(activeThread.environmentId, activeThread.id);
+    if (newSubthread && !newSubthread.pending)
+      actionItems.push({
+        kind: "action",
+        value: "action:new-subthread",
+        searchTerms: ["subthread", "new sub-thread", gt("Subthreads")],
+        title: gt("New sub-thread"),
+        icon: <MessageSquarePlusIcon className={ITEM_ICON_CLASS} />,
+        run: newSubthread.create,
+      });
     actionItems.push({
       kind: "action",
       value: "action:open-tree-diff",

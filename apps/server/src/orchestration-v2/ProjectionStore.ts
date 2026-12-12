@@ -78,6 +78,7 @@ import {
   OrchestrationV2RuntimeRequestJson as OrchestrationV2RuntimeRequestJsonSchema,
   OrchestrationV2SubagentJson as OrchestrationV2SubagentJsonSchema,
   OrchestrationV2TurnItemJson as OrchestrationV2TurnItemJsonSchema,
+  OrchestrationV2LatestVisibleMessageSummaryJson,
   orchestrationV2RunWorkStartedAt,
   RunId,
   MessageId,
@@ -1312,6 +1313,7 @@ type ShellThreadRow = {
   readonly pending_secret_request_payload_json: string | null;
   readonly pending_link_request_payload_json: string | null;
   readonly latest_user_message_at: string | null;
+  readonly subthread_reply: string | null;
   readonly latest_user_authored_message_at: string | null;
   readonly latest_developer_reply_at: string | null;
   readonly has_actionable_proposed_plan: number;
@@ -1366,6 +1368,7 @@ const shellIndexLineage = (row: {
   readonly parent_thread_id: string | null;
   readonly root_thread_id: string;
   readonly side_chat: number | null;
+  readonly subthread: number | null;
 }): OrchestrationV2ThreadShell["lineage"] => ({
   parentThreadId: row.parent_thread_id === null ? null : ThreadId.make(row.parent_thread_id),
   relationshipToParent:
@@ -1373,6 +1376,7 @@ const shellIndexLineage = (row: {
       ? row.relationship_to_parent
       : null,
   rootThreadId: ThreadId.make(row.root_thread_id),
+  ...(row.subthread === null ? {} : { subthread: row.subthread === 1 }),
   ...(row.side_chat === null ? {} : { sideChat: row.side_chat === 1 }),
 });
 
@@ -1506,6 +1510,11 @@ const decodeProviderTurnPayload = Schema.decodeUnknownEffect(
 const decodeRuntimeRequestPayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2RuntimeRequestJsonSchema),
 );
+const SUBTHREAD_REPLY_LENGTH = 160;
+const decodeSubthreadReply = Schema.decodeUnknownEffect(
+  Schema.fromJsonString(OrchestrationV2LatestVisibleMessageSummaryJson),
+);
+
 const decodeMessagePayload = Schema.decodeUnknownEffect(
   Schema.fromJsonString(OrchestrationV2ConversationMessageJsonSchema),
 );
@@ -1947,6 +1956,9 @@ export function threadShellFromProjection(
     );
   const latestUserAuthoredMessageAt =
     userMessages.find((message) => message.createdBy === "user")?.updatedAt ?? null;
+  const reply = projection.thread.lineage.subthread
+    ? projection.messages.findLast((message) => message.role === "assistant" && !message.streaming)
+    : undefined;
   const latestDeveloperReplyAt = userMessages.find(isDeveloperReply)?.updatedAt ?? null;
   const latestCompletedRunRequestedAt =
     runs
@@ -2053,9 +2065,18 @@ export function threadShellFromProjection(
     ),
     pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(projection.thread.guestShare),
-    // Thread detail owns message bodies. Keeping them out of shell rows makes
-    // initial hydration and streaming updates independent of transcript size.
-    latestVisibleMessage: null,
+    // Keep hydration independent of transcript size. Only subthreads carry
+    // a reply excerpt. Read at most two UTF-16 code units per code point.
+    latestVisibleMessage: reply
+      ? {
+          id: reply.id,
+          role: reply.role,
+          updatedAt: reply.updatedAt,
+          text: Array.from(reply.text.slice(-2 * SUBTHREAD_REPLY_LENGTH))
+            .slice(-SUBTHREAD_REPLY_LENGTH)
+            .join(""),
+        }
+      : null,
     latestUserMessageAt: latestUserMessage?.updatedAt ?? null,
     latestUserAuthoredMessageAt,
     latestDeveloperReplyAt,
@@ -2195,6 +2216,7 @@ type ShellThreadState = {
   readonly pendingRuntimeRequest: OrchestrationV2PendingRuntimeRequestSummary | null;
   readonly latestUserMessageAt: DateTime.Utc | null;
   readonly latestUserAuthoredMessageAt: DateTime.Utc | null;
+  readonly latestVisibleMessage: OrchestrationV2ThreadShell["latestVisibleMessage"];
   readonly latestDeveloperReplyAt: DateTime.Utc | null;
   readonly hasActionableProposedPlan: boolean;
   readonly pendingBackgroundTasks: OrchestrationV2ThreadShell["pendingBackgroundTasks"];
@@ -2375,7 +2397,7 @@ function shellFromState(input: {
     usageLimitResetAt: input.state.usageLimitResetAt,
     pendingRuntimeRequest: input.state.pendingRuntimeRequest,
     pendingGuestMessageCount: pendingGuestMessageCount(input.state.thread.guestShare),
-    latestVisibleMessage: null,
+    latestVisibleMessage: input.state.latestVisibleMessage,
     latestUserMessageAt: input.state.latestUserMessageAt,
     latestUserAuthoredMessageAt: input.state.latestUserAuthoredMessageAt,
     latestDeveloperReplyAt: input.state.latestDeveloperReplyAt,
@@ -8768,6 +8790,15 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 ORDER BY message.updated_at DESC, message.message_id DESC
                 LIMIT 1
               ) AS latest_user_authored_message_at,
+              -- Only marked children carry a preview. Walk the thread's creation index backwards.
+              CASE WHEN json_extract(t.payload_json, '$.lineage.subthread') = 1 THEN (
+                SELECT json_object('id', message.message_id, 'role', message.role,
+                  'updatedAt', message.updated_at, 'text', substr(json_extract(message.payload_json, '$.text'), -${SUBTHREAD_REPLY_LENGTH}))
+                FROM orchestration_v2_projection_messages message
+                WHERE message.thread_id = t.thread_id AND message.role = 'assistant' AND message.streaming = 0
+                ORDER BY message.created_at DESC, message.message_id DESC
+                LIMIT 1
+              ) END AS subthread_reply,
               ${latestDeveloperReplyTime} AS latest_developer_reply_at,
               EXISTS (
                 SELECT 1
@@ -9561,6 +9592,8 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
               ? null
               : DateTime.makeUnsafe(row.latest_user_message_at),
           latestUserAuthoredMessageAt,
+          latestVisibleMessage:
+            row.subthread_reply === null ? null : yield* decodeSubthreadReply(row.subthread_reply),
           latestDeveloperReplyAt:
             row.latest_developer_reply_at === null
               ? null
@@ -9882,6 +9915,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly parent_thread_id: string | null;
         readonly root_thread_id: string;
         readonly side_chat: number | null;
+        readonly subthread: number | null;
         readonly delegated_from_environment_id: string | null;
         readonly delegated_from_thread_id: string | null;
         readonly delegated_from_title: string | null;
@@ -9900,6 +9934,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ${indexedField("$.lineage.parentThreadId")} AS parent_thread_id,
           ${indexedField("$.lineage.rootThreadId")} AS root_thread_id,
           ${indexedField("$.lineage.sideChat")} AS side_chat,
+          ${indexedField("$.lineage.subthread")} AS subthread,
           ${indexedField("$.delegatedFrom.environmentId")} AS delegated_from_environment_id,
           ${indexedField("$.delegatedFrom.threadId")} AS delegated_from_thread_id,
           ${indexedField("$.delegatedFrom.title")} AS delegated_from_title,
@@ -9998,6 +10033,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         readonly parent_thread_id: string | null;
         readonly root_thread_id: string;
         readonly side_chat: number | null;
+        readonly subthread: number | null;
         readonly workflow_step: number | null;
         readonly delegated_from_environment_id: string | null;
         readonly delegated_from_thread_id: string | null;
@@ -10015,6 +10051,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           json_extract(t.payload_json, '$.lineage.parentThreadId') AS parent_thread_id,
           json_extract(t.payload_json, '$.lineage.rootThreadId') AS root_thread_id,
           json_extract(t.payload_json, '$.lineage.sideChat') AS side_chat,
+          json_extract(t.payload_json, '$.lineage.subthread') AS subthread,
           json_extract(t.payload_json, '$.lineage.workflowStep') AS workflow_step,
           json_extract(t.payload_json, '$.delegatedFrom.environmentId') AS delegated_from_environment_id,
           json_extract(t.payload_json, '$.delegatedFrom.threadId') AS delegated_from_thread_id,

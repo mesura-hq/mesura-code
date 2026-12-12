@@ -4278,6 +4278,7 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
     );
 
     const outcomes = [
+      "subthread",
       "completed",
       "failed",
       "interrupted",
@@ -4369,15 +4370,26 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
               },
             ],
           });
+          if (outcome === "subthread") {
+            yield* orchestrator.dispatch({
+              type: "thread.metadata.update",
+              commandId: CommandId.make("promote-completed-task"),
+              threadId: child.childThreadId,
+              subthread: true,
+            });
+          }
+          const userSend = outcome === "failed" || outcome === "subthread";
           const messageId = MessageId.make(`message:followup-${outcome}`);
           yield* orchestrator.dispatch({
             type: "message.dispatch",
-            createdBy: outcome === "failed" ? "user" : "agent",
-            creationSource: outcome === "failed" ? "web" : "mcp",
+            createdBy: userSend ? "user" : "agent",
+            creationSource: userSend ? "web" : "mcp",
             commandId: CommandId.make(`command:followup-send-${outcome}`),
             threadId: child.childThreadId,
             // `t3 thread send` and unscoped MCP sessions carry no sender thread.
-            ...(outcome === "completed" ? {} : { senderThreadId: parentThreadId }),
+            ...(outcome === "completed" || outcome === "subthread"
+              ? {}
+              : { senderThreadId: parentThreadId }),
             messageId,
             text: "Check the same work again.",
             attachments: [],
@@ -4385,6 +4397,16 @@ it.layer(Layer.merge(layerTest, ProviderContinuationRequests.layer))(
           });
           const childProjection = yield* orchestrator.getThreadProjection(child.childThreadId);
           let run = childProjection.runs.find((row) => row.userMessageId === messageId)!;
+          if (outcome === "subthread") {
+            // Direct work reaches the parent's next prompt without creating a completion wake.
+            assert.isUndefined(run.delegatedTaskId);
+            const parent = yield* orchestrator.getThreadProjection(parentThreadId);
+            assert.deepEqual(
+              parent.subagents.filter((task) => task.childThreadId === child.childThreadId),
+              [original],
+            );
+            return;
+          }
           assert.isDefined(run.delegatedTaskId);
           const workingParent = yield* orchestrator.getShellSnapshot();
           const backgroundTask = workingParent.threads

@@ -50,12 +50,25 @@ export const runtimeModeOptions = Object.keys(runtimeModeConfig) as RuntimeMode[
 export function resolveCompatibleRuntimeMode(
   runtimeMode: RuntimeMode,
   supportedRuntimeModes: ReadonlyArray<RuntimeMode> | undefined,
+  subthread = false,
 ) {
   const modes =
     supportedRuntimeModes && supportedRuntimeModes.length > 0
       ? runtimeModeOptions.filter((mode) => supportedRuntimeModes.includes(mode))
       : runtimeModeOptions;
-  return { modes, mode: modes.includes(runtimeMode) ? runtimeMode : (modes[0] ?? runtimeMode) };
+  if (subthread) {
+    const allowed = modes.filter((mode) => mode !== "approval-required");
+    return {
+      modes: allowed,
+      mode: runtimeMode,
+      blocked: !allowed.some((mode) => mode === runtimeMode),
+    };
+  }
+  return {
+    modes,
+    mode: modes.includes(runtimeMode) ? runtimeMode : (modes[0] ?? runtimeMode),
+    blocked: false,
+  };
 }
 
 /**

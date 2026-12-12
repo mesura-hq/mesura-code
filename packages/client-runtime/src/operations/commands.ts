@@ -153,6 +153,7 @@ export interface VisitThreadInput extends ThreadCommandInput {
 export type MarkThreadUnreadInput = ThreadCommandInput;
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
+  readonly subthread?: boolean;
   readonly limitRecovery?: import("@t3tools/contracts").OrchestrationV2LimitRecoveryUpdate | null;
   readonly title?: string;
   readonly modelSelection?: ModelSelection;
@@ -260,6 +261,7 @@ export interface ForkThreadFromRunInput extends CommandMetadata {
 }
 
 export interface ForkSideChatInput extends CommandMetadata {
+  readonly subthread?: true;
   readonly sourceThreadId: ThreadId;
   readonly targetThreadId: ThreadId;
   readonly title?: string;
@@ -742,10 +744,12 @@ export const updateThreadMetadata = Effect.fn("EnvironmentCommands.updateThreadM
       input.worktreePath !== undefined ||
       input.regenerateTitle !== undefined ||
       input.linkedPullRequest !== undefined ||
+      input.subthread !== undefined ||
       input.limitRecovery !== undefined
     ) {
       result = yield* dispatch({
         type: "thread.metadata.update",
+        ...(input.subthread === undefined ? {} : { subthread: input.subthread }),
         ...(input.limitRecovery === undefined ? {} : { limitRecovery: input.limitRecovery }),
         commandId,
         threadId: input.threadId,
@@ -1174,6 +1178,7 @@ export const forkSideChat = Effect.fn("EnvironmentCommands.forkSideChat")(functi
     targetThreadId: input.targetThreadId,
     sourcePoint: { type: "latest_stable" },
     sideChat: true,
+    ...(input.subthread === true ? { subthread: true } : {}),
     ...(input.title === undefined ? {} : { title: input.title }),
   });
 });

@@ -1,3 +1,4 @@
+import { SidebarSubthreads } from "../../subthreads/Subthreads";
 import { threadBranchCardLabel } from "./threadBranchLabel";
 import { factoryRunLabel } from "@t3tools/client-runtime/factory/run-presentation";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -855,6 +856,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
+  const count = <SidebarSubthreads parent={threadRef} />;
+  const nested = <SidebarSubthreads parent={threadRef} activate={onThreadActivate} />;
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
     thread.environmentId,
@@ -1825,6 +1828,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             )}
             {draftIndicator}
             {title}
+            {count}
             <SidebarDictationIndicator threadRef={threadRef} />
             {multiline ? titleLineItems : null}
             {pinIndicator}
@@ -1975,6 +1979,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           </div>
           {multiline ? metaLine : null}
         </ThreadHoverCardTrigger>
+        {nested}
       </li>
     );
   }
@@ -2039,6 +2044,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             {/* Clipped, so a crowded line cannot push the status slot and its hover controls out of
                 the card. */}
             <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-hidden">
+              {count}
               {draftIndicator}
               {renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
@@ -2159,6 +2165,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {metaLine}
         </div>
       </ThreadHoverCardTrigger>
+      {nested}
     </li>
   );
 });

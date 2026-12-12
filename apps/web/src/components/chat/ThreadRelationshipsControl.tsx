@@ -63,7 +63,9 @@ import type { MessageResolver } from "~/i18n/messages";
 
 import { useArchivedThreadSnapshots } from "../../lib/archivedThreadsState";
 import { buildThreadRouteParams } from "../../threadRoutes";
-import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
+import { useOpenChild, useSubthreadAccess } from "../../subthreads/useSubthreadActions";
+import { isDemotedSideChat, isPromotableChild } from "../../subthreads/subthreadEligibility";
+import { SubthreadAction } from "../../subthreads/Subthreads";
 import { useLinkedThreadOpener } from "../../state/linkedThreadView";
 import {
   useProjects,
@@ -88,7 +90,7 @@ import { AgentElapsed } from "./AgentElapsed";
 import { ThreadRelationshipIcon, threadRelationshipStatusLabel } from "./ThreadRelationshipIcon";
 import { ThreadLineageWorkflowRow } from "./ThreadLineageWorkflowRow";
 import { useSideThreadTrigger } from "../../hooks/useSideThreadTrigger";
-import { openSideThread, resolveThreadOpenRoute } from "../../lib/sideChatPane";
+import { resolveThreadOpenRoute } from "../../lib/sideChatPane";
 
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Tooltip, TooltipPopup, TooltipProvider, TooltipTrigger } from "../ui/tooltip";
@@ -536,6 +538,8 @@ export function ThreadRelationshipsPanel(props: {
   const gt = useGT();
   const m = useMessages();
   const ref = scopeThreadRef(props.environmentId, props.threadId);
+  const openSideThreadRow = useOpenChild(ref);
+  const canManageSubthreads = useSubthreadAccess(ref);
   const projection = useQuietThreadProjection(ref)?.projection ?? null;
   const providersByEnvironment = useEnvironmentProviders();
   const settings = useAtomValue(serverEnvironment.settingsValueAtom(props.environmentId));
@@ -609,6 +613,8 @@ export function ThreadRelationshipsPanel(props: {
           driver: subagent.driver,
           providerInstanceId: subagent.providerInstanceId,
           origin: subagent.origin,
+          childThreadId: subagent.childThreadId,
+          remoteChild: subagent.remoteChild,
           modelSelection: subagent.modelSelection,
         },
       ]),
@@ -639,7 +645,11 @@ export function ThreadRelationshipsPanel(props: {
     mergeTargetThreadId,
   })
     // The graph rebuilds missing parents from lineage, so filter the rows it returns.
-    .filter((row) => !isHiddenRelation(row.threadId) && !isHiddenUnloadedRelation(row))
+    .filter((row) => {
+      const lineage = graph.nodes.get(row.threadId)?.thread?.lineage;
+      if (lineage?.subthread && lineage.parentThreadId === props.threadId) return false;
+      return !isHiddenRelation(row.threadId) && !isHiddenUnloadedRelation(row);
+    })
     .map((row) => {
       const agent =
         row.edge.kind === "subagent" && !isParentThreadRelationship(row.edge, props.threadId)
@@ -685,6 +695,8 @@ export function ThreadRelationshipsPanel(props: {
     sideChats = [],
   } = groupBy(visibleRelationships, ({ threadId, edge }) => {
     const isParent = isParentThreadRelationship(edge, props.threadId);
+    if (isDemotedSideChat(props.threadId, graph.nodes.get(threadId)?.thread))
+      return isFinishedAgentStatus(edge.status) || !edge.status ? "previous" : "active";
     if (!isParent && graph.nodes.get(threadId)?.thread?.lineage.sideChat === true)
       return "sideChats";
     if (edge.kind !== "subagent" || isParent) return "related";
@@ -747,20 +759,6 @@ export function ThreadRelationshipsPanel(props: {
     void navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(routeRef),
-    });
-  };
-
-  // A subagent or side chat of this thread opens beside it or in its place, as the click asks.
-  const openSideThreadRow = (threadId: ThreadId, intent: SideThreadOpenIntent) => {
-    openSideThread({
-      threadRef: scopeThreadRef(props.environmentId, threadId),
-      panelRef: ref,
-      intent,
-      navigate: (threadRef) =>
-        void navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(threadRef),
-        }),
     });
   };
 
@@ -970,6 +968,11 @@ export function ThreadRelationshipsPanel(props: {
         ) : null}
       </>
     );
+    const canPromote =
+      canManageSubthreads &&
+      !isParent &&
+      !workflowGroup &&
+      isPromotableChild(props.threadId, node?.thread, projectedAgent);
     const relationshipLink = (
       <Tooltip>
         <TooltipTrigger
@@ -978,7 +981,7 @@ export function ThreadRelationshipsPanel(props: {
             <ThreadDetailsControl
               size="sm"
               variant="ghost"
-              part={workflowGroup ? "primary" : "row"}
+              part={workflowGroup || canPromote ? "primary" : "row"}
               {...openProps}
             />
           }
@@ -1064,11 +1067,19 @@ export function ThreadRelationshipsPanel(props: {
               {threadRelationshipStatusLabel(rowStatus, m)}
             </span>
           </div>
+        ) : canPromote ? (
+          <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
+            {relationshipLink}
+            <SubthreadAction parent={ref} id={threadId} />
+          </div>
         ) : (
           relationshipLink
         )}
         {canStop && agent ? (
-          <div className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100">
+          <div
+            style={canPromote ? { right: 32 } : undefined}
+            className="pointer-events-none absolute right-1 top-1/2 -translate-y-1/2 opacity-0 group-hover:pointer-events-auto group-hover:opacity-100 group-focus-within:pointer-events-auto group-focus-within:opacity-100 pointer-coarse:pointer-events-auto pointer-coarse:opacity-100 [@media(hover:none)]:pointer-events-auto [@media(hover:none)]:opacity-100"
+          >
             <SharedTooltipTrigger
               render={
                 <ThreadDetailsControl
