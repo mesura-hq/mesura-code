@@ -2,10 +2,17 @@ import { useRouter, useCanGoBack } from "@tanstack/react-router";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import {
-  AuthOrchestrationOperateScope,
+  KOSMOS_AGENT_TITLE,
+  KOSMOS_THREAD_PREFIX,
+  OPEN_KOSMOS_THREAD,
   GENERAL_THREAD_PREFIX,
   OPEN_GENERAL_THREAD,
 } from "@t3tools/contracts";
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+} from "@t3tools/client-runtime/state/thread-status";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, SendIcon } from "lucide-react";
 import { useRef } from "react";
@@ -13,6 +20,7 @@ import { useRef } from "react";
 import { runRegisteredCommand } from "~/commands/commandRegistry";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { cn } from "~/lib/utils";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
 import {
@@ -20,13 +28,13 @@ import {
   readEnvironmentProviders,
   usePrimaryEnvironmentId,
 } from "~/state/environments";
-import { useEnvironmentScopeDenied } from "~/state/session";
+import { useAtomValue } from "@effect/atom-react";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
-export function useGeneralTarget() {
+export function useAssistantTarget() {
   const route = useThreadRouteTarget();
   const primary = usePrimaryEnvironmentId();
   const draftId = route?.kind === "draft" ? route.draftId : null;
@@ -35,11 +43,29 @@ export function useGeneralTarget() {
   );
   const thread = route?.kind === "server" ? route.threadRef : null;
   const environmentId = thread?.environmentId ?? draftEnvironment ?? primary;
-  const denied = useEnvironmentScopeDenied(environmentId, AuthOrchestrationOperateScope);
+  const canOpenGeneral = useAtomValue(openGeneral.permissionAtom(environmentId));
+  const canOpenKosmos = useAtomValue(openKosmos.permissionAtom(environmentId));
   return {
-    environmentId: denied ? null : environmentId,
+    environmentId,
+    canOpenGeneral,
+    canOpenKosmos,
+    inKosmos: thread?.threadId.startsWith(KOSMOS_THREAD_PREFIX) === true,
     inGeneral: thread?.threadId.startsWith(GENERAL_THREAD_PREFIX) === true,
   };
+}
+
+// The shortcuts replace idle rows only in their own environment. Search still includes both.
+export function useActiveSidebarRows(rows: readonly EnvironmentThreadShell[]) {
+  const { environmentId, canOpenGeneral, canOpenKosmos } = useAssistantTarget();
+  return rows.filter((thread) => {
+    if (thread.environmentId !== environmentId) return true;
+    const hasShortcut =
+      (canOpenKosmos && thread.id.startsWith(KOSMOS_THREAD_PREFIX)) ||
+      (canOpenGeneral && thread.id.startsWith(GENERAL_THREAD_PREFIX));
+    return (
+      !hasShortcut || resolveThreadListRowStatus(thread) !== "ready" || hasUnseenCompletion(thread)
+    );
+  });
 }
 
 const openGeneral = createEnvironmentRpcCommand(connectionAtomRuntime, {
@@ -47,13 +73,25 @@ const openGeneral = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: OPEN_GENERAL_THREAD,
 });
 
-export function useOpenGeneralThread(onOpened: () => void) {
+const openKosmos = createEnvironmentRpcCommand(connectionAtomRuntime, {
+  label: "kosmos:open",
+  tag: OPEN_KOSMOS_THREAD,
+});
+
+export function useOpenAssistantThread(onOpened: () => void) {
   const router = useRouter();
-  const { environmentId } = useGeneralTarget();
-  const open = useAtomCommand(openGeneral);
+  const { environmentId, canOpenGeneral, canOpenKosmos } = useAssistantTarget();
+  const general = useAtomCommand(openGeneral);
+  const kosmos = useAtomCommand(openKosmos);
   const pending = useRef(false);
-  return async () => {
-    if (!environmentId || pending.current) return;
+  return async (assistant: "general" | "kosmos") => {
+    if (
+      !environmentId ||
+      pending.current ||
+      !(assistant === "kosmos" ? canOpenKosmos : canOpenGeneral)
+    )
+      return;
+    const open = assistant === "kosmos" ? kosmos : general;
     const origin = router.state.location.href;
     const openAndNavigate = async () => {
       const settings = readEnvironment(environmentId)?.serverConfig?.settings;
@@ -79,14 +117,34 @@ export function useOpenGeneralThread(onOpened: () => void) {
   };
 }
 
-export function GeneralThreadButton({ header = false }: { header?: boolean }) {
-  const { environmentId, inGeneral } = useGeneralTarget();
+export function KosmosDot({ active = false }: { active?: boolean }) {
+  return (
+    <span
+      aria-hidden="true"
+      className={cn(
+        "size-3 shrink-0 rounded-full bg-linear-to-br from-info to-key-pane",
+        active && "ring-2 ring-info/40 ring-offset-2 ring-offset-sidebar",
+      )}
+    />
+  );
+}
+
+export function AssistantThreadButton({
+  header = false,
+  kosmos = false,
+}: {
+  header?: boolean;
+  kosmos?: boolean;
+}) {
+  const { environmentId, canOpenGeneral, canOpenKosmos, inGeneral, inKosmos } =
+    useAssistantTarget();
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const gt = useGT();
-  const back = header && inGeneral;
+  const back = header && (inGeneral || inKosmos);
+  if (!(kosmos ? canOpenKosmos : canOpenGeneral)) return null;
   if (!environmentId || (back && !canGoBack)) return null;
-  const label = back ? gt`Go back` : gt`General`;
+  const label = back ? gt`Go back` : kosmos ? KOSMOS_AGENT_TITLE : gt`General`;
   return (
     <SharedTooltipTrigger
       label={label}
@@ -95,15 +153,16 @@ export function GeneralThreadButton({ header = false }: { header?: boolean }) {
           variant="ghost-muted"
           size="icon"
           aria-label={label}
+          aria-current={!header && (kosmos ? inKosmos : inGeneral) ? "page" : undefined}
           className={header ? "size-10 shrink-0 md:hidden" : "size-7 shrink-0"}
           onClick={() => {
             if (back) router.history.back();
-            else runRegisteredCommand("thread.openGeneral");
+            else runRegisteredCommand(kosmos ? "thread.openKosmos" : "thread.openGeneral");
           }}
         />
       }
     >
-      {back ? <ArrowLeftIcon /> : <SendIcon />}
+      {back ? <ArrowLeftIcon /> : kosmos ? <KosmosDot active={inKosmos} /> : <SendIcon />}
     </SharedTooltipTrigger>
   );
 }

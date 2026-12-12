@@ -1,4 +1,4 @@
-import { useGeneralTarget } from "./GeneralThread";
+import { KosmosDot, useAssistantTarget } from "./GeneralThread";
 import {
   openProjectIconDiscoveryDialog,
   ProjectIconDiscoveryDialogHost,
@@ -85,6 +85,7 @@ import {
 } from "@t3tools/client-runtime/state/runtime";
 import {
   AuthOrchestrationOperateScope,
+  KOSMOS_AGENT_TITLE,
   AuthSourceControlWriteScope,
   AuthFilesystemReadScope,
   type DesktopWslState,
@@ -625,7 +626,7 @@ function OpenCommandPaletteDialog(props: {
     label: "project unarchive",
   });
   const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
-  const general = useGeneralTarget();
+  const assistant = useAssistantTarget();
   const startTriage = useStartTriage();
   const lookupRepository = useAtomQueryRunner(sourceControlEnvironment.repository, {
     reportFailure: false,
@@ -2073,7 +2074,21 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
-  if (general.environmentId !== null) {
+  if (assistant.canOpenKosmos) {
+    actionItems.push({
+      kind: "action",
+      value: "action:open-kosmos",
+      searchTerms: ["kosmos", "cosmos", "assistant", "agent"],
+      title: KOSMOS_AGENT_TITLE,
+      icon: <KosmosDot />,
+      shortcutCommand: "thread.openKosmos",
+      run: async () => {
+        runRegisteredCommand("thread.openKosmos");
+      },
+    });
+  }
+
+  if (assistant.canOpenGeneral) {
     actionItems.push({
       kind: "action",
       value: "action:open-general",

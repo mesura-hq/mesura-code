@@ -1,4 +1,4 @@
-import { GeneralThreadButton } from "../GeneralThread";
+import { AssistantThreadButton } from "../GeneralThread";
 import { useGT } from "gt-react";
 import { HistoryIcon, LoaderCircleIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
@@ -155,7 +155,8 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
-        <GeneralThreadButton />
+        <AssistantThreadButton kosmos />
+        <AssistantThreadButton />
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}

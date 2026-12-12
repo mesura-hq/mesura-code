@@ -1,3 +1,4 @@
+import { KOSMOS_THREAD_PREFIX } from "@t3tools/contracts";
 import { assert, describe, expect, it } from "@effect/vitest";
 
 import {
@@ -49,10 +50,17 @@ describe("VoiceSessionManager", () => {
       },
     });
     try {
-      await manager.create(sessionInput({ mode: "research", handsFree: true }));
+      await manager.create(
+        sessionInput({
+          mode: "research",
+          handsFree: true,
+          threadId: KOSMOS_THREAD_PREFIX + "call",
+        }),
+      );
       expect(body?.session.delegation).toEqual({ type: "client", acknowledgement_delay_ms: 800 });
       expect(body?.session.instructions).toContain("without looking at the screen");
       expect(body?.session.instructions).toContain("verified findings");
+      expect(body?.session.instructions).toContain("Kosmos Agent");
     } finally {
       await manager.close();
     }
@@ -72,6 +80,7 @@ describe("VoiceSessionManager", () => {
     const input = sessionInput({ context: "x".repeat(9_000) });
 
     const result = await manager.create(input);
+    expect(requestBody?.session.instructions).not.toContain("Kosmos Agent");
 
     assert.deepEqual(result, { sessionId: input.sessionId, sdp: "v=0\r\nanswer" });
     assert.equal(requestBody?.session.model, "gpt-live-1.1");

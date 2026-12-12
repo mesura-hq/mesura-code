@@ -1,8 +1,8 @@
-import { GeneralThreadButton } from "../GeneralThread";
+import { AssistantThreadButton } from "../GeneralThread";
 import { useThreadRenameShortcut } from "~/hooks/useThreadRenameShortcut";
 
 import {
-  GENERAL_THREAD_PREFIX,
+  isAssistantThread,
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type ScopedThreadRef,
@@ -105,7 +105,7 @@ export const ChatHeader = memo(function ChatHeader({
       ? gt`No project`
       : resolveProjectDisplayTitle(activeProject, projects, projectGroupingSettings)
     : undefined;
-  const projectVisibility = activeThreadId.startsWith(GENERAL_THREAD_PREFIX) ? "max-md:hidden" : "";
+  const projectVisibility = isAssistantThread(activeThreadId) ? "max-md:hidden" : "";
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
@@ -292,7 +292,7 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
-      <GeneralThreadButton header />
+      <AssistantThreadButton header />
       <WorkspaceBreadcrumb
         ariaLabel={gt`Thread breadcrumb`}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"

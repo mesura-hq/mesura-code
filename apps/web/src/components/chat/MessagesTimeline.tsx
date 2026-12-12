@@ -1,3 +1,4 @@
+import { KosmosDot } from "../GeneralThread";
 import { PendingDraftReviewCard, DraftReviewHistoryCard } from "./DraftReviewRequestCard";
 import { useHoldFactoryPlanCardSession } from "../../factory/factoryPlanCardSession";
 import { factoryPlanRoutesKey } from "../../factory/useFactoryPlanApproval";
@@ -51,6 +52,8 @@ import {
   type ServerProviderSkill,
   type RunId,
   GENERAL_THREAD_PREFIX,
+  KOSMOS_THREAD_PREFIX,
+  KOSMOS_AGENT_TITLE,
   ThreadId,
 } from "@t3tools/contracts";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -1797,8 +1800,17 @@ const ConversationTimeline = memo(function ConversationTimeline({
             </div>
           )}
           {hideEmptyPlaceholder ? null : citationThreadRef?.threadId.startsWith(
-              GENERAL_THREAD_PREFIX,
+              KOSMOS_THREAD_PREFIX,
             ) ? (
+            <Empty size="compact">
+              <EmptyMedia variant="icon">
+                <KosmosDot />
+              </EmptyMedia>
+              <EmptyHeader>
+                <EmptyTitle>{KOSMOS_AGENT_TITLE}</EmptyTitle>
+              </EmptyHeader>
+            </Empty>
+          ) : citationThreadRef?.threadId.startsWith(GENERAL_THREAD_PREFIX) ? (
             <p className="max-w-xs px-4 text-center text-sm text-balance text-muted-foreground">
               <T>
                 Describe the thread and what you want it to do. General will find it and send your

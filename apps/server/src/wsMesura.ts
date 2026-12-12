@@ -8,6 +8,7 @@ import {
   OrchestrationSearchThreadsError,
   ProjectReadFileError,
   OPEN_GENERAL_THREAD,
+  OPEN_KOSMOS_THREAD,
   THREAD_SEARCH_WS_METHODS,
   VOICE_WS_METHODS,
   WS_METHODS,
@@ -158,7 +159,8 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
         ),
       [THREAD_SEARCH_WS_METHODS.reasonThreadSearch]: (input) => reasonThreadSearch(input),
 
-      [OPEN_GENERAL_THREAD]: ({ suggestedModel }) => general.open(suggestedModel),
+      [OPEN_GENERAL_THREAD]: ({ suggestedModel }) => general.open(suggestedModel, "general"),
+      [OPEN_KOSMOS_THREAD]: ({ suggestedModel }) => general.open(suggestedModel, "kosmos"),
 
       // Search conversations (ADR-010). A client keeps the tool connection open
       // to answer the `find_threads` calls the broker forwards; a response is
