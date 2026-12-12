@@ -238,6 +238,12 @@ import {
   composerSuggestionOptionId,
 } from "./ComposerCommandMenu";
 import {
+  composerItemMentionScope,
+  formatComposerMentionToken,
+  includesComposerMentionScope,
+  type ComposerMentionScope,
+} from "./composerMentionScope";
+import {
   ComposerAttachButton,
   ComposerAttachInput,
   ComposerAttachmentFileList,
@@ -1318,6 +1324,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     items: composerMenuItems,
     isLoading: isComposerMenuLoading,
     emptyState: composerMenuEmptyState,
+    mentionScope: composerMentionScope,
   } = useComposerMenuItems({
     composerTrigger,
     environmentId,
@@ -2191,6 +2198,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
+    // A row left from another `@` scope (same query, scope just changed) must not replace the token.
+    const itemMentionScope = composerItemMentionScope(item);
+    if (
+      itemMentionScope !== null &&
+      !includesComposerMentionScope(trigger.mentionScope ?? null, itemMentionScope)
+    ) {
+      return;
+    }
     if (item.type === "path") {
       if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
       const replacement = `${serializeComposerFileLink(item.path)} `;
@@ -2370,6 +2385,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
   };
   const onSelectComposerItemStable = useStableCallback(onSelectComposerItem);
+  const onComposerMentionScopeChange = (scope: ComposerMentionScope | null) => {
+    const { snapshot, trigger } = resolveActiveComposerTrigger();
+    if (trigger?.kind !== "path") return;
+    const applied = applyPromptReplacement(
+      trigger.rangeStart,
+      trigger.rangeEnd,
+      formatComposerMentionToken(scope, trigger.query),
+      { expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd) },
+    );
+    if (applied) setComposerHighlightedItemId(null);
+  };
+  const onComposerMentionScopeChangeStable = useStableCallback(onComposerMentionScopeChange);
 
   const onComposerMenuItemHighlighted = (itemId: string | null) => {
     setComposerHighlightedItemId(itemId);
@@ -4184,6 +4211,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   activeItemId={activeComposerMenuItem?.id ?? null}
                   onHighlightedItemChange={onComposerMenuItemHighlightedStable}
                   onSelect={onSelectComposerItemStable}
+                  mentionScope={composerMentionScope}
+                  onMentionScopeChange={onComposerMentionScopeChangeStable}
                 />
               </DeferredComposerCommandMenuLayer>
 

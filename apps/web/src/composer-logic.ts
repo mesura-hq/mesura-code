@@ -20,6 +20,10 @@ import {
 } from "./composer-editor-mentions";
 
 import {
+  parseScopedMentionToken,
+  type ComposerMentionScope,
+} from "./components/chat/composerMentionScope";
+import {
   resolveShortcutCommand,
   type ShortcutEventLike,
   type ShortcutMatchContext,
@@ -34,6 +38,8 @@ export interface ComposerTrigger {
   query: string;
   rangeStart: number;
   rangeEnd: number;
+  /** Set by a scoped `t@` mention; its `query` then excludes the prefix. */
+  mentionScope?: ComposerMentionScope;
 }
 
 export function isPathSuggestionCurrent(
@@ -282,6 +288,16 @@ export function detectComposerTrigger(text: string, cursorInput: number): Compos
       query: token.slice(skillPrefix[0].length),
       rangeStart: tokenStart,
       rangeEnd: cursor,
+    };
+  }
+  const scopedMention = parseScopedMentionToken(token);
+  if (scopedMention) {
+    return {
+      kind: "path",
+      query: scopedMention.query,
+      rangeStart: tokenStart,
+      rangeEnd: cursor,
+      mentionScope: scopedMention.scope,
     };
   }
   if (!token.startsWith("@")) {

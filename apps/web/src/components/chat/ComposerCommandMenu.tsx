@@ -36,6 +36,8 @@ import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import { PierreEntryIcon } from "./PierreEntryIcon";
 import { ProviderInstanceIcon } from "./ProviderInstanceIcon";
 import { ComposerBanner } from "./ComposerBanner";
+import { ComposerMentionScopeBar } from "./ComposerMentionScopeBar";
+import type { ComposerMentionScope } from "./composerMentionScope";
 import { resolvePullRequestState } from "../pullRequest/pullRequestPresentation";
 
 export type ComposerCommandItem =
@@ -116,6 +118,8 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
   activeItemId: string | null;
   onHighlightedItemChange: (itemId: string | null) => void;
   onSelect: (item: ComposerCommandItem) => void;
+  mentionScope?: ComposerMentionScope | null;
+  onMentionScopeChange?: (scope: ComposerMentionScope | null) => void;
 }) {
   const gt = useGT();
   const m = useMessages();
@@ -207,6 +211,12 @@ export const ComposerCommandMenu = memo(function ComposerCommandMenu(props: {
             </p>
           </div>
         )}
+        {props.triggerKind === "path" && props.onMentionScopeChange ? (
+          <ComposerMentionScopeBar
+            scope={props.mentionScope ?? null}
+            onScopeChange={props.onMentionScopeChange}
+          />
+        ) : null}
       </ComposerBanner.Surface>
     </Command>
   );

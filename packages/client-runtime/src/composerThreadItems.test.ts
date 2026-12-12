@@ -1,13 +1,45 @@
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
   matchComposerEnvironmentItems,
+  matchComposerProjectItems,
   matchComposerThreadItems,
+  type ComposerProjectCandidate,
   type ComposerThreadCandidate,
 } from "./composerThreadItems.ts";
 
 const environmentId = EnvironmentId.make("env-composer");
+
+it("references projects by their host folder, leaving out other machines, archives and scratch", () => {
+  const project: ComposerProjectCandidate = {
+    id: ProjectId.make("common"),
+    environmentId,
+    title: "Common library",
+    workspaceRoot: "/work/Shared code",
+  };
+  const projects = [
+    project,
+    { ...project, id: ProjectId.make("remote"), environmentId: EnvironmentId.make("other") },
+    { ...project, id: ProjectId.make("archived"), archivedAt: "2026-10-01T00:00:00.000Z" },
+    { ...project, id: ProjectId.make("scratch"), isScratch: true as const },
+  ];
+  const expected = [
+    {
+      id: "project:env-composer:common",
+      type: "path",
+      path: "/work/Shared code",
+      label: "Common library",
+      description: "/work/Shared code",
+    },
+  ];
+  expect(matchComposerProjectItems({ projects, environmentId, query: " COMMON " })).toEqual(
+    expected,
+  );
+  expect(matchComposerProjectItems({ projects, environmentId, query: "shared" })).toEqual(expected);
+  expect(matchComposerProjectItems({ projects, environmentId, query: "" })).toEqual([]);
+  expect(matchComposerProjectItems({ projects, environmentId, query: "missing" })).toEqual([]);
+});
 
 function shell(
   id: string,
@@ -122,6 +154,56 @@ it("also offers threads on linked machines, naming the machine, but no other mac
       description: "Thread on Hetzner VPS",
     },
   ]);
+});
+
+it("lists the most recent threads for a scoped mention with no query, and more of them", () => {
+  const shells = Array.from({ length: 25 }, (_, index) =>
+    shell(`t${index}`, `Thread ${index}`, {
+      updatedAt: `2026-10-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`,
+    }),
+  );
+  shells[3] = { ...shells[3]!, latestUserMessageAt: "2026-11-01T00:00:00.000Z" };
+  const match = (query: string, scoped: boolean) =>
+    matchComposerThreadItems({
+      shells,
+      environmentId,
+      linkedEnvironments: new Map(),
+      excludeThreadId: null,
+      query,
+      now: Date.parse("2026-11-02T00:00:00.000Z"),
+      scoped,
+    }).map((item) => item.thread.threadId);
+  expect(match("", false)).toEqual([]);
+  const recent = match("", true);
+  expect(recent).toHaveLength(20);
+  expect(recent.slice(0, 3)).toEqual(["t3", "t24", "t23"]);
+  expect(match("thread", false)).toHaveLength(5);
+  expect(match("thread", true)).toHaveLength(20);
+  const [first] = matchComposerThreadItems({
+    shells,
+    environmentId,
+    linkedEnvironments: new Map(),
+    excludeThreadId: null,
+    query: "",
+    now: 0,
+    scoped: true,
+  });
+  expect(first?.description).toBe("");
+});
+
+it("lists every project for a scoped mention, past the mixed menu's five", () => {
+  const projects = Array.from({ length: 25 }, (_, index) => `p${index}`).map((id) => ({
+    id: ProjectId.make(id),
+    environmentId,
+    title: id,
+    workspaceRoot: `/work/${id}`,
+  }));
+  expect(
+    matchComposerProjectItems({ projects, environmentId, query: "", scoped: true }).map(
+      (item) => item.label,
+    ),
+  ).toHaveLength(25);
+  expect(matchComposerProjectItems({ projects, environmentId, query: "p" })).toHaveLength(5);
 });
 
 describe("matchComposerEnvironmentItems", () => {
