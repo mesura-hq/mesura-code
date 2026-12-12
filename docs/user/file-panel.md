@@ -86,6 +86,16 @@ panel shows that a write is pending until the server confirms it.
 Word wrap, the code font, and the font size all follow your appearance settings. Change them in
 **Settings → Appearance** and the open editor follows without losing your place.
 
+## Editing a file outside the project
+
+An absolute link in chat can open a file outside the project. Choose **Edit this file**
+and check the full path before you confirm. The editor saves to that file automatically.
+Choose **Stop editing** to return to read-only mode.
+
+This requires a connection with file read, file write and terminal access. The panel
+does not watch external files. If the file changed on disk, the server refuses the save.
+Copy your unsaved text before you stop editing and choose **Discard** to reload from disk.
+
 ## Modal editing
 
 The file panel edits with the Neovim on this machine, using your own configuration. Keys, motions,
@@ -128,7 +138,7 @@ deleted, the comment goes with them.
 
 ## When the agent writes to a file you have open
 
-The panel watches the file you are reading. When anything outside the editor writes to it — an agent
+The panel watches the project file you are reading. When anything outside the editor writes to it — an agent
 turn, a `git` operation, another program — the new contents appear without a refresh, and without
 disturbing what you were doing:
 

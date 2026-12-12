@@ -1,4 +1,8 @@
-import { AuthFilesystemWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthFilesystemWriteScope,
+  type EnvironmentId,
+  type ProjectReadFileResult,
+} from "@t3tools/contracts";
 import { type AtomCommandResult, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { useEffect } from "react";
 
@@ -9,6 +13,7 @@ import { environmentSession, readEnvironmentScope, sessionHasScope } from "~/sta
 import { FileSaveCoordinator } from "./fileSaveCoordinator";
 import {
   advanceExternalRevision,
+  clearProjectFileQueryData,
   confirmProjectFileQueryData,
   getUnsavedProjectFileQueryData,
 } from "./projectFilesQueryState";
@@ -123,6 +128,7 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
   };
 
   return {
+    hasSession: (target: FileSaveTarget) => sessions.has(fileSaveKey(target)),
     /** Holds the file's session open until the returned release runs. */
     acquire,
     /** Waits for this file's current writes, including edits queued during a write. */
@@ -204,4 +210,18 @@ export function changeFileSaveSession(target: FileSaveTarget, contents: string):
 
 export function flushFileSaveSession(target: FileSaveTarget): Promise<void> {
   return fileSaveSessions.flush(target);
+}
+
+// A confirmation can outlive the draft it displayed. Do not drop a later edit,
+// another panel's active session, or a write that is still flushing on release.
+export function discardExternalDraft(target: FileSaveTarget, expected: ProjectReadFileResult) {
+  const { environmentId, cwd, relativePath } = target;
+  if (
+    !expected.externalRevision ||
+    fileSaveSessions.hasSession(target) ||
+    getUnsavedProjectFileQueryData(environmentId, cwd, relativePath) !== expected
+  )
+    return false;
+  clearProjectFileQueryData(environmentId, cwd, relativePath);
+  return true;
 }

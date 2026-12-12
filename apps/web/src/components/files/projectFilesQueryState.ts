@@ -53,6 +53,7 @@ interface ProjectQueryState<A> {
 }
 
 interface ProjectFileQueryState extends ProjectQueryState<ProjectReadFileResult> {
+  readonly unsaved?: boolean;
   readonly readError: ProjectReadFileError | null;
   readonly isNotFile: boolean;
   readonly isFile: boolean;
@@ -300,6 +301,7 @@ export function useProjectFileQuery(
 
   return {
     data,
+    unsaved: optimisticFile?.saved === false,
     error:
       !isQueryEnabled || fileAccess.isPending
         ? null

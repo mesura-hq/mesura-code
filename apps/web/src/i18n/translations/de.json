@@ -5944,6 +5944,7 @@
   "c3c5d36466ad2191": "Datei im Vorschaubrowser öffnen",
   "97fedb7c865fd062": "Datei-Explorer ausblenden",
   "c0eb8ecc00293d2d": "Datei-Explorer anzeigen",
+  "8413d0dfec467114": "Ungespeicherte Änderungen verwerfen und {path} neu laden?",
   "5a16f2d2adf39f67": "Diese externe Datei bearbeiten? Änderungen werden automatisch in {path} gespeichert.",
   "fe8fa0a7343cb0fa": "{count, plural, one {Vorschau auf das erste 1 MB einer {formatted} Byte großen Datei beschränkt.} other {Vorschau auf das erste 1 MB einer {formatted} Byte großen Datei beschränkt.}}",
   "87ac593c75d6f1f5": "Datei konnte nicht gelesen werden",
@@ -5951,8 +5952,10 @@
   "bc03e11dd5872fd5": "Bild aus dem Arbeitsbereich kann nicht geladen werden.",
   "078f2b8cc66de67c": "Dateivorschau kann nicht geladen werden.",
   "fa1583b41113bf2e": "Dateizugriff wird geprüft...",
+  "f1c2b5efcc7cc7e7": "Ungespeicherte Änderungen",
   "c9777e4eed6c588c": "Externe Datei · Automatisches Speichern",
   "5e52eebd53cb9521": "Außerhalb des Projekts · Schreibgeschützt",
+  "97585565390197f6": "Verwerfen",
   "2bda79319cbcc08b": "Bearbeitung beenden",
   "83c6f572c895e784": "Datei bearbeiten",
   "94e68b57b9d38925": "Schreibgeschützte Verbindung. Nicht gespeicherte Änderungen bleiben erhalten, bis Schreibzugriff zurückkehrt.",
@@ -11654,7 +11657,6 @@
       }
     }
   ],
-  "97585565390197f6": "Verwerfen",
   "c0fce4a3555c5c17": "Verbinden",
   "0d1eba54ff075d77": "Verwenden",
   "035dc7d3b0f3e526": "Thread-Titel und andere generierte Texte",

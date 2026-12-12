@@ -112,6 +112,7 @@ import {
 } from "./filePreviewMode";
 import {
   changeFileSaveSession,
+  discardExternalDraft,
   useFileSaveSession,
   type FilePendingListener,
   type FileSaveTarget,
@@ -1102,6 +1103,8 @@ function FilePreviewPanelContent({
   const [approvedFile, setApprovedFile] = useState<string | null>(null);
   if (approvedFile !== null && approvedFile !== editKey) setApprovedFile(null);
   const editingExternal = editKey !== null && approvedFile === editKey;
+  // Reading the registry imperatively here left the status cached after a failed save.
+  const externalDraft = externalText && file.unsaved ? file.data : null;
   const markdownRenderable = isMarkdown && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
   const renderMarkdown =
     markdownRenderable && renderMarkdownPreferred && revealHandled && !editingExternal;
@@ -1195,7 +1198,13 @@ function FilePreviewPanelContent({
     editorEligible && file.data !== null && !file.data.truncated && file.data.readOnly !== true
       ? file.data.contents
       : null;
-  if (!editorEligible && editorFile !== null) {
+  if (
+    editorFile !== null &&
+    (!editorEligible ||
+      (isHostPath(editorFile.relativePath) &&
+        editorFile.relativePath !== relativePath &&
+        loadedContents === null))
+  ) {
     setEditorFile(null);
   } else if (
     editorEligible &&
@@ -1260,7 +1269,7 @@ function FilePreviewPanelContent({
   useProjectFileWatch({
     environmentId,
     cwd,
-    relativePath: relativePath !== null && !isMedia ? relativePath : null,
+    relativePath: relativePath !== null && !isMedia && !isHostFile ? relativePath : null,
     enabled: relativePath !== null && !isMedia && !selectedFilePending,
     refresh: file.refresh,
   });
@@ -1426,10 +1435,35 @@ function FilePreviewPanelContent({
       ) : null}
       {externalText && previewPath && (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
-          {editingExternal ? (
+          {externalDraft ? (
+            <T>Unsaved changes</T>
+          ) : editingExternal ? (
             <T>External file · Autosave</T>
           ) : (
             <T>Outside this project · Read only</T>
+          )}
+          {externalDraft && !editingExternal && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={async () => {
+                if (
+                  (await requestConfirmDialog(
+                    gt("Discard your unsaved changes and reload {path}?", { path: previewPath }),
+                    { initialFocus: "cancel", variant: "destructive" },
+                  )) &&
+                  discardExternalDraft(
+                    { environmentId, cwd, relativePath: previewPath },
+                    externalDraft,
+                  )
+                ) {
+                  onPendingChange(previewPath, false);
+                  file.refresh();
+                }
+              }}
+            >
+              <T>Discard</T>
+            </Button>
           )}
           {editKey && (
             <Button
