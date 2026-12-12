@@ -207,6 +207,7 @@ const setup = Effect.fn("AgentImageSnapshotsTest.setup")(function* () {
     tool,
     commit,
     rows,
+    sourceIds: sql`SELECT source_id FROM mesura_agent_image_snapshots ORDER BY source_id`,
     directory,
   };
 });
@@ -438,7 +439,49 @@ const blockCopy = Effect.fn("AgentImageSnapshotsTest.blockCopy")(function* (
   return { started, resume, slow };
 });
 
-it.effect("replays after a bounded stream overflows during a blocked copy", () =>
+const observeFollower = Effect.fn("AgentImageSnapshotsTest.observeFollower")(function* () {
+  const sink = yield* EventSink.EventSinkV2;
+  const failure = yield* Deferred.make<unknown>();
+  const cursors = yield* Queue.unbounded<number | undefined>();
+  const observed = EventSink.EventSinkV2.of({
+    ...sink,
+    stream: (input) =>
+      sink.stream(input).pipe(
+        Stream.onStart(Queue.offer(cursors, input?.afterSequence)),
+        Stream.tapError((error) => Deferred.succeed(failure, error.cause)),
+      ),
+  });
+  const waitForRetry = Effect.gen(function* () {
+    yield* Queue.take(cursors);
+    expect(yield* Deferred.await(failure)).toBeInstanceOf(LiveStreamBufferError);
+    const latest = yield* sink.latestSequence();
+    yield* TestClock.adjust("1 second");
+    expect(yield* Queue.size(cursors)).toBe(0);
+    yield* TestClock.adjust("1 second");
+    expect(yield* Queue.take(cursors)).toBe(latest);
+  });
+  return { observed, waitForRetry };
+});
+
+it.effect("recovers an image after an oversized event and continues live capture", () =>
+  Effect.gen(function* () {
+    const h = yield* setup();
+    const { observed, waitForRetry } = yield* observeFollower();
+    yield* Effect.gen(function* () {
+      yield* h.wait("startup");
+      yield* h.message("oversized", "x".repeat(8 * 1024 * 1024));
+      yield* h.message("gap", "![](shot.png)");
+      yield* waitForRetry;
+      yield* h.wait("recovery");
+      expect(yield* h.rows).toHaveLength(1);
+      yield* h.message("live", "![](shot.png)");
+      yield* h.wait("live");
+      expect(yield* h.rows).toHaveLength(2);
+    }).pipe(Effect.provide(h.service()), Effect.provideService(EventSink.EventSinkV2, observed));
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect("recovers after a bounded stream overflows during a blocked copy", () =>
   Effect.gen(function* () {
     const h = yield* setup();
     const sink = yield* EventSink.EventSinkV2;
@@ -448,12 +491,7 @@ it.effect("replays after a bounded stream overflows during a blocked copy", () =
       if (Array.isArray(message) && message.includes("orchestration live event buffer is full"))
         full.openUnsafe();
     });
-    const failure = yield* Deferred.make<unknown>();
-    const observed = EventSink.EventSinkV2.of({
-      ...sink,
-      stream: (input) =>
-        sink.stream(input).pipe(Stream.tapError((error) => Deferred.succeed(failure, error.cause))),
-    });
+    const { observed, waitForRetry } = yield* observeFollower();
     yield* Effect.gen(function* () {
       yield* h.wait("startup");
       yield* h.message("held", "![](shot.png)");
@@ -464,13 +502,17 @@ it.effect("replays after a bounded stream overflows during a blocked copy", () =
         ),
       });
       yield* full.await;
+      const beforeHeld = DateTime.subtract(FIXTURE_EPOCH, { days: 1 });
+      yield* h.message("before-held", "![](shot.png)", {
+        createdAt: beforeHeld,
+        updatedAt: beforeHeld,
+      });
       yield* h.message("tail", "![](shot.png)");
       yield* Deferred.succeed(resume, undefined);
       yield* h.wait("held");
-      expect(yield* Deferred.await(failure)).toBeInstanceOf(LiveStreamBufferError);
-      yield* TestClock.adjust("2 seconds");
-      yield* h.wait("tail");
-      expect(yield* h.rows).toHaveLength(2);
+      yield* waitForRetry;
+      yield* h.wait("recovery");
+      expect(yield* h.sourceIds).toEqual([{ source_id: "held" }, { source_id: "tail" }]);
     }).pipe(
       Effect.provide(h.service()),
       Effect.provideService(EventSink.EventSinkV2, observed),
@@ -547,24 +589,29 @@ it.effect("uses thread indexes for every recovery page", () =>
     }
     const plan = plans.join("\n");
     expect(plan).toContain("orchestration_v2_projection_messages_thread_created_idx");
-    expect(plan).toContain("orchestration_v2_projection_turn_items_thread_type_idx");
+    const itemPlans = plans.filter((detail) =>
+      detail.includes("SEARCH orchestration_v2_projection_turn_items "),
+    );
+    expect(itemPlans.length).toBeGreaterThanOrEqual(2);
+    for (const detail of itemPlans) {
+      expect(detail).toContain(
+        "orchestration_v2_projection_turn_items_thread_type_idx (thread_id=? AND type=? AND status=? AND rowid>?)",
+      );
+    }
     expect(plan).not.toMatch(/SCAN orchestration_v2_projection_(messages|turn_items)\b/);
   }).pipe(Effect.provide(base)),
 );
 
-it.effect("limits message recovery to messages created in the last 14 days", () =>
+it.effect("recovers messages updated in the last 14 days regardless of creation time", () =>
   Effect.gen(function* () {
     const h = yield* setup();
     const cutoff = DateTime.subtract(FIXTURE_EPOCH, { days: 14 });
-    const sql = yield* SqlClient.SqlClient;
-    yield* h.message("boundary", "![](shot.png)", { createdAt: cutoff });
-    yield* h.message("late", "![](shot.png)", {
-      createdAt: DateTime.subtract(cutoff, { seconds: 1 }),
-    });
+    const createdAt = DateTime.subtract(FIXTURE_EPOCH, { days: 15 });
+    yield* h.message("boundary", "![](shot.png)", { createdAt, updatedAt: cutoff });
+    yield* h.message("late", "![](shot.png)", { createdAt });
+    yield* h.message("old", "![](shot.png)", { createdAt, updatedAt: createdAt });
     yield* h.wait("startup").pipe(Effect.provide(h.service()));
-    expect(yield* sql`SELECT source_id FROM mesura_agent_image_snapshots`).toEqual([
-      { source_id: "boundary" },
-    ]);
+    expect(yield* h.sourceIds).toEqual([{ source_id: "boundary" }, { source_id: "late" }]);
   }).pipe(Effect.provide(base)),
 );
 
