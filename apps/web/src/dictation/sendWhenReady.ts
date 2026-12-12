@@ -1,15 +1,11 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import {
-  CommandId,
-  MessageId,
-  type DictationTarget,
-  type ModelSelection,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, type DictationTarget } from "@t3tools/contracts";
 import { armedDraftSendDecision, dictatedMessageText } from "@t3tools/client-runtime/dictation";
 import { findDictationSlots, withVoicedPrefix } from "@t3tools/shared/dictationSlots";
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { useOwnDictationJobsStore } from "./dictationSessionStore";
 import { toastManager } from "~/components/ui/toast";
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
 import { randomUUID } from "~/lib/utils";
@@ -32,8 +28,6 @@ import {
 
 interface DraftSendState {
   readonly target: ComposerThreadTarget;
-  /** A new thread can lose its composer while the transcript is on the way. */
-  readonly modelSelectionAtArm?: ModelSelection | undefined;
   /** Send as soon as no marker remains. */
   readonly armed: boolean;
   /** A transcript was filled into the draft since it was last sent: one `[voiced] ` prefix. */
@@ -93,12 +87,7 @@ function forgetDraftSendState(key: string) {
 
 export function armSendWhenReady(target: ComposerThreadTarget): void {
   const prompt = useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
-  const context = typeof target === "string" ? submissionContextReaders.get(target)?.() : null;
-  updateDraftSendState(target, {
-    armed: true,
-    markers: dictationMarkerIds(prompt),
-    modelSelectionAtArm: context?.providerAvailable ? context.modelSelection : undefined,
-  });
+  updateDraftSendState(target, { armed: true, markers: dictationMarkerIds(prompt) });
 }
 
 export function disarmSendWhenReady(target: ComposerThreadTarget): void {
@@ -210,6 +199,14 @@ export function registerSendContextReader(
   };
 }
 
+/** Save the new composer's choice at stop. The user can change modes after leaving it. */
+export function readDictationDraftModel(target: ComposerThreadTarget) {
+  if (typeof target !== "string") return undefined;
+  const context = submissionContextReaders.get(target)?.();
+  if (!context) return undefined;
+  return context.providerAvailable ? context.modelSelection : null;
+}
+
 function toDictationTarget(target: ComposerThreadTarget): Exclude<DictationTarget, null> {
   return typeof target === "string"
     ? { kind: "draft", draftId: target }
@@ -233,7 +230,9 @@ async function sendArmedDraft(
     composerTarget: entry.target,
     prompt: dictatedMessageText(prompt, isDictationVoiced(entry.target)),
     messageId: MessageId.make(randomUUID()),
-    modelSelectionAtArm: entry.modelSelectionAtArm,
+    modelSelectionAtStop: entry.lastJobId
+      ? useOwnDictationJobsStore.getState().jobs[entry.lastJobId]?.draftModelSelection
+      : undefined,
     submissionContext: submissionContextReaders.get(key)?.() ?? null,
     stillWanted: () => useSendWhenReadyStore.getState().drafts[key]?.armed === true,
   });

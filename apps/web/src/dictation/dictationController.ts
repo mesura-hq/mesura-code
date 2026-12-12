@@ -67,6 +67,7 @@ import {
   disarmSendWhenReady,
   markDictationFilled,
   noteDictationMarkerTakenOut,
+  readDictationDraftModel,
   sendWhenReadyKey,
   useSendWhenReadyStore,
 } from "./sendWhenReady";
@@ -696,6 +697,7 @@ export async function stopDictation(): Promise<void> {
   recordOwnDictationJob(jobId, {
     environmentId,
     target: composer.target,
+    draftModelSelection: readDictationDraftModel(composer.draftTarget),
     mode: session.mode,
     createdAt: now,
     ...(composer.question ? { question: composer.question } : {}),

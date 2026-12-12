@@ -840,11 +840,16 @@ describe("a recording stays on the thread it started in", () => {
     expect(markers()).toEqual([]);
   });
 
-  it.each(["visible", "background"])(
-    "sends the first transcript with the composer's implicit model (%s draft)",
-    async (visibility) => {
+  it.each([
+    { background: false, providerAvailable: true },
+    { background: true, providerAvailable: true },
+    { background: false, providerAvailable: false },
+    { background: true, providerAvailable: false },
+  ])(
+    "respects the first dictation's model choice (background=$background, available=$providerAvailable)",
+    async ({ background, providerAvailable }) => {
       await using _fixture = await setupBrowserFixture0();
-      const draftId = DraftId.make("voice-first-" + visibility);
+      const draftId = DraftId.make("voice-first-" + background + providerAvailable);
       const projectId = ProjectId.make("voice-project");
       const ref = { environmentId, projectId };
       const createdAt = "2026-10-03T12:00:00.000Z";
@@ -855,7 +860,9 @@ describe("a recording stays on the thread it started in", () => {
           title: "Voice",
           workspaceRoot: "/work/voice",
           repositoryIdentity: null,
-          defaultModelSelection: null,
+          defaultModelSelection: providerAvailable
+            ? null
+            : { instanceId: ProviderInstanceId.make("other"), model: "other" },
           scripts: [],
           createdAt,
           updatedAt: createdAt,
@@ -883,7 +890,7 @@ describe("a recording stays on the thread it started in", () => {
         model: "gpt-6.3-astra",
       };
       const releaseContext = registerSendContextReader(draftId, () => ({
-        providerAvailable: true,
+        providerAvailable,
         provider: ProviderDriverKind.make("codex"),
         modelSelection,
         models: [],
@@ -892,13 +899,20 @@ describe("a recording stays on the thread it started in", () => {
       }));
       try {
         const jobId = await recordAndStop("submit");
-        if (visibility === "background") {
+        if (background) {
           releaseContext();
           release();
           showThreadComposer(otherThreadId);
+          selectDictationMode("inject");
+          selectDictationMode("submit");
         }
         deliverDictationJobs(environmentId, [{ ...completed(jobId, "submit", "hola"), target }]);
         await settle();
+        if (!providerAvailable) {
+          expect(callsNamed("turn")).toEqual([]);
+          expect(store.getComposerDraft(draftId)?.prompt.trim()).toBe("hola");
+          return;
+        }
         expect(callsNamed("turn")).toMatchObject([
           {
             environmentId,

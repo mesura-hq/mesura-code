@@ -4,6 +4,7 @@ import type {
   DictationTarget,
   DictationThreadTarget,
   EnvironmentId,
+  ModelSelection,
 } from "@t3tools/contracts";
 import { create } from "zustand";
 
@@ -89,6 +90,8 @@ export function onDictationEnvironmentForgotten(
  */
 export interface OwnDictationJob {
   readonly environmentId: EnvironmentId;
+  /** A missing reader leaves this unset. Null means the composer blocked the model. */
+  readonly draftModelSelection?: ModelSelection | null | undefined;
   /** The draft the recording stopped in, kept whatever the mode, so save can turn into insert. */
   readonly target: Exclude<DictationTarget, null>;
   readonly mode: DictationMode;
