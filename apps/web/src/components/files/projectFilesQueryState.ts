@@ -1,3 +1,4 @@
+import { isAbsolutePath } from "@t3tools/shared/path";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
 import { msg } from "gt-react";
@@ -52,6 +53,7 @@ interface ProjectQueryState<A> {
 }
 
 interface ProjectFileQueryState extends ProjectQueryState<ProjectReadFileResult> {
+  readonly unsaved?: boolean;
   readonly readError: ProjectReadFileError | null;
   readonly isNotFile: boolean;
   readonly isFile: boolean;
@@ -93,10 +95,19 @@ export function setProjectFileQueryData(
   if (!unsavedFileMounts.has(atom)) {
     unsavedFileMounts.set(atom, appAtomRegistry.mount(atom));
   }
+  const externalRevision = isAbsolutePath(relativePath)
+    ? (appAtomRegistry.get(atom)?.data.externalRevision ??
+      Option.getOrUndefined(
+        AsyncResult.value(
+          appAtomRegistry.get(getProjectFileQueryAtom(environmentId, cwd, relativePath)),
+        ),
+      )?.externalRevision)
+    : undefined;
   appAtomRegistry.set(atom, {
     saved: false,
     data: {
       relativePath,
+      ...(externalRevision ? { externalRevision } : {}),
       contents,
       byteLength: new TextEncoder().encode(contents).byteLength,
       truncated: false,
@@ -131,6 +142,22 @@ export function getUnsavedProjectFileQueryData(
 ): ProjectReadFileResult | null {
   const optimistic = appAtomRegistry.get(optimisticFileAtom(environmentId, cwd, relativePath));
   return !optimistic?.saved ? (optimistic?.data ?? null) : null;
+}
+
+// A newer edit can arrive while a write is in flight. It must compare against
+// the successful write, even when that write cannot confirm the newer text.
+export function advanceExternalRevision(
+  environmentId: EnvironmentId,
+  cwd: string,
+  relativePath: string,
+  previous: string,
+  externalRevision: string,
+) {
+  const atom = optimisticFileAtom(environmentId, cwd, relativePath);
+  const draft = appAtomRegistry.get(atom);
+  if (draft?.data.externalRevision === previous) {
+    appAtomRegistry.set(atom, { ...draft, data: { ...draft.data, externalRevision } });
+  }
 }
 
 export function confirmProjectFileQueryData(
@@ -274,6 +301,7 @@ export function useProjectFileQuery(
 
   return {
     data,
+    unsaved: optimisticFile?.saved === false,
     error:
       !isQueryEnabled || fileAccess.isPending
         ? null

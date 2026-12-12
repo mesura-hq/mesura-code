@@ -5957,12 +5957,20 @@
   "c3c5d36466ad2191": "Otwórz plik w przeglądarce podglądu",
   "97fedb7c865fd062": "Ukryj eksplorator plików",
   "c0eb8ecc00293d2d": "Pokaż eksplorator plików",
+  "8413d0dfec467114": "Odrzucić niezapisane zmiany i ponownie wczytać {path}?",
+  "5a16f2d2adf39f67": "Edytować ten plik zewnętrzny? Zmiany zostaną automatycznie zapisane w {path}.",
   "fe8fa0a7343cb0fa": "{count, plural, one {Podgląd ograniczony do pierwszego 1 MB pliku o rozmiarze {formatted} bajt.} few {Podgląd ograniczony do pierwszego 1 MB pliku o rozmiarze {formatted} bajty.} many {Podgląd ograniczony do pierwszego 1 MB pliku o rozmiarze {formatted} bajtów.} other {Podgląd ograniczony do pierwszego 1 MB pliku o rozmiarze {formatted} bajtów.}}",
   "87ac593c75d6f1f5": "Nie udało się odczytać pliku",
   "ef2c08da078e1973": "Nie udało się wczytać podglądu pliku.",
   "bc03e11dd5872fd5": "Nie udało się wczytać obrazu obszaru roboczego.",
   "078f2b8cc66de67c": "Nie udało się wczytać podglądu pliku.",
   "fa1583b41113bf2e": "Sprawdzanie dostępu do pliku...",
+  "f1c2b5efcc7cc7e7": "Niezapisane zmiany",
+  "c9777e4eed6c588c": "Plik zewnętrzny · Autozapis",
+  "5e52eebd53cb9521": "Poza projektem · Tylko odczyt",
+  "97585565390197f6": "Odrzuć",
+  "2bda79319cbcc08b": "Zakończ edycję",
+  "83c6f572c895e784": "Edytuj ten plik",
   "94e68b57b9d38925": "Połączenie tylko do odczytu. Niezapisane edycje są przechowywane do czasu powrotu dostępu do zapisu.",
   "944f4dc367eea775": [
     "Próbowana ścieżka",
@@ -11668,7 +11676,6 @@
       }
     }
   ],
-  "97585565390197f6": "Odrzuć",
   "c0fce4a3555c5c17": "Połącz",
   "0d1eba54ff075d77": "Użyj tego",
   "035dc7d3b0f3e526": "Tytuły wątków i inny generowany tekst",

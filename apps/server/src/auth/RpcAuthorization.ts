@@ -1,6 +1,7 @@
 import {
   CLIENT_GUARDED_RPC_SCOPES,
   type DeviceListInput,
+  type ProjectWriteFileInput,
   clientRpcRequiredScopes,
   containsSecretReference,
   authScopeRequiredResponse,
@@ -425,6 +426,13 @@ const requiredScopesForRpcCall = (
     decodeSecretRequestAnswer(payload).answer.type === "reference"
   ) {
     return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
+  }
+  // A workspace write grant alone must never allow changes to arbitrary host files.
+  if (
+    method === WS_METHODS.projectsWriteFile &&
+    (payload as ProjectWriteFileInput).externalRevision !== undefined
+  ) {
+    return [AuthFilesystemWriteScope, AuthFilesystemReadScope, AuthTerminalOperateScope];
   }
   if (method === WS_METHODS.projectsMutate) {
     return requiredScopesForProjectMutation(decodeProjectMutation(payload));

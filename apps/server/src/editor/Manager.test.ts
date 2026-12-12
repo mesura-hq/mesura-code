@@ -5,6 +5,7 @@ import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
@@ -746,6 +747,24 @@ it.layer(layer, { excludeTestServices: true })("EditorSessionManager", (it) => {
         seen.filter((event) => event.type === "lines"),
         [],
         "the insertion was delivered again after the snapshot that holds it",
+      );
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps the project session across an approved absolute buffer and back", () =>
+    Effect.gen(function* () {
+      const { manager, fake, root } = yield* createManager();
+      const path = yield* Path.Path;
+      const input = { threadId: "external", cwd: root, relativePath: "a.ts", lines: ["text"] };
+      const relativePath = path.resolve(root, "..", "draft.md");
+      yield* manager.open(input);
+      yield* manager.open({ ...input, relativePath }).pipe(Effect.flip);
+      const snapshot = yield* manager.open({ ...input, relativePath, externalBuffer: true });
+      assert.strictEqual(snapshot.relativePath, relativePath);
+      yield* manager.open(input);
+      assert.deepStrictEqual(
+        fake.spawns.map((s) => s.cwd),
+        [root],
       );
     }).pipe(Effect.scoped),
   );
