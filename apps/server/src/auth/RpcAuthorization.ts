@@ -1,6 +1,7 @@
 import {
   CLIENT_GUARDED_RPC_SCOPES,
   type DeviceListInput,
+  type ProjectWriteFileInput,
   clientRpcRequiredScopes,
   containsSecretReference,
   authScopeRequiredResponse,
@@ -26,6 +27,7 @@ import {
   AuthRelayWriteScope,
   AuthTerminalOperateScope,
   ORCHESTRATION_V2_WS_METHODS,
+  OPEN_GENERAL_THREAD,
   THREAD_SEARCH_WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
@@ -60,6 +62,7 @@ export const RPC_REQUIRED_SCOPES = {
   [THREAD_SEARCH_WS_METHODS.searchThreadEvidence]: AuthOrchestrationReadScope,
   // Runs the environment's text model, like the other model-driven operations.
   [THREAD_SEARCH_WS_METHODS.reasonThreadSearch]: AuthOrchestrationOperateScope,
+  [OPEN_GENERAL_THREAD]: AuthOrchestrationOperateScope,
   // Search conversations: starting one creates a thread, and a client that
   // answers `find_threads` runs searches on the agent's behalf.
   [THREAD_SEARCH_WS_METHODS.startThreadSearchChat]: AuthOrchestrationOperateScope,
@@ -431,6 +434,13 @@ const requiredScopesForRpcCall = (
     decodeSecretRequestAnswer(payload).answer.type === "reference"
   ) {
     return [AuthOrchestrationOperateScope, AuthProvidersManageScope];
+  }
+  // A workspace write grant alone must never allow changes to arbitrary host files.
+  if (
+    method === WS_METHODS.projectsWriteFile &&
+    (payload as ProjectWriteFileInput).externalRevision !== undefined
+  ) {
+    return [AuthFilesystemWriteScope, AuthFilesystemReadScope, AuthTerminalOperateScope];
   }
   if (method === WS_METHODS.projectsMutate) {
     return requiredScopesForProjectMutation(decodeProjectMutation(payload));

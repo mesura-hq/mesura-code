@@ -643,6 +643,15 @@ it.effect("search names the calling thread, so an agent can tell its own match a
       matches: [{ threadId }, { threadId: "earlier-thread" }],
     });
 
+    if (!scope.thread) throw new Error("Missing thread fixture");
+    const fromGeneral = yield* search({
+      ...scope,
+      thread: { ...scope.thread, threadId: ThreadId.make("mesura-general-test") },
+    });
+    expect(fromGeneral.structuredContent).toMatchObject({
+      matches: [{ threadId }, { threadId: "earlier-thread" }, { threadId: "other-project" }],
+    });
+
     const fromClient = yield* search(clientScope("auto"));
     expect(fromClient.isError, JSON.stringify(fromClient.content)).toBe(false);
     expect(fromClient.structuredContent).toMatchObject({ currentThreadId: null });
@@ -658,9 +667,13 @@ it.effect("search names the calling thread, so an agent can tell its own match a
         Layer.provide(McpToolAccessTestkit.liveThreadsLayer),
         Layer.provide(
           Layer.mock(ThreadSearch.ThreadSearch)({
-            searchThreads: () =>
+            searchThreads: (input) =>
               Effect.succeed({
-                matches: [threadId, ThreadId.make("earlier-thread")].map((id) => ({
+                matches: [
+                  threadId,
+                  ThreadId.make("earlier-thread"),
+                  ...(input.projectId ? [] : [ThreadId.make("other-project")]),
+                ].map((id) => ({
                   threadId: id,
                   projectId: ProjectId.make("project:mcp-test"),
                   title: "Release notes",

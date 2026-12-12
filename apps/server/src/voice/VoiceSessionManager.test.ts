@@ -74,15 +74,17 @@ describe("VoiceSessionManager", () => {
     const result = await manager.create(input);
 
     assert.deepEqual(result, { sessionId: input.sessionId, sdp: "v=0\r\nanswer" });
-    assert.equal(requestBody?.session.model, "gpt-live-1");
+    assert.equal(requestBody?.session.model, "gpt-live-1.1");
     assert.equal(requestBody?.session.store, false);
     assert.equal(requestBody?.session.audio.output.voice, input.voice);
     assert.equal(requestBody?.transport.type, "webrtc");
     assert.equal(requestBody?.transport.sdp, input.sdp);
-    assert.deepEqual(requestBody?.session.delegation, { type: "client" });
-    assert.isTrue(
-      requestBody?.session.instructions.includes("Generate <|SpawnThinking|> promptly"),
-    );
+    assert.deepEqual(requestBody?.session.delegation, {
+      type: "client",
+      acknowledgement_delay_ms: 800,
+    });
+    assert.isTrue(requestBody?.session.instructions.includes("Delegate to the backend when"));
+    assert.isFalse(requestBody?.session.instructions.includes("<|SpawnThinking|>"));
     assert.isTrue(requestBody?.session.instructions.includes("preserve its caveats"));
     assert.isFalse(JSON.stringify(requestBody).includes("gpt-5.6-luna"));
     assert.isFalse(JSON.stringify(requestBody).includes("responses"));

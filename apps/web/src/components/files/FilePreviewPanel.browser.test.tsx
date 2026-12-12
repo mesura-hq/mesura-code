@@ -9,9 +9,10 @@ import { AsyncResult } from "effect/reactivity";
 import * as monaco from "monaco-editor";
 import { StrictMode, type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { userEvent } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
 import appCss from "~/index.css?inline";
+import { ConfirmDialogHost } from "../ConfirmDialogHost";
 import { enterPanel } from "~/lib/panelSurfaceFocus";
 import { isMacPlatform } from "~/lib/utils";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
@@ -297,6 +298,43 @@ function deepActiveElement() {
   while (active?.shadowRoot?.activeElement) active = active.shadowRoot.activeElement;
   return active;
 }
+
+it("keeps an external Markdown file read-only until confirmed and forgets consent on navigation", async () => {
+  using _settings = setup();
+  const panel = (relativePath: string) => {
+    state.file = {
+      relativePath,
+      contents: "draft",
+      byteLength: 5,
+      truncated: false,
+      externalRevision: "version",
+    };
+    return (
+      <>
+        <ConfirmDialogHost />
+        {filePreview(relativePath)}
+      </>
+    );
+  };
+  await using screen = await render(panel("/archive/a.md"));
+  const editor = () =>
+    monaco.editor.getEditors().find((item) => screen.container.contains(item.getDomNode()));
+  const click = (name: string) => userEvent.click(page.getByRole("button", { name, exact: true }));
+  expect(editor()).toBeUndefined();
+  await click("Edit this file");
+  await expect.element(page.getByRole("button", { name: "Cancel", exact: true })).toHaveFocus();
+  await userEvent.keyboard("{Enter}");
+  expect(editor()).toBeUndefined();
+  await click("Edit this file");
+  await expect.element(page.getByRole("button", { name: "Cancel", exact: true })).toHaveFocus();
+  await userEvent.keyboard("{Tab}{Enter}");
+  await vi.waitFor(() => expect(editor()?.getModel()?.getValue()).toBe("draft"));
+  await screen.rerender(panel("/archive/b.md"));
+  expect(editor()).toBeUndefined();
+  await screen.rerender(panel("/archive/a.md"));
+  expect(editor()).toBeUndefined();
+  expect(state.writeFile).not.toHaveBeenCalled();
+});
 
 describe("source file focus", () => {
   it("hands panel focus to the file's editor, which owns mod+f", async () => {

@@ -6809,6 +6809,7 @@
   "9f8126ae246984b2": "A sessão do agente será reiniciada",
   "d9bbb9ad8b910a4f": "Sua próxima mensagem reinicia o agente. Esta conversa é mantida.",
   "8253bf01dd74b3f5": "Ir para arquivo",
+  "236a3358c0e50ed0": "Geral",
   "8b479a8cc85ec5d8": "Pesquisar threads",
   "a98430e73239726f": "Adicionar projeto",
   "5e80a98bcdfca4b7": "Abrir pasta do WSL",
@@ -7140,6 +7141,7 @@
   "de15a761c845d969": "Resultado anterior",
   "0a64b8e3c2f85eed": "Próximo resultado",
   "a5c773ea160bd33a": "Fechar a localização",
+  "2fbd421139ce3c29": "Voltar",
   "02f954df6654aca8": "Fazendo pull das alterações mais recentes...",
   "d200c02e56cb9211": "Iniciando ação de controle de versão...",
   "ee305820609daa52": [
@@ -10515,6 +10517,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "be8f34b3eb795bd9": "Não foi possível carregar o trabalho. Clique para tentar novamente.",
   "af6bc7ae73374c91": "Carregando o histórico de trabalho",
+  "71c869f25588fd84": "Descreva a conversa e a tarefa. General vai encontrar a conversa e enviar seu pedido.",
   "015a485547489ae6": "Nenhuma mensagem ainda",
   "70267e0b78c1df51": "Envie uma mensagem para iniciar a conversa.",
   "8c2d81e40e6a8454": [
@@ -12839,6 +12842,12 @@
   "9fff0b93f46f5dc7": "Abrir o arquivo no navegador de pré-visualização",
   "66d2a0e6e11d4d16": "Ocultar o explorador de arquivos",
   "7d27e8133c7cd702": "Mostrar o explorador de arquivos",
+  "60b398bfa2200d79": ["Descartar as alterações não salvas e recarregar ", ["path"], "?"],
+  "ad21a9368020eea7": [
+    "Editar este arquivo externo? As alterações serão salvas automaticamente em ",
+    ["path"],
+    "."
+  ],
   "9e2ee18abaf3ec2a": [
     [
       "count",
@@ -12861,6 +12870,11 @@
   "ef170ae189520528": "Não foi possível carregar a pré-visualização do arquivo.",
   "bc03e11dd5872fd5": "Não foi possível carregar a imagem do workspace.",
   "fa1583b41113bf2e": "Verificando acesso aos arquivos...",
+  "f1c2b5efcc7cc7e7": "Alterações não salvas",
+  "c9777e4eed6c588c": "Arquivo externo · Salvamento automático",
+  "5e52eebd53cb9521": "Fora do projeto · Somente leitura",
+  "2bda79319cbcc08b": "Parar de editar",
+  "83c6f572c895e784": "Editar este arquivo",
   "94e68b57b9d38925": "Conexão somente leitura. As edições não salvas são mantidas até o acesso de gravação voltar.",
   "4e6e18388a5ac6da": [
     "Caminho tentado",
@@ -21725,7 +21739,6 @@
   "5145e5f0cbd6a98b": "Este checkout não está mais disponível no projeto e no ambiente selecionados.",
   "a1b1741582304d10": "Este projeto não tem checkout neste ambiente.",
   "0ece23c84a555473": "O ambiente deste checkout não está mais disponível.",
-  "236a3358c0e50ed0": "Geral",
   "009cca2f3dd7fb4d": "Chat",
   "057b5e3a90013be0": "Diffs e pull requests",
   "6cc80e231e32f6d3": "Atalhos de teclado",
@@ -22020,7 +22033,6 @@
   "c40718cb3f0df3a9": "Account details",
   "fd9ed697dc99248e": "Account limits",
   "d5b58e9a5f8efb2b": "Loading account limits…",
-  "2fbd421139ce3c29": "Voltar",
   "c4828c33d09ed09c": "Avançar",
   "11ed7e7c29a404ce": "Início do Mesura Code",
   "8d4d8703385830cb": "Hosts",

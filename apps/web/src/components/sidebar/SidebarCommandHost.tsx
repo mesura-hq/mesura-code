@@ -1,3 +1,4 @@
+import { useOpenGeneralThread } from "../GeneralThread";
 import { m } from "../../i18n/messages";
 import { msg } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -175,6 +176,9 @@ export function SidebarCommandHost(props: { readonly surface: "threads" | "setti
   const { isMobile, open, openMobile, setOpen, setOpenMobile } = useSidebar();
   const closeAppModal = useCloseAppModal();
 
+  const openGeneral = useOpenGeneralThread(() => {
+    if (isMobile) setOpenMobile(false);
+  });
   const sidebarHidden = isMobile ? !openMobile : !open;
 
   // The Search field's way out: `threadSearch.toggle` again, or Escape on the empty field, hands
@@ -236,6 +240,9 @@ export function SidebarCommandHost(props: { readonly surface: "threads" | "setti
   };
 
   useCommandHandlers({
+    "thread.openGeneral": () => {
+      void openGeneral();
+    },
     "threadSearch.toggle": () => run("threadSearch.toggle"),
     "projectScope.toggle": () => run("projectScope.toggle"),
     "projectScope.toggleAll": () => run("projectScope.toggleAll"),
@@ -263,7 +270,11 @@ export function SidebarCommandHost(props: { readonly surface: "threads" | "setti
       const command = resolveShortcutCommand(event, keybindings, {
         context: { terminalFocus: isTerminalFocused(), previewFocus: isPreviewFocused() },
       });
-      if (command === "thread.snooze" || command === "thread.unsnooze") {
+      if (
+        command === "thread.openGeneral" ||
+        command === "thread.snooze" ||
+        command === "thread.unsnooze"
+      ) {
         event.preventDefault();
         event.stopPropagation();
         if (!event.repeat) runRegisteredCommand(command);

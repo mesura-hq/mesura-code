@@ -6746,6 +6746,7 @@
   "9f8126ae246984b2": "Agentsessionen startas om",
   "d9bbb9ad8b910a4f": "Ditt nästa meddelande startar om agenten. Den här konversationen behålls.",
   "8253bf01dd74b3f5": "Gå till fil",
+  "236a3358c0e50ed0": "Allmänt",
   "8b479a8cc85ec5d8": "Sök trådar",
   "a98430e73239726f": "Lägg till projekt",
   "5e80a98bcdfca4b7": "Öppna WSL-mapp",
@@ -7077,6 +7078,7 @@
   "de15a761c845d969": "Föregående träff",
   "0a64b8e3c2f85eed": "Nästa träff",
   "a5c773ea160bd33a": "Stäng sökningen",
+  "2fbd421139ce3c29": "Gå tillbaka",
   "02f954df6654aca8": "Pullar de senaste ändringarna...",
   "d200c02e56cb9211": "Startar versionshanteringsåtgärd...",
   "ee305820609daa52": [
@@ -10435,6 +10437,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " token"],
   "be8f34b3eb795bd9": "Kunde inte läsa in arbetet. Klicka för att försöka igen.",
   "af6bc7ae73374c91": "Läser in arbetshistorik",
+  "71c869f25588fd84": "Beskriv tråden och uppgiften. General hittar tråden och skickar din förfrågan.",
   "015a485547489ae6": "Inga meddelanden än",
   "70267e0b78c1df51": "Skicka ett meddelande för att starta konversationen.",
   "8c2d81e40e6a8454": [
@@ -12751,6 +12754,12 @@
   "9fff0b93f46f5dc7": "Öppna filen i förhandsvisningens webbläsare",
   "66d2a0e6e11d4d16": "Dölj filutforskaren",
   "7d27e8133c7cd702": "Visa filutforskaren",
+  "60b398bfa2200d79": ["Ignorera osparade ändringar och läsa in ", ["path"], " igen?"],
+  "ad21a9368020eea7": [
+    "Redigera den här externa filen? Ändringar sparas automatiskt i ",
+    ["path"],
+    "."
+  ],
   "9e2ee18abaf3ec2a": [
     [
       "count",
@@ -12773,6 +12782,11 @@
   "ef170ae189520528": "Det gick inte att läsa in förhandsvisningen av filen.",
   "bc03e11dd5872fd5": "Det gick inte att läsa in bilden från arbetsytan.",
   "fa1583b41113bf2e": "Kontrollerar filåtkomst...",
+  "f1c2b5efcc7cc7e7": "Osparade ändringar",
+  "c9777e4eed6c588c": "Extern fil · Sparas automatiskt",
+  "5e52eebd53cb9521": "Utanför projektet · Skrivskyddad",
+  "2bda79319cbcc08b": "Avsluta redigering",
+  "83c6f572c895e784": "Redigera filen",
   "94e68b57b9d38925": "Skrivskyddad anslutning. Osparade ändringar behålls tills skrivåtkomsten är tillbaka.",
   "4e6e18388a5ac6da": [
     "Försökte med sökvägen",
@@ -21596,7 +21610,6 @@
   "5145e5f0cbd6a98b": "Utcheckningen är inte längre tillgänglig i det valda projektet och den valda miljön.",
   "a1b1741582304d10": "Projektet har ingen utcheckning i den här miljön.",
   "0ece23c84a555473": "Utcheckningens miljö är inte längre tillgänglig.",
-  "236a3358c0e50ed0": "Allmänt",
   "009cca2f3dd7fb4d": "Chatt",
   "057b5e3a90013be0": "Diffar och pull requests",
   "6cc80e231e32f6d3": "Kortkommandon",
@@ -21893,7 +21906,6 @@
   "c40718cb3f0df3a9": "Account details",
   "fd9ed697dc99248e": "Account limits",
   "d5b58e9a5f8efb2b": "Loading account limits…",
-  "2fbd421139ce3c29": "Gå tillbaka",
   "c4828c33d09ed09c": "Gå framåt",
   "11ed7e7c29a404ce": "Mesura Code start",
   "8d4d8703385830cb": "Värdar",

@@ -74,7 +74,7 @@ import * as ServerSettings from "../serverSettings.ts";
 import * as SecretRequests from "../secrets/SecretRequests.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import type { McpInvocationScope } from "./McpInvocationContext.ts";
-import { liveThreadShell } from "./McpToolAccess.testkit.ts";
+import { idleThreadProjection, liveThreadShell } from "./McpToolAccess.testkit.ts";
 import * as OrchestratorMcpService from "./OrchestratorMcpService.ts";
 import { resolveRuntimeMode } from "./delegatedTaskModes.ts";
 import type { ProjectionRecordFilter } from "../orchestration-v2/ProjectionStore.ts";
@@ -4264,6 +4264,53 @@ describe("OrchestratorMcpService thread lookup", () => {
         ),
       ),
     );
+  it.effect(
+    "General queues by default, while explicit steering and ordinary sends keep their modes",
+    () =>
+      Effect.gen(function* () {
+        const launched = liveThreadShell(ThreadId.make("target"));
+        const general = liveThreadShell(ThreadId.make("mesura-general-test"));
+        const ordinary = liveThreadShell(ThreadId.make("ordinary"));
+        const modes: string[] = [];
+        const sent = yield* Ref.make(0);
+        yield* Effect.gen(function* () {
+          const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
+          for (const caller of [general, ordinary]) {
+            const scope = {
+              ...client,
+              client: undefined,
+              thread: {
+                threadId: caller.id,
+                providerSessionId: "session",
+                providerInstanceId: caller.providerInstanceId,
+              },
+            };
+            yield* mcp.sendToThread(scope, { threadId: launched.id, message: "next" });
+            yield* mcp.sendToThread(scope, {
+              threadId: launched.id,
+              message: "update",
+              mode: "steer",
+            });
+          }
+        }).pipe(
+          Effect.provide(
+            service([general, ordinary, launched], sent, {
+              getThreadRecords: (id) =>
+                Effect.succeed(idleThreadProjection(id === general.id ? general : ordinary)),
+              getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(launched)),
+              sendToThread: (input) => {
+                modes.push(input.mode);
+                return Effect.succeed({
+                  run: { id: RunId.make("sent"), status: "running" },
+                  delivery: "started",
+                } as never);
+              },
+            }),
+          ),
+        );
+        assert.deepEqual(modes, ["queue", "steer", "auto", "steer"]);
+      }),
+  );
 
   it.effect("refuses waiting without orchestration capability before reading the target", () =>
     Effect.gen(function* () {

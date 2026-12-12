@@ -6880,6 +6880,7 @@
   "9f8126ae246984b2": "Die Agentensitzung wird neu gestartet",
   "d9bbb9ad8b910a4f": "Deine nächste Nachricht startet den Agenten neu. Diese Unterhaltung bleibt erhalten.",
   "8253bf01dd74b3f5": "Gehe zu Datei",
+  "236a3358c0e50ed0": "Allgemein",
   "8b479a8cc85ec5d8": "Threads durchsuchen",
   "a98430e73239726f": "Projekt hinzufügen",
   "5e80a98bcdfca4b7": "WSL-Ordner öffnen",
@@ -7217,6 +7218,7 @@
   "de15a761c845d969": "Vorheriger Treffer",
   "0a64b8e3c2f85eed": "Nächster Treffer",
   "a5c773ea160bd33a": "Suche schließen",
+  "2fbd421139ce3c29": "Zurück",
   "02f954df6654aca8": "Neueste Änderungen werden gepullt...",
   "d200c02e56cb9211": "Versionskontrollaktion wird gestartet...",
   "ee305820609daa52": [
@@ -10569,6 +10571,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " Tokens"],
   "be8f34b3eb795bd9": "Arbeit konnte nicht geladen werden. Klicke zum Wiederholen.",
   "af6bc7ae73374c91": "Arbeitsverlauf wird geladen",
+  "71c869f25588fd84": "Beschreibe den Thread und die Aufgabe. General findet den Thread und sendet ihm deine Anfrage.",
   "015a485547489ae6": "Noch keine Nachrichten",
   "70267e0b78c1df51": "Sende eine Nachricht, um die Unterhaltung zu beginnen.",
   "8c2d81e40e6a8454": [
@@ -12930,6 +12933,12 @@
   "9fff0b93f46f5dc7": "Datei im Vorschaubrowser öffnen",
   "66d2a0e6e11d4d16": "Datei-Explorer ausblenden",
   "7d27e8133c7cd702": "Datei-Explorer anzeigen",
+  "60b398bfa2200d79": ["Ungespeicherte Änderungen verwerfen und ", ["path"], " neu laden?"],
+  "ad21a9368020eea7": [
+    "Diese externe Datei bearbeiten? Änderungen werden automatisch in ",
+    ["path"],
+    " gespeichert."
+  ],
   "9e2ee18abaf3ec2a": [
     [
       "count",
@@ -12952,6 +12961,11 @@
   "ef170ae189520528": "Dateivorschau kann nicht geladen werden.",
   "bc03e11dd5872fd5": "Bild aus dem Arbeitsbereich kann nicht geladen werden.",
   "fa1583b41113bf2e": "Dateizugriff wird geprüft...",
+  "f1c2b5efcc7cc7e7": "Ungespeicherte Änderungen",
+  "c9777e4eed6c588c": "Externe Datei · Automatisches Speichern",
+  "5e52eebd53cb9521": "Außerhalb des Projekts · Schreibgeschützt",
+  "2bda79319cbcc08b": "Bearbeitung beenden",
+  "83c6f572c895e784": "Datei bearbeiten",
   "94e68b57b9d38925": "Schreibgeschützte Verbindung. Nicht gespeicherte Änderungen bleiben erhalten, bis Schreibzugriff zurückkehrt.",
   "4e6e18388a5ac6da": [
     "Versuchter Pfad",
@@ -21779,7 +21793,6 @@
   "5145e5f0cbd6a98b": "Dieser Checkout ist im ausgewählten Projekt und in der ausgewählten Umgebung nicht mehr verfügbar.",
   "a1b1741582304d10": "Dieses Projekt hat keinen Checkout in dieser Umgebung.",
   "0ece23c84a555473": "Die Umgebung dieses Checkouts ist nicht mehr verfügbar.",
-  "236a3358c0e50ed0": "Allgemein",
   "009cca2f3dd7fb4d": "Chat",
   "057b5e3a90013be0": "Diffs & Pull Requests",
   "6cc80e231e32f6d3": "Tastenkürzel",
@@ -22084,7 +22097,6 @@
   "c40718cb3f0df3a9": "Account details",
   "fd9ed697dc99248e": "Account limits",
   "d5b58e9a5f8efb2b": "Loading account limits…",
-  "2fbd421139ce3c29": "Zurück",
   "c4828c33d09ed09c": "Vorwärts",
   "11ed7e7c29a404ce": "T3-Code-Startseite",
   "8d4d8703385830cb": "Hosts",

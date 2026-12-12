@@ -2,6 +2,20 @@
 
 Use a separate thread for each task. Choose **New worktree** when a task needs its own Git branch and working directory; threads sharing a checkout share its branch, so T3 Code blocks branch switches while one is running.
 
+## Send work through General
+
+Open **General** with the paper plane in the phone header or beside Search in the sidebar.
+On a keyboard, use `mod+alt+j` or choose **General** in the command palette.
+
+Describe the thread and the request in one message. You can dictate several requests together.
+For example, “Ask the checkout thread to test refunds. Tell the docs thread to update the examples.”
+General searches across projects on the current machine. Use a thread mention to specify an exact destination.
+By default, a busy thread receives the request in its queue. Ask explicitly to steer its current turn.
+Read the results in the destination threads.
+
+Each machine keeps its own General conversation across devices. It needs **No project** support.
+Archive General to start a fresh conversation the next time you open it.
+
 ## Start a thread
 
 - **Web and desktop**: **New thread** opens the project picker when you have multiple open projects (unless the sidebar is filtered to one project). `Shift`-click to start in the current project. To reuse an existing worktree, choose **New thread in this worktree** from the branch toolbar.

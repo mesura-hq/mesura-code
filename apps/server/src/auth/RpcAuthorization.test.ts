@@ -1203,3 +1203,38 @@ it.effect("requires provider management to send /logout through chat", () =>
     ]);
   }).pipe(Effect.scoped),
 );
+
+it.effect("requires both filesystem permissions and terminal operation for external edits", () =>
+  Effect.gen(function* () {
+    const method = WS_METHODS.projectsWriteFile;
+    const group = WsRpcGroup.omit(
+      ...[...WsRpcGroup.requests.keys()].filter(
+        (tag): tag is Exclude<keyof typeof RPC_REQUIRED_SCOPES, typeof method> => tag !== method,
+      ),
+    );
+    const clientFor = (scopes: readonly AuthEnvironmentScope[]) =>
+      RpcTest.makeClient(group).pipe(
+        Effect.provide(
+          Layer.mergeAll(
+            group.toLayerHandler(method, ({ relativePath }) => Effect.succeed({ relativePath })),
+            RpcAuthorization.layer(scopes),
+          ),
+        ),
+      );
+    const scopes = [AuthFilesystemWriteScope, AuthFilesystemReadScope, AuthTerminalOperateScope];
+    const input = {
+      cwd: "/project",
+      relativePath: "/outside/draft.md",
+      contents: "text",
+      externalRevision: "revision",
+    };
+    for (const missing of scopes) {
+      const client = yield* clientFor(scopes.filter((scope) => scope !== missing));
+      expect(yield* client[method](input).pipe(Effect.flip)).toMatchObject({
+        requiredPermission: missing,
+      });
+    }
+    const allowed = yield* clientFor(scopes);
+    expect((yield* allowed[method](input)).relativePath).toBe(input.relativePath);
+  }).pipe(Effect.scoped),
+);

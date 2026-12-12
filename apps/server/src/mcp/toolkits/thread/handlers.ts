@@ -1,4 +1,5 @@
 import {
+  GENERAL_THREAD_PREFIX,
   draftReviewRequestId,
   type CommandId,
   type ProviderUserInputAnswers,
@@ -253,8 +254,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const { caller } = yield* readCaller();
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
+      const defaultProject = caller?.id.startsWith(GENERAL_THREAD_PREFIX)
+        ? undefined
+        : caller?.projectId;
       const { matches } = yield* threadSearch
-        .searchThreads({ ...input, projectId: input.projectId ?? caller?.projectId })
+        .searchThreads({ ...input, projectId: input.projectId ?? defaultProject })
         .pipe(Effect.mapError(unavailable));
       return {
         currentThreadId: scope.thread?.threadId ?? null,

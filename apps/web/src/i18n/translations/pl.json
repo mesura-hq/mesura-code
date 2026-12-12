@@ -7537,6 +7537,7 @@
   "9f8126ae246984b2": "Sesja agenta zostanie uruchomiona ponownie",
   "d9bbb9ad8b910a4f": "Twoja następna wiadomość zrestartuje agenta. Ta rozmowa zostanie zachowana.",
   "8253bf01dd74b3f5": "Przejdź do pliku",
+  "236a3358c0e50ed0": "Ogólne",
   "8b479a8cc85ec5d8": "Szukaj w wątkach",
   "a98430e73239726f": "Dodaj projekt",
   "5e80a98bcdfca4b7": "Otwórz folder WSL",
@@ -7887,6 +7888,7 @@
   "de15a761c845d969": "Poprzednie dopasowanie",
   "0a64b8e3c2f85eed": "Następne dopasowanie",
   "a5c773ea160bd33a": "Zamknij wyszukiwanie",
+  "2fbd421139ce3c29": "Wstecz",
   "02f954df6654aca8": "Pobieranie najnowszych zmian...",
   "d200c02e56cb9211": "Rozpoczynanie działania kontroli wersji...",
   "ee305820609daa52": [
@@ -11459,6 +11461,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokenów"],
   "be8f34b3eb795bd9": "Nie udało się wczytać pracy. Kliknij, aby ponowić.",
   "af6bc7ae73374c91": "Wczytywanie historii pracy",
+  "71c869f25588fd84": "Opisz wątek i zadanie. General znajdzie wątek i wyśle do niego Twoją prośbę.",
   "015a485547489ae6": "Nie ma jeszcze wiadomości",
   "70267e0b78c1df51": "Wyślij wiadomość, aby rozpocząć rozmowę.",
   "8c2d81e40e6a8454": [
@@ -13861,6 +13864,12 @@
   "9fff0b93f46f5dc7": "Otwórz plik w przeglądarce podglądu",
   "66d2a0e6e11d4d16": "Ukryj eksplorator plików",
   "7d27e8133c7cd702": "Pokaż eksplorator plików",
+  "60b398bfa2200d79": ["Odrzucić niezapisane zmiany i ponownie wczytać ", ["path"], "?"],
+  "ad21a9368020eea7": [
+    "Edytować ten plik zewnętrzny? Zmiany zostaną automatycznie zapisane w ",
+    ["path"],
+    "."
+  ],
   "9e2ee18abaf3ec2a": [
     [
       "count",
@@ -13893,6 +13902,11 @@
   "ef170ae189520528": "Nie udało się wczytać podglądu pliku.",
   "bc03e11dd5872fd5": "Nie udało się wczytać obrazu obszaru roboczego.",
   "fa1583b41113bf2e": "Sprawdzanie dostępu do pliku...",
+  "f1c2b5efcc7cc7e7": "Niezapisane zmiany",
+  "c9777e4eed6c588c": "Plik zewnętrzny · Autozapis",
+  "5e52eebd53cb9521": "Poza projektem · Tylko odczyt",
+  "2bda79319cbcc08b": "Zakończ edycję",
+  "83c6f572c895e784": "Edytuj ten plik",
   "94e68b57b9d38925": "Połączenie tylko do odczytu. Niezapisane edycje są przechowywane do czasu powrotu dostępu do zapisu.",
   "4e6e18388a5ac6da": [
     "Próbowana ścieżka",
@@ -23192,7 +23206,6 @@
   "5145e5f0cbd6a98b": "Ten checkout nie jest już dostępny w wybranym projekcie i środowisku.",
   "a1b1741582304d10": "Ten projekt nie ma checkoutu w tym środowisku.",
   "0ece23c84a555473": "Środowisko tego checkoutu nie jest już dostępne.",
-  "236a3358c0e50ed0": "Ogólne",
   "009cca2f3dd7fb4d": "Czat",
   "057b5e3a90013be0": "Diffy i pull requesty",
   "6cc80e231e32f6d3": "Skróty klawiszowe",
@@ -23507,7 +23520,6 @@
   "c40718cb3f0df3a9": "Account details",
   "fd9ed697dc99248e": "Account limits",
   "d5b58e9a5f8efb2b": "Loading account limits…",
-  "2fbd421139ce3c29": "Wstecz",
   "c4828c33d09ed09c": "Do przodu",
   "11ed7e7c29a404ce": "Strona główna Mesura Code",
   "8d4d8703385830cb": "Hosty",

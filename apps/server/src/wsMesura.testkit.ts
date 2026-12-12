@@ -19,6 +19,9 @@ import * as FactorySnapshotStore from "./factory/FactorySnapshotStore.ts";
 import * as FileManagerHost from "./fileManager/FileManagerHost.ts";
 import { HostStatsService } from "./hostStats/HostStatsService.ts";
 import * as ThreadSearchBroker from "./mcp/ThreadSearchBroker.ts";
+import { ManagedProjectFolders } from "./project/ManagedProjectFolders.ts";
+import { ThreadLaunchService } from "./orchestration-v2/ThreadLaunchService.ts";
+import { GeneralThread } from "./orchestration-v2/GeneralThread.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProviderRetryNow from "./orchestration-v2/ProviderRetryNow.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
@@ -54,6 +57,7 @@ export const layerUnusedMesuraRpcServices = Layer.mergeAll(
   Layer.mock(FactorySnapshotStore.FactorySnapshotStore)({}),
   Layer.mock(FileManagerHost.FileManagerHost)({}),
   Layer.mock(HostStatsService)({}),
+  Layer.mock(GeneralThread)({}),
   Layer.mock(ProviderRetryNow.ProviderRetryNow)({}),
   Layer.mock(PushSubscriptions)({}),
   Layer.mock(StartThreadSearchChat.StartThreadSearchChat)({}),
@@ -88,6 +92,8 @@ export const makeMesuraServerScope = Effect.fn("WsMesuraTestFixtures.makeServerS
     FetchHttpClient.layer,
   );
   const starterDependencies = Layer.mergeAll(
+    Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
+    Layer.mock(ThreadLaunchService)({}),
     Layer.mock(ProjectService.ProjectService)({
       create: () => Ref.update(projectCreates, (count) => count + 1).pipe(Effect.as({} as never)),
     }),

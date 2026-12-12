@@ -1,5 +1,6 @@
 import {
   ORCHESTRATION_V2_WS_METHODS,
+  OPEN_GENERAL_THREAD,
   THREAD_SEARCH_WS_METHODS,
   VOICE_WS_METHODS,
   WS_METHODS,
@@ -301,6 +302,7 @@ const RPC_AGGREGATES = {
   [THREAD_SEARCH_WS_METHODS.listThreadSearchCatalog]: "orchestration",
   [THREAD_SEARCH_WS_METHODS.searchThreadEvidence]: "orchestration",
   [THREAD_SEARCH_WS_METHODS.reasonThreadSearch]: "orchestration",
+  [OPEN_GENERAL_THREAD]: "orchestration",
   [THREAD_SEARCH_WS_METHODS.startThreadSearchChat]: "orchestration",
   [THREAD_SEARCH_WS_METHODS.threadSearchToolConnect]: "orchestration",
   [THREAD_SEARCH_WS_METHODS.threadSearchToolRespond]: "orchestration",

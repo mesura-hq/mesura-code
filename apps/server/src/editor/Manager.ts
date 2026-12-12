@@ -20,6 +20,7 @@ import {
   type EditorSessionSnapshot,
   type EditorSessionViewportInput,
 } from "@t3tools/contracts";
+import { isNetworkPath } from "@t3tools/shared/path";
 import type * as Cause from "effect/Cause";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -604,7 +605,15 @@ export const makeWithOptions = Effect.fn("EditorSessionManager.makeWithOptions")
         detail: "the server is stopping",
       });
     }
-    const absolutePath = yield* resolveWithinRoot(input.threadId, input.cwd, input.relativePath);
+    // This names an in-memory buffer only. Switching cwd for an external file
+    // would replace the thread's Neovim process and lose the other buffers.
+    const absolutePath =
+      input.externalBuffer &&
+      path.isAbsolute(input.relativePath) &&
+      !isNetworkPath(input.relativePath) &&
+      path.resolve(input.relativePath) === input.relativePath
+        ? input.relativePath
+        : yield* resolveWithinRoot(input.threadId, input.cwd, input.relativePath);
 
     // Set inside the lock, read by the repair below. A local rather than
     // shared state: only this call can be inside the lock for this thread.

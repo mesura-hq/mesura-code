@@ -79,6 +79,7 @@ import {
   type UsageLimitSourceSnapshot,
 } from "@t3tools/contracts";
 import {
+  DEFAULT_KEYBINDINGS,
   DEFAULT_RESOLVED_KEYBINDINGS,
   KEYBINDINGS_DEFAULTS_DIGEST,
   mergeWithDefaultKeybindings,
@@ -6118,15 +6119,17 @@ it.effect(
         Buffer.byteLength(JSON.stringify(encodeServerConfigEventJson(compactSettingsEvent2)));
       assert.isAtMost(compactEditRxBytes, legacyEditRxBytes * 0.25);
 
+      // A retired shortcut can add a second rule and force the full wire payload.
+      const diffBinding = DEFAULT_KEYBINDINGS.find((rule) => rule.command === "diff.toggle");
+      assert.isDefined(diffBinding);
       yield* server.write(0, {
         _tag: "Request",
         id: RpcMessage.RequestId("upsert-kb"),
         tag: WS_METHODS.serverUpsertKeybinding,
         payload: {
-          key: "mod+d",
-          command: "diff.toggle",
+          ...diffBinding,
           when: "false",
-          replace: { key: "mod+d", command: "diff.toggle", when: "!terminalFocus" },
+          replace: diffBinding,
           overridesOnly: true,
           keybindingsDefaultsDigest: KEYBINDINGS_DEFAULTS_DIGEST,
         },

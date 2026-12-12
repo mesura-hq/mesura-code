@@ -6673,6 +6673,7 @@
   "9f8126ae246984b2": "Agent session will restart",
   "d9bbb9ad8b910a4f": "Your next message restarts the agent. This conversation is kept.",
   "8253bf01dd74b3f5": "Go to file",
+  "236a3358c0e50ed0": "General",
   "8b479a8cc85ec5d8": "Search threads",
   "a98430e73239726f": "Add project",
   "5e80a98bcdfca4b7": "Open WSL folder",
@@ -7004,6 +7005,7 @@
   "de15a761c845d969": "Previous match",
   "0a64b8e3c2f85eed": "Next match",
   "a5c773ea160bd33a": "Close find",
+  "2fbd421139ce3c29": "Go back",
   "02f954df6654aca8": "Pulling latest changes...",
   "d200c02e56cb9211": "Starting source control action...",
   "ee305820609daa52": [
@@ -10322,6 +10324,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "be8f34b3eb795bd9": "Couldn't load work. Click to retry.",
   "af6bc7ae73374c91": "Loading work history",
+  "71c869f25588fd84": "Describe the thread and what you want it to do. General will find it and send your request.",
   "015a485547489ae6": "No messages yet",
   "70267e0b78c1df51": "Send a message to start the conversation.",
   "8c2d81e40e6a8454": [
@@ -12614,6 +12617,8 @@
   "9fff0b93f46f5dc7": "Open file in preview browser",
   "66d2a0e6e11d4d16": "Hide file explorer",
   "7d27e8133c7cd702": "Show file explorer",
+  "60b398bfa2200d79": ["Discard your unsaved changes and reload ", ["path"], "?"],
+  "ad21a9368020eea7": ["Edit this external file? Changes save automatically to ", ["path"]],
   "9e2ee18abaf3ec2a": [
     [
       "count",
@@ -12628,6 +12633,11 @@
   "ef170ae189520528": "Unable to load file preview.",
   "bc03e11dd5872fd5": "Unable to load workspace image.",
   "fa1583b41113bf2e": "Checking file access...",
+  "f1c2b5efcc7cc7e7": "Unsaved changes",
+  "c9777e4eed6c588c": "External file · Autosave",
+  "5e52eebd53cb9521": "Outside this project · Read only",
+  "2bda79319cbcc08b": "Stop editing",
+  "83c6f572c895e784": "Edit this file",
   "94e68b57b9d38925": "Read-only connection. Unsaved edits are kept until write access returns.",
   "4e6e18388a5ac6da": [
     "Attempted path",
@@ -21448,7 +21458,6 @@
   "5145e5f0cbd6a98b": "This checkout is no longer available in the selected project and environment.",
   "a1b1741582304d10": "This project has no checkout on this environment.",
   "0ece23c84a555473": "This checkout's environment is no longer available.",
-  "236a3358c0e50ed0": "General",
   "009cca2f3dd7fb4d": "Chat",
   "057b5e3a90013be0": "Diffs & pull requests",
   "6cc80e231e32f6d3": "Keybindings",
@@ -21739,7 +21748,6 @@
   "c40718cb3f0df3a9": "Account details",
   "fd9ed697dc99248e": "Account limits",
   "d5b58e9a5f8efb2b": "Loading account limits…",
-  "2fbd421139ce3c29": "Go back",
   "c4828c33d09ed09c": "Go forward",
   "11ed7e7c29a404ce": "Mesura Code home",
   "8d4d8703385830cb": "Hosts",

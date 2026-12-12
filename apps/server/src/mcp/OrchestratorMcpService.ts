@@ -1,6 +1,7 @@
 import {
   CommandId,
   ProviderDriverKind,
+  GENERAL_THREAD_PREFIX,
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
@@ -4102,7 +4103,8 @@ const make = Effect.gen(function* () {
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
 
-      const mode = input.mode ?? "auto";
+      const mode =
+        input.mode ?? (parent?.thread.id.startsWith(GENERAL_THREAD_PREFIX) ? "queue" : "auto");
       const key = yield* requestKey(input.clientRequestId);
       const messageId = stableOperationMessageId({
         scope,

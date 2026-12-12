@@ -6854,6 +6854,7 @@
   "9f8126ae246984b2": "La session de l’agent va redémarrer",
   "d9bbb9ad8b910a4f": "Votre prochain message redémarre l’agent. Cette conversation est conservée.",
   "8253bf01dd74b3f5": "Aller au fichier",
+  "236a3358c0e50ed0": "Général",
   "8b479a8cc85ec5d8": "Rechercher des fils",
   "a98430e73239726f": "Ajouter un projet",
   "5e80a98bcdfca4b7": "Ouvrir un dossier WSL",
@@ -7190,6 +7191,7 @@
   "de15a761c845d969": "Résultat précédent",
   "0a64b8e3c2f85eed": "Résultat suivant",
   "a5c773ea160bd33a": "Fermer la recherche",
+  "2fbd421139ce3c29": "Revenir en arrière",
   "02f954df6654aca8": "Récupération des dernières modifications...",
   "d200c02e56cb9211": "Lancement de l’action de gestion de versions...",
   "ee305820609daa52": [
@@ -10549,6 +10551,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " jetons"],
   "be8f34b3eb795bd9": "Impossible de charger le travail. Cliquez pour réessayer.",
   "af6bc7ae73374c91": "Chargement de l’historique du travail",
+  "71c869f25588fd84": "Décrivez le fil et la tâche à effectuer. General trouvera le fil et lui enverra votre demande.",
   "015a485547489ae6": "Pas encore de messages",
   "70267e0b78c1df51": "Envoyez un message pour démarrer la conversation.",
   "8c2d81e40e6a8454": [
@@ -12889,6 +12892,16 @@
   "9fff0b93f46f5dc7": "Ouvrir le fichier dans le navigateur d’aperçu",
   "66d2a0e6e11d4d16": "Masquer l’explorateur de fichiers",
   "7d27e8133c7cd702": "Afficher l’explorateur de fichiers",
+  "60b398bfa2200d79": [
+    "Abandonner les modifications non enregistrées et recharger ",
+    ["path"],
+    " ?"
+  ],
+  "ad21a9368020eea7": [
+    "Modifier ce fichier externe ? Les modifications seront enregistrées automatiquement dans ",
+    ["path"],
+    "."
+  ],
   "9e2ee18abaf3ec2a": [
     [
       "count",
@@ -12903,6 +12916,11 @@
   "ef170ae189520528": "Impossible de charger l’aperçu du fichier.",
   "bc03e11dd5872fd5": "Impossible de charger l’image de l’espace de travail.",
   "fa1583b41113bf2e": "Vérification de l’accès aux fichiers...",
+  "f1c2b5efcc7cc7e7": "Modifications non enregistrées",
+  "c9777e4eed6c588c": "Fichier externe · Enregistrement automatique",
+  "5e52eebd53cb9521": "Hors du projet · Lecture seule",
+  "2bda79319cbcc08b": "Terminer",
+  "83c6f572c895e784": "Modifier ce fichier",
   "94e68b57b9d38925": "Connexion en lecture seule. Les modifications non enregistrées sont conservées jusqu’au retour de l’accès en écriture.",
   "4e6e18388a5ac6da": [
     "Chemin tenté",
@@ -21821,7 +21839,6 @@
   "5145e5f0cbd6a98b": "Ce checkout n’est plus disponible dans le projet et l’environnement sélectionnés.",
   "a1b1741582304d10": "Ce projet n’a pas de checkout dans cet environnement.",
   "0ece23c84a555473": "L’environnement de ce checkout n’est plus disponible.",
-  "236a3358c0e50ed0": "Général",
   "009cca2f3dd7fb4d": "Discussion",
   "057b5e3a90013be0": "Diffs et pull requests",
   "6cc80e231e32f6d3": "Raccourcis clavier",
@@ -22116,7 +22133,6 @@
   "c40718cb3f0df3a9": "Account details",
   "fd9ed697dc99248e": "Account limits",
   "d5b58e9a5f8efb2b": "Loading account limits…",
-  "2fbd421139ce3c29": "Revenir en arrière",
   "c4828c33d09ed09c": "Avancer",
   "11ed7e7c29a404ce": "Accueil Mesura Code",
   "8d4d8703385830cb": "Hôtes",

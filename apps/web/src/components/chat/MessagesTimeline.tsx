@@ -50,6 +50,7 @@ import {
   type RunAttemptId,
   type ServerProviderSkill,
   type RunId,
+  GENERAL_THREAD_PREFIX,
   ThreadId,
 } from "@t3tools/contracts";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -1795,7 +1796,16 @@ const ConversationTimeline = memo(function ConversationTimeline({
               {footerStatus}
             </div>
           )}
-          {hideEmptyPlaceholder ? null : (
+          {hideEmptyPlaceholder ? null : citationThreadRef?.threadId.startsWith(
+              GENERAL_THREAD_PREFIX,
+            ) ? (
+            <p className="max-w-xs px-4 text-center text-sm text-balance text-muted-foreground">
+              <T>
+                Describe the thread and what you want it to do. General will find it and send your
+                request.
+              </T>
+            </p>
+          ) : (
             <Empty size="compact">
               <EmptyMedia variant="icon">
                 <MessageSquareIcon />

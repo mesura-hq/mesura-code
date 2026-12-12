@@ -75,8 +75,8 @@ const makeSnapshot = (
       : { hasPendingUserInput: input.hasPendingUserInput }),
   }) as unknown as ThreadSnapshot;
 
-const transcript = (delta: string, start_ms: number, end_ms: number): LiveVoiceEvent => ({
-  type: "session.input_transcript.delta",
+const transcript = (delta: string, start_ms: number, end_ms: number) => ({
+  type: "session.input_transcript.delta" as const,
   delta,
   start_ms,
   end_ms,
@@ -284,7 +284,7 @@ describe("thread voice conversation", () => {
     expect(harness.sent.every((event) => event.type !== "session.commentary.append")).toBe(true);
   });
 
-  it("acknowledges an accepted request before the agent produces public progress", async () => {
+  it("keeps accepted work silent and ignores duplicate delegations", async () => {
     const accepted = deferred<void>();
     const harness = makeHarness(() => accepted.promise);
     harness.conversation.update(makeSnapshot());
@@ -297,16 +297,16 @@ describe("thread voice conversation", () => {
     await settleTranscriptAndDispatch();
     harness.conversation.event(delegation("accepted-request", 100));
     expect(harness.progress).toEqual([null]);
-    expect(harness.sent.filter((event) => event.type === "session.commentary.append")).toEqual([
-      expect.objectContaining({
-        content: "Okay, I’ll get started.",
-        delegation_id: "accepted-request",
-      }),
-    ]);
+    expect(harness.sent.filter((event) => event.type === "session.commentary.append")).toEqual([]);
+    expect(harness.sent.at(-1)).toMatchObject({
+      type: "session.thinking.append",
+      delegation_id: "accepted-request",
+      content: expect.stringContaining("accepted"),
+    });
     expect(harness.dispatchSpy).toHaveBeenCalledOnce();
   });
 
-  it("voice acknowledgement precedes the first agent response under a controlled clock", async () => {
+  it("speaks the first agent update without a scripted preamble", async () => {
     const accepted = deferred<void>();
     const harness = makeHarness(() => accepted.promise);
     harness.conversation.update(makeSnapshot());
@@ -315,7 +315,7 @@ describe("thread voice conversation", () => {
     await settleTranscriptAndDispatch();
     expect(harness.dispatchSpy).toHaveBeenCalledOnce();
 
-    // A suspended dispatch holds the acknowledgement however long the clock runs.
+    // A slow dispatch must not trigger speech about work that may fail to start.
     await vi.advanceTimersByTimeAsync(60_000);
     const spoken = () =>
       harness.sent
@@ -326,7 +326,7 @@ describe("thread voice conversation", () => {
     accepted.resolve();
     await Promise.resolve();
     await Promise.resolve();
-    expect(spoken()).toEqual(["Okay, I’ll get started."]);
+    expect(spoken()).toEqual([]);
 
     harness.conversation.update(
       makeSnapshot({
@@ -343,7 +343,7 @@ describe("thread voice conversation", () => {
         ],
       }),
     );
-    expect(spoken()).toEqual(["Okay, I’ll get started.", "I am reading the transport."]);
+    expect(spoken()).toEqual(["I am reading the transport."]);
   });
 
   it("keeps a delayed acknowledgement quiet when the agent already sent public progress", async () => {
@@ -387,7 +387,9 @@ describe("thread voice conversation", () => {
     accepted.resolve();
     await settleTranscriptAndDispatch();
     expect(harness.statuses.at(-1)).toBe("Approval needed in thread");
-    expect(harness.sent.some((event) => event.content === "Okay, I’ll get started.")).toBe(false);
+    const notices = harness.sent.filter((event) => event.type === "session.commentary.append");
+    expect(notices.length).toBeGreaterThan(0);
+    for (const notice of notices) expect(notice.content).toContain("approval");
   });
 
   it("clears queued and incomplete follow-ups without interrupting the active request", async () => {
@@ -484,10 +486,6 @@ describe("thread voice conversation", () => {
     );
     expect(harness.sent.filter((event) => event.type === "session.commentary.append")).toEqual([
       expect.objectContaining({
-        content: "Okay, I’ll get started.",
-        delegation_id: "research-progress",
-      }),
-      expect.objectContaining({
         content: "I checked the repository and am verifying its current dependencies.",
         delegation_id: "research-progress",
       }),
@@ -545,18 +543,13 @@ describe("thread voice conversation", () => {
         .filter((event) => event.type === "session.commentary.append")
         .map((event) => event.content);
     update("WebRTC carries");
-    expect(spoken()).toEqual(["Okay, I’ll get started.", "I will inspect the transport."]);
+    expect(spoken()).toEqual(["I will inspect the transport."]);
     update("WebRTC carries audio. The agent");
     update("WebRTC carries audio. The agent handles reasoning.");
     expect(harness.conversation.activeMessageId).toBe(userMessageId);
-    expect(spoken()).toEqual([
-      "Okay, I’ll get started.",
-      "I will inspect the transport.",
-      "WebRTC carries audio.",
-    ]);
+    expect(spoken()).toEqual(["I will inspect the transport.", "WebRTC carries audio."]);
     update("WebRTC carries audio. The agent handles reasoning.", "completed");
     expect(spoken()).toEqual([
-      "Okay, I’ll get started.",
       "I will inspect the transport.",
       "WebRTC carries audio.",
       "The agent handles reasoning.",
@@ -929,6 +922,252 @@ describe("thread voice conversation", () => {
     });
   });
 
+  it("preserves conversational context and the latest request when Live answered directly", async () => {
+    const harness = makeHarness();
+    harness.conversation.update(makeSnapshot());
+    harness.conversation.event(transcript("¿Qué es una cola?", 0, 900));
+    harness.conversation.event({
+      type: "session.output_transcript.delta",
+      delta: "Una lista de tareas que esperan su turno.",
+      start_ms: 1200,
+      end_ms: 3400,
+    });
+    expect(harness.dispatchSpy).not.toHaveBeenCalled();
+    harness.conversation.event(transcript("Buscá dónde se usa.", 3800, 4900));
+    harness.conversation.event(delegation("search", 4800));
+    await settleTranscriptAndDispatch();
+    expect(harness.requests[0]?.text).toBe("Buscá dónde se usa.");
+    expect(harness.requests[0]?.context.transcript).toEqual([
+      { role: "user", text: "¿Qué es una cola?" },
+      { role: "assistant", text: "Una lista de tareas que esperan su turno." },
+    ]);
+  });
+
+  it.each(["delegation first", "output late", "short reply", "input delayed"])(
+    "uses the speech timeline for a direct exchange with %s",
+    async (order) => {
+      const harness = makeHarness();
+      harness.conversation.update(makeSnapshot());
+      const question = transcript("What is FIFO?", 0, 800);
+      const answer = {
+        type: "session.output_transcript.delta",
+        delta: order === "short reply" ? "Queue order." : "First in, first out.",
+        start_ms: 1000,
+        end_ms: 2500,
+      } as const;
+      const work = transcript("Check the implementation.", 3000, 3900);
+      const route = delegation("work", 3800);
+      const events =
+        order === "delegation first" || order === "input delayed"
+          ? [question, answer, route, work]
+          : order === "output late"
+            ? [question, work, answer, route]
+            : [question, answer, work, route];
+      for (const event of events) {
+        harness.conversation.event(event);
+        if (order === "input delayed" && event === route) {
+          await settleTranscriptAndDispatch();
+          expect(harness.dispatchSpy).not.toHaveBeenCalled();
+        }
+      }
+      await settleTranscriptAndDispatch();
+      expect(harness.requests[0]?.text).toBe(work.delta);
+      expect(harness.requests[0]?.context.transcript).toEqual([
+        { role: "user", text: question.delta },
+        { role: "assistant", text: answer.delta },
+      ]);
+    },
+  );
+
+  it.each(["delayed tail", "interrupted answer"])(
+    "keeps an answer together during delivery (%s)",
+    async (order) => {
+      const harness = makeHarness();
+      harness.conversation.update(makeSnapshot());
+      const interrupted = order === "interrupted answer";
+      const start = {
+        type: "session.output_transcript.delta",
+        delta: interrupted ? "A list of items." : "A list of",
+        start_ms: 900,
+        end_ms: 1600,
+      } as const;
+      const tail = {
+        type: "session.output_transcript.delta",
+        delta: interrupted ? " You might" : " items.",
+        start_ms: 1600,
+        end_ms: interrupted ? 3400 : 2500,
+      } as const;
+      const work = transcript("Inspect the code.", 3000, 3900);
+      harness.conversation.event(transcript("What is a queue?", 0, 800));
+      harness.conversation.event(start);
+      for (const event of interrupted ? [tail, work] : [work, tail])
+        harness.conversation.event(event);
+      harness.conversation.event(delegation("inspect", 3800));
+      await settleTranscriptAndDispatch();
+      expect(harness.requests[0]?.text).toBe(work.delta);
+      expect(harness.requests[0]?.context.transcript).toEqual([
+        { role: "user", text: "What is a queue?" },
+        { role: "assistant", text: start.delta + tail.delta },
+      ]);
+    },
+  );
+
+  it.each([5707, 6087])(
+    "preserves all %i characters for late work beyond the context limit",
+    async (length) => {
+      const harness = makeHarness();
+      harness.conversation.update(makeSnapshot());
+      const original = "Do not edit. Inspect " + "x".repeat(length - 22) + ".";
+      harness.conversation.event(transcript(original, 0, 800));
+      harness.conversation.event({
+        type: "session.output_transcript.delta",
+        delta: "I will check. " + "y".repeat(1100),
+        start_ms: 900,
+        end_ms: 2500,
+      });
+      harness.conversation.event(transcript("And the build.", 3000, 3900));
+      harness.conversation.event(delegation("late", 800));
+      await settleTranscriptAndDispatch();
+      expect(harness.requests[0]?.text).toBe(original);
+      expect(harness.errors).toEqual([]);
+    },
+  );
+
+  it.each([".", ""])(
+    "separates overlapping Live speech with optional punctuation (%s)",
+    async (punctuation) => {
+      const harness = makeHarness();
+      harness.conversation.update(makeSnapshot());
+      harness.conversation.event(transcript("Qué es una cola de", 1800, 4000));
+      harness.conversation.event({
+        type: "session.output_transcript.delta",
+        delta: "Una cola",
+        start_ms: 4200,
+        end_ms: 4400,
+      });
+      harness.conversation.event(transcript(" tareas", 4400, 4600));
+      harness.conversation.event({
+        type: "session.output_transcript.delta",
+        delta: " es una lista de trabajos pendientes" + punctuation,
+        start_ms: 4400,
+        end_ms: 9800,
+      });
+      harness.conversation.event(transcript("Ahora revisá dónde se usa", 13800, 17000));
+      harness.conversation.event(delegation("search", 17200));
+      await settleTranscriptAndDispatch();
+      expect(harness.requests[0]?.text).toBe("Ahora revisá dónde se usa");
+      expect(harness.requests[0]?.context.transcript).toEqual([
+        { role: "user", text: "Qué es una cola de tareas" },
+        { role: "assistant", text: "Una cola es una lista de trabajos pendientes" + punctuation },
+      ]);
+    },
+  );
+
+  it("does not ask for a repeat when a redundant delegation has no new speech", async () => {
+    const harness = makeHarness();
+    harness.conversation.update(makeSnapshot());
+    harness.conversation.event(transcript("Check the tests", 100, 500));
+    harness.conversation.event(delegation("check", 500));
+    await settleTranscriptAndDispatch();
+    harness.conversation.event(delegation("redundant", 2000));
+    harness.conversation.event(transcript("And the build", 3000, 4000));
+    harness.conversation.event(delegation("build", 3900));
+    expect(harness.errors).toEqual([]);
+    expect(harness.queueChanges.at(-1)).toEqual([{ delegationId: "build", text: "And the build" }]);
+  });
+
+  it("matches a late delegation to speech before the model's reply", async () => {
+    const harness = makeHarness();
+    harness.conversation.update(makeSnapshot());
+    harness.conversation.event(transcript("Check the tests.", 0, 500));
+    harness.conversation.event({
+      type: "session.output_transcript.delta",
+      delta: "I'll check those tests.",
+      start_ms: 600,
+      end_ms: 1500,
+    });
+    harness.conversation.event(transcript("And the build.", 1700, 2000));
+    harness.conversation.event(delegation("late", 500));
+    await settleTranscriptAndDispatch();
+    expect(harness.requests[0]?.text).toBe("Check the tests.");
+    harness.conversation.event(delegation("followup", 1950));
+    expect(harness.queueChanges.at(-1)).toEqual([
+      { delegationId: "followup", text: "And the build." },
+    ]);
+  });
+
+  it("releases completed direct exchanges during long calls", async () => {
+    const harness = makeHarness();
+    harness.conversation.update(makeSnapshot());
+    for (let index = 0; index < 12; index++) {
+      const start = index * 3000;
+      harness.conversation.event(transcript("x".repeat(6000) + "?", start, start + 800));
+      harness.conversation.event({
+        type: "session.output_transcript.delta",
+        delta: "Here is an answer.",
+        start_ms: start + 900,
+        end_ms: start + 2500,
+      });
+    }
+    harness.conversation.event(transcript("Check the build.", 36000, 36900));
+    harness.conversation.event(delegation("expired", 800));
+    expect(harness.errors.at(-1)).toContain("repeat");
+    expect(harness.sent.at(-1)?.type).toBe("session.commentary.append");
+    harness.conversation.event(delegation("build", 36800));
+    await settleTranscriptAndDispatch();
+    expect(harness.errors).toHaveLength(1);
+    expect(harness.requests[0]?.text).toBe("Check the build.");
+  });
+
+  it("routes a late delegation after two exchanges without losing newer speech", async () => {
+    const harness = makeHarness();
+    harness.conversation.update(makeSnapshot());
+    for (const start of [0, 3000]) {
+      harness.conversation.event(
+        transcript(start === 0 ? "Check the tests." : "What is a queue?", start, start + 800),
+      );
+      harness.conversation.event({
+        type: "session.output_transcript.delta",
+        delta: start === 0 ? "Let me check." : "A list of items.",
+        start_ms: start + 900,
+        end_ms: start + 2500,
+      });
+    }
+    harness.conversation.event(transcript("Inspect the repository.", 6000, 6900));
+    harness.conversation.event(delegation("stale", 800));
+    harness.conversation.event(delegation("current", 6800));
+    await settleTranscriptAndDispatch();
+    expect(harness.requests.map((request) => request.text)).toEqual(["Check the tests."]);
+    expect(harness.requests[0]?.context.transcript).toEqual([]);
+    expect(harness.queueChanges.at(-1)).toEqual([
+      { delegationId: "current", text: "Inspect the repository." },
+    ]);
+  });
+
+  it.each([
+    { cue: "Mm-hm.", start: 400, end: 800, resume: 700 },
+    { cue: "Yes, go on.", start: 400, end: 850, resume: 900 },
+    { cue: "Take your time.", start: 610, end: 850, resume: 900 },
+    { cue: "Take your time.", start: 610, end: 850, resume: 1900 },
+  ])(
+    "keeps a negation across a listening cue ($cue, $resume)",
+    async ({ cue, start, end, resume }) => {
+      const harness = makeHarness();
+      harness.conversation.update(makeSnapshot());
+      harness.conversation.event(transcript("Do not", 0, 600));
+      harness.conversation.event({
+        type: "session.output_transcript.delta",
+        delta: cue,
+        start_ms: start,
+        end_ms: end,
+      });
+      harness.conversation.event(transcript(" delete those files.", resume, resume + 1100));
+      harness.conversation.event(delegation("inspect", resume + 1000));
+      await settleTranscriptAndDispatch();
+      expect(harness.requests[0]?.text).toBe("Do not delete those files.");
+    },
+  );
+
   it("includes bounded preceding voice turns as untrusted context and keeps the latest request separate", async () => {
     const harness = makeHarness();
     harness.conversation.update(makeSnapshot());
@@ -1217,7 +1456,9 @@ describe("thread voice conversation", () => {
     await settleTranscriptAndDispatch();
 
     expect(harness.errors).toContain("Dispatch was rejected.");
-    expect(harness.sent.some((event) => event.content === "Okay, I’ll get started.")).toBe(false);
+    expect(harness.sent.filter((event) => event.type === "session.commentary.append")).toHaveLength(
+      1,
+    );
     expect(harness.conversation.activeMessageId).toBeNull();
     expect(harness.statuses.at(-1)).toBe("Listening");
   });

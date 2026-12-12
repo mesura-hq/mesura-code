@@ -21,6 +21,7 @@ import { ProjectionVoiceCallRepository } from "../persistence/Services/Projectio
 import { readVoiceThreadContext } from "./voiceThreadContext.ts";
 import { VoiceHistory, voiceOwnerKeyOf } from "./VoiceHistory.ts";
 import {
+  VOICE_SESSION_MODEL,
   createVoiceSessionManager,
   VoiceSessionError,
   VoiceSessionManagerConfig,
@@ -108,7 +109,7 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
       return {
         configured: (yield* readKey).length > 0,
         canConfigure: principal.scopes.has(AuthAccessWriteScope),
-        model: "gpt-live-1" as const,
+        model: VOICE_SESSION_MODEL,
         maxDurationSeconds: 900,
         // Only a caller that may append history gets its owner. The digest is the one stored in
         // history events, so the client can key pending text by the identity the server checks.

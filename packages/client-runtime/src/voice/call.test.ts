@@ -287,6 +287,7 @@ describe("voice call lifecycle", () => {
     expect(host.dispatched).toHaveLength(1);
 
     const ending = host.call.hangup();
+    const sentAtHangup = host.fake.transport.send.mock.calls.length;
     accepted.resolve();
     host.fake.closing.resolve();
     await ending;
@@ -294,11 +295,7 @@ describe("voice call lifecycle", () => {
 
     expect(host.dispatched).toHaveLength(1);
     expect(host.errors).toEqual([]);
-    expect(
-      host.fake.transport.send.mock.calls.some(
-        ([event]) => event.content === "Okay, I’ll get started.",
-      ),
-    ).toBe(false);
+    expect(host.fake.transport.send).toHaveBeenCalledTimes(sentAtHangup);
   });
 
   it("voice call ends with a recoverable error when the environment does not confirm the hangup", async () => {
