@@ -15,6 +15,17 @@ const LEGACY_VOICE_EVENT_TYPES = [
 ] as const;
 
 export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
+  `CREATE TABLE IF NOT EXISTS mesura_agent_image_snapshots (
+    thread_id TEXT NOT NULL,
+    source_path TEXT NOT NULL,
+    source_id TEXT NOT NULL,
+    digest TEXT NOT NULL,
+    size_bytes INTEGER NOT NULL,
+    captured_at INTEGER NOT NULL,
+    PRIMARY KEY (thread_id, source_path, source_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_agent_image_digest
+    ON mesura_agent_image_snapshots(digest, size_bytes)`,
   // The current agent icon search for each project (`ProjectIconDiscoveryState`
   // JSON). One row per project with a search; absent means no search yet.
   `CREATE TABLE IF NOT EXISTS mesura_project_icon_discovery (

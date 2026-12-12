@@ -544,6 +544,15 @@ export const layerAssetRoute = HttpRouter.add(
       return HttpServerResponse.text("Not Found", { status: 404 });
     }
     if (asset.kind === "bytes") {
+      if ("downloadName" in asset && typeof asset.downloadName === "string") {
+        return HttpServerResponse.uint8Array(asset.bytes, {
+          headers: assetResponseHeaders(asset.downloadName, {
+            download: true,
+            fileName: asset.downloadName,
+            mimeType: asset.mimeType,
+          }),
+        });
+      }
       return HttpServerResponse.uint8Array(asset.bytes, {
         contentType: asset.mimeType,
         headers: { "cache-control": "private, max-age=3600", "x-content-type-options": "nosniff" },

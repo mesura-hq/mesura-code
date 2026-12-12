@@ -184,6 +184,7 @@ import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as DictationJobs from "./dictation/DictationJobs.ts";
 import * as DictationSilenceFilter from "./dictation/DictationSilenceFilter.ts";
 import * as ClientPresence from "./push/ClientPresence.ts";
+import * as AgentImageSnapshots from "./agentImageSnapshots/AgentImageSnapshots.ts";
 import * as PushDispatcher from "./push/PushDispatcher.ts";
 import * as PushSender from "./push/PushSender.ts";
 import * as PushSubscriptions from "./push/PushSubscriptions.ts";
@@ -878,6 +879,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // One presence map: the WebSocket handlers report into the instance the dispatcher reads.
   ClientPresence.layer,
   layerPushDispatcher,
+  AgentImageSnapshots.layer.pipe(Layer.provide(RuntimeLayer.layerEventSink)),
   layerAccountLimits,
   layerHostStats,
   // Mesura: follows Software Factory runs for the MCP tool, the WebSocket and startup alike.
