@@ -387,6 +387,7 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
   Effect.gen(function* () {
     const now = yield* DateTime.now;
     const threadId = ThreadId.make("thread:steer-app-context");
+    const runId = RunId.make("run:steer-app-context");
     const sessionId = ProviderSessionId.make("provider-session:steer-app-context");
     const providerTurnId = ProviderTurnId.make("provider-turn:steer-app-context");
     const attemptId = RunAttemptId.make("run-attempt:steer-app-context");
@@ -422,16 +423,21 @@ it.effect("steers a running turn with its sender and the thread's MCP app model 
               attempt: projection.attempts[0],
               message: {
                 id: MessageId.make("message:steer-app-context"),
+                threadId,
+                runId,
+                nodeId: null,
+                role: "user",
                 text: reviewText,
                 attachments: [],
+                streaming: false,
+                createdAt: now,
+                updatedAt: now,
                 createdBy: "agent",
                 creationSource: "mcp",
                 senderThreadId: ThreadId.make("thread:steer-sender"),
-              } as unknown as NonNullable<
-                ProjectionStore.ProjectionProviderControlContext["message"]
-              >,
+              } satisfies NonNullable<ProjectionStore.ProjectionProviderControlContext["message"]>,
               run: {
-                id: RunId.make("run:steer-app-context"),
+                id: runId,
                 status: "running",
                 activeAttemptId: attemptId,
               } as OrchestrationV2Run,

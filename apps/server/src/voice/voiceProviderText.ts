@@ -1,4 +1,5 @@
-import type { OrchestrationMessageContext } from "@t3tools/contracts";
+import { generalPrompt } from "../orchestration-v2/generalPrompt.ts";
+import type { ThreadId, OrchestrationMessageContext } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { voiceAgentPrompt } from "@t3tools/shared/voice-conversation-prompts";
 
@@ -8,6 +9,7 @@ import { voiceAgentPrompt } from "@t3tools/shared/voice-conversation-prompts";
  * steering both send user messages, so both use this one projection.
  */
 export const projectUserMessageForProvider = (message: {
+  readonly threadId: ThreadId;
   readonly text: string;
   readonly context?: OrchestrationMessageContext | undefined;
 }): string => {
@@ -15,9 +17,10 @@ export const projectUserMessageForProvider = (message: {
     text: message.text,
     records: message.context?.records ?? [],
   });
-  return message.context?.voice
+  const text = message.context?.voice
     ? voiceAgentPrompt(projectedText, message.context.voice)
     : projectedText;
+  return generalPrompt(message.threadId, text);
 };
 
 /** Spoken slash commands stay conversation data; only typed commands reach native shortcuts. */

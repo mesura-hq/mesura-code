@@ -1,7 +1,9 @@
+import { GeneralThreadButton } from "../GeneralThread";
 import { useThreadRenameShortcut } from "~/hooks/useThreadRenameShortcut";
 import { useAtomValue } from "@effect/atom-react";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import {
+  GENERAL_THREAD_PREFIX,
   AuthOrchestrationOperateScope,
   type EnvironmentId,
   type ScopedThreadRef,
@@ -89,6 +91,7 @@ export const ChatHeader = memo(function ChatHeader({
 }: ChatHeaderProps) {
   const gt = useGT();
   const activeProjectName = activeProject?.isScratch ? gt("No project") : activeProject?.title;
+  const projectVisibility = activeThreadId.startsWith(GENERAL_THREAD_PREFIX) ? "max-md:hidden" : "";
   const activeProjectCwd = activeProject?.workspaceRoot ?? null;
   const interfaceFont = useClientSettings((settings) => settings.fontFamilySans);
   const breadcrumbContainerRef = useRef<HTMLDivElement>(null);
@@ -267,13 +270,14 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
+      <GeneralThreadButton header />
       <WorkspaceBreadcrumb
         ariaLabel={gt("Thread breadcrumb")}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"
       >
         {activeProject ? (
           <>
-            <WorkspaceBreadcrumbItem className="shrink">
+            <WorkspaceBreadcrumbItem className={cn("shrink", projectVisibility)}>
               <SharedTooltipTrigger
                 render={
                   <button
@@ -300,7 +304,7 @@ export const ChatHeader = memo(function ChatHeader({
                 />
               </SharedTooltipTrigger>
             </WorkspaceBreadcrumbItem>
-            <WorkspaceBreadcrumbSeparator>
+            <WorkspaceBreadcrumbSeparator className={projectVisibility}>
               <WorkspaceBreadcrumbText>/</WorkspaceBreadcrumbText>
             </WorkspaceBreadcrumbSeparator>
           </>

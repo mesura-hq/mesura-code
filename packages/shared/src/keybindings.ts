@@ -112,6 +112,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   // A new command on a free chord: the per-command startup backfill installs it.
   // mod+shift+p stays thread.pin.
   { key: "mod+alt+p", command: "projectScope.toggleAll", when: "!terminalFocus" },
+  { key: "mod+alt+j", command: "thread.openGeneral", when: "!terminalFocus" },
   // A new command on a free chord beside mod+k (the same overlay, narrowed to threads), so per-command
   // backfill installs it without a RETIRED or ADDED entry.
   { key: "mod+alt+k", command: "threadSearch.toggle", when: "!terminalFocus" },

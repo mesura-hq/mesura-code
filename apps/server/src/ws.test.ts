@@ -194,6 +194,7 @@ import * as FactorySnapshotStore from "./factory/FactorySnapshotStore.ts";
 import * as FileManagerHost from "./fileManager/FileManagerHost.ts";
 import { HostStatsService } from "./hostStats/HostStatsService.ts";
 import * as ThreadSearchBroker from "./mcp/ThreadSearchBroker.ts";
+import { GeneralThread } from "./orchestration-v2/GeneralThread.ts";
 import * as ProviderRetryNow from "./orchestration-v2/ProviderRetryNow.ts";
 import * as ThreadSearchEvidence from "./orchestration-v2/ThreadSearchEvidence.ts";
 import { ClientPresence } from "./push/ClientPresence.ts";
@@ -1018,6 +1019,7 @@ const layerUnusedMesuraRpcServices = Layer.mergeAll(
   Layer.mock(FactorySnapshotStore.FactorySnapshotStore)({}),
   Layer.mock(FileManagerHost.FileManagerHost)({}),
   Layer.mock(HostStatsService)({}),
+  Layer.mock(GeneralThread)({}),
   Layer.mock(ProviderRetryNow.ProviderRetryNow)({}),
   Layer.mock(PushSubscriptions)({}),
   Layer.mock(StartThreadSearchChat.StartThreadSearchChat)({}),
