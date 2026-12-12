@@ -143,41 +143,51 @@ export const layerWithOptions = (
           yield* store.collect(undefined);
           const cutoff = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 14 }));
           const pageSize = 128;
-          type Candidate = Source & { updatedAt: string; key: string };
-          for (const table of ["messages", "items"]) {
-            let updatedAt = cutoff;
-            let key = "";
+          const threads = yield* sql<{ threadId: string }>`
+            SELECT thread_id AS threadId FROM orchestration_v2_projection_threads
+            WHERE updated_at >= ${cutoff} AND deleted_at IS NULL
+          `;
+          for (const { threadId } of threads) {
+            let createdAt = cutoff;
+            let messageId = "";
             while (true) {
-              // Assistant turn items share a message id, but pagination needs the projection's own key.
-              const sources: ReadonlyArray<Candidate> =
-                table === "messages"
-                  ? yield* sql<Candidate>`
-                  SELECT updated_at AS updatedAt, message_id AS key, thread_id AS threadId,
-                         message_id AS id, json_extract(payload_json,'$.text') AS markdown, NULL AS viewedImagePath
-                  FROM orchestration_v2_projection_messages
-                  WHERE (updated_at,message_id) > (${updatedAt},${key})
-                    AND role='assistant' AND streaming=0
-                    AND (instr(payload_json,'![')>0 OR payload_json LIKE '%<img%')
-                  ORDER BY updated_at,message_id LIMIT ${pageSize}
-                `
-                  : yield* sql<Candidate>`
-                  SELECT updated_at AS updatedAt, turn_item_id AS key, thread_id AS threadId,
-                         CASE WHEN type='dynamic_tool' THEN turn_item_id ELSE json_extract(payload_json,'$.messageId') END AS id,
-                         CASE WHEN type='assistant_message' THEN json_extract(payload_json,'$.text') END AS markdown,
-                         json_extract(payload_json,'$.viewedImagePath') AS viewedImagePath
-                  FROM orchestration_v2_projection_turn_items
-                  WHERE (updated_at,turn_item_id) > (${updatedAt},${key})
-                    AND status='completed' AND type IN ('dynamic_tool','assistant_message')
-                    AND ((type='dynamic_tool' AND instr(payload_json,'"viewedImagePath"')>0
-                          AND json_type(payload_json,'$.viewedImagePath')='text')
-                      OR (type='assistant_message' AND (instr(payload_json,'![')>0 OR payload_json LIKE '%<img%')
-                          AND json_extract(payload_json,'$.streaming')=0))
-                  ORDER BY updated_at,turn_item_id LIMIT ${pageSize}
-                `;
-              yield* Effect.forEach(sources, capture, { discard: true });
-              if (sources.length < pageSize) break;
-              ({ updatedAt, key } = sources[sources.length - 1]!);
+              const messages = yield* sql<Source & { createdAt: string }>`
+                SELECT created_at AS createdAt, thread_id AS threadId, message_id AS id,
+                       json_extract(payload_json,'$.text') AS markdown, NULL AS viewedImagePath
+                FROM orchestration_v2_projection_messages
+                WHERE thread_id=${threadId} AND (created_at,message_id) > (${createdAt},${messageId})
+                  AND updated_at >= ${cutoff} AND role='assistant' AND streaming=0
+                  AND (instr(payload_json,'![')>0 OR payload_json LIKE '%<img%')
+                ORDER BY created_at,message_id LIMIT ${pageSize}
+              `;
+              yield* Effect.forEach(messages, capture, { discard: true });
+              if (messages.length < pageSize) break;
+              ({ createdAt, id: messageId } = messages[messages.length - 1]!);
             }
+
+            // SQLite appends rowid to the thread/type/status index. Assistant message ids can repeat.
+            let itemType = "";
+            let rowId = 0;
+            while (true) {
+              const items = yield* sql<Source & { itemType: string; rowId: number }>`
+                SELECT type AS itemType, rowid AS rowId, thread_id AS threadId,
+                       CASE WHEN type='dynamic_tool' THEN turn_item_id ELSE json_extract(payload_json,'$.messageId') END AS id,
+                       CASE WHEN type='assistant_message' THEN json_extract(payload_json,'$.text') END AS markdown,
+                       json_extract(payload_json,'$.viewedImagePath') AS viewedImagePath
+                FROM orchestration_v2_projection_turn_items
+                WHERE thread_id=${threadId} AND status='completed' AND type IN ('dynamic_tool','assistant_message')
+                  AND (type,rowid) > (${itemType},${rowId}) AND updated_at >= ${cutoff}
+                  AND ((type='dynamic_tool' AND instr(payload_json,'"viewedImagePath"')>0
+                        AND json_type(payload_json,'$.viewedImagePath')='text')
+                    OR (type='assistant_message' AND (instr(payload_json,'![')>0 OR payload_json LIKE '%<img%')
+                        AND json_extract(payload_json,'$.streaming')=0))
+                ORDER BY type,rowid LIMIT ${pageSize}
+              `;
+              yield* Effect.forEach(items, capture, { discard: true });
+              if (items.length < pageSize) break;
+              ({ itemType, rowId } = items[items.length - 1]!);
+            }
+            yield* Effect.yieldNow;
           }
         },
         Effect.catchCause(() => Effect.logWarning("Agent image snapshot recovery failed")),

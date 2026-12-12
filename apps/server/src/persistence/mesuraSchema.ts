@@ -14,13 +14,10 @@ const LEGACY_VOICE_EVENT_TYPES = [
   "thread.voice-call-ended",
 ] as const;
 
+const OBSOLETE_IMAGE_INDEXES = ["idx_mesura_image_messages", "idx_mesura_image_items"];
+
 export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
-  `CREATE INDEX IF NOT EXISTS idx_mesura_image_messages
-    ON orchestration_v2_projection_messages(updated_at, message_id)
-    WHERE role='assistant' AND streaming=0`,
-  `CREATE INDEX IF NOT EXISTS idx_mesura_image_items
-    ON orchestration_v2_projection_turn_items(updated_at, turn_item_id)
-    WHERE status='completed' AND type IN ('dynamic_tool','assistant_message')`,
+  ...OBSOLETE_IMAGE_INDEXES.map((name) => `DROP INDEX IF EXISTS ${name}`),
   `CREATE TABLE IF NOT EXISTS mesura_agent_image_snapshots (
     thread_id TEXT NOT NULL,
     source_path TEXT NOT NULL,
@@ -172,9 +169,10 @@ const SCHEMA_OBJECT_NAMES = MESURA_SCHEMA_STATEMENTS.flatMap((statement) => {
 const isMesuraSchemaCurrent = Effect.fn("isMesuraSchemaCurrent")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const present = yield* sql<{ readonly name: string }>`
-    SELECT name FROM sqlite_master WHERE name IN ${sql.in(SCHEMA_OBJECT_NAMES)}
+    SELECT name FROM sqlite_master WHERE name IN ${sql.in([...SCHEMA_OBJECT_NAMES, ...OBSOLETE_IMAGE_INDEXES])}
   `;
   if (present.length < SCHEMA_OBJECT_NAMES.length) return false;
+  if (present.some(({ name }) => OBSOLETE_IMAGE_INDEXES.includes(name))) return false;
   const legacyVoiceRows = yield* sql`
     SELECT 1 FROM orchestration_events
     WHERE aggregate_kind = 'thread' AND event_type IN ${sql.in(LEGACY_VOICE_EVENT_TYPES)}

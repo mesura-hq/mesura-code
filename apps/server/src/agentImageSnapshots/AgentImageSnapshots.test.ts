@@ -29,6 +29,7 @@ import * as Ref from "effect/Ref";
 import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
+import * as Statement from "effect/sql/Statement";
 import * as TestClock from "effect/testing/TestClock";
 
 import { ASSET_ROUTE_PREFIX, issueAssetUrl, resolveAsset } from "../assets/AssetAccess.ts";
@@ -53,6 +54,7 @@ import {
   applyFixtureThread,
   FIXTURE_EPOCH,
 } from "../orchestration-v2/testkit/factoryCardFixtures.ts";
+import { ensureMesuraSchema } from "../persistence/mesuraSchema.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
@@ -509,6 +511,63 @@ it.effect.each(["live", "recovery"])(
     }).pipe(Effect.provide(base)),
 );
 
+it.effect("drops obsolete recovery indexes even when the rest of the schema is current", () =>
+  Effect.gen(function* () {
+    const sql = yield* SqlClient.SqlClient;
+    const indexes = sql`SELECT name FROM sqlite_master WHERE name IN ('idx_mesura_image_messages','idx_mesura_image_items')`;
+    expect(yield* indexes).toEqual([]);
+    yield* sql`CREATE INDEX idx_mesura_image_messages ON orchestration_v2_projection_messages(updated_at,message_id)`;
+    yield* sql`CREATE INDEX idx_mesura_image_items ON orchestration_v2_projection_turn_items(updated_at,turn_item_id)`;
+    yield* ensureMesuraSchema();
+    expect(yield* indexes).toEqual([]);
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect("uses thread indexes for every recovery page", () =>
+  Effect.gen(function* () {
+    const h = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    const statements: Array<ReturnType<Statement.Statement<unknown>["compile"]>> = [];
+    const observe: Statement.Transformer = (statement) => {
+      const compiled = statement.compile();
+      if (/FROM orchestration_v2_projection_(messages|turn_items)\b/.test(compiled[0]))
+        statements.push(compiled);
+      return Effect.succeed(statement);
+    };
+    yield* h
+      .wait("startup")
+      .pipe(
+        Effect.provide(h.service()),
+        Effect.provideService(Statement.CurrentTransformer, observe),
+      );
+    const plans = [];
+    for (const [query, params] of statements) {
+      const rows = yield* sql.unsafe<{ detail: string }>(`EXPLAIN QUERY PLAN ${query}`, params);
+      plans.push(...rows.map((row) => row.detail));
+    }
+    const plan = plans.join("\n");
+    expect(plan).toContain("orchestration_v2_projection_messages_thread_created_idx");
+    expect(plan).toContain("orchestration_v2_projection_turn_items_thread_type_idx");
+    expect(plan).not.toMatch(/SCAN orchestration_v2_projection_(messages|turn_items)\b/);
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect("limits message recovery to messages created in the last 14 days", () =>
+  Effect.gen(function* () {
+    const h = yield* setup();
+    const cutoff = DateTime.subtract(FIXTURE_EPOCH, { days: 14 });
+    const sql = yield* SqlClient.SqlClient;
+    yield* h.message("boundary", "![](shot.png)", { createdAt: cutoff });
+    yield* h.message("late", "![](shot.png)", {
+      createdAt: DateTime.subtract(cutoff, { seconds: 1 }),
+    });
+    yield* h.wait("startup").pipe(Effect.provide(h.service()));
+    expect(yield* sql`SELECT source_id FROM mesura_agent_image_snapshots`).toEqual([
+      { source_id: "boundary" },
+    ]);
+  }).pipe(Effect.provide(base)),
+);
+
 it.effect("recovers tied timestamps across pages and a recently updated low rowid", () =>
   Effect.gen(function* () {
     const h = yield* setup();
@@ -522,8 +581,17 @@ it.effect("recovers tied timestamps across pages and a recently updated low rowi
         CASE WHEN i>16255 THEN payload_json ELSE '{}' END
       FROM orchestration_v2_projection_messages, ids WHERE message_id='first'
     `;
+    yield* h.tool("completed");
+    yield* sql`
+      WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<130)
+      INSERT INTO orchestration_v2_projection_turn_items
+        (turn_item_id,thread_id,ordinal,type,status,updated_at,payload_json)
+      SELECT 'item-'||i,thread_id,i+1,'assistant_message',status,updated_at,
+        json_object('messageId','assistant-'||i,'text','![](shot.png)','streaming',0)
+      FROM orchestration_v2_projection_turn_items, ids WHERE turn_item_id='completed'
+    `;
     yield* h.wait("startup").pipe(Effect.provide(h.service()));
-    expect(yield* h.rows).toHaveLength(131);
+    expect(yield* h.rows).toHaveLength(131 + 130 + 1);
   }).pipe(Effect.provide(base)),
 );
 
