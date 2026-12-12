@@ -92,7 +92,8 @@ An absolute link in chat can open a file outside the project. Choose **Edit this
 and check the full path before you confirm. The editor saves to that file automatically.
 Choose **Stop editing** to return to read-only mode.
 
-This requires a connection with file read, file write and terminal access. The panel
+External editing requires a Linux server with GNU `cp` to preserve access permissions.
+Your connection needs file read, file write and terminal access. The panel
 does not watch external files. If the file changed on disk, the server refuses the save.
 Copy your unsaved text before you stop editing and choose **Discard** to reload from disk.
 

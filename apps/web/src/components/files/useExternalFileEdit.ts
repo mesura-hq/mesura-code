@@ -1,5 +1,7 @@
-import { useEffect, useRef, useState } from "react";
+import { createContext, useContext, useLayoutEffect, useEffect, useRef, useState } from "react";
 import type { MonacoFileSurfaceControl } from "./monaco/MonacoFileSurface";
+
+export const ExternalEditingContext = createContext<((editing: boolean) => void) | null>(null);
 
 interface ExternalEdit {
   readonly scope: string;
@@ -14,6 +16,14 @@ export function useExternalFileEdit(scope: string, requested: string | null) {
   const [approved, setApproved] = useState<ExternalEdit | null>(null);
   const active = approved?.scope === scope ? approved : null;
   if (approved && !active) setApproved(null);
+  const notify = useContext(ExternalEditingContext);
+  const editing = active !== null;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the editor before a tab switch can unmount it
+  useLayoutEffect(() => {
+    if (!editing || !notify) return;
+    notify(true);
+    return () => notify(false);
+  }, [editing, notify]);
   const stop = () => {
     if (active) setApproved({ ...active, status: "settling" });
   };
@@ -33,7 +43,7 @@ export function useExternalFileEdit(scope: string, requested: string | null) {
   return {
     control,
     path: active?.path ?? requested,
-    editing: active !== null,
+    editing,
     settling: active?.status === "settling",
     failed: active?.status === "failed",
     approve: (path: string) => setApproved({ scope, path, status: "editing" }),

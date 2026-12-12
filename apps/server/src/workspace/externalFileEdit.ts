@@ -1,4 +1,5 @@
 // @effect-diagnostics nodeBuiltinImport:off - bind a revision to the opened descriptor and its exact bytes.
+import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
@@ -7,6 +8,36 @@ import * as NodePath from "node:path";
 import type { ProjectWriteFileInput } from "@t3tools/contracts";
 
 const key = NodeCrypto.randomBytes(32);
+const copyCommand = "/usr/bin/cp";
+
+export async function supportsExternalEdits(platform: string) {
+  if (platform !== "linux") return false;
+  try {
+    await NodeFSP.access(copyCommand, NodeFS.constants.X_OK);
+    await NodeFSP.access("/proc/self/fd");
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+// chmod alone activates ACL entries inherited from the directory and drops
+// named grants on the original. GNU cp copies the access ACL with the mode.
+// Pass the open descriptors so neither path can change under the subprocess.
+function copyAccessMode(source: NodeFSP.FileHandle, staging: NodeFSP.FileHandle) {
+  return new Promise<void>((resolve, reject) => {
+    const child = NodeChildProcess.spawn(
+      copyCommand,
+      ["--attributes-only", "--preserve=mode", "--", "/proc/self/fd/3", "/proc/self/fd/4"],
+      { stdio: ["ignore", "ignore", "ignore", source.fd, staging.fd] },
+    );
+    child.once("error", reject);
+    child.once("close", (code) => {
+      if (code === 0) resolve();
+      else reject(new Error("Cannot preserve external file permissions."));
+    });
+  });
+}
 
 // A read of a complete UTF-8 file issues a revision for this path and inode only.
 // The RPC also requires terminal access. A revision alone grants no permission.
@@ -38,7 +69,7 @@ export async function saveExternalFile(input: ProjectWriteFileInput, limit: numb
   );
   try {
     const stat = await handle.stat();
-    if (!stat.isFile() || stat.nlink !== 1 || stat.size > limit)
+    if (!stat.isFile() || stat.nlink !== 1 || (stat.mode & 0o7000) !== 0 || stat.size > limit)
       throw new Error("Invalid external file.");
     const previous = Buffer.alloc(stat.size + 1);
     const { bytesRead } = await handle.read(previous, 0, previous.length, 0);
@@ -57,7 +88,7 @@ export async function saveExternalFile(input: ProjectWriteFileInput, limit: numb
         : contents,
     );
     if (next.length > limit || next.includes(0)) throw new Error("Invalid external text.");
-    return await replaceExternalFile(relativePath, stat, next);
+    return await replaceExternalFile(relativePath, handle, stat, next);
   } finally {
     await handle.close();
   }
@@ -65,7 +96,12 @@ export async function saveExternalFile(input: ProjectWriteFileInput, limit: numb
 
 // The shared settings writer resolves symlinks and can create its destination.
 // An external save must instead recheck the named file just before the rename.
-async function replaceExternalFile(name: string, original: NodeFS.Stats, next: Buffer) {
+async function replaceExternalFile(
+  name: string,
+  source: NodeFSP.FileHandle,
+  original: NodeFS.Stats,
+  next: Buffer,
+) {
   const stagingPath = NodePath.join(
     NodePath.dirname(name),
     ".mesura-" + NodeCrypto.randomUUID() + ".tmp",
@@ -79,7 +115,7 @@ async function replaceExternalFile(name: string, original: NodeFS.Stats, next: B
       if (staged.uid !== original.uid || staged.gid !== original.gid) {
         await staging.chown(original.uid, original.gid);
       }
-      await staging.chmod(original.mode & 0o777);
+      await copyAccessMode(source, staging);
       await staging.sync();
     } finally {
       await staging.close();

@@ -27,7 +27,7 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
-import { externalRevision, saveExternalFile } from "./externalFileEdit.ts";
+import { externalRevision, saveExternalFile, supportsExternalEdits } from "./externalFileEdit.ts";
 import { withWorkspaceLease } from "./workspaceLease.ts";
 import { fileHeaderMimeType } from "./fileHeaderMimeType.ts";
 import { toHostDrivePath } from "./hostDrivePath.ts";
@@ -188,6 +188,8 @@ export const make = Effect.gen(function* () {
   const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
   const isServerInternalPath = yield* makeIsServerInternalPath;
   const { attachmentsDir } = yield* ServerConfig;
+  const platform = yield* HostProcess.Platform;
+  const externalEditsSupported = yield* Effect.promise(() => supportsExternalEdits(platform));
   const isStoredAttachment = (name: string) =>
     Effect.promise(async () => {
       const root = await NodeFSP.realpath(attachmentsDir).catch((cause: NodeJS.ErrnoException) =>
@@ -447,6 +449,7 @@ export const make = Effect.gen(function* () {
 
   // Only canonical local names qualify. Never offer edits through a link or an alias.
   const editableExternalPath = (requested: string) =>
+    externalEditsSupported &&
     path.isAbsolute(requested) &&
     !isNetworkPath(requested) &&
     requested.trim() === requested &&
@@ -562,6 +565,7 @@ export const make = Effect.gen(function* () {
             ...(!truncated &&
             offset === stat.size &&
             stat.nlink === 1 &&
+            (stat.mode & 0o7000) === 0 &&
             editableExternalPath(input.relativePath) &&
             input.relativePath === realTargetPath &&
             !(yield* isStoredAttachment(realTargetPath)) &&

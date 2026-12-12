@@ -45,6 +45,7 @@ const injectShortReads = Effect.fn("injectShortReads")(function* (target: string
   yield* Effect.addFinalizer(() => Effect.sync(() => open.mockImplementation(native.open)));
 });
 
+const linuxHost = HostProcess.Platform.defaultValue() === "linux";
 const whitespaceFilePaths =
   HostProcess.Platform.defaultValue() === "win32"
     ? [" report.txt"]
@@ -360,7 +361,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         });
 
         expect(result).toEqual({
-          externalRevision: expect.any(String),
+          ...(linuxHost ? { externalRevision: expect.any(String) } : {}),
           relativePath: absolutePath,
           contents: "# Report\n",
           byteLength: 9,
@@ -677,119 +678,161 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
       }),
     );
 
-    it.effect.each(["append", "partial", "interrupt"] as const)(
-      "protects external saves during %s",
-      (fault) =>
+    if (linuxHost) {
+      it.effect.each(["append", "partial", "interrupt"] as const)(
+        "protects external saves during %s",
+        (fault) =>
+          Effect.gen(function* () {
+            const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+            const path = yield* Path.Path;
+            const fs = yield* FileSystem.FileSystem;
+            const directory = yield* fs.realPath(yield* makeTempDir);
+            const relativePath = path.join(directory, "draft.md");
+            const target = { cwd: yield* makeTempDir, relativePath };
+            yield* fs.writeFileString(relativePath, "draft");
+            yield* fs.chmod(relativePath, 0o640);
+            const { externalRevision } = yield* files.readFile(target);
+            const edit = { ...target, externalRevision, contents: "updated" };
+            let completedWrite = false;
+            let releasedBeforeWrite = false;
+            const entered = Promise.withResolvers<void>();
+            const resume = Promise.withResolvers<void>();
+            const native = yield* Effect.promise(() =>
+              vi.importActual<typeof NodeFSP>("node:fs/promises"),
+            );
+            const open = vi.mocked(NodeFSP.open).mockImplementation(async (file, flags, mode) => {
+              const handle = await native.open(file, flags, mode);
+              if (file === relativePath && fault === "append") {
+                const stat = handle.stat.bind(handle);
+                vi.spyOn(handle, "stat").mockImplementationOnce(async () => {
+                  const result = await stat();
+                  await native.appendFile(relativePath, " appended");
+                  return result;
+                });
+              }
+              if (typeof file === "string" && file.startsWith(directory + path.sep)) {
+                const write = handle.writeFile.bind(handle);
+                vi.spyOn(handle, "writeFile").mockImplementationOnce(async (data) => {
+                  if (fault === "partial") {
+                    await write("x");
+                    throw new Error("write interrupted");
+                  }
+                  if (fault === "interrupt") {
+                    entered.resolve();
+                    await resume.promise;
+                  }
+                  await write(data);
+                  completedWrite = true;
+                });
+              }
+              return handle;
+            });
+            yield* Effect.addFinalizer(() =>
+              Effect.sync(() => open.mockImplementation(native.open)),
+            );
+            if (fault === "interrupt") {
+              const first = yield* files.writeFile(edit).pipe(
+                Effect.ensuring(
+                  Effect.sync(() => {
+                    releasedBeforeWrite = !completedWrite;
+                  }),
+                ),
+                Effect.forkChild,
+              );
+              yield* Effect.promise(() => entered.promise);
+              first.interruptUnsafe();
+              const retry = yield* files
+                .writeFile({ ...edit, contents: "retry" })
+                .pipe(Effect.result, Effect.forkChild);
+              resume.resolve();
+              yield* Fiber.await(first);
+              expect((yield* Fiber.join(retry))._tag).toBe("Failure");
+              expect(releasedBeforeWrite).toBe(false);
+            } else {
+              yield* files.writeFile(edit).pipe(Effect.flip);
+            }
+            expect(yield* fs.readFileString(relativePath)).toBe(
+              fault === "append" ? "draft appended" : fault === "partial" ? "draft" : "updated",
+            );
+            expect(yield* fs.readDirectory(directory)).toEqual(["draft.md"]);
+            expect((yield* fs.stat(relativePath)).mode & 0o777).toBe(0o640);
+          }),
+      );
+
+      it.effect("preserves a file ACL instead of applying the directory default", () =>
         Effect.gen(function* () {
           const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
           const path = yield* Path.Path;
           const fs = yield* FileSystem.FileSystem;
           const directory = yield* fs.realPath(yield* makeTempDir);
-          const relativePath = path.join(directory, "draft.md");
+          const relativePath = path.join(directory, "private.md");
           const target = { cwd: yield* makeTempDir, relativePath };
-          yield* fs.writeFileString(relativePath, "draft");
-          yield* fs.chmod(relativePath, 0o640);
-          const { externalRevision } = yield* files.readFile(target);
-          const edit = { ...target, externalRevision, contents: "updated" };
-          let completedWrite = false;
-          let releasedBeforeWrite = false;
-          const entered = Promise.withResolvers<void>();
-          const resume = Promise.withResolvers<void>();
-          const native = yield* Effect.promise(() =>
-            vi.importActual<typeof NodeFSP>("node:fs/promises"),
-          );
-          const open = vi.mocked(NodeFSP.open).mockImplementation(async (file, flags, mode) => {
-            const handle = await native.open(file, flags, mode);
-            if (file === relativePath && fault === "append") {
-              const stat = handle.stat.bind(handle);
-              vi.spyOn(handle, "stat").mockImplementationOnce(async () => {
-                const result = await stat();
-                await native.appendFile(relativePath, " appended");
-                return result;
-              });
-            }
-            if (typeof file === "string" && file.startsWith(directory + path.sep)) {
-              const write = handle.writeFile.bind(handle);
-              vi.spyOn(handle, "writeFile").mockImplementationOnce(async (data) => {
-                if (fault === "partial") {
-                  await write("x");
-                  throw new Error("write interrupted");
-                }
-                if (fault === "interrupt") {
-                  entered.resolve();
-                  await resume.promise;
-                }
-                await write(data);
-                completedWrite = true;
-              });
-            }
-            return handle;
-          });
-          yield* Effect.addFinalizer(() => Effect.sync(() => open.mockImplementation(native.open)));
-          if (fault === "interrupt") {
-            const first = yield* files.writeFile(edit).pipe(
-              Effect.ensuring(
-                Effect.sync(() => {
-                  releasedBeforeWrite = !completedWrite;
+          yield* fs.writeFileString(relativePath, "before");
+          // Minimal Linux images can omit the ACL utilities.
+          const hasAclTools =
+            (yield* fs.exists("/usr/bin/setfacl")) && (yield* fs.exists("/usr/bin/getfacl"));
+          const acl = (command: string, args: string[]) =>
+            Effect.promise(
+              () =>
+                new Promise<string>((resolve, reject) => {
+                  NodeChildProcess.execFile(command, args, (error, output) =>
+                    error ? reject(error) : resolve(output),
+                  );
                 }),
-              ),
-              Effect.forkChild,
             );
-            yield* Effect.promise(() => entered.promise);
-            first.interruptUnsafe();
-            const retry = yield* files
-              .writeFile({ ...edit, contents: "retry" })
-              .pipe(Effect.result, Effect.forkChild);
-            resume.resolve();
-            yield* Fiber.await(first);
-            expect((yield* Fiber.join(retry))._tag).toBe("Failure");
-            expect(releasedBeforeWrite).toBe(false);
-          } else {
-            yield* files.writeFile(edit).pipe(Effect.flip);
+          const permissions = () =>
+            hasAclTools
+              ? acl("/usr/bin/getfacl", ["-cn", relativePath])
+              : fs.stat(relativePath).pipe(Effect.map((stat) => String(stat.mode)));
+          if (hasAclTools) {
+            yield* acl("/usr/bin/setfacl", ["-m", "u:65534:rw", relativePath]);
+            yield* acl("/usr/bin/setfacl", ["-m", "d:u:65533:rw", directory]);
           }
-          expect(yield* fs.readFileString(relativePath)).toBe(
-            fault === "append" ? "draft appended" : fault === "partial" ? "draft" : "updated",
-          );
-          expect(yield* fs.readDirectory(directory)).toEqual(["draft.md"]);
-          if (HostProcess.Platform.defaultValue() !== "win32")
-            expect((yield* fs.stat(relativePath)).mode & 0o777).toBe(0o640);
+          const before = yield* permissions();
+          const { externalRevision } = yield* files.readFile(target);
+          yield* files.writeFile({ ...target, externalRevision, contents: "after" });
+          expect(yield* permissions()).toEqual(before);
+          expect(yield* fs.readFileString(relativePath)).toBe("after");
         }),
-    );
+      );
 
-    it.effect("edits only the external file revision that was opened", () =>
-      Effect.gen(function* () {
-        const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
-        const path = yield* Path.Path;
-        const fs = yield* FileSystem.FileSystem;
-        const cwd = yield* makeTempDir;
-        const outside = yield* makeTempDir;
-        const relativePath = path.join(yield* fs.realPath(outside), "draft.md");
-        const target = { cwd, relativePath };
-        yield* fs.writeFileString(relativePath, "\uFEFFdraft");
-        yield* fs.writeFileString(relativePath + ".other", "\uFEFFdraft");
-        const opened = yield* files.readFile(target);
-        expect(opened.externalRevision).toBeTruthy();
-        const edit = { ...target, contents: "edited", externalRevision: opened.externalRevision };
-        yield* files
-          .writeFile({ ...edit, relativePath: relativePath + ".other" })
-          .pipe(Effect.flip);
-        const saved = yield* files.writeFile(edit);
-        expect(saved.externalRevision).toBeTruthy();
-        expect(yield* fs.readFileString(relativePath + ".other")).toBe("draft");
-        expect(Array.from((yield* fs.readFile(relativePath)).slice(0, 3))).toEqual([239, 187, 191]);
-        yield* files.writeFile(edit).pipe(Effect.flip);
-        const next = { ...edit, contents: "second", externalRevision: saved.externalRevision };
-        const second = yield* files.writeFile(next);
-        expect(yield* fs.readFileString(relativePath)).toBe("second");
-        yield* fs.writeFileString(relativePath, "changed elsewhere");
-        const stale = { ...next, externalRevision: second.externalRevision };
-        yield* files.writeFile(stale).pipe(Effect.flip);
-        expect(yield* fs.readFileString(relativePath)).toBe("changed elsewhere");
-        yield* fs.remove(relativePath);
-        yield* files.writeFile(stale).pipe(Effect.flip);
-        expect(yield* fs.exists(relativePath)).toBe(false);
-      }),
-    );
+      it.effect("edits only the external file revision that was opened", () =>
+        Effect.gen(function* () {
+          const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+          const path = yield* Path.Path;
+          const fs = yield* FileSystem.FileSystem;
+          const cwd = yield* makeTempDir;
+          const outside = yield* makeTempDir;
+          const relativePath = path.join(yield* fs.realPath(outside), "draft.md");
+          const target = { cwd, relativePath };
+          yield* fs.writeFileString(relativePath, "\uFEFFdraft");
+          yield* fs.writeFileString(relativePath + ".other", "\uFEFFdraft");
+          const opened = yield* files.readFile(target);
+          expect(opened.externalRevision).toBeTruthy();
+          const edit = { ...target, contents: "edited", externalRevision: opened.externalRevision };
+          yield* files
+            .writeFile({ ...edit, relativePath: relativePath + ".other" })
+            .pipe(Effect.flip);
+          const saved = yield* files.writeFile(edit);
+          expect(saved.externalRevision).toBeTruthy();
+          expect(yield* fs.readFileString(relativePath + ".other")).toBe("draft");
+          expect(Array.from((yield* fs.readFile(relativePath)).slice(0, 3))).toEqual([
+            239, 187, 191,
+          ]);
+          yield* files.writeFile(edit).pipe(Effect.flip);
+          const next = { ...edit, contents: "second", externalRevision: saved.externalRevision };
+          const second = yield* files.writeFile(next);
+          expect(yield* fs.readFileString(relativePath)).toBe("second");
+          yield* fs.writeFileString(relativePath, "changed elsewhere");
+          const stale = { ...next, externalRevision: second.externalRevision };
+          yield* files.writeFile(stale).pipe(Effect.flip);
+          expect(yield* fs.readFileString(relativePath)).toBe("changed elsewhere");
+          yield* fs.remove(relativePath);
+          yield* files.writeFile(stale).pipe(Effect.flip);
+          expect(yield* fs.exists(relativePath)).toBe(false);
+        }),
+      );
+    }
 
     it.effect("rejects writes by absolute path", () =>
       Effect.gen(function* () {
