@@ -1,5 +1,10 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { CommandId, MessageId, type DictationTarget } from "@t3tools/contracts";
+import {
+  CommandId,
+  MessageId,
+  type DictationTarget,
+  type ModelSelection,
+} from "@t3tools/contracts";
 import { armedDraftSendDecision, dictatedMessageText } from "@t3tools/client-runtime/dictation";
 import { findDictationSlots, withVoicedPrefix } from "@t3tools/shared/dictationSlots";
 import { create } from "zustand";
@@ -27,6 +32,8 @@ import {
 
 interface DraftSendState {
   readonly target: ComposerThreadTarget;
+  /** A new thread can lose its composer while the transcript is on the way. */
+  readonly modelSelectionAtArm?: ModelSelection | undefined;
   /** Send as soon as no marker remains. */
   readonly armed: boolean;
   /** A transcript was filled into the draft since it was last sent: one `[voiced] ` prefix. */
@@ -86,7 +93,12 @@ function forgetDraftSendState(key: string) {
 
 export function armSendWhenReady(target: ComposerThreadTarget): void {
   const prompt = useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
-  updateDraftSendState(target, { armed: true, markers: dictationMarkerIds(prompt) });
+  const context = typeof target === "string" ? submissionContextReaders.get(target)?.() : null;
+  updateDraftSendState(target, {
+    armed: true,
+    markers: dictationMarkerIds(prompt),
+    modelSelectionAtArm: context?.providerAvailable ? context.modelSelection : undefined,
+  });
 }
 
 export function disarmSendWhenReady(target: ComposerThreadTarget): void {
@@ -221,6 +233,7 @@ async function sendArmedDraft(
     composerTarget: entry.target,
     prompt: dictatedMessageText(prompt, isDictationVoiced(entry.target)),
     messageId: MessageId.make(randomUUID()),
+    modelSelectionAtArm: entry.modelSelectionAtArm,
     submissionContext: submissionContextReaders.get(key)?.() ?? null,
     stillWanted: () => useSendWhenReadyStore.getState().drafts[key]?.armed === true,
   });

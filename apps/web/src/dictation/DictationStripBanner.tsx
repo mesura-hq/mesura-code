@@ -75,12 +75,13 @@ export const DictationStripBanner = memo(function DictationStripBanner(props: {
         role="group"
         aria-label={`Voice dictation: ${dictationPhaseLabel(phase)}`}
       >
-        <div className="flex min-h-7 items-center gap-2 px-2">
+        <div className="flex min-h-7 items-center gap-2 px-2 @lg:grid @lg:grid-cols-3">
           <span className="w-12 shrink-0 font-mono text-search-label text-secondary-label tabular-nums @max-[280px]:hidden">
             {formatDictationElapsed(dictationRecordedElapsedMs(session))}
           </span>
           <CenterOutWaveform
             key={session.sessionId}
+            className="w-full"
             sessionId={session.sessionId}
             phase={phase}
             audioLevel={session.level}
@@ -90,7 +91,7 @@ export const DictationStripBanner = memo(function DictationStripBanner(props: {
           <span className="sr-only" role="status">
             {dictationPhaseLabel(phase)}
           </span>
-          <div className="flex shrink-0 items-center gap-1">
+          <div className="flex shrink-0 items-center justify-self-end gap-1">
             <StripButton
               label={phase === "paused" ? "Resume recording" : "Pause recording"}
               onClick={() => onControl(phase === "paused" ? "resume" : "pause")}
