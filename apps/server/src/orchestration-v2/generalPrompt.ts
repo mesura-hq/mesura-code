@@ -1,6 +1,9 @@
 import { GENERAL_THREAD_PREFIX, type ThreadId } from "@t3tools/contracts";
 
+import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";
+
+const leadingSkill = new RegExp(`^\\s*${SKILL_MENTION_PATTERN.source}`, "u");
 
 const instructions = `<mesura_general>
 You are General, the user's dispatch thread. Route work to existing Mesura Code threads. Keep replies brief, in the user's language.
@@ -14,7 +17,7 @@ export function generalPrompt(threadId: ThreadId, text: string): string {
   // Keep native commands and skill invocations at the start of the prompt.
   return threadId.startsWith(GENERAL_THREAD_PREFIX) &&
     !isSlashCommandMessage({ role: "user", text }) &&
-    !/^\s*\$[a-zA-Z][\w:-]*(?:\s|$)/u.test(text)
+    !leadingSkill.test(text)
     ? `${instructions}\n\n${text}`
     : text;
 }

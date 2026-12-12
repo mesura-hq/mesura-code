@@ -24,7 +24,7 @@ export class GeneralThread extends Context.Service<
       suggestedModel: ModelSelection | null,
     ) => Effect.Effect<{ readonly threadId: ThreadId }, OpenGeneralThreadError>;
   }
->()("mesura/GeneralThread") {}
+>()("t3/orchestration-v2/GeneralThread") {}
 
 export const layer = Layer.effect(
   GeneralThread,

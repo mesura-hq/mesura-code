@@ -62,7 +62,7 @@ export const makeMesuraServerScope = Effect.fn("WsMesuraTestFixtures.makeServerS
     FetchHttpClient.layer,
   );
   const starterDependencies = Layer.mergeAll(
-    Layer.mock(ManagedProjectFolders)({}),
+    Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
     Layer.mock(ThreadLaunchService)({}),
     Layer.mock(ProjectService.ProjectService)({
       create: () => Ref.update(projectCreates, (count) => count + 1).pipe(Effect.as({} as never)),

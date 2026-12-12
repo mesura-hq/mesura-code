@@ -24,7 +24,10 @@ it.effect("two clients open one General, independent of its title, until archive
     const dependencies = Layer.mergeAll(
       NodeCrypto.layer,
       ServerSettings.layerTest(),
-      Layer.mock(ManagedProjectFolders)({ ensureScratchProject: Effect.succeed({ projectId }) }),
+      Layer.mock(ManagedProjectFolders)({
+        namedProjectsRoot: "/unused",
+        ensureScratchProject: Effect.succeed({ projectId }),
+      }),
       Layer.mock(ThreadManagementService)({
         listProjectThreads: () => Effect.succeed([...active]),
       }),
@@ -71,6 +74,8 @@ it("keeps routing instructions out of normal chats and native commands", () => {
   assert.equal(project(general, "$deploy app"), "$deploy app");
   assert.include(project(general, "/home/dev/log para el hilo de pagos"), "t3_thread_send");
   assert.include(project(general, "$40 de reembolso para pagos"), "t3_thread_send");
+  assert.equal(project(general, "$2fa test"), "$2fa test");
+  assert.include(project(general, "$12k for billing"), "t3_thread_send");
   const message = project(general, "Al de pagos, revisá el IVA");
   assert.include(message, "t3_thread_send");
   assert.isTrue(message.endsWith("Al de pagos, revisá el IVA"));
