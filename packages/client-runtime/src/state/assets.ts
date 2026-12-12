@@ -321,15 +321,9 @@ export function createAssetEnvironmentAtoms<R, E>(
   });
   const createUrl = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:assets:create-url",
-    execute: (input: AssetCreateUrlInput) =>
-      execute(input).pipe(
-        Effect.tapCause((cause) => {
-          if (!onFailure || Cause.hasInterruptsOnly(cause)) return Effect.void;
-          return Effect.map(EnvironmentSupervisor.EnvironmentSupervisor, ({ target }) =>
-            onFailure(target.environmentId, input.resource, clientFailureReasonFromCause(cause)),
-          );
-        }),
-      ),
+    execute,
+    onFailure: ({ environmentId, input }, cause) =>
+      onFailure?.(environmentId, input.resource, clientFailureReasonFromCause(cause)),
     // Each mint signs a new URL, so a remounted reader reuses its URL until renewal is due.
     staleTimeMs: ASSET_URL_REFRESH_INTERVAL_MS,
     idleTtlMs: ASSET_URL_IDLE_TTL_MS,

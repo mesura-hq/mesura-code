@@ -118,6 +118,11 @@ interface EnvironmentQueryAtomOptions<Input, A, E, R> extends Omit<
    * Cached and emitted provisional values are not answers.
    */
   readonly onAnswer?: QueryAnswerHandler<Input, A>;
+  // Mesura: observe a settled query once, even when its last reader unmounted.
+  readonly onFailure?: (
+    target: { readonly environmentId: EnvironmentIdType; readonly input: Input },
+    cause: Cause.Cause<unknown>,
+  ) => void;
 }
 
 export type QueryAnswerHandler<Input, A> = (
@@ -801,7 +806,7 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
             // inside the build) so the settled result arrives asynchronously.
             Effect.andThen(Effect.promise(() => Promise.resolve())),
           );
-        const execute = (): Effect.Effect<
+        const runQuery = (): Effect.Effect<
           A,
           | E
           | ConnectionAttemptError
@@ -869,6 +874,20 @@ export function createEnvironmentQueryAtomFamily<R, ER, Input, A, E>(
                 }),
               );
           }
+        };
+        // Mesura: session replacement can suppress an RPC error, and disconnection can fail before the RPC.
+        const execute = () => {
+          const query = runQuery();
+          const onFailure = options.onFailure;
+          return onFailure === undefined
+            ? query
+            : query.pipe(
+                Effect.tapCause((cause) =>
+                  Cause.hasInterruptsOnly(cause)
+                    ? Effect.void
+                    : Effect.sync(() => onFailure(target, cause)),
+                ),
+              );
         };
         const onAnswer = options.onAnswer;
         const answer = () =>

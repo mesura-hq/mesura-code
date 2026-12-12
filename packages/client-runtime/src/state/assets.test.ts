@@ -29,6 +29,7 @@ import {
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { resolveMediaSource } from "../mediaSource.ts";
+import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import {
   ASSET_URL_MAX_IN_FLIGHT,
@@ -83,7 +84,8 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
   const started = yield* Queue.unbounded<EnvironmentId>();
   const inFlight = new Map<EnvironmentId, number>();
   const maxInFlight = new Map<EnvironmentId, number>();
-  const releases = new Map<EnvironmentId, Queue.Queue<void | AssetAttachmentNotFoundError>>();
+  type MintFailure = AssetAttachmentNotFoundError | EnvironmentRpcUnavailableError;
+  const releases = new Map<EnvironmentId, Queue.Queue<void | MintFailure>>();
   const supervisors = new Map<
     EnvironmentId,
     EnvironmentSupervisor.EnvironmentSupervisor["Service"]
@@ -102,6 +104,12 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
             maxInFlight.set(environmentId, Math.max(maxInFlight.get(environmentId) ?? 0, now));
             yield* Queue.offer(started, environmentId);
             const failure = yield* Queue.take(releases.get(environmentId)!);
+            if (failure?._tag === "EnvironmentRpcUnavailableError") {
+              yield* SubscriptionRef.set(
+                sessions.get(environmentId)!,
+                Option.some(makeSession(environmentId)),
+              );
+            }
             if (failure) return yield* failure;
             return { relativeUrl: "/api/assets/token/image.png", expiresAt: 4_000_000_000_000 };
           }).pipe(
@@ -114,7 +122,7 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
       },
     }) as unknown as RpcSession.RpcSession;
   for (const environmentId of environmentIds) {
-    releases.set(environmentId, yield* Queue.unbounded<void | AssetAttachmentNotFoundError>());
+    releases.set(environmentId, yield* Queue.unbounded<void | MintFailure>());
     const session = yield* SubscriptionRef.make(Option.some(makeSession(environmentId)));
     sessions.set(environmentId, session);
     supervisors.set(
@@ -175,13 +183,17 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
   const mountImage = (environmentId: EnvironmentId, resource: AssetResource) =>
     registry.mount(atoms.createUrl({ environmentId, input: { resource } }));
   return {
+    registry,
+    atoms,
+    disconnect: (environmentId: EnvironmentId) =>
+      SubscriptionRef.set(supervisors.get(environmentId)!.state, AVAILABLE_CONNECTION_STATE),
     started,
     reported,
     onFailure,
     mountImage,
     inFlight: (environmentId: EnvironmentId) => inFlight.get(environmentId) ?? 0,
     maxInFlight: (environmentId: EnvironmentId) => maxInFlight.get(environmentId) ?? 0,
-    release: (environmentId: EnvironmentId, failure?: AssetAttachmentNotFoundError) =>
+    release: (environmentId: EnvironmentId, failure?: MintFailure) =>
       Queue.offer(releases.get(environmentId)!, failure),
     replaceSession: (environmentId: EnvironmentId) =>
       SubscriptionRef.set(sessions.get(environmentId)!, Option.some(makeSession(environmentId))),
@@ -196,6 +208,47 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
 describe("asset URL requests", () => {
   const remote = EnvironmentId.make("asset-remote");
   const other = EnvironmentId.make("asset-other");
+
+  it.effect("reports a disconnected attachment once across single and collection readers", () =>
+    Effect.gen(function* () {
+      const h = yield* makeAssetUrlHarness([remote]);
+      yield* h.disconnect(remote);
+      const resource = { _tag: "attachment", attachmentId: "offline" } as const;
+      const collection = h.atoms.createUrls({ environmentId: remote, resources: [resource] });
+      h.registry.mount(collection);
+      const single = h.atoms.createUrl({ environmentId: remote, input: { resource } });
+      yield* AtomRegistry.getResult(h.registry, single, { suspendOnWaiting: true }).pipe(
+        Effect.flip,
+      );
+      expect(h.registry.get(collection)[0]?._tag).toBe("Failure");
+      expect(h.onFailure).toHaveBeenCalledExactlyOnceWith(
+        remote,
+        resource,
+        expect.objectContaining({ code: "EnvironmentRpcUnavailableError" }),
+      );
+    }),
+  );
+
+  it.effect("does not report an unavailable mint retried on the replacement session", () =>
+    Effect.gen(function* () {
+      const h = yield* makeAssetUrlHarness([remote]);
+      const resource = { _tag: "attachment", attachmentId: "retry" } as const;
+      h.mountImage(remote, resource);
+      yield* Queue.take(h.started);
+      yield* h.release(
+        remote,
+        new EnvironmentRpcUnavailableError({ environmentId: remote, message: "Session replaced" }),
+      );
+      yield* Queue.take(h.started);
+      yield* h.release(remote);
+      yield* AtomRegistry.getResult(
+        h.registry,
+        h.atoms.createUrl({ environmentId: remote, input: { resource } }),
+        { suspendOnWaiting: true },
+      );
+      expect(h.onFailure).not.toHaveBeenCalled();
+    }),
+  );
 
   it.effect("reports a failed mint after the last reader unmounts", () =>
     Effect.gen(function* () {
