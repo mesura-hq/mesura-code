@@ -26,6 +26,8 @@ interface VoiceTranscriptEntry {
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly delegationId?: string;
+  /** Only complete, untruncated speech can be reclaimed for a delayed handoff. */
+  readonly handoff?: { readonly from: number; readonly until: number };
 }
 
 export interface VoiceConversationOptions extends VoiceConversationPreferences {
@@ -159,10 +161,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
   let assistantTranscript = "";
   let replyStart: number | undefined;
   let replyEnd: number | undefined;
-  // Live sends offsets, not turn IDs. Keep one candidate exchange in the input buffer
-  // until the next delegation proves which side of the reply owns the request.
   let earliestUnroutedSpeech = 0;
-  let directExchange: { count: number; reply: string; nextStart: number } | null = null;
   let bufferedInputBytes = 0;
   let requestsBlocked = false;
   const inputEncoder = new TextEncoder();
@@ -214,7 +213,6 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     queue.length = 0;
     awaitingTranscript.length = 0;
     transcripts.length = 0;
-    directExchange = null;
     bufferedInputBytes = 0;
     reportQueue();
   };
@@ -375,36 +373,53 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       .trim();
   };
 
-  const rememberDirectExchange = () => {
-    if (!directExchange) return;
-    earliestUnroutedSpeech = directExchange.nextStart;
-    addVoiceHistory({ role: "user", text: consumeSpeech(directExchange.count) });
-    addVoiceHistory({ role: "assistant", text: directExchange.reply });
-    directExchange = null;
-  };
-
-  const finishReply = (nextStart: number | undefined) => {
+  // Live timestamps describe conversation order even when the data channel
+  // delivers the handoff or the next input before the preceding reply.
+  const finishReply = (
+    event: Extract<
+      LiveVoiceEvent,
+      { type: "session.input_transcript.delta" | "session.delegation.created" }
+    >,
+  ) => {
     if (!assistantTranscript) return;
-    const last = transcripts.at(-1);
-    // A listening sound, overlap, or missing timestamp cannot safely split an
-    // instruction ("do not" ... "change it"). Keep ambiguous input together.
+    const end = replyEnd;
+    const following =
+      end === undefined
+        ? -1
+        : transcripts.findIndex(
+            (fragment) => fragment.start !== undefined && fragment.start >= end,
+          );
+    // A later handoff can arrive long before its transcript. Never let the
+    // settle timer dispatch a question that Live already answered instead.
+    const handoff = event.type === "session.delegation.created";
+    if (following < 0 && handoff && (end === undefined || event.offset_ms <= end)) return;
+    const count = following < 0 ? transcripts.length : following;
+    const boundary = transcripts[count]?.start ?? (handoff ? end : event.start_ms);
+    const last = transcripts[count - 1];
+    // Never cut an instruction on an overlapping listening sound or an
+    // unfinished clause. The handoff offset can fall inside its final fragment.
     if (
-      awaitingTranscript.length === 0 &&
       last?.end !== undefined &&
       replyStart !== undefined &&
       replyStart >= last.end &&
-      replyEnd !== undefined &&
-      nextStart !== undefined &&
-      nextStart >= replyEnd &&
+      end !== undefined &&
+      boundary !== undefined &&
+      boundary >= end &&
+      awaitingTranscript.every((pending) => pending.offset >= boundary) &&
       /[.!?。！？]\s*$/u.test(last.text) &&
-      completeSpokenSentence(assistantTranscript) &&
-      assistantTranscript.trim().split(/\s+/u).length >= 3
+      completeSpokenSentence(assistantTranscript)
     ) {
-      rememberDirectExchange();
-      directExchange = { count: transcripts.length, reply: assistantTranscript, nextStart };
-    } else {
-      addVoiceHistory({ role: "assistant", text: assistantTranscript });
+      const text = consumeSpeech(count);
+      earliestUnroutedSpeech = boundary;
+      addVoiceHistory({
+        role: "user",
+        text,
+        ...(text.length <= MAX_VOICE_CONTEXT_CHARS
+          ? { handoff: { from: last.start ?? last.end, until: boundary } }
+          : {}),
+      });
     }
+    addVoiceHistory({ role: "assistant", text: assistantTranscript });
     assistantTranscript = "";
   };
 
@@ -499,6 +514,13 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     }
   };
 
+  const reportUnmatchedSpeech = (delegationId: string) => {
+    const message =
+      "I could not match an earlier request to its full transcript. Please repeat it.";
+    options.onError(message);
+    append("commentary", message, delegationId);
+  };
+
   const collectRequests = () => {
     while (awaitingTranscript.length > 0 && transcripts.length > 0) {
       const delegation = awaitingTranscript[0]!;
@@ -524,7 +546,12 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
           break;
         }
       }
-      if (end === 0) break;
+      if (end === 0) {
+        clearTranscriptTimer(delegation);
+        awaitingTranscript.shift();
+        reportUnmatchedSpeech(delegation.id);
+        continue;
+      }
       if (!reachedOffset) {
         clearTranscriptTimer(delegation);
         delegation.settleTimer = schedule(() => {
@@ -550,7 +577,19 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       options.onError("The voice request was empty. Please repeat it.");
       return;
     }
+    enqueueSpeech(delegation, userText);
+  };
+
+  const enqueueSpeech = (
+    delegation: { id: string; offset: number },
+    userText: string,
+    historyIndex?: number,
+  ) => {
     const inputBytes = inputEncoder.encode(userText).byteLength;
+    if (bufferedInputBytes + inputBytes > MAX_BUFFERED_INPUT_BYTES) {
+      blockNewRequests(delegation.id);
+      return;
+    }
     bufferedInputBytes += inputBytes;
     const request: PendingRequest = {
       delegationId: delegation.id,
@@ -566,14 +605,22 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         mode: options.mode,
         ...(options.handsFree === undefined ? {} : { handsFree: options.handsFree }),
         ...(options.learningSpace === undefined ? {} : { learningSpace: options.learningSpace }),
-        transcript: boundedVoiceTranscriptContext(voiceHistory, assistantTranscript),
+        transcript:
+          historyIndex === undefined
+            ? boundedVoiceTranscriptContext(voiceHistory, assistantTranscript)
+            : boundedVoiceTranscriptContext(voiceHistory.slice(0, historyIndex), ""),
       },
     };
-    if (assistantTranscript) {
-      addVoiceHistory({ role: "assistant", text: assistantTranscript });
-      assistantTranscript = "";
+    const entry = { role: "user", text: userText, delegationId: delegation.id } as const;
+    if (historyIndex === undefined) {
+      if (assistantTranscript) {
+        addVoiceHistory({ role: "assistant", text: assistantTranscript });
+        assistantTranscript = "";
+      }
+      addVoiceHistory(entry);
+    } else {
+      voiceHistory[historyIndex] = entry;
     }
-    addVoiceHistory({ role: "user", text: userText, delegationId: delegation.id });
     queue.push(request);
     reportQueue();
     if (isInteractionBlocked()) {
@@ -726,7 +773,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
           }
           if (event.start_ms <= discardedThroughOffset) return;
         }
-        finishReply(event.start_ms);
+        finishReply(event);
         const bytes = inputEncoder.encode(event.delta).byteLength;
         if (
           bufferedInputBytes + bytes > MAX_BUFFERED_INPUT_BYTES ||
@@ -757,16 +804,6 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         if (seenDelegations.has(event.delegation.id)) return;
         // A quiet append cancels the automatic acknowledgement while transcript collection catches up.
         append("thinking", "", event.delegation.id);
-        // A delegation older than retained speech cannot consume a newer request
-        // or wait at the head of the queue for text that already left the buffer.
-        if (event.offset_ms < earliestUnroutedSpeech) {
-          append(
-            "thinking",
-            "This earlier exchange has ended. No work started.",
-            event.delegation.id,
-          );
-          return;
-        }
         if (discardedThroughOffset !== null && event.offset_ms <= discardedThroughOffset) {
           // A delayed delegation inside the canceled interval must not consume fresh speech.
           append(
@@ -780,16 +817,27 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
           blockNewRequests(event.delegation.id);
           return;
         }
-        if (directExchange) {
-          if (event.offset_ms >= directExchange.nextStart) {
-            rememberDirectExchange();
-          } else {
-            // The model spoke before its delegation arrived. Route the original speech.
-            addVoiceHistory({ role: "assistant", text: directExchange.reply });
-            directExchange = null;
-          }
-        }
         seenDelegations.add(event.delegation.id);
+        finishReply(event);
+        if (event.offset_ms < earliestUnroutedSpeech) {
+          // A one-exchange slot dropped the first request when two replies
+          // preceded its handoff. Reuse the bounded history without rerouting newer speech.
+          const index = voiceHistory.findIndex(
+            ({ handoff }) =>
+              handoff && event.offset_ms >= handoff.from && event.offset_ms < handoff.until,
+          );
+          if (index === -1) {
+            reportUnmatchedSpeech(event.delegation.id);
+            return;
+          }
+          enqueueSpeech(
+            { id: event.delegation.id, offset: event.offset_ms },
+            voiceHistory[index]!.text,
+            index,
+          );
+          void pump();
+          return;
+        }
         awaitingTranscript.push({
           id: event.delegation.id,
           offset: event.offset_ms,

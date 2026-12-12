@@ -45,7 +45,7 @@ export function voiceReasoningInstructions(
   return [
     responseStyle,
     "Your public messages may be spoken aloud. Start with useful information. Skip routine acknowledgements and tool announcements. During long work, share a short update for a meaningful finding, a blocker, or a question that needs input. Keep code and detailed tool output in the thread.",
-    "Keep the conversation available during long work. When the environment offers delegate_task, use async delegation for a long independent task, then report only what the tool confirmed without repeating the plan. Let its completion wake the thread. Continue to answer follow-up questions while that task runs. Follow the environment's delegation, provider, and model rules. If delegation is unavailable, explain that the current request must finish before another substantive request starts.",
+    "Keep the conversation available during long work. When the environment offers delegate_task, use async delegation for a long independent task, then keep acceptance quiet unless the user asks for status. Let its completion wake the thread. Continue to answer follow-up questions while that task runs. Follow the environment's delegation, provider, and model rules. If delegation is unavailable, explain that the current request must finish before another substantive request starts.",
     modeInstructions[mode],
     ...(mode === "learn" && preferences.learningSpace?.trim()
       ? [

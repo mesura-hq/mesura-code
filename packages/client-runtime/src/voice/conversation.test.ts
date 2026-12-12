@@ -75,8 +75,8 @@ const makeSnapshot = (
       : { hasPendingUserInput: input.hasPendingUserInput }),
   }) as unknown as ThreadSnapshot;
 
-const transcript = (delta: string, start_ms: number, end_ms: number): LiveVoiceEvent => ({
-  type: "session.input_transcript.delta",
+const transcript = (delta: string, start_ms: number, end_ms: number) => ({
+  type: "session.input_transcript.delta" as const,
   delta,
   start_ms,
   end_ms,
@@ -943,6 +943,42 @@ describe("thread voice conversation", () => {
     ]);
   });
 
+  it.each(["delegation first", "output late", "short reply", "input delayed"])(
+    "uses the speech timeline for a direct exchange with %s",
+    async (order) => {
+      const harness = makeHarness();
+      harness.conversation.update(makeSnapshot());
+      const question = transcript("What is FIFO?", 0, 800);
+      const answer = {
+        type: "session.output_transcript.delta",
+        delta: order === "short reply" ? "Queue order." : "First in, first out.",
+        start_ms: 1000,
+        end_ms: 2500,
+      } as const;
+      const work = transcript("Check the implementation.", 3000, 3900);
+      const route = delegation("work", 3800);
+      const events =
+        order === "delegation first" || order === "input delayed"
+          ? [question, answer, route, work]
+          : order === "output late"
+            ? [question, work, answer, route]
+            : [question, answer, work, route];
+      for (const event of events) {
+        harness.conversation.event(event);
+        if (order === "input delayed" && event === route) {
+          await settleTranscriptAndDispatch();
+          expect(harness.dispatchSpy).not.toHaveBeenCalled();
+        }
+      }
+      await settleTranscriptAndDispatch();
+      expect(harness.requests[0]?.text).toBe(work.delta);
+      expect(harness.requests[0]?.context.transcript).toEqual([
+        { role: "user", text: question.delta },
+        { role: "assistant", text: answer.delta },
+      ]);
+    },
+  );
+
   it("matches a late delegation to speech before the model's reply", async () => {
     const harness = makeHarness();
     harness.conversation.update(makeSnapshot());
@@ -977,20 +1013,25 @@ describe("thread voice conversation", () => {
       });
     }
     harness.conversation.event(transcript("Check the build.", 36000, 36900));
+    harness.conversation.event(delegation("expired", 800));
+    expect(harness.errors.at(-1)).toContain("repeat");
+    expect(harness.sent.at(-1)?.type).toBe("session.commentary.append");
     harness.conversation.event(delegation("build", 36800));
     await settleTranscriptAndDispatch();
-    expect(harness.errors).toEqual([]);
+    expect(harness.errors).toHaveLength(1);
     expect(harness.requests[0]?.text).toBe("Check the build.");
   });
 
-  it("does not let a stale delegation block newer speech after two direct replies", async () => {
+  it("routes a late delegation after two exchanges without losing newer speech", async () => {
     const harness = makeHarness();
     harness.conversation.update(makeSnapshot());
     for (const start of [0, 3000]) {
-      harness.conversation.event(transcript("What is a queue?", start, start + 800));
+      harness.conversation.event(
+        transcript(start === 0 ? "Check the tests." : "What is a queue?", start, start + 800),
+      );
       harness.conversation.event({
         type: "session.output_transcript.delta",
-        delta: "A list of items.",
+        delta: start === 0 ? "Let me check." : "A list of items.",
         start_ms: start + 900,
         end_ms: start + 2500,
       });
@@ -999,8 +1040,11 @@ describe("thread voice conversation", () => {
     harness.conversation.event(delegation("stale", 800));
     harness.conversation.event(delegation("current", 6800));
     await settleTranscriptAndDispatch();
-    expect(harness.requests.map((request) => request.text)).toEqual(["Inspect the repository."]);
-    expect(harness.conversation.pendingCount).toBe(0);
+    expect(harness.requests.map((request) => request.text)).toEqual(["Check the tests."]);
+    expect(harness.requests[0]?.context.transcript).toEqual([]);
+    expect(harness.queueChanges.at(-1)).toEqual([
+      { delegationId: "current", text: "Inspect the repository." },
+    ]);
   });
 
   it("keeps a negation across overlapping listening sounds", async () => {
