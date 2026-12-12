@@ -1,3 +1,4 @@
+import { GeneralThreadButton } from "../GeneralThread";
 import { useThreadRenameShortcut } from "~/hooks/useThreadRenameShortcut";
 import { useAtomValue } from "@effect/atom-react";
 import { primaryServerKeybindingsAtom } from "~/state/server";
@@ -267,6 +268,7 @@ export const ChatHeader = memo(function ChatHeader({
       )}
       onContextMenu={handleHeaderContextMenu}
     >
+      <GeneralThreadButton header />
       <WorkspaceBreadcrumb
         ariaLabel={gt("Thread breadcrumb")}
         className="flex-1 overflow-clip [overflow-clip-margin:2px]"

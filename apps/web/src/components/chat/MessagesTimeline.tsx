@@ -36,6 +36,7 @@ import {
   type RunAttemptId,
   type ServerProviderSkill,
   type RunId,
+  GENERAL_THREAD_PREFIX,
   ThreadId,
 } from "@t3tools/contracts";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
@@ -1575,9 +1576,18 @@ const ConversationTimeline = memo(function ConversationTimeline({
           className="flex h-full items-center justify-center ps-(--chat-lane-inset-start) pe-(--chat-lane-inset-end)"
           style={{ paddingBottom: emptyPlaceholderInset }}
         >
-          <p className="text-sm text-muted-foreground">
-            <T>Send a message to start the conversation.</T>
-          </p>
+          {citationThreadRef?.threadId.startsWith(GENERAL_THREAD_PREFIX) ? (
+            <p className="max-w-xs px-4 text-center text-sm text-balance text-muted-foreground">
+              <T>
+                Describe the thread and what you want it to do. General will find it and send your
+                request.
+              </T>
+            </p>
+          ) : (
+            <p className="text-sm text-muted-foreground">
+              <T>Send a message to start the conversation.</T>
+            </p>
+          )}
         </div>
       </>
     );

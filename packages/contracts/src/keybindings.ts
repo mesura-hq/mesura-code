@@ -141,6 +141,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "projectScope.toggleAll",
   // Focuses the sidebar's Search field, which searches every project while it
   // has text. The rename warning below applies to this id too.
+  "thread.openGeneral",
   "threadSearch.toggle",
   "usage.open",
   "theme.select",

@@ -1900,6 +1900,18 @@ function OpenCommandPaletteDialog(props: {
 
   actionItems.push({
     kind: "action",
+    value: "action:open-general",
+    searchTerms: ["general", "dispatch", "agent", "send"],
+    title: gt("General"),
+    icon: <MessagesSquareIcon className={ITEM_ICON_CLASS} />,
+    shortcutCommand: "thread.openGeneral",
+    run: async () => {
+      runRegisteredCommand("thread.openGeneral");
+    },
+  });
+
+  actionItems.push({
+    kind: "action",
     value: "action:search-threads",
     searchTerms: ["search threads", "find thread", "go to thread", "thread search", "all projects"],
     title: gt("Search threads"),

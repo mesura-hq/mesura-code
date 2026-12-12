@@ -18,6 +18,8 @@ import * as FactoryRunTracker from "./factory/FactoryRunTracker.ts";
 import * as FactorySnapshotStore from "./factory/FactorySnapshotStore.ts";
 import * as FileManagerHost from "./fileManager/FileManagerHost.ts";
 import { HostStatsService } from "./hostStats/HostStatsService.ts";
+import { ManagedProjectFolders } from "./project/ManagedProjectFolders.ts";
+import { ThreadLaunchService } from "./orchestration-v2/ThreadLaunchService.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -60,6 +62,8 @@ export const makeMesuraServerScope = Effect.fn("WsMesuraTestFixtures.makeServerS
     FetchHttpClient.layer,
   );
   const starterDependencies = Layer.mergeAll(
+    Layer.mock(ManagedProjectFolders)({}),
+    Layer.mock(ThreadLaunchService)({}),
     Layer.mock(ProjectService.ProjectService)({
       create: () => Ref.update(projectCreates, (count) => count + 1).pipe(Effect.as({} as never)),
     }),

@@ -26,6 +26,7 @@ import {
   AuthRelayWriteScope,
   AuthTerminalOperateScope,
   ORCHESTRATION_V2_WS_METHODS,
+  OPEN_GENERAL_THREAD,
   THREAD_SEARCH_WS_METHODS,
   type OrchestrationV2Command,
   type OrchestrationV2ThreadLaunchInput,
@@ -62,6 +63,7 @@ export const RPC_REQUIRED_SCOPES = {
   [THREAD_SEARCH_WS_METHODS.reasonThreadSearch]: AuthOrchestrationOperateScope,
   // Search conversations: starting one creates a thread, and a client that
   // answers `find_threads` runs searches on the agent's behalf.
+  [OPEN_GENERAL_THREAD]: AuthOrchestrationOperateScope,
   [THREAD_SEARCH_WS_METHODS.startThreadSearchChat]: AuthOrchestrationOperateScope,
   [THREAD_SEARCH_WS_METHODS.threadSearchToolConnect]: AuthOrchestrationOperateScope,
   [THREAD_SEARCH_WS_METHODS.threadSearchToolRespond]: AuthOrchestrationOperateScope,

@@ -85,6 +85,7 @@ export {
   IssueReferenceInput,
   issueRepositoryUrl,
 } from "./issues.ts";
+export * from "./generalThread.ts";
 export * from "./rpc.ts";
 export * from "./worktreeSetup.ts";
 export * from "./factory.ts";

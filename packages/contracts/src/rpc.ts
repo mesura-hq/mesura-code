@@ -1,3 +1,5 @@
+import { ModelSelection } from "./modelSelection.ts";
+import { OPEN_GENERAL_THREAD, OpenGeneralThreadError } from "./generalThread.ts";
 import {
   VOICE_WS_METHODS,
   VoiceHistoryStreamItem,
@@ -3359,6 +3361,11 @@ const MesuraWsRpcGroup = RpcGroup.make(
   WsOrchestrationListThreadSearchCatalogRpc,
   WsOrchestrationSearchThreadEvidenceRpc,
   WsOrchestrationReasonThreadSearchRpc,
+  Rpc.make(OPEN_GENERAL_THREAD, {
+    payload: Schema.Struct({ suggestedModel: Schema.NullOr(ModelSelection) }),
+    success: Schema.Struct({ threadId: ThreadId }),
+    error: Schema.Union([OpenGeneralThreadError, EnvironmentAuthorizationError]),
+  }),
   WsStartThreadSearchChatRpc,
   WsThreadSearchToolConnectRpc,
   WsThreadSearchToolRespondRpc,
