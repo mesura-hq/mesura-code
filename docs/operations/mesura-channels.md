@@ -23,7 +23,7 @@ All commands run on vigilia-home from a checkout, with `node scripts/mesura-chan
 ## Build
 
 ```bash
-node scripts/mesura-channel/channel.ts build --channel dev --rev dev
+node scripts/mesura-channel/channel.ts build --channel dev --rev main
 node scripts/mesura-channel/channel.ts build --channel lab --rev <branch-or-sha>
 ```
 

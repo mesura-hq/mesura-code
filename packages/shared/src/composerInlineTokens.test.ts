@@ -16,6 +16,18 @@ const collectComposerInlineTokens = (
 ) => collectWithoutMath(text, { findMath: markdownMathRanges, ...options });
 
 describe("collectComposerInlineTokens", () => {
+  it("keeps dots inside a plugin skill but leaves sentence punctuation outside", () => {
+    expect(collectComposerInlineTokens("Use $native-proof:dot.alias_Upper.")).toEqual([
+      {
+        type: "skill",
+        value: "native-proof:dot.alias_Upper",
+        source: "$native-proof:dot.alias_Upper",
+        start: 4,
+        end: 33,
+      },
+    ]);
+  });
+
   it("collects file links, mentions, and skills with source ranges", () => {
     const text = "Use $ui and inspect [Chat.tsx](src/Chat.tsx) with @AGENTS.md please";
 

@@ -1001,7 +1001,7 @@ it("phase 4 rework: a follow-dev tick skips while another tick holds the followe
 it("phase 4 rework: build cleanup keeps the follower's unstaged Dev build through later manual builds", async () => {
   const { planBuild, publishBuildArtifact } = await import("./build.ts");
   using home = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "mesura-follow-dev-"));
-  const plan = planBuild({ channel: "dev", revision: "dev", deployHome: home.path });
+  const plan = planBuild({ channel: "dev", revision: "main", deployHome: home.path });
   const record = NodePath.join(home.path, ".local/state/mesura-channel/dev-latest.json");
   const publish = (runId: string) =>
     publishBuildArtifact(plan, record, followDevArtifact(plan.outputRoot, runId));
