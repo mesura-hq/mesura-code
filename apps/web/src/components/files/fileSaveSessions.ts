@@ -1,4 +1,8 @@
-import { AuthFilesystemWriteScope, type EnvironmentId } from "@t3tools/contracts";
+import {
+  AuthFilesystemWriteScope,
+  type EnvironmentId,
+  type ProjectReadFileResult,
+} from "@t3tools/contracts";
 import { type AtomCommandResult, runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { useEffect } from "react";
 
@@ -8,6 +12,8 @@ import { environmentSession, readEnvironmentScope, sessionHasScope } from "~/sta
 
 import { FileSaveCoordinator } from "./fileSaveCoordinator";
 import {
+  advanceExternalRevision,
+  clearProjectFileQueryData,
   confirmProjectFileQueryData,
   getUnsavedProjectFileQueryData,
 } from "./projectFilesQueryState";
@@ -122,6 +128,7 @@ export function createFileSaveSessions(deps: FileSaveSessionDeps) {
   };
 
   return {
+    hasSession: (target: FileSaveTarget) => sessions.has(fileSaveKey(target)),
     /** Holds the file's session open until the returned release runs. */
     acquire,
     /** Waits for this file's current writes, including edits queued during a write. */
@@ -154,11 +161,27 @@ const fileSaveSessions = createFileSaveSessions({
       },
     );
   },
-  persist: ({ environmentId, cwd, relativePath }, contents) =>
-    runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
+  persist: async ({ environmentId, cwd, relativePath }, contents) => {
+    const externalRevision = getUnsavedProjectFileQueryData(
       environmentId,
-      input: { cwd, relativePath, contents },
-    }),
+      cwd,
+      relativePath,
+    )?.externalRevision;
+    const result = await runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
+      environmentId,
+      input: { cwd, relativePath, contents, ...(externalRevision ? { externalRevision } : {}) },
+    });
+    if (externalRevision && result._tag === "Success" && result.value.externalRevision) {
+      advanceExternalRevision(
+        environmentId,
+        cwd,
+        relativePath,
+        externalRevision,
+        result.value.externalRevision,
+      );
+    }
+    return result;
+  },
   confirm: ({ environmentId, cwd, relativePath }, contents) =>
     confirmProjectFileQueryData(environmentId, cwd, relativePath, contents),
   readUnsaved: ({ environmentId, cwd, relativePath }) =>
@@ -169,11 +192,15 @@ const fileSaveSessions = createFileSaveSessions({
 export function useFileSaveSession(
   { environmentId, cwd, relativePath }: FileSaveTarget,
   onPendingChange: FilePendingListener,
+  enabled = true,
 ): void {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the lease is a mount-scoped external resource; React runs every unmount cleanup before mount setups, so a surface switch flushes before the next surface recovers.
   useEffect(
-    () => fileSaveSessions.acquire({ environmentId, cwd, relativePath }, onPendingChange),
-    [environmentId, cwd, relativePath, onPendingChange],
+    () =>
+      enabled
+        ? fileSaveSessions.acquire({ environmentId, cwd, relativePath }, onPendingChange)
+        : undefined,
+    [enabled, environmentId, cwd, relativePath, onPendingChange],
   );
 }
 
@@ -183,4 +210,18 @@ export function changeFileSaveSession(target: FileSaveTarget, contents: string):
 
 export function flushFileSaveSession(target: FileSaveTarget): Promise<void> {
   return fileSaveSessions.flush(target);
+}
+
+// A confirmation can outlive the draft it displayed. Do not drop a later edit,
+// another panel's active session, or a write that is still flushing on release.
+export function discardExternalDraft(target: FileSaveTarget, expected: ProjectReadFileResult) {
+  const { environmentId, cwd, relativePath } = target;
+  if (
+    !expected.externalRevision ||
+    fileSaveSessions.hasSession(target) ||
+    getUnsavedProjectFileQueryData(environmentId, cwd, relativePath) !== expected
+  )
+    return false;
+  clearProjectFileQueryData(environmentId, cwd, relativePath);
+  return true;
 }

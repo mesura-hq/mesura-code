@@ -30,7 +30,14 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
   getUnsavedProjectFileQueryData: getUnsavedFile,
 }));
 
-import { changeFileSaveSession, useFileSaveSession } from "./fileSaveSessions";
+import * as Cause from "effect/Cause";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
+import {
+  changeFileSaveSession,
+  useFileSaveSession,
+  discardExternalDraft,
+  flushFileSaveSession,
+} from "./fileSaveSessions";
 
 const target = {
   environmentId: EnvironmentId.make("file-save-sessions-browser"),
@@ -88,4 +95,53 @@ describe("file save sessions in React", () => {
     ]);
     expect(onPendingChange).toHaveBeenLastCalledWith("README.md", false);
   });
+});
+
+it("advances the revision for a queued external edit and retains a rejected draft until discard", async () => {
+  const query = await vi.importActual<typeof import("./projectFilesQueryState")>(
+    "./projectFilesQueryState",
+  );
+  getUnsavedFile.mockReset().mockImplementation(query.getUnsavedProjectFileQueryData);
+  const external = { ...target, relativePath: "/archive/draft.md" };
+  const { environmentId, cwd, relativePath } = external;
+  const firstWrite = Promise.withResolvers<unknown>();
+  runAtomCommand
+    .mockReset()
+    .mockReturnValueOnce(firstWrite.promise)
+    .mockResolvedValue(AsyncResult.failure(Cause.fail("changed")));
+  function Editor() {
+    useFileSaveSession(external, onPendingChange);
+    return null;
+  }
+  await using screen = await render(<Editor />);
+  const atom = query.optimisticFileAtom(environmentId, cwd, relativePath);
+  using _mounted = { [Symbol.dispose]: appAtomRegistry.mount(atom) };
+  appAtomRegistry.set(atom, {
+    saved: false,
+    data: {
+      relativePath,
+      contents: "first",
+      byteLength: 5,
+      truncated: false,
+      externalRevision: "one",
+    },
+  });
+  using _clock = fakeTimers();
+  changeFileSaveSession(external, "first");
+  await vi.advanceTimersByTimeAsync(500);
+  query.setProjectFileQueryData(environmentId, cwd, relativePath, "second");
+  changeFileSaveSession(external, "second");
+  firstWrite.resolve(AsyncResult.success({ relativePath, externalRevision: "two" }));
+  await vi.advanceTimersByTimeAsync(500);
+  expect(runAtomCommand.mock.calls.map(([, , request]) => request.input)).toEqual([
+    { cwd, relativePath, contents: "first", externalRevision: "one" },
+    { cwd, relativePath, contents: "second", externalRevision: "two" },
+  ]);
+  const draft = query.getUnsavedProjectFileQueryData(environmentId, cwd, relativePath)!;
+  expect(draft).toMatchObject({ contents: "second", externalRevision: "two" });
+  expect(discardExternalDraft(external, draft)).toBe(false);
+  await screen.rerender(<div />);
+  await flushFileSaveSession(external);
+  expect(discardExternalDraft(external, draft)).toBe(true);
+  expect(query.getUnsavedProjectFileQueryData(environmentId, cwd, relativePath)).toBeNull();
 });

@@ -5955,12 +5955,20 @@
   "c3c5d36466ad2191": "Öppna filen i förhandsvisningens webbläsare",
   "97fedb7c865fd062": "Dölj filutforskaren",
   "c0eb8ecc00293d2d": "Visa filutforskaren",
+  "8413d0dfec467114": "Ignorera osparade ändringar och läsa in {path} igen?",
+  "5a16f2d2adf39f67": "Redigera den här externa filen? Ändringar sparas automatiskt i {path}.",
   "fe8fa0a7343cb0fa": "{count, plural, one {Förhandsvisningen är begränsad till den första 1 MB av en fil på {formatted} byte.} other {Förhandsvisningen är begränsad till den första 1 MB av en fil på {formatted} byte.}}",
   "87ac593c75d6f1f5": "Kunde inte läsa filen",
   "ef2c08da078e1973": "Det gick inte att läsa in förhandsvisningen av filen.",
   "bc03e11dd5872fd5": "Det gick inte att läsa in bilden från arbetsytan.",
   "078f2b8cc66de67c": "Det gick inte att läsa in förhandsvisningen av filen.",
   "fa1583b41113bf2e": "Kontrollerar filåtkomst...",
+  "f1c2b5efcc7cc7e7": "Osparade ändringar",
+  "c9777e4eed6c588c": "Extern fil · Sparas automatiskt",
+  "5e52eebd53cb9521": "Utanför projektet · Skrivskyddad",
+  "97585565390197f6": "Kasta",
+  "2bda79319cbcc08b": "Avsluta redigering",
+  "83c6f572c895e784": "Redigera filen",
   "94e68b57b9d38925": "Skrivskyddad anslutning. Osparade ändringar behålls tills skrivåtkomsten är tillbaka.",
   "944f4dc367eea775": [
     "Försökte med sökvägen",
@@ -11666,7 +11674,6 @@
       }
     }
   ],
-  "97585565390197f6": "Kasta",
   "c0fce4a3555c5c17": "Anslut",
   "0d1eba54ff075d77": "Använd den",
   "035dc7d3b0f3e526": "Trådtitlar och annan genererad text",

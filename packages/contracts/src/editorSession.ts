@@ -44,12 +44,14 @@ export const EditorSessionOpenInput = Schema.Struct({
   ...EditorSessionThreadInput.fields,
   cwd: TrimmedNonEmptyString,
   /**
-   * Relative to `cwd`, and resolved against it the same way a read is, so a
+   * Unless externalBuffer is set, resolve against `cwd` so a
    * path that climbs out of the project is refused. Neovim is given the name
    * only — it never opens the file itself — but a name is still a name the
    * developer did not ask for.
    */
   relativePath: TrimmedNonEmptyString,
+  // Name an absolute buffer without changing the session working directory.
+  externalBuffer: Schema.optionalKey(Schema.Boolean),
   lines: EditorLinesSchema,
   /**
    * Leave insert, visual, command-line or a pending command before the buffer opens. A session

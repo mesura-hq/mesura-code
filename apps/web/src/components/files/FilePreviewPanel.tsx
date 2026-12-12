@@ -16,7 +16,9 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
-import { AuthFilesystemWriteScope } from "@t3tools/contracts";
+import { Button } from "~/components/ui/button";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { AuthTerminalOperateScope, AuthFilesystemWriteScope } from "@t3tools/contracts";
 import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,
@@ -99,6 +101,7 @@ import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
 import { resolveCenteredFileLineScrollTop } from "./fileLineReveal";
 import { projectFileCacheKey } from "./fileContentRevision";
 import { useProjectEditorModels } from "./monaco/useProjectEditorModels";
+import { useExternalFileEdit } from "./useExternalFileEdit";
 import { useProjectFileWatch } from "./useProjectFileWatch";
 import { MonacoFileSurface } from "./monaco/MonacoFileSurface";
 import {
@@ -110,6 +113,7 @@ import {
 } from "./filePreviewMode";
 import {
   changeFileSaveSession,
+  discardExternalDraft,
   useFileSaveSession,
   type FilePendingListener,
   type FileSaveTarget,
@@ -872,7 +876,7 @@ function RenderedMarkdownSurface({
   workspaceMutationId: string | null;
 }) {
   const saveTarget = { environmentId, cwd, relativePath };
-  useFileSaveSession(saveTarget, onPendingChange);
+  useFileSaveSession(saveTarget, onPendingChange, !readOnly);
   const onTaskListChange = readOnly
     ? undefined
     : ({ markerOffset, checked }: { readonly markerOffset: number; readonly checked: boolean }) => {
@@ -952,8 +956,11 @@ function FilePreviewPanelContent({
   explorerHidden = false,
   onRevealExplorer,
 }: FilePreviewPanelProps) {
-  const relativePath =
-    attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
+  const external = useExternalFileEdit(
+    JSON.stringify([environmentId, threadRef.threadId, cwd, attachment?.id]),
+    attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath,
+  );
+  const relativePath = external.path;
   const storedFilePending = useFileSurfacePending(
     pendingProjectKey,
     attachment === undefined && requestedPath !== null ? `file:${requestedPath}` : null,
@@ -1077,11 +1084,36 @@ function FilePreviewPanelContent({
   const revealHandled =
     revealLine === null ||
     (handledReveal?.path === relativePath && handledReveal.requestId === revealRequestId);
+  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const externalText =
+    isHostFile &&
+    previewPath !== null &&
+    attachment === undefined &&
+    !isMedia &&
+    !isDocument &&
+    !isPdf &&
+    file.data !== null &&
+    !file.data.truncated;
+  const canEditExternal =
+    externalText &&
+    canWriteFiles &&
+    canReadFiles &&
+    canOperateTerminal &&
+    file.data?.externalRevision &&
+    !file.data.readOnly &&
+    file.data.relativePath === previewPath;
+  if (external.editing && !canEditExternal) external.revoke();
+  const editingExternal = Boolean(canEditExternal && external.editing);
+  // Reading the registry imperatively here left the status cached after a failed save.
+  const externalDraft = externalText && file.unsaved ? file.data : null;
   const markdownRenderable = isMarkdown && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
-  const renderMarkdown = markdownRenderable && renderMarkdownPreferred && revealHandled;
-  const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
-  const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
-  const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;
+  const renderMarkdown =
+    markdownRenderable && renderMarkdownPreferred && revealHandled && !editingExternal;
+  const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled && !editingExternal;
+  const renderBrowserFile =
+    isPdf || (isHtml && renderBrowserFilePreferred && revealHandled && !editingExternal);
+  const renderTable =
+    tableDelimiter !== null && renderTablePreferred && revealHandled && !editingExternal;
   const renderedMode = isMermaid
     ? ("mermaid" as const)
     : isMarkdown
@@ -1092,6 +1124,7 @@ function FilePreviewPanelContent({
           ? ("html" as const)
           : null;
   const canToggleRendered =
+    !editingExternal &&
     previewPath !== null &&
     attachment === undefined &&
     renderedMode !== null &&
@@ -1157,7 +1190,7 @@ function FilePreviewPanelContent({
     canWriteFiles &&
     !isMedia &&
     !isDocument &&
-    !isHostFile &&
+    (!isHostFile || editingExternal) &&
     !renderMarkdown &&
     !renderMermaid &&
     !renderBrowserFile;
@@ -1166,7 +1199,13 @@ function FilePreviewPanelContent({
     editorEligible && file.data !== null && !file.data.truncated && file.data.readOnly !== true
       ? file.data.contents
       : null;
-  if (!editorEligible && editorFile !== null) {
+  if (
+    editorFile !== null &&
+    (!editorEligible ||
+      (isHostPath(editorFile.relativePath) &&
+        editorFile.relativePath !== relativePath &&
+        loadedContents === null))
+  ) {
     setEditorFile(null);
   } else if (
     editorEligible &&
@@ -1231,7 +1270,7 @@ function FilePreviewPanelContent({
   useProjectFileWatch({
     environmentId,
     cwd,
-    relativePath: relativePath !== null && !isMedia ? relativePath : null,
+    relativePath: relativePath !== null && !isMedia && !isHostFile ? relativePath : null,
     enabled: relativePath !== null && !isMedia && !selectedFilePending,
     refresh: file.refresh,
   });
@@ -1395,6 +1434,63 @@ function FilePreviewPanelContent({
           ) : null}
         </div>
       ) : null}
+      {externalText && previewPath && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
+          {externalDraft || (editingExternal && external.failed) ? (
+            <T>Unsaved changes</T>
+          ) : editingExternal ? (
+            <T>External file · Autosave</T>
+          ) : (
+            <T>Outside this project · Read only</T>
+          )}
+          {externalDraft && !editingExternal && (
+            <Button
+              size="sm"
+              variant="ghost"
+              onClick={async () => {
+                if (
+                  (await requestConfirmDialog(
+                    gt("Discard your unsaved changes and reload {path}?", { path: previewPath }),
+                    { initialFocus: "cancel", variant: "destructive" },
+                  )) &&
+                  discardExternalDraft(
+                    { environmentId, cwd, relativePath: previewPath },
+                    externalDraft,
+                  )
+                ) {
+                  onPendingChange(previewPath, false);
+                  file.refresh();
+                }
+              }}
+            >
+              <T>Discard</T>
+            </Button>
+          )}
+          {canEditExternal && (
+            <Button
+              disabled={external.settling}
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                if (editingExternal) {
+                  external.stop();
+                } else if (
+                  await requestConfirmDialog(
+                    gt("Edit this external file? Changes save automatically to {path}", {
+                      path: previewPath,
+                    }),
+                    { initialFocus: "cancel" },
+                  )
+                ) {
+                  external.approve(previewPath);
+                }
+              }}
+            >
+              {editingExternal ? <T>Stop editing</T> : <T>Edit this file</T>}
+            </Button>
+          )}
+        </div>
+      )}
       {relativePath && !attachment && !isHostFile && !canWriteFiles && !fileAccess.isPending ? (
         <div className="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
           <T>Read-only connection. Unsaved edits are kept until write access returns.</T>
@@ -1415,6 +1511,7 @@ function FilePreviewPanelContent({
       ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
+          inert={external.settling}
           className={cn(
             // `relative` positions the reading spinner over the editor rather than in
             // place of it.
@@ -1579,7 +1676,7 @@ function FilePreviewPanelContent({
             ) : file.data &&
               (file.data.truncated ||
                 file.data.readOnly === true ||
-                isHostFile ||
+                (isHostFile && !editingExternal) ||
                 !canWriteFiles) ? (
               <SourceFilePreview
                 key={`${threadRef.threadId}:${relativePath}`}
@@ -1598,6 +1695,7 @@ function FilePreviewPanelContent({
                  * editing and the Neovim config need it. Monaco keeps its own inline review comments.
                  */}
                 <MonacoFileSurface
+                  controlRef={external.control}
                   environmentId={environmentId}
                   cwd={cwd}
                   relativePath={editorFile.relativePath}
