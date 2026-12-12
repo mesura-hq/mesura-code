@@ -866,7 +866,7 @@ function cancelledAppOwnedTask(
   };
 }
 
-const validateSubthread = Effect.fn("Orchestrator.validateSubthread")(function (
+const validateSubthread = Effect.fn("Orchestrator.validateSubthread")(function* (
   command: Extract<
     OrchestrationV2Command,
     {
@@ -881,37 +881,38 @@ const validateSubthread = Effect.fn("Orchestrator.validateSubthread")(function (
 ) {
   const marked =
     command.type === "thread.runtime-mode.set" ? thread.lineage.subthread : command.subthread;
-  if (marked === undefined) return Effect.void;
+  if (marked === undefined) return;
   const refuse = (cause: string) =>
-    Effect.fail(
-      new OrchestratorDispatchError({
-        commandId: command.commandId,
-        commandType: command.type,
-        cause,
-      }),
-    );
+    new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause,
+    });
   if (command.type === "thread.metadata.update") {
     const { lineage } = thread;
     const delegated =
       lineage.relationshipToParent === "subagent" && !isProviderNativeSubagentThread(thread);
     const managedChat = lineage.sideChat && lineage.subthread !== undefined;
     if (lineage.parentThreadId === null || lineage.workflowStep || (!delegated && !managedChat)) {
-      return refuse(
+      return yield* refuse(
         "Only a delegated task or an existing subthread can change its place in the parent.",
       );
     }
   } else if (thread.lineage.workflowStep) {
-    return refuse("Workflow steps cannot own subthreads.");
+    return yield* refuse("Workflow steps cannot own subthreads.");
   } else if (command.type === "thread.fork" && !command.sideChat) {
-    return refuse("A regular fork cannot be a subthread.");
+    return yield* refuse("A regular fork cannot be a subthread.");
   }
   const mode = "runtimeMode" in command ? command.runtimeMode : thread.runtimeMode;
-  if (marked && mode === "approval-required") {
-    return refuse(
+  if (marked && (mode === "approval-required" || thread.runtimeMode === "approval-required")) {
+    return yield* refuse(
       "Subthreads cannot run in Supervised mode. Choose an unsupervised mode on the source thread and a provider that supports it.",
     );
   }
-  return Effect.void;
+  // Recheck the parent's current mode under its lock. It can change after MCP validation.
+  if (command.type === "delegated_task.request" && isRuntimeModeAbove(mode, thread.runtimeMode)) {
+    return yield* refuse("A subthread cannot request a mode above the parent's current mode.");
+  }
 });
 
 function askedForLinkedMachine(

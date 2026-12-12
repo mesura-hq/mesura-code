@@ -1,4 +1,4 @@
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
 import type { OrchestrationV2ThreadShell, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -23,6 +23,7 @@ import { useSideThreadTrigger } from "../hooks/useSideThreadTrigger";
 import { cn } from "../lib/utils";
 import { useThreadShell } from "../state/entities";
 import { environmentThreadShells } from "../state/threads";
+import { useThreadFileDrop, type ThreadFileDrop } from "../components/sidebar/useThreadFileDrop";
 import { toggleSubthreads, useSubthreadsExpanded } from "./subthreadStore";
 import {
   useNewSubthread,
@@ -196,59 +197,90 @@ export function SubthreadsSection({ parent }: ParentProps) {
   );
 }
 
-export function SidebarSubthreads({
-  parent,
+function SidebarChild({
+  child,
+  threadRef,
+  current,
   activate,
-}: ParentProps & { activate?: (ref: ScopedThreadRef) => void }) {
+  onDrop,
+}: {
+  child: Child;
+  threadRef: ScopedThreadRef;
+  current: boolean;
+  activate: (ref: ScopedThreadRef) => void;
+  onDrop: ThreadFileDrop | undefined;
+}) {
+  const { isFileDragOver, fileDropHandlers } = useThreadFileDrop(threadRef, onDrop);
+  return (
+    <button
+      type="button"
+      {...fileDropHandlers}
+      aria-current={current ? "page" : undefined}
+      onClick={() => activate(threadRef)}
+      className={cn(
+        "flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-sm pointer-coarse:min-h-11",
+        current ? "bg-sidebar-row-active text-sidebar-foreground" : "hover:bg-sidebar-row-hover",
+        isFileDragOver && "ring-1 ring-inset ring-primary/70",
+      )}
+    >
+      <CornerDownRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
+      <span className="flex-1 truncate">{formatSubagentDisplayTitle(child.title)}</span>
+      <Status child={child} compact />
+    </button>
+  );
+}
+
+export function useSidebarSubthreads(
+  parent: ScopedThreadRef,
+  activeRouteKey: string | null | undefined,
+  activate: (ref: ScopedThreadRef) => void,
+  onDrop: ThreadFileDrop | undefined,
+) {
   const gt = useGT();
   const children = useAtomValue(environmentThreadShells.subthreadsAtom(parent));
   const expanded = useSubthreadsExpanded(parent);
-  if (!children.length) return null;
-  if (!activate) {
-    const waiting = !expanded && children.some(needsInput);
-    return (
-      <SharedTooltipTrigger
-        label={waiting ? gt("Needs input") : gt("Subthreads")}
-        render={
-          <button
-            type="button"
-            aria-expanded={expanded}
-            aria-label={gt("Subthreads")}
-            onPointerDown={(event) => event.stopPropagation()}
-            onKeyDown={(event) => event.stopPropagation()}
-            onClick={(event) => {
-              event.stopPropagation();
-              toggleSubthreads(parent);
-            }}
-            className={cn(
-              "relative inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-1 text-xs tabular-nums hover:bg-muted pointer-coarse:after:absolute pointer-coarse:after:-inset-2",
-              waiting ? "text-needs-input" : "text-muted-foreground",
-            )}
-          />
-        }
-      >
-        {waiting ? (
-          <MessageCircleQuestionIcon aria-label={gt("Needs input")} className="size-3.5" />
-        ) : null}
-        <ChevronDownIcon className={cn("size-3.5", !expanded && "-rotate-90")} />
-        {children.length}
-      </SharedTooltipTrigger>
-    );
-  }
-  return expanded ? (
-    <div className="ms-3 border-s border-border/60 ps-1">
-      {children.map((child) => (
+  if (!children.length) return { count: null, nested: null, hasCurrentChild: false };
+  const waiting = !expanded && children.some(needsInput);
+  const count = (
+    <SharedTooltipTrigger
+      label={waiting ? gt("Needs input") : gt("Subthreads")}
+      render={
         <button
           type="button"
-          key={child.id}
-          onClick={() => activate(scopeThreadRef(parent.environmentId, child.id))}
-          className="flex min-h-8 w-full cursor-pointer items-center gap-2 rounded-lg px-2 text-left text-sm hover:bg-muted pointer-coarse:min-h-11"
-        >
-          <CornerDownRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
-          <span className="flex-1 truncate">{formatSubagentDisplayTitle(child.title)}</span>
-          <Status child={child} compact />
-        </button>
+          aria-expanded={expanded}
+          aria-label={gt("Subthreads")}
+          onPointerDown={(event) => event.stopPropagation()}
+          onKeyDown={(event) => event.stopPropagation()}
+          onClick={(event) => {
+            event.stopPropagation();
+            toggleSubthreads(parent);
+          }}
+          className={cn(
+            "relative inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-1 text-xs tabular-nums hover:bg-muted pointer-coarse:after:absolute pointer-coarse:after:-inset-2",
+            waiting ? "text-needs-input" : "text-muted-foreground",
+          )}
+        />
+      }
+    >
+      {waiting ? (
+        <MessageCircleQuestionIcon aria-label={gt("Needs input")} className="size-3.5" />
+      ) : null}
+      <ChevronDownIcon className={cn("size-3.5", !expanded && "-rotate-90")} />
+      {children.length}
+    </SharedTooltipTrigger>
+  );
+  const rows = expanded
+    ? children.map((child) => {
+        const threadRef = scopeThreadRef(parent.environmentId, child.id);
+        return { child, threadRef, current: scopedThreadKey(threadRef) === activeRouteKey };
+      })
+    : [];
+  const nested = expanded ? (
+    <div className="ms-3 border-s border-border/60 ps-1">
+      {rows.map((row) => (
+        <SidebarChild key={row.child.id} {...row} activate={activate} onDrop={onDrop} />
       ))}
     </div>
   ) : null;
+  return { count, nested, hasCurrentChild: rows.some((row) => row.current) };
 }

@@ -207,6 +207,25 @@ it.layer(layerTest)("RuntimePolicyV2", (it) => {
     }),
   );
 
+  it.effect("refuses a Supervised fallback when a subthread starts on another provider", () =>
+    Effect.gen(function* () {
+      const policy = yield* RuntimePolicy.RuntimePolicyV2;
+      const thread = makeThread({
+        now: yield* DateTime.now,
+        worktreePath: null,
+        runtimeMode: "auto-accept-edits",
+      });
+      const resolve = (instanceId: ProviderInstanceId) =>
+        policy.resolve({
+          thread: { ...thread, lineage: { ...thread.lineage, subthread: true } },
+          modelSelection: { instanceId, model: "test-model" },
+        });
+      assert.equal((yield* resolve(providerInstanceId)).runtimeMode, "auto-accept-edits");
+      const denied = yield* resolve(grokInstanceId).pipe(Effect.flip);
+      assert.include(denied.message, "Supervised");
+    }),
+  );
+
   it.effect("carries tracked folders only for a thread in the project's own checkout", () =>
     Effect.gen(function* () {
       const policy = yield* RuntimePolicy.RuntimePolicyV2;

@@ -331,7 +331,92 @@ const seedParentWithTerminalTask = (input: {
     });
   });
 
+const seedRunningRoot = (
+  threadId: ThreadId,
+  originRunId: RunId,
+  originRootId: NodeId,
+  now: DateTime.Utc,
+) =>
+  Effect.gen(function* () {
+    const sink = yield* EventSink.EventSinkV2;
+    yield* sink.write({
+      events: [
+        {
+          id: EventId.make(`event:${originRootId}`),
+          type: "node.updated",
+          threadId,
+          runId: originRunId,
+          nodeId: originRootId,
+          occurredAt: now,
+          payload: {
+            id: originRootId,
+            threadId,
+            runId: originRunId,
+            parentNodeId: null,
+            rootNodeId: originRootId,
+            kind: "root_turn",
+            status: "running",
+            countsForRun: true,
+            providerThreadId: null,
+            providerTurnId: null,
+            nativeItemRef: null,
+            runtimeRequestId: null,
+            checkpointScopeId: null,
+            startedAt: now,
+            completedAt: null,
+          },
+        },
+      ],
+    });
+  });
+
 it.layer(layerTest)("delegated completion delivery repairs", (it) => {
+  it.effect("rejects subthread delegation above the current parent mode", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const threadId = ThreadId.make("delegation-mode");
+      const runId = RunId.make("delegation-run");
+      const rootNodeId = NodeId.make("delegation-root");
+      yield* seedParentWithTerminalTask({
+        threadId,
+        runId,
+        rootNodeId,
+        projectId: ProjectId.make("delegation-project"),
+        taskId: NodeId.make("delegation-task"),
+        deliveryState: "delivered",
+        parentRunStatus: "running",
+        now: yield* DateTime.now,
+      });
+      yield* seedRunningRoot(threadId, runId, rootNodeId, yield* DateTime.now);
+      for (const runtimeMode of ["approval-required", "auto"] as const) {
+        yield* orchestrator.dispatch({
+          type: "thread.runtime-mode.set",
+          threadId,
+          runtimeMode,
+          commandId: CommandId.make(`change-${runtimeMode}`),
+        });
+        const error = yield* orchestrator
+          .dispatch({
+            type: "delegated_task.request",
+            createdBy: "agent",
+            creationSource: "mcp",
+            commandId: CommandId.make(`delegate-${runtimeMode}`),
+            parentThreadId: threadId,
+            parentRunId: runId,
+            parentNodeId: rootNodeId,
+            task: "Continue",
+            modelSelection,
+            subthread: true,
+            runtimeMode: "full-access",
+            interactionMode: "default",
+          })
+          .pipe(Effect.flip);
+        assert.equal(error._tag, "OrchestratorDispatchError");
+        if (error._tag === "OrchestratorDispatchError") assert.match(String(error.cause), /mode/i);
+      }
+    }),
+  );
+
   it.effect.each([
     // The delivery run has ended, but the successor delivery is not claimed yet.
     { name: "reserved", reserved: true, held: ["subagent"], parentRunStatus: "completed" as const },
@@ -1756,35 +1841,7 @@ const queueCompletionWakeBesideRunningSibling = (key: string) =>
       completionWake: "always",
       now,
     });
-    yield* sink.write({
-      events: [
-        {
-          id: EventId.make(`event:${key}-origin-root`),
-          type: "node.updated",
-          threadId,
-          runId: originRunId,
-          nodeId: originRootId,
-          occurredAt: now,
-          payload: {
-            id: originRootId,
-            threadId,
-            runId: originRunId,
-            parentNodeId: null,
-            rootNodeId: originRootId,
-            kind: "root_turn",
-            status: "running",
-            countsForRun: true,
-            providerThreadId: null,
-            providerTurnId: null,
-            nativeItemRef: null,
-            runtimeRequestId: null,
-            checkpointScopeId: null,
-            startedAt: now,
-            completedAt: null,
-          },
-        },
-      ],
-    });
+    yield* seedRunningRoot(threadId, originRunId, originRootId, now);
     yield* orchestrator.dispatch({
       type: "delegated_task.request",
       createdBy: "agent",
@@ -1903,35 +1960,7 @@ it.layer(layerContinuationWorkerTest)("interrupted completion wakes", (it) => {
         now,
       });
       const originRootId = NodeId.make(`${key}-origin-root`);
-      yield* sink.write({
-        events: [
-          {
-            id: EventId.make(`event:${key}-origin-root`),
-            type: "node.updated",
-            threadId,
-            runId: originRunId,
-            nodeId: originRootId,
-            occurredAt: now,
-            payload: {
-              id: originRootId,
-              threadId,
-              runId: originRunId,
-              parentNodeId: null,
-              rootNodeId: originRootId,
-              kind: "root_turn",
-              status: "running",
-              countsForRun: true,
-              providerThreadId: null,
-              providerTurnId: null,
-              nativeItemRef: null,
-              runtimeRequestId: null,
-              checkpointScopeId: null,
-              startedAt: now,
-              completedAt: null,
-            },
-          },
-        ],
-      });
+      yield* seedRunningRoot(threadId, originRunId, originRootId, now);
       yield* orchestrator.dispatch({
         type: "delegated_task.request",
         createdBy: "agent",

@@ -1,4 +1,4 @@
-import { SidebarSubthreads } from "../../subthreads/Subthreads";
+import { useSidebarSubthreads } from "../../subthreads/Subthreads";
 import { threadBranchCardLabel } from "./threadBranchLabel";
 import { factoryRunLabel } from "@t3tools/client-runtime/factory/run-presentation";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
@@ -113,7 +113,6 @@ import {
   useRetainedValue,
   withoutRemovedCheckout,
   useSidebarRowSubscriptionLease,
-  setFileDragActive,
 } from "../Sidebar.logic";
 import {
   resolveSidebarThreadAttention,
@@ -143,7 +142,7 @@ import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Si
 import { useThreadShell } from "../../state/entities";
 import { ProjectFavicon, type ProjectFaviconProject } from "../ProjectFavicon";
 import { ThreadSearchMatchExcerpt } from "../ThreadSearchMatch";
-import { makeWorkspaceFileDropHandlers } from "../chat/workspaceFileDrop";
+import { useThreadFileDrop } from "./useThreadFileDrop";
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 import { getTriggerDisplayModelName } from "../chat/providerIconUtils";
 import { shouldShowInstanceBadge, type ProviderInstanceEntry } from "../../providerInstances";
@@ -723,6 +722,7 @@ type SidebarThreadRowProps = {
   snoozeWakeLabelText: string | null;
   wokeAt: string | null;
   isActive: boolean;
+  activeRouteKey?: string | null;
   // Set on the active row only; scrolls it into view when a reveal is owed.
   revealRef?: ((row: HTMLElement, threadKey: string) => (() => void) | undefined) | undefined;
   // Unlike isActive, never true for the ancestor standing in for an open
@@ -856,8 +856,13 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   } = props;
   const threadRef = scopeThreadRef(thread.environmentId, thread.id);
   const threadKey = scopedThreadKey(threadRef);
-  const count = <SidebarSubthreads parent={threadRef} />;
-  const nested = <SidebarSubthreads parent={threadRef} activate={onThreadActivate} />;
+  const { count, nested, hasCurrentChild } = useSidebarSubthreads(
+    threadRef,
+    props.activeRouteKey,
+    onThreadActivate,
+    onFileDropThreads,
+  );
+  const currentRow = props.isActive && !hasCurrentChild;
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);
   const canTriageThread = !useEnvironmentScopeDenied(
     thread.environmentId,
@@ -1069,16 +1074,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     event.preventDefault();
     onStartRename(threadRef, thread.title);
   };
-  const [isFileDragOver, setIsFileDragOver] = useState(false);
-  const fileDropHandlers = onFileDropThreads
-    ? makeWorkspaceFileDropHandlers({
-        setDragActive: (active) => setFileDragActive(setIsFileDragOver, active),
-        addFiles: (files) => {
-          onFileDropThreads(threadRef, files);
-        },
-        addFolders: () => {},
-      })
-    : null;
+  const { isFileDragOver, fileDropHandlers } = useThreadFileDrop(threadRef, onFileDropThreads);
   const handleSettleClick = (event: ReactMouseEvent) => {
     event.preventDefault();
     event.stopPropagation();
@@ -1160,7 +1156,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     variantAction === "unsettle" &&
       !props.isActive &&
       "[&:not(:hover):not(:focus-within)_*:not(.live-activity-focus_*)]:text-secondary-label",
-    props.isActive
+    currentRow
       ? "bg-sidebar-row-active text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
       : isSelected || props.sweepAction !== null
         ? "bg-sidebar-row-selected text-sidebar-foreground light:ring-1 light:ring-inset light:ring-sidebar-border/70"
@@ -1226,7 +1222,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             .filter(Boolean)
             .join(", "),
     projectDisplayName: props.projectDisplayName,
-    isActive: props.isActive,
+    isActive: currentRow,
   });
 
   // A spacer on the title's line takes the free space, so the title keeps its natural width.
@@ -1771,7 +1767,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       <li
         data-thread-item={threadKey}
         {...sortableRootProps}
-        {...(fileDropHandlers ?? {})}
         className={cn(
           "list-none [content-visibility:auto] [contain-intrinsic-size:auto_--spacing(9)]",
           metaLine !== null && multiline && "[contain-intrinsic-size:auto_--spacing(13.5)]",
@@ -1784,6 +1779,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           render={
             <div
               ref={rowRef}
+              {...fileDropHandlers}
               role="button"
               tabIndex={0}
               data-sidebar-row={threadKey}
@@ -1988,7 +1984,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <li
       data-thread-item={threadKey}
       {...sortableRootProps}
-      {...(fileDropHandlers ?? {})}
       // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
@@ -2003,6 +1998,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         render={
           <div
             ref={rowRef}
+            {...fileDropHandlers}
             role="button"
             tabIndex={0}
             data-sidebar-row={threadKey}
@@ -2264,15 +2260,10 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
     threadId: thread.id,
   });
   const terminalStatus = terminalStatusFromRunningIds(runningTerminalIds, messages);
-  const [isFileDragOver, setIsFileDragOver] = useState(false);
-  const onFileDropThreads = props.onFileDropThreads;
-  const fileDropHandlers = makeWorkspaceFileDropHandlers({
-    setDragActive: (active) => setFileDragActive(setIsFileDragOver, active),
-    addFiles: (files) => {
-      onFileDropThreads(threadRef, files);
-    },
-    addFolders: () => {},
-  });
+  const { isFileDragOver, fileDropHandlers } = useThreadFileDrop(
+    threadRef,
+    props.onFileDropThreads,
+  );
   return (
     <li
       ref={props.isHighlighted ? scrollHighlightedResultIntoView : undefined}
@@ -2301,6 +2292,7 @@ export const SidebarSearchResultRow = memo(function SidebarSearchResultRow(props
         render={
           <button
             ref={rowRef}
+            {...fileDropHandlers}
             id={props.resultId}
             data-search-result-key={scopedThreadKey(threadRef)}
             type="button"

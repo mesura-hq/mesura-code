@@ -607,7 +607,7 @@ class ClaudeMcpRegistrationTimeoutError extends Schema.TaggedError<ClaudeMcpRegi
 ) {}
 
 describe("orchestration v2 provider switching", () => {
-  it.live.each(["switch", "dropped", "reset", "overflow"] as const)(
+  it.live.each(["switch", "dropped", "reset", "overflow", "failed", "edit"] as const)(
     "delivers direct subthread exchanges on the next user turn (%s)",
     (scenario) =>
       Effect.gen(function* () {
@@ -623,6 +623,7 @@ describe("orchestration v2 provider switching", () => {
             modelSelection: CODEX_MODEL_SELECTION,
             responseByRunOrdinal: {},
             responseByThreadId: { [child]: { 1: "Private task output", 2: "Use violet." } },
+            ...(scenario === "failed" ? { failedRunOrdinals: new Set([3, 4, 5, 6, 7]) } : {}),
             capturedTurns,
           }),
           makeTestAdapter({
@@ -695,6 +696,27 @@ describe("orchestration v2 provider switching", () => {
           yield* send(child, "Agent request", CODEX_MODEL_SELECTION, { agent: true });
           yield* send(child, "Which color?", CODEX_MODEL_SELECTION);
           assert.lengthOf(yield* Ref.get(capturedTurns), 2);
+          if (scenario === "edit") {
+            const prompt = (yield* orchestrator.getThreadProjection(child)).messages.find(
+              (message) => message.text === "Which color?",
+            )!;
+            // Replay the message update emitted by queued-run.edit with the same id.
+            yield* (yield* EventSink.EventSinkV2).write({
+              events: [
+                {
+                  type: "message.updated",
+                  id: EventId.make("edit-to-command"),
+                  threadId: child,
+                  occurredAt: yield* DateTime.now,
+                  payload: { ...prompt, text: "/status" },
+                },
+              ],
+            });
+            const digest = yield* send(threadId, "Summarize", CODEX_MODEL_SELECTION);
+            assert.notInclude(digest, "/status");
+            assert.notInclude(digest, "Use violet.");
+            return;
+          }
           if (scenario === "reset") {
             for (const subthread of [false, true]) {
               yield* orchestrator.dispatch({
@@ -717,6 +739,17 @@ describe("orchestration v2 provider switching", () => {
               yield* send(threadId, "After reset", CODEX_MODEL_SELECTION),
               "Before reset",
             );
+            return;
+          }
+          if (scenario === "failed") {
+            for (let index = 1; index <= 5; index++) {
+              yield* send(child, `Failed question ${index}`, CODEX_MODEL_SELECTION, {
+                failed: true,
+              });
+            }
+            const digest = yield* send(threadId, "Summarize", CODEX_MODEL_SELECTION);
+            assert.include(digest, "Which color?");
+            assert.notInclude(digest, "Failed question");
             return;
           }
           if (scenario === "overflow") {

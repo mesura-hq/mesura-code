@@ -28,16 +28,44 @@ export const indexSubthreadMessages = Effect.fnUntraced(function* (
       (event.type === "thread.metadata-updated" && event.payload.lineage.subthread === false)
     ) {
       yield* sql`DELETE FROM mesura_subthread_messages WHERE child_id = ${event.threadId}`;
+      continue;
+    }
+    if (event.type === "run.updated" && event.payload.completedAt !== null) {
+      // Pending turns must not displace completed exchanges. A turn may own multiple
+      // user messages, so resolve them through the message projection.
+      const run = event.payload;
+      if (run.status !== "completed") {
+        yield* sql`
+          DELETE FROM mesura_subthread_messages
+          WHERE child_id = ${run.threadId} AND EXISTS (
+            SELECT 1 FROM orchestration_v2_projection_messages prompt
+            WHERE prompt.message_id = mesura_subthread_messages.message_id AND prompt.run_id = ${run.id}
+          )
+        `;
+      } else {
+        yield* sql`
+          DELETE FROM mesura_subthread_messages WHERE message_id IN (
+            SELECT recent.message_id FROM mesura_subthread_messages recent
+            CROSS JOIN orchestration_v2_projection_messages prompt ON prompt.message_id = recent.message_id
+            CROSS JOIN orchestration_v2_projection_runs finished ON finished.run_id = prompt.run_id
+            WHERE recent.parent_id = (
+              SELECT parent_id FROM mesura_subthread_messages WHERE child_id = ${run.threadId} LIMIT 1
+            ) AND finished.status = 'completed'
+            ORDER BY recent.sequence DESC LIMIT -1 OFFSET ${MAX_EXCHANGES}
+          )
+        `;
+      }
+      continue;
     }
     if (event.type !== "message.updated") continue;
     const message = event.payload;
-    if (
-      !isDeveloperReply(message) ||
-      (isSlashCommandMessage(message) && !isSpokenMessage(message)) ||
-      message.runId === null
-    )
+    if (!isDeveloperReply(message)) continue;
+    if (message.runId === null || (isSlashCommandMessage(message) && !isSpokenMessage(message))) {
+      // Editing a queued prompt into a command reuses its message id.
+      yield* sql`DELETE FROM mesura_subthread_messages WHERE message_id = ${message.id}`;
       continue;
-    const [inserted] = yield* sql<{ parent_id: string }>`
+    }
+    yield* sql`
       INSERT INTO mesura_subthread_messages (parent_id, child_id, message_id, sequence)
       SELECT json_extract(payload_json, '$.lineage.parentThreadId'), thread_id, ${message.id}, ${sequence}
       FROM orchestration_v2_projection_threads
@@ -45,19 +73,8 @@ export const indexSubthreadMessages = Effect.fnUntraced(function* (
         AND deleted_at IS NULL AND archived_at IS NULL
         AND json_extract(payload_json, '$.lineage.subthread') = 1
         AND json_extract(payload_json, '$.lineage.parentThreadId') IS NOT NULL
-      ON CONFLICT(message_id) DO NOTHING RETURNING parent_id
+      ON CONFLICT(message_id) DO NOTHING
     `;
-    // Trim on insert so deleting one child never brings an older exchange back into view.
-    if (inserted) {
-      yield* sql`
-        DELETE FROM mesura_subthread_messages
-        WHERE parent_id = ${inserted.parent_id} AND sequence < (
-          SELECT sequence FROM mesura_subthread_messages
-          WHERE parent_id = ${inserted.parent_id} ORDER BY sequence DESC
-          LIMIT 1 OFFSET ${MAX_EXCHANGES - 1}
-        )
-      `;
-    }
   }
 });
 
