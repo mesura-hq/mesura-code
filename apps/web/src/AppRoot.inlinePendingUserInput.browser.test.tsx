@@ -945,26 +945,29 @@ it.each([
     expect(mediaClick).toHaveBeenCalledTimes(1);
     expect(fileClick).not.toHaveBeenCalled();
 
+    const draftImages = () =>
+      useComposerDraftStore
+        .getState()
+        .getComposerDraft(draftTarget())
+        ?.images.map((image) => [image.name, image.mimeType]);
+    // Each picker reads its files asynchronously. Back-to-back change events raced those reads.
+    await pickFiles(mediaInput, [new File([ONE_PIXEL_PNG], "gallery.png", { type: "image/png" })]);
+    await vi.waitFor(() => expect(draftImages()).toEqual([["gallery.png", "image/png"]]));
+    expect(mediaInput.value).toBe("");
+
     await userEvent.click(triggerButton);
     await vi.waitFor(() => expect(openMenuItems()).toHaveLength(2));
     await act(async () => openMenuItems()[1]!.click());
     expect(fileClick).toHaveBeenCalledTimes(1);
     expect(mediaClick).toHaveBeenCalledTimes(1);
 
-    await pickFiles(mediaInput, [new File([ONE_PIXEL_PNG], "gallery.png", { type: "image/png" })]);
     await pickFiles(fileInput, [new File([ONE_PIXEL_PNG], "files.png", { type: "image/png" })]);
     await vi.waitFor(() =>
-      expect(
-        useComposerDraftStore
-          .getState()
-          .getComposerDraft(draftTarget())
-          ?.images.map((image) => [image.name, image.mimeType]),
-      ).toEqual([
+      expect(draftImages()).toEqual([
         ["gallery.png", "image/png"],
         ["files.png", "image/png"],
       ]),
     );
-    expect(mediaInput.value).toBe("");
     useComposerDraftStore.getState().clearComposerContent(draftTarget());
   },
 );
