@@ -1,7 +1,16 @@
 # Account limits
 
 Mesura Code can show the current subscription limits of Claude, ChatGPT (read through Codex),
-and the OpenCode Go plan, in that order.
+Antigravity and the OpenCode Go plan, in that order.
+
+The Antigravity row needs a Google sign-in in Mesura Code's own Antigravity provider, Antigravity
+1.5.22 or newer, and [usage access](./usage.md) allowed, on each environment that should read it.
+It shows the Gemini and the Claude and GPT allowances that `agy usage` reports. The Gemini app's own
+usage page at gemini.google.com meters a different quota, so its numbers do not match this row.
+
+When OpenCode Go rejects a saved key while a newer key for the same plan reads correctly, Mesura
+Code forgets the old key and its row. A key that is the plan's only one stays, so you can sign in
+again.
 
 Mesura Code also supports the Z.ai GLM Coding Plan, but it is paused for now. Mesura Code does not
 read its limits, the panel does not show it, and its saved credentials stay in place.

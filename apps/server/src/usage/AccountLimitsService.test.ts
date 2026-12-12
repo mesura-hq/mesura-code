@@ -115,11 +115,11 @@ it.layer(NodeServices.layer)("AccountLimitsService", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("polls immediately when an instance replaces a retired Antigravity reader", () =>
+  it.effect("polls immediately when an instance replaces another driver's cached reading", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "limits-retired-" });
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "limits-replaced-reader-" });
       const cachePath = path.join(dir, "cache.json");
       yield* fs.writeFileString(
         cachePath,
@@ -1243,6 +1243,80 @@ it.layer(NodeServices.layer)("AccountLimitsService polling subscriptions", (it) 
   );
 });
 
+it.layer(NodeServices.layer)("AccountLimitsService retiring rotated credentials", (it) => {
+  const reading = {
+    plan: "Go",
+    windows: [{ id: "five_hour", label: "5h", usedPercent: 1, resetsAt: null, windowMinutes: 300 }],
+  };
+  const rejected = () =>
+    Effect.fail(new SubscriptionReadError({ reason: "unauthorized", detail: "rejected" }));
+
+  function subscription(
+    key: string,
+    read: PolledSubscription["read"],
+    retired: Ref.Ref<ReadonlyArray<string>>,
+  ): PolledSubscription {
+    return {
+      key,
+      subscription: { key, label: key },
+      read,
+      retire: Ref.update(retired, (keys) => [...keys, key]),
+    };
+  }
+
+  it.effect("retires a rejected credential once another of its vendor's credentials reads", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "limits-rotated-" });
+      const retired = yield* Ref.make<ReadonlyArray<string>>([]);
+      const service = yield* makeAccountLimitsService({
+        cachePath: path.join(dir, "cache.json"),
+        listInstances: Effect.succeed([]),
+        listSubscriptions: Effect.succeed([
+          subscription("opencode-go:old", rejected, retired),
+          subscription("opencode-go:new", () => Effect.succeed(reading), retired),
+          // Another vendor's rejection is not explained by an OpenCode Go rotation.
+          subscription("zai:only", rejected, retired),
+          // An outage is not a rotation: the credential may still be good.
+          subscription(
+            "opencode-go:down",
+            () => Effect.fail(new SubscriptionReadError({ reason: "unreachable", detail: "down" })),
+            retired,
+          ),
+        ]),
+        refreshInterval: "1 minute",
+        freshnessTtl: "5 minutes",
+      });
+      yield* service.refreshStale;
+
+      assert.deepEqual(yield* Ref.get(retired), ["opencode-go:old"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a rejected credential when it is its vendor's only one", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "limits-rotated-only-" });
+      const retired = yield* Ref.make<ReadonlyArray<string>>([]);
+      const service = yield* makeAccountLimitsService({
+        cachePath: path.join(dir, "cache.json"),
+        listInstances: Effect.succeed([]),
+        listSubscriptions: Effect.succeed([subscription("opencode-go:old", rejected, retired)]),
+        refreshInterval: "1 minute",
+        freshnessTtl: "5 minutes",
+      });
+      yield* service.refreshStale;
+
+      assert.deepEqual(yield* Ref.get(retired), []);
+      // The row stays and says why, so the user can log in again.
+      const snapshot = (yield* service.readSummary()).snapshots[0];
+      assert.equal(snapshot?.lastAttempt.reason, "unauthorized");
+    }).pipe(Effect.scoped),
+  );
+});
+
 it.layer(NodeServices.layer)("AccountLimitsService bounding a hung subscription", (it) => {
   it.effect("does not let one unbounded subscription wedge the loop", () =>
     Effect.gen(function* () {
@@ -1391,6 +1465,14 @@ it.layer(NodeServices.layer)("paused subscription vendors", (it) => {
       );
       assert.equal((yield* registry.list).length, 2);
       assert.equal((yield* Ref.get(store)).size, 2);
+
+      // Retiring a polled subscription forgets its record and its credential.
+      yield* shipped[0]!.retire!;
+      assert.deepEqual(
+        (yield* registry.list).map((record) => record.namespace),
+        ["zai"],
+      );
+      assert.equal((yield* Ref.get(store)).size, 1);
     }).pipe(Effect.scoped),
   );
 });

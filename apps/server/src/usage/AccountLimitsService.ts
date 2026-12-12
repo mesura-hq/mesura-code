@@ -2,8 +2,8 @@
 import {
   ACCOUNT_LIMITS_CONTRACT_VERSION,
   ACCOUNT_LIMITS_PAUSED_NAMESPACES,
+  accountLimitsNamespaceOf,
   accountLimitsWindowKey,
-  isRetiredAccountLimitsSnapshot,
   AccountLimitsSnapshot,
   type AccountLimitsFailureReason,
   type AccountLimitsNamespace,
@@ -45,6 +45,7 @@ import {
   normalizeCodexAccountLimits,
   type NormalizedAccountLimits,
 } from "./accountLimitsNormalize.ts";
+import { normalizeAntigravityAccountLimits } from "./antigravityAccountLimits.ts";
 
 const DEFAULT_REFRESH_INTERVAL = Duration.minutes(1);
 const DEFAULT_FRESHNESS_TTL = Duration.minutes(5);
@@ -90,6 +91,8 @@ export interface PolledSubscription {
   readonly key: string;
   readonly subscription: AccountLimitsAccount;
   readonly read: (nowMs: number) => Effect.Effect<NormalizedAccountLimits, SubscriptionReadError>;
+  /** Forgets the subscription and its credential once a rotated credential has replaced it. */
+  readonly retire?: Effect.Effect<void>;
 }
 
 export interface AccountLimitsServiceShape {
@@ -154,6 +157,7 @@ function normalizePoll(
 ): NormalizedAccountLimits | null {
   if (driver === "claudeAgent") return normalizeClaudeAccountLimits(payload);
   if (driver === "codex") return normalizeCodexAccountLimits(payload);
+  if (driver === "antigravity") return normalizeAntigravityAccountLimits(payload);
   return null;
 }
 
@@ -265,7 +269,6 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
       Effect.tap((stored) =>
         Effect.sync(() => {
           for (const snapshot of stored.snapshots) {
-            if (isRetiredAccountLimitsSnapshot(snapshot)) continue;
             snapshots.set(snapshot.subscription.key, snapshot);
             const reader = snapshot.reader;
             if (reader !== undefined) {
@@ -589,6 +592,40 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
     );
   });
 
+  /**
+   * A vendor that rejects one credential while another of its credentials reads is a rotation:
+   * OpenCode logged in again and the registry kept the old key. Retiring it removes the row a
+   * failed refresh would otherwise show forever.
+   */
+  const retireRotatedSubscriptions = Effect.fn("AccountLimitsService.retireRotatedSubscriptions")(
+    function* (subscriptions: ReadonlyArray<PolledSubscription>) {
+      const retired = yield* stateLock.withPermits(1)(
+        Effect.sync(() => {
+          const lastAttempt = (subscription: PolledSubscription) =>
+            snapshots.get(subscription.key)?.lastAttempt;
+          const readingNamespaces = new Set(
+            subscriptions
+              .filter((subscription) => lastAttempt(subscription)?.status === "succeeded")
+              .map((subscription) => accountLimitsNamespaceOf(subscription.key)),
+          );
+          return subscriptions.filter((subscription) => {
+            const attempt = lastAttempt(subscription);
+            const namespace = accountLimitsNamespaceOf(subscription.key);
+            return (
+              attempt?.status === "failed" &&
+              attempt.reason === "unauthorized" &&
+              namespace !== null &&
+              readingNamespaces.has(namespace)
+            );
+          });
+        }),
+      );
+      for (const subscription of retired) {
+        if (subscription.retire) yield* subscription.retire;
+      }
+    },
+  );
+
   const refreshStale = refreshLock.withPermits(1)(
     Effect.gen(function* () {
       yield* ensureLoaded;
@@ -643,6 +680,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
       // Run both passes together. A network reader must not sit in front of a
       // local one: they answer on completely different timescales.
       yield* Effect.all([instancePass, subscriptionPass], { concurrency: 2 }).pipe(Effect.asVoid);
+      yield* retireRotatedSubscriptions(subscriptions);
     }),
   );
 
@@ -786,6 +824,7 @@ export const listSubscriptionsFrom = Effect.fn(function* (
       key: record.key,
       subscription: { key: record.key, label: record.label },
       read,
+      retire: subscriptions.remove(record.key),
     });
   }
   return polled as ReadonlyArray<PolledSubscription>;

@@ -1,0 +1,92 @@
+/**
+ * Mesura: Antigravity's quota, read by the usage dock through the same `agy usage` probe the
+ * composer already shows, so the dock opens no second route to Google.
+ *
+ * @module usage/antigravityAccountLimits
+ */
+import {
+  accountLimitsSubscriptionKey,
+  boundedAccountLimitsLabel,
+  ServerProviderUsageLimits,
+  type AccountLimitsWindow,
+  type ProviderDriverKind,
+  type ProviderInstanceId,
+} from "@t3tools/contracts";
+import type { AccountLimitsRead } from "@t3tools/provider-core/server/driver";
+import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
+import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
+
+import { type NormalizedAccountLimits, windowIdAndLabel } from "./accountLimitsNormalize.ts";
+
+const decodeUsageLimits = Schema.decodeUnknownOption(ServerProviderUsageLimits);
+
+/**
+ * One reading per instance, keyed by its Google address so one account folds across machines.
+ *
+ * No usage access, no Google sign-in and an `agy` too old for `usage` all report no
+ * subscription: only the user can clear them, so a failed row would only repeat itself.
+ */
+export const readAntigravityAccountLimits = Effect.fn("AntigravityAccountLimits.read")(
+  function* (input: {
+    readonly probe: Effect.Effect<ServerProviderUsageLimits>;
+    readonly usageAccess: Effect.Effect<boolean>;
+    readonly accountEmail: Effect.Effect<string | undefined>;
+    readonly driver: ProviderDriverKind;
+    readonly instanceId: ProviderInstanceId;
+  }): Effect.fn.Return<ReadonlyArray<AccountLimitsRead>, ProviderDriverError> {
+    if (!(yield* input.usageAccess)) return [];
+    const limits = yield* input.probe;
+    if (limits.unavailable?.reason === "unsupported") return [];
+    if (limits.unavailable !== undefined || limits.windows.length === 0) {
+      return yield* new ProviderDriverError({
+        driver: input.driver,
+        instanceId: input.instanceId,
+        detail: limits.unavailable?.message ?? "Failed to read Antigravity account limits.",
+      });
+    }
+    const email = boundedAccountLimitsLabel((yield* input.accountEmail) ?? "");
+    return [
+      {
+        payload: limits,
+        ...(email === null
+          ? {}
+          : {
+              account: {
+                key: accountLimitsSubscriptionKey({ namespace: "antigravity", identifier: email }),
+                label: email,
+              },
+            }),
+      },
+    ];
+  },
+);
+
+/** "Gemini" from "Gemini Models · Weekly": the group before the separator, without "Models". */
+function windowFamily(label: string): string | null {
+  const separator = label.indexOf(" · ");
+  if (separator === -1) return null;
+  return label.slice(0, separator).replace(/\s+models$/iu, "") || null;
+}
+
+/** Probe windows with the dock's short lengths ("Gemini · 5h"), so every vendor's bars read alike. */
+export function normalizeAntigravityAccountLimits(value: unknown): NormalizedAccountLimits | null {
+  const limits = Option.getOrNull(decodeUsageLimits(value));
+  if (limits === null || limits.windows.length === 0) return null;
+  const windows = limits.windows.map((window): AccountLimitsWindow => {
+    const minutes = window.windowDurationMins ?? null;
+    const family = windowFamily(window.label);
+    return {
+      id: window.id,
+      label:
+        family === null || minutes === null
+          ? window.label
+          : `${family} · ${windowIdAndLabel(minutes).label}`,
+      usedPercent: window.usedPercent,
+      resetsAt: window.resetsAt ?? null,
+      windowMinutes: minutes,
+    };
+  });
+  return { plan: null, windows };
+}
