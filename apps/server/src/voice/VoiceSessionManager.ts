@@ -1,9 +1,10 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- this promise-based manager owns and clears a bounded Node timer.
 import * as NodeTimers from "node:timers";
-import type {
-  VoiceConversationLanguage,
-  VoiceConversationMode,
-  VoiceConversationPreferences,
+import {
+  KOSMOS_THREAD_PREFIX,
+  type VoiceConversationLanguage,
+  type VoiceConversationMode,
+  type VoiceConversationPreferences,
 } from "@t3tools/contracts";
 import { voiceSpeakingInstructions } from "@t3tools/shared/voice-conversation-prompts";
 import * as Context from "effect/Context";
@@ -110,7 +111,9 @@ function makeInstructions(input: CreateVoiceSessionInput): string {
         : "Speak Rioplatense Spanish with natural voseo. Follow the user if they change languages.";
   const context = input.context.slice(0, MAX_CONTEXT_LENGTH);
   const instructions = [
-    "You are an AI voice assistant in a private coding workspace.",
+    input.threadId.startsWith(KOSMOS_THREAD_PREFIX)
+      ? "You are Kosmos Agent, the user’s personal assistant. Delegate questions about remembered preferences, projects or prior decisions to the thread agent to check Kosmos notes before answering."
+      : "You are an AI voice assistant in a private coding workspace.",
     languageInstruction,
     voiceSpeakingInstructions(input.mode, input),
     // A repeated check once replayed a denied result from workspace context instead

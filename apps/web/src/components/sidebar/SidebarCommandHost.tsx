@@ -1,4 +1,4 @@
-import { useOpenGeneralThread } from "../GeneralThread";
+import { useOpenAssistantThread } from "../GeneralThread";
 import { m } from "../../i18n/messages";
 import { msg } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -176,7 +176,7 @@ export function SidebarCommandHost(props: { readonly surface: "threads" | "setti
   const { isMobile, open, openMobile, setOpen, setOpenMobile } = useSidebar();
   const closeAppModal = useCloseAppModal();
 
-  const openGeneral = useOpenGeneralThread(() => {
+  const openAssistant = useOpenAssistantThread(() => {
     if (isMobile) setOpenMobile(false);
   });
   const sidebarHidden = isMobile ? !openMobile : !open;
@@ -241,7 +241,10 @@ export function SidebarCommandHost(props: { readonly surface: "threads" | "setti
 
   useCommandHandlers({
     "thread.openGeneral": () => {
-      void openGeneral();
+      void openAssistant("general");
+    },
+    "thread.openKosmos": () => {
+      void openAssistant("kosmos");
     },
     "threadSearch.toggle": () => run("threadSearch.toggle"),
     "projectScope.toggle": () => run("projectScope.toggle"),
@@ -272,6 +275,7 @@ export function SidebarCommandHost(props: { readonly surface: "threads" | "setti
       });
       if (
         command === "thread.openGeneral" ||
+        command === "thread.openKosmos" ||
         command === "thread.snooze" ||
         command === "thread.unsnooze"
       ) {

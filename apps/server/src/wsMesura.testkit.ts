@@ -30,6 +30,7 @@ import * as ThreadSearchEvidence from "./orchestration-v2/ThreadSearchEvidence.t
 import * as BrowserTakeoverRequests from "./preview/BrowserTakeoverRequests.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
+import { ProviderRegistry } from "./provider/ProviderRegistry.ts";
 import { ClientPresence } from "./push/ClientPresence.ts";
 import { PushSubscriptions } from "./push/PushSubscriptions.ts";
 import * as ReviewService from "./review/ReviewService.ts";
@@ -86,12 +87,13 @@ export const makeMesuraServerScope = Effect.fn("WsMesuraTestFixtures.makeServerS
     Layer.mock(HostStatsService)({}),
     Layer.mock(AccountLimitsService)({}),
     Layer.mock(ReviewService.ReviewService)({}),
-    Layer.mock(ProjectStore.ProjectStoreV2)({}),
     VoiceHistoryNoticesLive,
     Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
     FetchHttpClient.layer,
   );
   const starterDependencies = Layer.mergeAll(
+    Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
+    Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([]) }),
     Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),
     Layer.mock(ThreadLaunchService)({}),
     Layer.mock(ProjectService.ProjectService)({

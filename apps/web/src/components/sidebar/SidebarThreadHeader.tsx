@@ -1,4 +1,4 @@
-import { GeneralThreadButton } from "../GeneralThread";
+import { AssistantThreadButton } from "../GeneralThread";
 import { useGT } from "gt-react";
 import { HistoryIcon, LoaderCircleIcon, SearchIcon, SquarePenIcon, XIcon } from "lucide-react";
 import {
@@ -68,10 +68,11 @@ export function SidebarThreadHeader({
     : gt`New thread`;
 
   return (
-    <div className="isolate flex items-center gap-1">
+    <div className="isolate flex flex-wrap items-center justify-end gap-1">
       {/* Mesura: upstream's focus state without its `redesign:` gate. `threadSearch.toggle`
           lands here from anywhere, and an unmarked field made the command look dead. */}
-      <div className="flex h-8 min-w-0 flex-1 items-center gap-2 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
+      {/* Let the shortcuts wrap before the history, agent and clear buttons squeeze the input to zero. */}
+      <div className="flex h-8 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
         <span className="relative size-4 shrink-0 text-(--sidebar-icon-color)">
           <SearchIcon
             className={cn(
@@ -108,7 +109,7 @@ export function SidebarThreadHeader({
               ? `sidebar-thread-search-result-${activeSearchResultIndex}`
               : undefined
           }
-          className="min-w-0 flex-1"
+          className="w-0 min-w-12 flex-1"
         />
         {renderSearchFieldAccessory?.(input.value)}
         {history.queries.length > 0 ? (
@@ -155,7 +156,8 @@ export function SidebarThreadHeader({
         ) : null}
       </div>
       <div className="flex shrink-0 items-center">
-        <GeneralThreadButton />
+        <AssistantThreadButton kosmos />
+        <AssistantThreadButton />
         {hasProjects ? projectScope : null}
         <SidebarHeaderIconButton
           label={gt`New thread`}

@@ -4,7 +4,11 @@ import { describe, expect, it } from "vite-plus/test";
 
 import type { SidebarThreadStatus } from "./Sidebar.logic";
 import { shouldRecedeSidebarThread } from "./Sidebar.logic";
-import { resolveSidebarThreadAttention } from "./sidebarThreadAttention";
+import { makeThreadFixture } from "../test-fixtures";
+import {
+  assistantRowNeedsAttention,
+  resolveSidebarThreadAttention,
+} from "./sidebarThreadAttention";
 
 const needsInput: ThreadAgentSignal = {
   kind: "needs_input",
@@ -319,6 +323,28 @@ describe("sidebar thread attention mapping guards", () => {
     expect(attention({ status: "limited" })?.text).toBe("Limited");
     expect(attention({ status: "limited", factoryRun: factoryRunAt("running") })?.kind).toBe(
       "limited",
+    );
+  });
+});
+
+describe("assistant shortcuts", () => {
+  const now = "2026-10-24T13:00:00.000Z";
+  const wokeAt = "2026-10-24T12:00:00.000Z";
+  const idle = makeThreadFixture({ lastVisitedAt: "2026-10-24T11:00:00.000Z" });
+
+  it("keeps an open question visible even after a visit", () => {
+    expect(assistantRowNeedsAttention({ ...idle, agentSignal: needsInput }, now)).toBe(true);
+    expect(assistantRowNeedsAttention(idle, now)).toBe(false);
+  });
+
+  it("keeps a snooze wake until the visit that acknowledges it", () => {
+    const reminder = { ...idle, snoozedUntil: wokeAt };
+    expect(assistantRowNeedsAttention(reminder, now)).toBe(true);
+    expect(assistantRowNeedsAttention({ ...reminder, lastVisitedAt: wokeAt }, now)).toBe(false);
+    const { lastVisitedAt: _visit, ...legacy } = reminder;
+    expect(assistantRowNeedsAttention(legacy, now, wokeAt)).toBe(false);
+    expect(assistantRowNeedsAttention({ ...reminder, lastVisitedAt: null }, now, wokeAt)).toBe(
+      true,
     );
   });
 });

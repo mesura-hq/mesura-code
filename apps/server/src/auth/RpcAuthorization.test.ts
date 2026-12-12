@@ -1,4 +1,6 @@
 import {
+  OPEN_KOSMOS_THREAD,
+  OPEN_GENERAL_THREAD,
   type AuthEnvironmentScope,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
@@ -72,6 +74,12 @@ describe("RPC authorization scopes", () => {
 
   it("declares exactly one scope for every RPC in the server group", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
+  });
+
+  it("requires operation permission to open either assistant", () => {
+    for (const method of [OPEN_GENERAL_THREAD, OPEN_KOSMOS_THREAD]) {
+      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
+    }
   });
 
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {
