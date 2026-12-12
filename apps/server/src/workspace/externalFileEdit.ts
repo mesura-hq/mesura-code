@@ -9,13 +9,21 @@ import type { ProjectWriteFileInput } from "@t3tools/contracts";
 
 const key = NodeCrypto.randomBytes(32);
 const copyCommand = "/usr/bin/cp";
+const copyModeFlags = ["--attributes-only", "--preserve=mode"];
 
 export async function supportsExternalEdits(platform: string) {
   if (platform !== "linux") return false;
   try {
-    await NodeFSP.access(copyCommand, NodeFS.constants.X_OK);
     await NodeFSP.access("/proc/self/fd");
-    return true;
+    // An executable named cp can still reject the flags needed for every save.
+    return await new Promise<boolean>((resolve) => {
+      NodeChildProcess.execFile(
+        copyCommand,
+        [...copyModeFlags, "--version"],
+        { env: { LC_ALL: "C" }, timeout: 2000 },
+        (error, output) => resolve(!error && output.startsWith("cp (GNU coreutils) ")),
+      );
+    });
   } catch {
     return false;
   }
@@ -28,7 +36,7 @@ function copyAccessMode(source: NodeFSP.FileHandle, staging: NodeFSP.FileHandle)
   return new Promise<void>((resolve, reject) => {
     const child = NodeChildProcess.spawn(
       copyCommand,
-      ["--attributes-only", "--preserve=mode", "--", "/proc/self/fd/3", "/proc/self/fd/4"],
+      [...copyModeFlags, "--", "/proc/self/fd/3", "/proc/self/fd/4"],
       { stdio: ["ignore", "ignore", "ignore", source.fd, staging.fd] },
     );
     child.once("error", reject);

@@ -13,6 +13,7 @@ import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 
 import * as ServerConfig from "../config.ts";
+import { supportsExternalEdits } from "./externalFileEdit.ts";
 import { makeFakeWslHost } from "../testUtils/fakeWsl.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
@@ -24,6 +25,7 @@ import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
 import { vi } from "vite-plus/test";
 
+vi.mock("node:child_process", { spy: true });
 vi.mock("node:fs/promises", async (importOriginal) => {
   const actual = await importOriginal<typeof NodeFSP>();
   return { ...actual, realpath: vi.fn(actual.realpath), open: vi.fn(actual.open) };
@@ -679,6 +681,17 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
     );
 
     if (linuxHost) {
+      it.each(["/usr/bin/false", "/usr/bin/true"])(
+        "keeps external files read-only when cp rejects the flags or lacks GNU support (%s)",
+        async (replacement) => {
+          const real = await vi.importActual<typeof NodeChildProcess>("node:child_process");
+          vi.mocked(NodeChildProcess.execFile).mockImplementationOnce(
+            (_file, args, options, callback) => real.execFile(replacement, args, options, callback),
+          );
+          expect(await supportsExternalEdits("linux")).toBe(false);
+        },
+      );
+
       it.effect.each(["append", "partial", "interrupt"] as const)(
         "protects external saves during %s",
         (fault) =>
