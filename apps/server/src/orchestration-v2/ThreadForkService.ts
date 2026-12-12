@@ -63,6 +63,7 @@ export interface ThreadForkServiceV2Shape {
     readonly sideChat?: boolean;
     /** The group the fork joins: its source's, or one made for both. Not for a side chat. */
     readonly group?: ThreadGroup;
+    readonly subthread?: boolean;
     readonly createdBy: OrchestrationV2Actor;
     readonly creationSource: OrchestrationV2CreationSource;
     readonly createdAt: DateTime.Utc;
@@ -85,7 +86,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
         input.sideChat &&
         (sourceLineage.sideChat ||
           sourceLineage.relationshipToParent === "subagent" ||
-          input.sourceProjection.thread.delegatedFrom !== undefined)
+          input.sourceProjection.thread.delegatedFrom != null)
       ) {
         return yield* new ThreadForkPlanError({
           sourceThreadId: input.sourceProjection.thread.id,
@@ -132,6 +133,7 @@ export const layer: Layer.Layer<ThreadForkServiceV2> = Layer.succeed(
           relationshipToParent: "fork",
           rootThreadId: input.sourceProjection.thread.lineage.rootThreadId,
           ...(input.sideChat ? { sideChat: true } : {}),
+          ...(input.subthread ? { subthread: true } : {}),
         },
         forkedFrom:
           sourceRun === null

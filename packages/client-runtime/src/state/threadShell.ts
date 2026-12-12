@@ -41,7 +41,7 @@ const EMPTY_THREADS: ReadonlyArray<OrchestrationV2ThreadShell> = Object.freeze([
 const EMPTY_SCOPED_THREAD_REFS: ReadonlyArray<ScopedThreadRef> = Object.freeze([]);
 const EMPTY_THREAD_INDEX: ReadonlyMap<ThreadId, OrchestrationV2ThreadShell> = new Map();
 const EMPTY_SUBAGENT_REQUESTS: ReadonlyMap<ThreadId, never> = new Map<ThreadId, never>();
-const EMPTY_SIDE_CHATS_BY_PARENT: ReadonlyMap<
+const EMPTY_CHILDREN_BY_PARENT: ReadonlyMap<
   ThreadId,
   ReadonlyArray<OrchestrationV2ThreadShell>
 > = new Map();
@@ -504,21 +504,33 @@ export function createEnvironmentThreadShellAtoms(input: {
     }).pipe(Atom.withLabel(`environment-thread-index:${environmentId}`)),
   );
 
-  // Side chats by parent, built once per change for every parent's row. Without side chats
-  // it stays the same empty map, so those rows do no work.
-  const environmentSideChatsByParentAtom = Atom.family((environmentId: EnvironmentId) =>
-    Atom.make((get) => {
-      let byParent: Map<ThreadId, OrchestrationV2ThreadShell[]> | undefined;
-      for (const thread of get(environmentThreadsAtom(environmentId))) {
-        const parentId = thread.lineage.parentThreadId;
-        if (thread.lineage.sideChat !== true || parentId === null) continue;
-        byParent ??= new Map();
-        const siblings = byParent.get(parentId);
-        if (siblings) siblings.push(thread);
-        else byParent.set(parentId, [thread]);
-      }
-      return byParent ?? EMPTY_SIDE_CHATS_BY_PARENT;
-    }).pipe(Atom.withLabel(`environment-side-chats-by-parent:${environmentId}`)),
+  // Index once per environment so each sidebar row only looks up its own children.
+  const childrenByParent = (
+    label: string,
+    include: (thread: OrchestrationV2ThreadShell) => boolean,
+  ) =>
+    Atom.family((environmentId: EnvironmentId) =>
+      Atom.make((get) => {
+        let byParent: Map<ThreadId, OrchestrationV2ThreadShell[]> | undefined;
+        for (const thread of get(environmentThreadsAtom(environmentId))) {
+          const parentId = thread.lineage.parentThreadId;
+          if (parentId === null || !include(thread)) continue;
+          byParent ??= new Map();
+          const siblings = byParent.get(parentId);
+          if (siblings) siblings.push(thread);
+          else byParent.set(parentId, [thread]);
+        }
+        return byParent ?? EMPTY_CHILDREN_BY_PARENT;
+      }).pipe(Atom.withLabel(`environment-${label}-by-parent:${environmentId}`)),
+    );
+
+  const environmentSideChatsByParentAtom = childrenByParent(
+    "side-chats",
+    (thread) => thread.lineage.sideChat === true && thread.lineage.subthread === undefined,
+  );
+  const environmentSubthreadsByParentAtom = childrenByParent(
+    "subthreads",
+    (thread) => thread.lineage.subthread === true && !thread.archivedAt && !thread.deletedAt,
   );
 
   // What an environment's own subagents ask. Kept apart from the tasks other
@@ -778,6 +790,27 @@ export function createEnvironmentThreadShellAtoms(input: {
       previous = next;
       return next;
     }).pipe(Atom.withLabel(`environment-child-thread-inputs:${key}`));
+  });
+
+  const subthreadsAtomFamily = Atom.family((key: string) => {
+    const ref = parseThreadKey(key);
+    let previous = EMPTY_THREADS;
+    return Atom.make((get) => {
+      const children = get(environmentSubthreadsByParentAtom(ref.environmentId)).get(ref.threadId);
+      if (!children) {
+        previous = EMPTY_THREADS;
+        return previous;
+      }
+      const hidden = get(hiddenThreadKeysAtom);
+      const next = children.flatMap((child) => {
+        const childKey = threadKey({ environmentId: ref.environmentId, threadId: child.id });
+        if (hidden.has(childKey)) return [];
+        return get(quietThreadShellAtomFamily(childKey))?.source ?? child;
+      });
+      if (arrayElementsEqual(previous, next)) return previous;
+      previous = next;
+      return next;
+    }).pipe(Atom.withLabel(`environment-subthreads:${key}`));
   });
 
   // A parent's side chats. Rows read only ids, titles and whether one needs the user, so
@@ -1128,6 +1161,7 @@ export function createEnvironmentThreadShellAtoms(input: {
     childThreadInputsAtom: (ref: ScopedThreadRef) => childThreadInputsAtomFamily(threadKey(ref)),
     descendantSubagentsAtom: (ref: ScopedThreadRef) =>
       descendantSubagentsAtomFamily(threadKey(ref)),
+    subthreadsAtom: (ref: ScopedThreadRef) => subthreadsAtomFamily(threadKey(ref)),
     sideChatsAtom: (ref: ScopedThreadRef) => sideChatsAtomFamily(threadKey(ref)),
   };
 }

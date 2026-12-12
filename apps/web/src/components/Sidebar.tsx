@@ -4015,6 +4015,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                             }
                             wokeAt={threadWokeAt(thread, { now: snoozeNow })}
                             isActive={routeRowThreadKey === threadKey}
+                            activeRouteKey={routeRowThreadKey === threadKey ? routeThreadKey : null}
                             revealRef={
                               routeRowThreadKey === threadKey ? revealActiveRow : undefined
                             }

@@ -923,6 +923,55 @@ function cancelledAppOwnedTask(
   };
 }
 
+const validateSubthread = Effect.fn("Orchestrator.validateSubthread")(function* (
+  command: Extract<
+    OrchestrationV2Command,
+    {
+      type:
+        | "thread.fork"
+        | "delegated_task.request"
+        | "thread.metadata.update"
+        | "thread.runtime-mode.set";
+    }
+  >,
+  thread: OrchestrationV2AppThread,
+) {
+  const marked =
+    command.type === "thread.runtime-mode.set" ? thread.lineage.subthread : command.subthread;
+  if (marked === undefined) return;
+  const refuse = (cause: string) =>
+    new OrchestratorDispatchError({
+      commandId: command.commandId,
+      commandType: command.type,
+      cause,
+    });
+  if (command.type === "thread.metadata.update") {
+    const { lineage } = thread;
+    const delegated =
+      lineage.relationshipToParent === "subagent" && !isProviderNativeSubagentThread(thread);
+    const managedChat = lineage.sideChat && lineage.subthread !== undefined;
+    if (lineage.parentThreadId === null || lineage.workflowStep || (!delegated && !managedChat)) {
+      return yield* refuse(
+        "Only a delegated task or an existing subthread can change its place in the parent.",
+      );
+    }
+  } else if (thread.lineage.workflowStep) {
+    return yield* refuse("Workflow steps cannot own subthreads.");
+  } else if (command.type === "thread.fork" && !command.sideChat) {
+    return yield* refuse("A regular fork cannot be a subthread.");
+  }
+  const mode = "runtimeMode" in command ? command.runtimeMode : thread.runtimeMode;
+  if (marked && (mode === "approval-required" || thread.runtimeMode === "approval-required")) {
+    return yield* refuse(
+      "Subthreads cannot run in Supervised mode. Choose an unsupervised mode on the source thread and a provider that supports it.",
+    );
+  }
+  // Recheck the parent's current mode under its lock. It can change after MCP validation.
+  if (command.type === "delegated_task.request" && isRuntimeModeAbove(mode, thread.runtimeMode)) {
+    return yield* refuse("A subthread cannot request a mode above the parent's current mode.");
+  }
+});
+
 function askedForLinkedMachine(
   card: Extract<OrchestrationV2TurnItem, { readonly type: "link_request" }>,
   linked: Extract<OrchestrationV2InternalCommand, { readonly type: "link_request.record" }>,
@@ -4898,6 +4947,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         cause: `Thread ${command.threadId} is deleted.`,
       });
     }
+    if (command.type === "thread.metadata.update" || command.type === "thread.runtime-mode.set")
+      yield* validateSubthread(command, thread);
     if (
       command.type === "thread.pull-request.watch" &&
       command.watching &&
@@ -5749,6 +5800,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
           return {
             ...thread,
             ...(command.title === undefined ? {} : { title: command.title, titleRenamed: true }),
+            ...(command.subthread === undefined
+              ? {}
+              : {
+                  lineage: { ...thread.lineage, subthread: command.subthread },
+                }),
             ...(command.limitRecovery === undefined ? {} : { limitRecovery }),
             ...(command.limitRecovery !== undefined &&
             limitRecovery?.snooze === true &&
@@ -6788,6 +6844,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
     // Read under the source's lock; validate the modes copied here, not an earlier read.
     yield* refuseAboveDispatchModeLimit(command, command.sourceThreadId, sourceProjection.thread);
+    yield* validateSubthread(command, sourceProjection.thread);
     if (sourceProjection.thread.deletedAt !== null) {
       return yield* new OrchestratorDispatchError({
         commandId: command.commandId,
@@ -6878,6 +6935,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(command.title === undefined ? {} : { title: command.title }),
         ...(command.sideChat ? { sideChat: true } : {}),
         ...(group === undefined ? {} : { group }),
+        ...(command.subthread ? { subthread: true } : {}),
         createdBy: command.createdBy,
         creationSource: command.creationSource,
         createdAt: now,
@@ -10933,6 +10991,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             (cause) => new OrchestratorProjectionError({ threadId: command.parentThreadId, cause }),
           ),
         );
+      yield* validateSubthread(command, parentProjection.thread);
       const parentRun = parentProjection.runs.find(
         (candidate) => candidate.id === command.parentRunId,
       );
@@ -11000,6 +11059,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       });
       const childThread: OrchestrationV2AppThread = {
         ...makeSubagentChildThread({
+          ...(command.subthread ? { subthread: true } : {}),
           parentThread: parentProjection.thread,
           childThreadId,
           parentNodeId: taskNodeId,
@@ -11210,6 +11270,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     if (!startsAttempt) return;
     const child = yield* projectionStore.getThread(command.threadId);
     const parentThreadId = child.lineage.parentThreadId;
+    // Direct subthread messages reach the parent's next prompt. A follow-up task would wake it twice.
+    if (child.lineage.subthread && command.createdBy === "user") return;
     // Any thread's send, a sibling's included, is work the parent waits on; a run the child
     // queues for itself continues its current task instead.
     if (
@@ -16944,7 +17006,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   /**
-   * Thread lineage and fork origin are immutable, so this
+   * The parent, relationship type and fork origin are immutable, so this
    * is safe to read without holding either thread's dispatch lock.
    */
   const appOwnedSubagentParentThreadId = Effect.fn("Orchestrator.appOwnedSubagentParentThreadId")(
@@ -18226,7 +18288,11 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                 (cause) => new OrchestratorProjectionError({ threadId: command.threadId, cause }),
               ),
             );
-          if (usage.runs.length > 0 || usage.messages.length > 0) {
+          if (
+            usage.thread.lineage.subthread !== undefined ||
+            usage.runs.length > 0 ||
+            usage.messages.length > 0
+          ) {
             return { events: [], effects: [] };
           }
         }

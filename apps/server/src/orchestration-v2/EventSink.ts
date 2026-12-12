@@ -32,6 +32,11 @@ import * as SqlError from "effect/sql/SqlError";
 import { replayAndBufferProjectedLiveEvents } from "./LiveStreamBudget.ts";
 import type { UnsequencedProjectEvent } from "../persistence/OrchestrationEventStore.ts";
 import { projectStoredEventForWire } from "./WireProjection.ts";
+import {
+  clearSubthreadDigest,
+  indexSubthreadMessages,
+  prepareSubthreadDigest,
+} from "./SubthreadDigest.ts";
 import { makeRunOutcomeRecorder, type RunOutcome } from "./RunMetrics.ts";
 
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
@@ -93,6 +98,14 @@ const projectedThreadIds = (events: ReadonlyArray<OrchestrationV2DomainEvent>) =
   );
 
 export interface EventSinkV2Shape {
+  readonly clearSubthreadDigest: (
+    run: OrchestrationV2Run,
+  ) => Effect.Effect<void, SqlError.SqlError>;
+  readonly prepareSubthreadDigest: (
+    threadId: ThreadId,
+    attemptId: RunAttemptId,
+  ) => Effect.Effect<string, SqlError.SqlError>;
+
   /** Items that are not provider snapshots, such as a consumer's own control items, never batch. */
   readonly consumeProviderEvents: <A extends { readonly type: string }, E, R, E2, R2>(
     source: Stream.Stream<A, E, R>,
@@ -522,6 +535,7 @@ const layerBase: Layer.Layer<
         yield* Effect.forEach(storedEvents, (stored) => projectionStore.apply(stored.event), {
           concurrency: 1,
         });
+        yield* indexSubthreadMessages(sql, storedEvents);
         const sequence = storedEvents.at(-1)?.sequence;
         if (sequence !== undefined) {
           const batch = yield* CurrentProviderBatch;
@@ -1291,6 +1305,9 @@ const layerBase: Layer.Layer<
     );
 
     return EventSinkV2.of({
+      clearSubthreadDigest: (run) => clearSubthreadDigest(sql, run).pipe(Effect.asVoid),
+      prepareSubthreadDigest: (threadId, attemptId) =>
+        prepareSubthreadDigest(sql, threadId, attemptId),
       consumeProviderEvents: coordinator.consume,
       withProviderBatch,
       write: (input) =>

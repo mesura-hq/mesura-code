@@ -52,6 +52,7 @@ export function subagentThreadTitle(input: {
 }
 
 export function makeSubagentChildThread(input: {
+  readonly subthread?: boolean;
   readonly parentThread: OrchestrationV2AppThread;
   readonly childThreadId: ThreadId;
   readonly parentNodeId: NodeId;
@@ -83,6 +84,7 @@ export function makeSubagentChildThread(input: {
     lineage: {
       parentThreadId: input.parentThread.id,
       relationshipToParent: "subagent",
+      ...(input.subthread ? { subthread: true } : {}),
       rootThreadId: input.parentThread.lineage.rootThreadId,
     },
     forkedFrom: {
