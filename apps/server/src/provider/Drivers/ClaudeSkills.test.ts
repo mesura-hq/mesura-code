@@ -56,15 +56,23 @@ it.layer(NodeServices.layer)("discoverClaudeSkills", (it) => {
 
       assert.deepEqual(yield* discoverClaudeSkills({ homePath: configDir }), []);
       yield* fs.writeFileString(path.join(synced, `.bucket-${org}_${account}`), "");
-      yield* writeSkill(path.join(synced, `${org}_${account}`), "pdf.v2", "# Unsupported name");
+      const accountSkills = path.join(synced, `${org}_${account}`);
+      yield* writeSkill(accountSkills, "pdf.v2", "# Versioned skill");
+      yield* writeSkill(accountSkills, "pdf v3", "# Unsupported name");
       const skills = yield* discoverClaudeSkills({ homePath: configDir });
       assert.deepEqual(skills, [
         {
           name: "anthropic-skills:pdf",
-          path: path.join(synced, `${org}_${account}`, "pdf", "SKILL.md"),
+          path: path.join(accountSkills, "pdf", "SKILL.md"),
           enabled: true,
           scope: "user",
           description: "PDFs.",
+        },
+        {
+          name: "anthropic-skills:pdf.v2",
+          path: path.join(accountSkills, "pdf.v2", "SKILL.md"),
+          enabled: true,
+          scope: "user",
         },
       ]);
       yield* fs.writeFileString(

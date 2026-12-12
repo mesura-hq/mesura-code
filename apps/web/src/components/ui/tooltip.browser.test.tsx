@@ -118,7 +118,12 @@ it("keeps a held side popup in place when its trigger moves as the pointer enter
   await page.viewport(900, 600);
   await using screen = await render(
     <SharedTooltipProvider>
-      <div className="group flex w-80 justify-end p-2" data-testid="badge-row">
+      {/* The CI stylesheet can omit utility classes used only by test fixtures. */}
+      <style>{`[data-testid="badge-row"]:hover button { margin-right: 96px; }`}</style>
+      <div
+        style={{ display: "flex", justifyContent: "flex-end", width: 320, padding: 8 }}
+        data-testid="badge-row"
+      >
         {/* Like a sidebar row whose hover actions push its badge aside, then hide when the row loses hover. */}
         <SharedTooltipTrigger
           label="Linked pull request"
@@ -126,7 +131,7 @@ it("keeps a held side popup in place when its trigger moves as the pointer enter
           align="start"
           sideOffset={0}
           holdPositionOnExit
-          render={<button type="button" className="group-hover:mr-24" />}
+          render={<button type="button" />}
         >
           Badge
         </SharedTooltipTrigger>
@@ -137,6 +142,7 @@ it("keeps a held side popup in place when its trigger moves as the pointer enter
   const trigger = screen.getByRole("button", { name: "Badge" });
   // Enter the row before the badge so the hover layout settles before the tooltip opens.
   await userEvent.hover(screen.getByTestId("badge-row"));
+  await expect.element(trigger).toHaveStyle({ marginRight: "96px" });
   await userEvent.hover(trigger);
   const label = page.getByText("Linked pull request");
   await expect.element(label).toBeVisible();
