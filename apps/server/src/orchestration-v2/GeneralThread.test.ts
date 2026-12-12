@@ -101,11 +101,23 @@ it.effect.each([
   { inherited: true, source: "an inherited default", alternative: true },
   { inherited: false, source: "only a suggestion", alternative: true },
   { inherited: true, source: "no allowed alternative", alternative: false },
-])("respects project-disabled Codex with $source", ({ inherited, alternative }) =>
+  {
+    inherited: true,
+    source: "only a signed-out alternative",
+    alternative: false,
+    signedOutOnly: true,
+  },
+])("respects project-disabled Codex with $source", ({ inherited, alternative, signedOutOnly }) =>
   Effect.gen(function* () {
     const projectId = ProjectId.make("vault");
     const codex = provider("codex", "test-sol");
     const claude = provider("claudeAgent", "test-claude");
+    const signedOut: ServerProvider = {
+      ...provider("antigravity", "antigravity-default"),
+      status: "warning",
+      auth: { status: "unauthenticated" },
+      models: [],
+    };
     const suggestion = { instanceId: codex.instanceId, model: "test-sol" };
     const launches: ThreadLaunchInput[] = [];
     const service = yield* GeneralThread.make(
@@ -113,7 +125,11 @@ it.effect.each([
       { listProjectThreads: () => Effect.succeed([]) },
       (input) => Effect.sync(() => launches.push(input)),
       Effect.succeed([{ id: projectId, title: "kosmos" }]),
-      Effect.succeed(alternative ? [codex, claude] : [codex]),
+      Effect.succeed([
+        codex,
+        ...(signedOutOnly ? [signedOut] : []),
+        ...(alternative ? [claude] : []),
+      ]),
     ).pipe(
       Effect.provide(
         Layer.merge(
@@ -121,7 +137,12 @@ it.effect.each([
           ServerSettings.layerTest({
             defaultModelSelection: inherited ? suggestion : null,
             projectSettingsOverrides: {
-              [projectId]: { providerInstances: { [codex.instanceId]: { enabled: false } } },
+              [projectId]: {
+                providerInstances: {
+                  [codex.instanceId]: { enabled: false },
+                  [signedOut.instanceId]: { enabled: true },
+                },
+              },
             },
           }),
         ),

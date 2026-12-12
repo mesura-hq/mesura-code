@@ -48,6 +48,7 @@ function selectKosmosModel(
       enabled(provider.instanceId) &&
       provider.enabled &&
       provider.installed &&
+      provider.auth.status !== "unauthenticated" &&
       (provider.status === "ready" || provider.status === "warning") &&
       isProviderAvailable(provider),
   );
