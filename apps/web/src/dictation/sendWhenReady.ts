@@ -5,6 +5,7 @@ import { findDictationSlots, withVoicedPrefix } from "@t3tools/shared/dictationS
 import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
+import { useOwnDictationJobsStore } from "./dictationSessionStore";
 import { toastManager } from "~/components/ui/toast";
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
 import { randomUUID } from "~/lib/utils";
@@ -198,6 +199,14 @@ export function registerSendContextReader(
   };
 }
 
+/** Save the new composer's choice at stop. The user can change modes after leaving it. */
+export function readDictationDraftModel(target: ComposerThreadTarget) {
+  if (typeof target !== "string") return undefined;
+  const context = submissionContextReaders.get(target)?.();
+  if (!context) return undefined;
+  return context.providerAvailable ? context.modelSelection : null;
+}
+
 function toDictationTarget(target: ComposerThreadTarget): Exclude<DictationTarget, null> {
   return typeof target === "string"
     ? { kind: "draft", draftId: target }
@@ -221,6 +230,9 @@ async function sendArmedDraft(
     composerTarget: entry.target,
     prompt: dictatedMessageText(prompt, isDictationVoiced(entry.target)),
     messageId: MessageId.make(randomUUID()),
+    modelSelectionAtStop: entry.lastJobId
+      ? useOwnDictationJobsStore.getState().jobs[entry.lastJobId]?.draftModelSelection
+      : undefined,
     submissionContext: submissionContextReaders.get(key)?.() ?? null,
     stillWanted: () => useSendWhenReadyStore.getState().drafts[key]?.armed === true,
   });

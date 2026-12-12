@@ -64,7 +64,7 @@ export type DirectedComposerSubmission = {
 export type DirectedSubmissionContext = {
   readonly providerAvailable: boolean;
   readonly provider: Parameters<typeof formatOutgoingComposerPrompt>[0]["provider"];
-  readonly model: string | null;
+  readonly modelSelection: ModelSelection;
   readonly models: ReadonlyArray<ServerProvider["models"][number]>;
   readonly effort: string | null;
   readonly pendingAction: DirectedComposerPendingAction;
@@ -78,7 +78,7 @@ export function prepareDirectedProviderPrompt(
   const prompt = context
     ? formatOutgoingComposerPrompt({
         provider: context.provider,
-        model: context.model,
+        model: context.modelSelection.model,
         models: context.models,
         effort: context.effort,
         text,
@@ -245,6 +245,7 @@ export async function submitDirectedDictation(input: {
   readonly prompt: string;
   readonly messageId: MessageId;
   readonly submissionContext?: DirectedSubmissionContext | null;
+  readonly modelSelectionAtStop?: ModelSelection | null | undefined;
   readonly sourceComposerTarget?: ComposerThreadTarget | null;
   /** Read once more just before the draft is consumed, after the uploads. */
   readonly stillWanted?: () => boolean;
@@ -297,7 +298,7 @@ export async function submitDirectedDictation(input: {
     return { kind: "refused", code: "unsupported_composer_action" };
   }
   const preparedPrompt = prepareDirectedProviderPrompt(input.prompt, input.submissionContext);
-  if (!preparedPrompt.ok) {
+  if (!preparedPrompt.ok || (!input.submissionContext && input.modelSelectionAtStop === null)) {
     return { kind: "refused", code: "unsupported_composer_action" };
   }
   const prompt = preparedPrompt.prompt;
@@ -343,7 +344,13 @@ export async function submitDirectedDictation(input: {
   const selectedModel = draft.activeProvider
     ? draft.modelSelectionByProvider[draft.activeProvider]
     : undefined;
-  const modelSelection = selectedModel ?? thread?.modelSelection ?? project.defaultModelSelection;
+  // A new composer can show a provider default without storing a model in the draft or project.
+  const modelSelection =
+    (draftSession ? input.submissionContext?.modelSelection : undefined) ??
+    selectedModel ??
+    thread?.modelSelection ??
+    input.modelSelectionAtStop ??
+    project.defaultModelSelection;
   const runtimeMode = draft.runtimeMode ?? thread?.runtimeMode ?? draftSession?.runtimeMode;
   const interactionMode = DEFAULT_INTERACTION_MODE;
   if (runtimeMode === undefined || interactionMode === undefined) {

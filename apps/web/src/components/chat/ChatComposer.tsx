@@ -4415,8 +4415,9 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
               )
             : null,
         providerAvailable:
-          multipleModelSelections !== null ||
-          (!noProviderAvailable && providerSendBlockReason === null),
+          !modelSelectionRequired &&
+          (multipleModelSelections !== null ||
+            (!noProviderAvailable && providerSendBlockReason === null)),
         selectedProvider,
         selectedModel,
         selectedProviderModels,
@@ -4500,6 +4501,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       multipleModelSelections,
       setMultipleModelSelections,
       routeKind,
+      modelSelectionRequired,
       noProviderAvailable,
       providerSendBlockReason,
       selectedPromptEffort,

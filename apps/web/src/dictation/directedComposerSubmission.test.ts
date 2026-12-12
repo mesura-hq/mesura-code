@@ -192,7 +192,7 @@ it("shares provider refusal, worktree guard, and successful draft consumption", 
     prepareDirectedProviderPrompt("hello", {
       providerAvailable: false,
       provider: ProviderDriverKind.make("codex"),
-      model: null,
+      modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
       models: [],
       effort: null,
       pendingAction: { kind: "composer" },

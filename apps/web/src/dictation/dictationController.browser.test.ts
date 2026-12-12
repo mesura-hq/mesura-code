@@ -5,15 +5,19 @@ import { fakeTimers, render } from "../../test/render";
  * RPC commands (`runAtomCommand`), the upload cycle and the microphone; the draft store and the
  * ownership records are real.
  */
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopedProjectKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   DictationJobId,
   EnvironmentId,
+  ProjectId,
+  ProviderDriverKind,
+  ProviderInstanceId,
   ThreadId,
   type DictationJob,
   type DictationMode,
 } from "@t3tools/contracts";
 import { findDictationSlots } from "@t3tools/shared/dictationSlots";
+import { Atom } from "effect/reactivity";
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -56,6 +60,8 @@ import {
   resolveComposerDraftKey,
   useComposerDraftStore,
 } from "~/composerDraftStore";
+import { environmentProjects } from "~/state/projects";
+import { threadEnvironment } from "~/state/threads";
 import { dictationEnvironment } from "~/state/dictation";
 import {
   cancelDictation,
@@ -81,7 +87,12 @@ import {
 import { setDictationMediaBackend } from "./recorder";
 import { setRecordingScreenEnvironment } from "./recordingScreen";
 import { createFakeScreen } from "./recordingScreen.testFixtures";
-import { sendWhenReadyKey, useSendWhenReadyStore, withDictatedPrefix } from "./sendWhenReady";
+import {
+  registerSendContextReader,
+  sendWhenReadyKey,
+  useSendWhenReadyStore,
+  withDictatedPrefix,
+} from "./sendWhenReady";
 import { readThreadDictationActivity } from "./threadDictationActivity";
 import { useDictationWidgetActivityStore } from "./dictationWidgetState";
 import { claimMicrophone } from "../voice/microphoneClaim";
@@ -828,6 +839,102 @@ describe("a recording stays on the thread it started in", () => {
     expect(insertIntoQuestion).toHaveBeenCalledOnce();
     expect(markers()).toEqual([]);
   });
+
+  it.each([
+    { background: false, providerAvailable: true },
+    { background: true, providerAvailable: true },
+    { background: false, providerAvailable: false },
+    { background: true, providerAvailable: false },
+  ])(
+    "respects the first dictation's model choice (background=$background, available=$providerAvailable)",
+    async ({ background, providerAvailable }) => {
+      await using _fixture = await setupBrowserFixture0();
+      const draftId = DraftId.make("voice-first-" + background + providerAvailable);
+      const projectId = ProjectId.make("voice-project");
+      const ref = { environmentId, projectId };
+      const createdAt = "2026-10-03T12:00:00.000Z";
+      vi.spyOn(environmentProjects, "projectAtom").mockReturnValue(
+        Atom.make({
+          id: projectId,
+          environmentId,
+          title: "Voice",
+          workspaceRoot: "/work/voice",
+          repositoryIdentity: null,
+          defaultModelSelection: providerAvailable
+            ? null
+            : { instanceId: ProviderInstanceId.make("other"), model: "other" },
+          scripts: [],
+          createdAt,
+          updatedAt: createdAt,
+        }),
+      );
+      fixture.names.set(threadEnvironment.startTurn, "turn");
+      const store = useComposerDraftStore.getState();
+      store.setLogicalProjectDraftThreadId(scopedProjectKey(ref), ref, draftId, {
+        threadId,
+        createdAt,
+        envMode: "worktree",
+        branch: "main",
+        startFromOrigin: true,
+      });
+      const target = { kind: "draft" as const, draftId };
+      unregister();
+      const release = registerDictationComposer({
+        environmentId,
+        target,
+        draftTarget: draftId,
+        insertSlot: null,
+      });
+      const modelSelection = {
+        instanceId: ProviderInstanceId.make("codex"),
+        model: "gpt-6.3-astra",
+      };
+      const releaseContext = registerSendContextReader(draftId, () => ({
+        providerAvailable,
+        provider: ProviderDriverKind.make("codex"),
+        modelSelection,
+        models: [],
+        effort: null,
+        pendingAction: { kind: "composer" },
+      }));
+      try {
+        const jobId = await recordAndStop("submit");
+        if (background) {
+          releaseContext();
+          release();
+          showThreadComposer(otherThreadId);
+          selectDictationMode("inject");
+          selectDictationMode("submit");
+        }
+        deliverDictationJobs(environmentId, [{ ...completed(jobId, "submit", "hola"), target }]);
+        await settle();
+        if (!providerAvailable) {
+          expect(callsNamed("turn")).toEqual([]);
+          expect(store.getComposerDraft(draftId)?.prompt.trim()).toBe("hola");
+          return;
+        }
+        expect(callsNamed("turn")).toMatchObject([
+          {
+            environmentId,
+            input: {
+              threadId,
+              modelSelection,
+              message: { text: "[voiced] hola" },
+              bootstrap: {
+                createThread: { projectId, modelSelection },
+                prepareWorktree: { baseBranch: "main", startFromOrigin: true },
+              },
+            },
+          },
+        ]);
+        expect(store.getComposerDraft(draftId)?.prompt ?? "").toBe("");
+      } finally {
+        releaseContext();
+        release();
+        store.clearDraftThread(draftId);
+      }
+    },
+  );
 
   it("keeps following the composer when it started in a new-thread draft, as before", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
