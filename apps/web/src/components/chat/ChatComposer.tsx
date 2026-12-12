@@ -238,8 +238,9 @@ import {
   composerSuggestionOptionId,
 } from "./ComposerCommandMenu";
 import {
+  composerItemMentionScope,
   formatComposerMentionToken,
-  parseComposerMentionQuery,
+  includesComposerMentionScope,
   type ComposerMentionScope,
 } from "./composerMentionScope";
 import {
@@ -2197,6 +2198,14 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     });
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (!trigger) return;
+    // A row left from another `@` scope (same query, scope just changed) must not replace the token.
+    const itemMentionScope = composerItemMentionScope(item);
+    if (
+      itemMentionScope !== null &&
+      !includesComposerMentionScope(trigger.mentionScope ?? null, itemMentionScope)
+    ) {
+      return;
+    }
     if (item.type === "path") {
       if (!isPathSuggestionCurrent(item.searchTarget, trigger, environmentId, gitCwd)) return;
       const replacement = `${serializeComposerFileLink(item.path)} `;
@@ -2379,11 +2388,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
   const onComposerMentionScopeChange = (scope: ComposerMentionScope | null) => {
     const { snapshot, trigger } = resolveActiveComposerTrigger();
     if (trigger?.kind !== "path") return;
-    const { query } = parseComposerMentionQuery(trigger.query);
     const applied = applyPromptReplacement(
       trigger.rangeStart,
       trigger.rangeEnd,
-      formatComposerMentionToken(scope, query),
+      formatComposerMentionToken(scope, trigger.query),
       { expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd) },
     );
     if (applied) setComposerHighlightedItemId(null);

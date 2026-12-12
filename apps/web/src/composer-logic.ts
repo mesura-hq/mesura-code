@@ -20,8 +20,8 @@ import {
 } from "./composer-editor-mentions";
 
 import {
-  isScopedMentionToken,
-  parseComposerMentionQuery,
+  parseScopedMentionToken,
+  type ComposerMentionScope,
 } from "./components/chat/composerMentionScope";
 import {
   resolveShortcutCommand,
@@ -38,6 +38,8 @@ export interface ComposerTrigger {
   query: string;
   rangeStart: number;
   rangeEnd: number;
+  /** Set by a scoped `t@` mention; its `query` then excludes the prefix. */
+  mentionScope?: ComposerMentionScope;
 }
 
 export function isPathSuggestionCurrent(
@@ -50,7 +52,7 @@ export function isPathSuggestionCurrent(
     trigger?.kind === "path" &&
     searchTarget.environmentId === environmentId &&
     searchTarget.cwd === cwd &&
-    searchTarget.query === parseComposerMentionQuery(trigger.query).query.trim()
+    searchTarget.query === trigger.query.trim()
   );
 }
 
@@ -288,9 +290,15 @@ export function detectComposerTrigger(text: string, cursorInput: number): Compos
       rangeEnd: cursor,
     };
   }
-  // `t@release` scopes the menu to threads; the query keeps the prefix for the menu to read.
-  if (isScopedMentionToken(token)) {
-    return { kind: "path", query: token, rangeStart: tokenStart, rangeEnd: cursor };
+  const scopedMention = parseScopedMentionToken(token, text.slice(cursor).split(/\s/u, 1)[0]!);
+  if (scopedMention) {
+    return {
+      kind: "path",
+      query: scopedMention.query,
+      rangeStart: tokenStart,
+      rangeEnd: cursor,
+      mentionScope: scopedMention.scope,
+    };
   }
   if (!token.startsWith("@")) {
     return null;

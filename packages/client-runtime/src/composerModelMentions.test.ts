@@ -39,6 +39,15 @@ describe("rankComposerModelMentions", () => {
     const scoped = (query: string) =>
       rankComposerModelMentions(models, query, (model) => model, true).map((model) => model.id);
     expect(scoped("")).toEqual(models.map((model) => model.id));
+    const many = Array.from({ length: 45 }, (_, index) => ({
+      id: `m${index}`,
+      name: `Model ${index}`,
+      driverKind: "codex",
+      providerDisplayName: "Codex",
+    }));
+    expect(rankComposerModelMentions(many, "", (model) => model, true)).toHaveLength(45);
+    expect(rankComposerModelMentions(many, "model", (model) => model, true)).toHaveLength(45);
+    expect(rankComposerModelMentions(many, "model", (model) => model)).toHaveLength(8);
     expect(rank("o")).toEqual([]);
     expect(scoped("o")).toContain("claude:opus");
   });

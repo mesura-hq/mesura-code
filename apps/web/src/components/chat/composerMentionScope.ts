@@ -1,6 +1,8 @@
+import type { ComposerCommandItem } from "./ComposerCommandMenu";
+
 /**
- * An `@` mention can name one kind of reference with a letter before the `@`, as in `t@release`
- * (or `@t:release`): the menu then lists only that kind and runs only that kind's search.
+ * A letter before the `@` names one kind of reference, as in `t@release`: the menu then lists
+ * only that kind and runs only that kind's search.
  */
 export type ComposerMentionScope = "file" | "thread" | "model" | "project" | "machine";
 
@@ -20,30 +22,28 @@ const SCOPE_BY_LETTER = new Map(
   COMPOSER_MENTION_SCOPES.map((scope) => [COMPOSER_MENTION_SCOPE_LETTER[scope], scope]),
 );
 
-const SCOPED_MENTION_TOKEN = new RegExp(
-  `^[${COMPOSER_MENTION_SCOPES.map((scope) => COMPOSER_MENTION_SCOPE_LETTER[scope]).join("")}]@`,
-  "iu",
-);
+// `t@example.com` is an email. File names have dots too (`f@composer.md`), so files stay open.
+const EMAIL_DOMAIN = /^[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}$/u;
 
-/** Whether a whitespace-delimited token opens a scoped `@` menu, as `t@` does. */
-export function isScopedMentionToken(token: string): boolean {
-  return SCOPED_MENTION_TOKEN.test(token);
-}
-
-export interface ComposerMentionQuery {
-  readonly scope: ComposerMentionScope | null;
-  /** The query without its scope prefix. */
+export interface ComposerScopedMention {
+  readonly scope: ComposerMentionScope;
   readonly query: string;
 }
 
 /**
- * Reads a path trigger's query: `t@release` (the whole token) or `t:release` (after a bare `@`).
+ * Reads a scoped mention from the token before the caret (`t@rel`). `restOfWord` is the text
+ * after the caret up to the next whitespace, so a whole email address is recognized.
  */
-export function parseComposerMentionQuery(rawQuery: string): ComposerMentionQuery {
-  const match = /^(\p{L})[@:]/u.exec(rawQuery);
+export function parseScopedMentionToken(
+  token: string,
+  restOfWord: string,
+): ComposerScopedMention | null {
+  const match = /^(\p{L})@/u.exec(token);
   const scope = match ? SCOPE_BY_LETTER.get(match[1]!.toLowerCase()) : undefined;
-  if (!match || scope === undefined) return { scope: null, query: rawQuery };
-  return { scope, query: rawQuery.slice(match[0].length) };
+  if (!match || scope === undefined) return null;
+  const query = token.slice(match[0].length);
+  if (scope !== "file" && EMAIL_DOMAIN.test(query + restOfWord)) return null;
+  return { scope, query };
 }
 
 /** The mention token for a scope, keeping what the user already typed after the prefix. */
@@ -59,4 +59,20 @@ export function includesComposerMentionScope(
   scope: ComposerMentionScope,
 ): boolean {
   return active === null || active === scope;
+}
+
+/** The kind an `@` menu row references, or null for rows of other menus. */
+export function composerItemMentionScope(item: ComposerCommandItem): ComposerMentionScope | null {
+  switch (item.type) {
+    case "thread":
+      return "thread";
+    case "model":
+      return "model";
+    case "environment":
+      return "machine";
+    case "path":
+      return item.id.startsWith("project:") ? "project" : "file";
+    default:
+      return null;
+  }
 }

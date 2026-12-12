@@ -1,7 +1,6 @@
 import { rankModelPickerSearch, type ModelPickerSearchableModel } from "./modelSearch.ts";
 
 const COMPOSER_MODEL_MENTION_LIMIT = 8;
-const COMPOSER_SCOPED_MODEL_MENTION_LIMIT = 40;
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
@@ -19,11 +18,11 @@ export function rankComposerModelMentions<T>(
   candidates: ReadonlyArray<T>,
   query: string,
   toSearchable: (candidate: T) => ModelPickerSearchableModel,
-  /** Only models are listed (`@m:`): one letter is enough, and an empty query lists all. */
+  /** Only models are listed (`m@`): one letter is enough, and nothing is cut off. */
   scoped = false,
 ): T[] {
-  const limit = scoped ? COMPOSER_SCOPED_MODEL_MENTION_LIMIT : COMPOSER_MODEL_MENTION_LIMIT;
-  if (scoped && query.trim().length === 0) return candidates.slice(0, limit);
+  const limit = scoped ? undefined : COMPOSER_MODEL_MENTION_LIMIT;
+  if (scoped && query.trim().length === 0) return [...candidates];
   for (const words of mentionSearchQueries(query, scoped)) {
     // Every word must start a word of the model's names. Fuzzy hits would push files out of the `@` menu.
     const tokens = words

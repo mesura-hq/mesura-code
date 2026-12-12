@@ -13,7 +13,7 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
 const COMPOSER_THREAD_RESULT_LIMIT = 5;
-/** An `@t:`-style scoped mention shows one kind, so it lists more of it, even before a query. */
+/** A `t@` menu lists only threads, so it shows more of them, even before a query. */
 const COMPOSER_SCOPED_RESULT_LIMIT = 20;
 
 export type ComposerProjectCandidate = Pick<
@@ -29,23 +29,26 @@ export function matchComposerProjectItems(input: {
 }) {
   const query = foldSearchQuery(input.query);
   if (query.length === 0 && !input.scoped) return [];
-  return input.projects
-    .filter(
-      (project) =>
-        project.environmentId === input.environmentId &&
-        !project.archivedAt &&
-        !project.isScratch &&
-        (foldSearchQuery(project.title).includes(query) ||
-          foldSearchQuery(project.workspaceRoot).includes(query)),
-    )
-    .slice(0, input.scoped ? COMPOSER_SCOPED_RESULT_LIMIT : 5)
-    .map((project) => ({
-      id: `project:${project.environmentId}:${project.id}`,
-      type: "path" as const,
-      path: project.workspaceRoot,
-      label: project.title,
-      description: project.workspaceRoot,
-    }));
+  return (
+    input.projects
+      .filter(
+        (project) =>
+          project.environmentId === input.environmentId &&
+          !project.archivedAt &&
+          !project.isScratch &&
+          (foldSearchQuery(project.title).includes(query) ||
+            foldSearchQuery(project.workspaceRoot).includes(query)),
+      )
+      // A `p@` menu lists every project; the mixed menu keeps room for other kinds.
+      .slice(0, input.scoped ? undefined : 5)
+      .map((project) => ({
+        id: `project:${project.environmentId}:${project.id}`,
+        type: "path" as const,
+        path: project.workspaceRoot,
+        label: project.title,
+        description: project.workspaceRoot,
+      }))
+  );
 }
 
 export type ComposerThreadCandidate = ThreadSearchShell &

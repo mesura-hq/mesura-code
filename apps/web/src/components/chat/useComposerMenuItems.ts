@@ -51,11 +51,7 @@ import {
 } from "../pullRequest/pullRequestList.logic";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { matchComposerModelItems } from "./composerModelMentions";
-import {
-  includesComposerMentionScope,
-  parseComposerMentionQuery,
-  type ComposerMentionScope,
-} from "./composerMentionScope";
+import { includesComposerMentionScope, type ComposerMentionScope } from "./composerMentionScope";
 import type { ModelEsque } from "./providerIconUtils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
@@ -118,13 +114,12 @@ export function useComposerMenuItems({
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
   const composerTriggerKind = composerTrigger?.kind ?? null;
-  const mentionQuery =
-    composerTrigger?.kind === "path" ? parseComposerMentionQuery(composerTrigger.query) : null;
-  const mentionScope = mentionQuery?.scope ?? null;
-  const pathTriggerQuery = mentionQuery?.query ?? "";
+  const isPathTrigger = composerTrigger?.kind === "path";
+  const mentionScope = (isPathTrigger && composerTrigger.mentionScope) || null;
+  const pathTriggerQuery = isPathTrigger ? composerTrigger.query : "";
   const scoped = mentionScope !== null;
   const offersScope = (scope: ComposerMentionScope) =>
-    mentionQuery !== null && includesComposerMentionScope(mentionScope, scope);
+    isPathTrigger && includesComposerMentionScope(mentionScope, scope);
   const pullRequestTriggerQuery =
     composerTrigger?.kind === "pull-request" ? composerTrigger.query : "";
   const pullRequestTextQuery =

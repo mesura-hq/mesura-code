@@ -191,8 +191,8 @@ it("lists the most recent threads for a scoped mention with no query, and more o
   expect(first?.description).toBe("");
 });
 
-it("lists every project for a scoped mention with no query", () => {
-  const projects = ["a", "b"].map((id) => ({
+it("lists every project for a scoped mention, past the mixed menu's five", () => {
+  const projects = Array.from({ length: 25 }, (_, index) => `p${index}`).map((id) => ({
     id: ProjectId.make(id),
     environmentId,
     title: id,
@@ -202,7 +202,8 @@ it("lists every project for a scoped mention with no query", () => {
     matchComposerProjectItems({ projects, environmentId, query: "", scoped: true }).map(
       (item) => item.label,
     ),
-  ).toEqual(["a", "b"]);
+  ).toHaveLength(25);
+  expect(matchComposerProjectItems({ projects, environmentId, query: "p" })).toHaveLength(5);
 });
 
 describe("matchComposerEnvironmentItems", () => {
