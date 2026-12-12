@@ -20,6 +20,10 @@ import {
 } from "./composer-editor-mentions";
 
 import {
+  isScopedMentionToken,
+  parseComposerMentionQuery,
+} from "./components/chat/composerMentionScope";
+import {
   resolveShortcutCommand,
   type ShortcutEventLike,
   type ShortcutMatchContext,
@@ -46,7 +50,7 @@ export function isPathSuggestionCurrent(
     trigger?.kind === "path" &&
     searchTarget.environmentId === environmentId &&
     searchTarget.cwd === cwd &&
-    searchTarget.query === trigger.query.trim()
+    searchTarget.query === parseComposerMentionQuery(trigger.query).query.trim()
   );
 }
 
@@ -283,6 +287,10 @@ export function detectComposerTrigger(text: string, cursorInput: number): Compos
       rangeStart: tokenStart,
       rangeEnd: cursor,
     };
+  }
+  // `t@release` scopes the menu to threads; the query keeps the prefix for the menu to read.
+  if (isScopedMentionToken(token)) {
+    return { kind: "path", query: token, rangeStart: tokenStart, rangeEnd: cursor };
   }
   if (!token.startsWith("@")) {
     return null;

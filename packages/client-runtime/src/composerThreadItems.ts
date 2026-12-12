@@ -13,6 +13,8 @@ import { mFallback, msg } from "gt-i18n";
 import type { MFunctionType } from "gt-i18n/types";
 
 const COMPOSER_THREAD_RESULT_LIMIT = 5;
+/** An `@t:`-style scoped mention shows one kind, so it lists more of it, even before a query. */
+const COMPOSER_SCOPED_RESULT_LIMIT = 20;
 
 export type ComposerProjectCandidate = Pick<
   EnvironmentProject,
@@ -23,9 +25,10 @@ export function matchComposerProjectItems(input: {
   projects: ReadonlyArray<ComposerProjectCandidate>;
   environmentId: EnvironmentId;
   query: string;
+  scoped?: boolean;
 }) {
   const query = foldSearchQuery(input.query);
-  if (query.length === 0) return [];
+  if (query.length === 0 && !input.scoped) return [];
   return input.projects
     .filter(
       (project) =>
@@ -35,7 +38,7 @@ export function matchComposerProjectItems(input: {
         (foldSearchQuery(project.title).includes(query) ||
           foldSearchQuery(project.workspaceRoot).includes(query)),
     )
-    .slice(0, 5)
+    .slice(0, input.scoped ? COMPOSER_SCOPED_RESULT_LIMIT : 5)
     .map((project) => ({
       id: `project:${project.environmentId}:${project.id}`,
       type: "path" as const,
@@ -72,11 +75,13 @@ export function matchComposerThreadItems(
     query: string;
     /** Recency is measured against this time. */
     now: number;
+    /** Only threads are listed: an empty query lists the most recent ones. */
+    scoped?: boolean;
   },
   resolve: MFunctionType = mFallback,
 ): ComposerThreadItem[] {
   const query = foldSearchQuery(input.query);
-  if (query.length === 0) return [];
+  if (query.length === 0 && !input.scoped) return [];
   // Closing an unused side chat deletes it, so only one with a message is offered.
   const isOwnSideChat = (shell: ComposerThreadCandidate) =>
     shell.lineage.sideChat === true &&
@@ -91,13 +96,19 @@ export function matchComposerThreadItems(
       shell.archivedAt === null &&
       (isListedThreadLineage(shell.lineage) || isOwnSideChat(shell)),
   );
-  return rankSearchItems(candidates, (shell, options) =>
-    scoreThreadSearch(query, threadSearchSubject(shell, null), input.now, {
-      ...options,
-      picks: false,
-    }),
-  )
-    .slice(0, COMPOSER_THREAD_RESULT_LIMIT)
+  const ranked =
+    query.length === 0
+      ? candidates
+          .map((item) => ({ item }))
+          .sort((a, b) => threadRecency(b.item).localeCompare(threadRecency(a.item)))
+      : rankSearchItems(candidates, (shell, options) =>
+          scoreThreadSearch(query, threadSearchSubject(shell, null), input.now, {
+            ...options,
+            picks: false,
+          }),
+        );
+  return ranked
+    .slice(0, input.scoped ? COMPOSER_SCOPED_RESULT_LIMIT : COMPOSER_THREAD_RESULT_LIMIT)
     .map(({ item: shell }) => {
       const machine =
         shell.environmentId === input.environmentId
@@ -108,13 +119,20 @@ export function matchComposerThreadItems(
         type: "thread",
         thread: { environmentId: shell.environmentId, threadId: shell.id },
         label: shell.title,
+        // A scoped `t@` menu lists only threads, so a plain thread needs no type label.
         description: isOwnSideChat(shell)
           ? resolve(msg("Side chat"))
-          : machine === undefined
-            ? resolve(msg("Thread", { $context: "noun, search result type" }))
-            : resolve(msg("Thread on {machine}", { machine })),
+          : machine !== undefined
+            ? resolve(msg("Thread on {machine}", { machine }))
+            : input.scoped
+              ? ""
+              : resolve(msg("Thread", { $context: "noun, search result type" })),
       };
     });
+}
+
+function threadRecency(shell: ComposerThreadCandidate): string {
+  return shell.latestUserMessageAt ?? shell.updatedAt;
 }
 
 export interface ComposerEnvironmentCandidate {
@@ -144,11 +162,13 @@ export function matchComposerEnvironmentItems(
     linkedEnvironments: ReadonlyMap<EnvironmentId, string>;
     environmentId: EnvironmentId;
     query: string;
+    /** Only machines are listed: an empty query lists all of them. */
+    scoped?: boolean;
   },
   resolve: MFunctionType = mFallback,
 ): ComposerEnvironmentItem[] {
   const query = input.query.trim().toLowerCase();
-  if (query.length === 0) return [];
+  if (query.length === 0 && !input.scoped) return [];
   const paired = new Set(input.environments.map((environment) => environment.environmentId));
   const linkedOnly = Array.from(input.linkedEnvironments, ([environmentId, label]) => ({
     environmentId,

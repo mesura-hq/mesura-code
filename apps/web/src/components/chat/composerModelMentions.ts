@@ -11,6 +11,7 @@ export function matchComposerModelItems(input: {
   readonly instanceEntries: ReadonlyArray<ProviderInstanceEntry>;
   readonly modelOptionsByInstance: ReadonlyMap<ProviderInstanceId, ReadonlyArray<ModelEsque>>;
   readonly query: string;
+  readonly scoped?: boolean;
 }): ComposerModelItem[] {
   const candidates: Array<{ entry: ProviderInstanceEntry; option: ModelEsque }> = [];
   for (const entry of input.instanceEntries) {
@@ -22,13 +23,18 @@ export function matchComposerModelItems(input: {
     }
   }
 
-  return rankComposerModelMentions(candidates, input.query, ({ entry, option }) => ({
-    name: option.name,
-    ...(option.shortName ? { shortName: option.shortName } : {}),
-    ...(option.subProvider ? { subProvider: option.subProvider } : {}),
-    driverKind: entry.driverKind,
-    providerDisplayName: entry.displayName,
-  })).map(({ entry, option }) => ({
+  return rankComposerModelMentions(
+    candidates,
+    input.query,
+    ({ entry, option }) => ({
+      name: option.name,
+      ...(option.shortName ? { shortName: option.shortName } : {}),
+      ...(option.subProvider ? { subProvider: option.subProvider } : {}),
+      driverKind: entry.driverKind,
+      providerDisplayName: entry.displayName,
+    }),
+    input.scoped,
+  ).map(({ entry, option }) => ({
     id: `model:${entry.instanceId}:${option.slug}`,
     type: "model",
     instanceId: entry.instanceId,

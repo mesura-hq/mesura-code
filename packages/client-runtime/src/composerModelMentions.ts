@@ -1,15 +1,16 @@
 import { rankModelPickerSearch, type ModelPickerSearchableModel } from "./modelSearch.ts";
 
 const COMPOSER_MODEL_MENTION_LIMIT = 8;
+const COMPOSER_SCOPED_MODEL_MENTION_LIMIT = 40;
 
 const escapeRegExp = (value: string) => value.replace(/[.*+?^${}()|[\]\\]/gu, "\\$&");
 
 /** Mentions can't contain spaces, so `:`, `/` and `-` split words, as in `@gpt:traex`. */
-function mentionSearchQueries(query: string): ReadonlyArray<string> {
+function mentionSearchQueries(query: string, scoped: boolean): ReadonlyArray<string> {
   const spaced = query.replace(/[:/]+/gu, " ").trim();
   const unhyphenated = spaced.replace(/-+/gu, " ").trim();
   // One letter would fill the menu with models and push files out of it.
-  if (unhyphenated.replace(/\s+/gu, "").length < 2) return [];
+  if (unhyphenated.replace(/\s+/gu, "").length < (scoped ? 1 : 2)) return [];
   return unhyphenated === spaced ? [spaced] : [spaced, unhyphenated];
 }
 
@@ -18,8 +19,12 @@ export function rankComposerModelMentions<T>(
   candidates: ReadonlyArray<T>,
   query: string,
   toSearchable: (candidate: T) => ModelPickerSearchableModel,
+  /** Only models are listed (`@m:`): one letter is enough, and an empty query lists all. */
+  scoped = false,
 ): T[] {
-  for (const words of mentionSearchQueries(query)) {
+  const limit = scoped ? COMPOSER_SCOPED_MODEL_MENTION_LIMIT : COMPOSER_MODEL_MENTION_LIMIT;
+  if (scoped && query.trim().length === 0) return candidates.slice(0, limit);
+  for (const words of mentionSearchQueries(query, scoped)) {
     // Every word must start a word of the model's names. Fuzzy hits would push files out of the `@` menu.
     const tokens = words
       .toLowerCase()
@@ -39,7 +44,7 @@ export function rankComposerModelMentions<T>(
       return tokens.every((token) => token.test(haystack));
     });
     const ranked = rankModelPickerSearch(literal, words, toSearchable);
-    if (ranked.length > 0) return ranked.slice(0, COMPOSER_MODEL_MENTION_LIMIT);
+    if (ranked.length > 0) return ranked.slice(0, limit);
   }
   return [];
 }

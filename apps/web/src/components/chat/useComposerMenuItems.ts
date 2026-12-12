@@ -51,6 +51,11 @@ import {
 } from "../pullRequest/pullRequestList.logic";
 import type { ComposerCommandItem } from "./ComposerCommandMenu";
 import { matchComposerModelItems } from "./composerModelMentions";
+import {
+  includesComposerMentionScope,
+  parseComposerMentionQuery,
+  type ComposerMentionScope,
+} from "./composerMentionScope";
 import type { ModelEsque } from "./providerIconUtils";
 import type { ProviderInstanceEntry } from "../../providerInstances";
 import {
@@ -113,7 +118,13 @@ export function useComposerMenuItems({
   // Thread mentions rank by recency as of when the composer mounted.
   const [now] = useState(() => Date.now());
   const composerTriggerKind = composerTrigger?.kind ?? null;
-  const pathTriggerQuery = composerTrigger?.kind === "path" ? composerTrigger.query : "";
+  const mentionQuery =
+    composerTrigger?.kind === "path" ? parseComposerMentionQuery(composerTrigger.query) : null;
+  const mentionScope = mentionQuery?.scope ?? null;
+  const pathTriggerQuery = mentionQuery?.query ?? "";
+  const scoped = mentionScope !== null;
+  const offersScope = (scope: ComposerMentionScope) =>
+    mentionQuery !== null && includesComposerMentionScope(mentionScope, scope);
   const pullRequestTriggerQuery =
     composerTrigger?.kind === "pull-request" ? composerTrigger.query : "";
   const pullRequestTextQuery =
@@ -125,13 +136,14 @@ export function useComposerMenuItems({
   const debouncedPullRequestTextQuery = useDebouncedValue(pullRequestTextQuery, 180);
   const settledPullRequestTextQuery =
     pullRequestTextQuery === debouncedPullRequestTextQuery ? pullRequestTextQuery : null;
-  const isPathTrigger = composerTriggerKind === "path";
-  const environmentThreadShells = useVisibleThreadShells(isPathTrigger);
+  const environmentThreadShells = useVisibleThreadShells(offersScope("thread"));
   const projects = useProjects();
   // Mounts older settled threads matching the mention, here and on linked machines, which shells
   // may leave out.
   useThreadSearch(
-    isPathTrigger ? [environmentId, ...linkedEnvironments.keys()] : [],
+    offersScope("thread") && pathTriggerQuery.length > 0
+      ? [environmentId, ...linkedEnvironments.keys()]
+      : [],
     pathTriggerQuery,
     { titlesOnly: true },
   );
@@ -146,8 +158,8 @@ export function useComposerMenuItems({
   const workspaceEntries = useComposerPathSearch(
     {
       environmentId,
-      cwd: isPathTrigger ? gitCwd : null,
-      query: isPathTrigger ? pathTriggerQuery : null,
+      cwd: offersScope("file") ? gitCwd : null,
+      query: offersScope("file") ? pathTriggerQuery : null,
     },
     messages,
   );
@@ -213,55 +225,63 @@ export function useComposerMenuItems({
   const items = ((): ComposerCommandItem[] => {
     if (!composerTrigger) return [];
     if (composerTrigger.kind === "path") {
+      const query = pathTriggerQuery;
       return [
-        ...matchComposerThreadItems(
-          {
-            shells: environmentThreadShells,
-            environmentId,
-            linkedEnvironments,
-            excludeThreadId: activeThreadId,
-            query: composerTrigger.query,
-            now,
-          },
-          messages,
-        ),
+        ...(offersScope("thread")
+          ? matchComposerThreadItems(
+              {
+                shells: environmentThreadShells,
+                environmentId,
+                linkedEnvironments,
+                excludeThreadId: activeThreadId,
+                query,
+                now,
+                scoped,
+              },
+              messages,
+            )
+          : []),
         // An answer to an agent's question carries thread links, not machines.
-        ...(questionAttachmentTarget === null && offersMachines
+        ...(offersScope("machine") && questionAttachmentTarget === null && offersMachines
           ? matchComposerEnvironmentItems(
               {
                 environments: mentionableEnvironments,
                 linkedEnvironments,
                 environmentId,
-                query: composerTrigger.query,
+                query,
+                scoped,
               },
               messages,
             )
           : []),
-        ...matchComposerModelItems({
-          instanceEntries: modelMentions.instanceEntries,
-          modelOptionsByInstance: modelMentions.modelOptionsByInstance,
-          query: composerTrigger.query,
-        }),
-        ...matchComposerProjectItems({
-          projects,
-          environmentId,
-          query: composerTrigger.query,
-        }).map((item) => ({
-          ...item,
-          pathKind: "directory" as const,
-          searchTarget: { environmentId, cwd: gitCwd, query: composerTrigger.query.trim() },
-        })),
-        ...workspaceEntries.entries.map((entry) => ({
-          id: `path:${entry.kind}:${entry.path}`,
-          type: "path" as const,
-          path: entry.path,
-          pathKind: entry.kind,
-          searchTarget: workspaceEntries.searchedTarget,
-          label: basenameOfPath(entry.path).normalize("NFC"),
-          description: entry.path
-            .slice(0, Math.max(0, entry.path.lastIndexOf("/")))
-            .normalize("NFC"),
-        })),
+        ...(offersScope("model")
+          ? matchComposerModelItems({
+              instanceEntries: modelMentions.instanceEntries,
+              modelOptionsByInstance: modelMentions.modelOptionsByInstance,
+              query,
+              scoped,
+            })
+          : []),
+        ...(offersScope("project")
+          ? matchComposerProjectItems({ projects, environmentId, query, scoped }).map((item) => ({
+              ...item,
+              pathKind: "directory" as const,
+              searchTarget: { environmentId, cwd: gitCwd, query: query.trim() },
+            }))
+          : []),
+        ...(offersScope("file")
+          ? workspaceEntries.entries.map((entry) => ({
+              id: `path:${entry.kind}:${entry.path}`,
+              type: "path" as const,
+              path: entry.path,
+              pathKind: entry.kind,
+              searchTarget: workspaceEntries.searchedTarget,
+              label: basenameOfPath(entry.path).normalize("NFC"),
+              description: entry.path
+                .slice(0, Math.max(0, entry.path.lastIndexOf("/")))
+                .normalize("NFC"),
+            }))
+          : []),
       ];
     }
     if (composerTrigger.kind === "slash-command") {
@@ -427,7 +447,7 @@ export function useComposerMenuItems({
     return [];
   })();
   const isLoading =
-    (composerTriggerKind === "path" && workspaceEntries.isPending) ||
+    (offersScope("file") && workspaceEntries.isPending) ||
     ((composerTriggerKind === "skill" || composerTriggerKind === "slash-command") &&
       workspaceSkillsScanning) ||
     (composerTriggerKind === "pull-request" &&
@@ -455,10 +475,20 @@ export function useComposerMenuItems({
         ? gt("No pull request matches {query}.", { query: composerTrigger.query })
         : gt("No pull requests found in this repository.");
     }
-    return composerTriggerKind === "path"
-      ? gt("No matching files or folders.")
-      : gt("No matching command.");
+    if (composerTriggerKind !== "path") return gt("No matching command.");
+    switch (mentionScope) {
+      case "thread":
+        return gt("No matching threads.");
+      case "model":
+        return gt("No matching models.");
+      case "project":
+        return gt("No matching projects.");
+      case "machine":
+        return gt("No other machines to mention.");
+      default:
+        return gt("No matching files or folders.");
+    }
   })();
 
-  return { items, isLoading, emptyState };
+  return { items, isLoading, emptyState, mentionScope };
 }

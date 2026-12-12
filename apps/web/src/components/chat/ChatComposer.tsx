@@ -238,6 +238,11 @@ import {
   composerSuggestionOptionId,
 } from "./ComposerCommandMenu";
 import {
+  formatComposerMentionToken,
+  parseComposerMentionQuery,
+  type ComposerMentionScope,
+} from "./composerMentionScope";
+import {
   ComposerAttachButton,
   ComposerAttachInput,
   ComposerAttachmentFileList,
@@ -1318,6 +1323,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     items: composerMenuItems,
     isLoading: isComposerMenuLoading,
     emptyState: composerMenuEmptyState,
+    mentionScope: composerMentionScope,
   } = useComposerMenuItems({
     composerTrigger,
     environmentId,
@@ -2370,6 +2376,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     }
   };
   const onSelectComposerItemStable = useStableCallback(onSelectComposerItem);
+  const onComposerMentionScopeChange = (scope: ComposerMentionScope | null) => {
+    const { snapshot, trigger } = resolveActiveComposerTrigger();
+    if (trigger?.kind !== "path") return;
+    const { query } = parseComposerMentionQuery(trigger.query);
+    const applied = applyPromptReplacement(
+      trigger.rangeStart,
+      trigger.rangeEnd,
+      formatComposerMentionToken(scope, query),
+      { expectedText: snapshot.value.slice(trigger.rangeStart, trigger.rangeEnd) },
+    );
+    if (applied) setComposerHighlightedItemId(null);
+  };
+  const onComposerMentionScopeChangeStable = useStableCallback(onComposerMentionScopeChange);
 
   const onComposerMenuItemHighlighted = (itemId: string | null) => {
     setComposerHighlightedItemId(itemId);
@@ -4184,6 +4203,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   activeItemId={activeComposerMenuItem?.id ?? null}
                   onHighlightedItemChange={onComposerMenuItemHighlightedStable}
                   onSelect={onSelectComposerItemStable}
+                  mentionScope={composerMentionScope}
+                  onMentionScopeChange={onComposerMentionScopeChangeStable}
                 />
               </DeferredComposerCommandMenuLayer>
 

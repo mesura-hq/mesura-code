@@ -156,6 +156,55 @@ it("also offers threads on linked machines, naming the machine, but no other mac
   ]);
 });
 
+it("lists the most recent threads for a scoped mention with no query, and more of them", () => {
+  const shells = Array.from({ length: 25 }, (_, index) =>
+    shell(`t${index}`, `Thread ${index}`, {
+      updatedAt: `2026-10-${String(index + 1).padStart(2, "0")}T00:00:00.000Z`,
+    }),
+  );
+  shells[3] = { ...shells[3]!, latestUserMessageAt: "2026-11-01T00:00:00.000Z" };
+  const match = (query: string, scoped: boolean) =>
+    matchComposerThreadItems({
+      shells,
+      environmentId,
+      linkedEnvironments: new Map(),
+      excludeThreadId: null,
+      query,
+      now: Date.parse("2026-11-02T00:00:00.000Z"),
+      scoped,
+    }).map((item) => item.thread.threadId);
+  expect(match("", false)).toEqual([]);
+  const recent = match("", true);
+  expect(recent).toHaveLength(20);
+  expect(recent.slice(0, 3)).toEqual(["t3", "t24", "t23"]);
+  expect(match("thread", false)).toHaveLength(5);
+  expect(match("thread", true)).toHaveLength(20);
+  const [first] = matchComposerThreadItems({
+    shells,
+    environmentId,
+    linkedEnvironments: new Map(),
+    excludeThreadId: null,
+    query: "",
+    now: 0,
+    scoped: true,
+  });
+  expect(first?.description).toBe("");
+});
+
+it("lists every project for a scoped mention with no query", () => {
+  const projects = ["a", "b"].map((id) => ({
+    id: ProjectId.make(id),
+    environmentId,
+    title: id,
+    workspaceRoot: `/work/${id}`,
+  }));
+  expect(
+    matchComposerProjectItems({ projects, environmentId, query: "", scoped: true }).map(
+      (item) => item.label,
+    ),
+  ).toEqual(["a", "b"]);
+});
+
 describe("matchComposerEnvironmentItems", () => {
   const environments = [
     { environmentId: EnvironmentId.make("env-here"), label: "Laptop", machine: "laptop" },
