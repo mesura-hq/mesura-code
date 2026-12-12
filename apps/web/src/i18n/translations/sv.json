@@ -9394,6 +9394,8 @@
     },
     " för att ändra dess inställningar."
   ],
+  "a1b078e0578f280d": ["Scratchpad isn't available on ", ["host"]],
+  "a36b146179227f39": "That machine runs an older Mesura Code, or it could not create its scratchpad folder.",
   "886648d451e3a22e": "Förhandsvisning finns bara i skrivbordsappen",
   "16421bf0079135de": "Öppna Mesura Code i skrivbordsappen för att använda förhandsvisningen i appen.",
   "ea57f4b5a0a6b25f": [
@@ -15931,6 +15933,7 @@
   "c1e21a2592faaa88": "Skriv för att söka i hela projektet.",
   "87cdf1594c1d940e": "Söker…",
   "131f2af2717d2232": "Ogiltigt reguljärt uttryck",
+  "9e452ecb1a1e5f0b": "Agent search",
   "c9da72a875e4c67b": "Urklipps-API:t är inte tillgängligt vid kopiering av versionen.",
   "739ae9d3715dd287": "Kunde inte kopiera versionen till urklipp.",
   "159a22a3fe191ef2": "Kunde inte kopiera versionen",

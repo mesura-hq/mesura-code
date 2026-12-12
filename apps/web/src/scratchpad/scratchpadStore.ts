@@ -1,6 +1,8 @@
 import { type ScopedThreadRef } from "@t3tools/contracts";
+import { useContext } from "react";
 import { create } from "zustand";
 
+import { ConversationLayerContext } from "~/components/searches/conversationShortcutOwner";
 import { type DraftId } from "~/composerDraftStore";
 
 import { type ScratchpadScope } from "./scratchpadScopes";
@@ -34,7 +36,7 @@ interface ScratchpadState {
   /** The owning view went away without its close: nothing else may take the open over. */
   readonly abandonScratchpad: (owner: string) => void;
   /** A reopen asked for by a view that has since moved on (another thread) is dropped. */
-  readonly dropReopenUnless: (owner: string) => void;
+  readonly dropReopenFor: (owner: string) => void;
   readonly setScope: (scope: ScratchpadScope) => void;
 }
 
@@ -86,14 +88,18 @@ export const useScratchpadStore = create<ScratchpadState>((set) => ({
         ? { phase: "closed", owner: null, reopen: null }
         : {},
     ),
-  dropReopenUnless: (owner) =>
-    set((state) => (state.reopen !== null && state.reopen.owner !== owner ? { reopen: null } : {})),
+  dropReopenFor: (owner) => set((state) => (state.reopen?.owner === owner ? { reopen: null } : {})),
   setScope: (scope) => set({ scope }),
 }));
 
-/** Names the chat view an open belongs to: its composer target is unique per view. */
+/** Names the thread or draft independently of the conversation layer displaying it. */
 export function scratchpadOwnerKey(target: ScopedThreadRef | DraftId): string {
   return typeof target === "string"
     ? `draft:${target}`
     : `${target.environmentId}:${target.threadId}`;
+}
+
+/** Main and search can show the very same thread at the same time. */
+export function useScratchpadViewKey(threadKey: string): string {
+  return JSON.stringify([useContext(ConversationLayerContext), threadKey]);
 }
