@@ -154,7 +154,7 @@ export function assetUrlStateFailures(
     : [{ resource, cause: state.cause }];
 }
 
-function assetUrlFailureReport(
+export function assetUrlFailureReport(
   environmentId: EnvironmentId,
   { resource, cause }: AssetUrlFailure,
 ): ClientFailureReportInput {
@@ -173,7 +173,7 @@ function assetUrlFailureReport(
   };
 }
 
-/** Reports assets whose URL failed, or that the file-access gate blocked. */
+/** React sees gate failures and invalid URLs. The mint reports its own failures. */
 export function useReportAssetUrlFailures(
   environmentId: EnvironmentId | null,
   failures: ReadonlyArray<AssetUrlFailure>,

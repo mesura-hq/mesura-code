@@ -1,4 +1,9 @@
 // Entry point: AppRoot on /$environmentId/$threadId with a media embed in an agent message.
+import {
+  CLIENT_FAILURE_REPEAT_WINDOW_MS,
+  CLIENT_FAILURE_SEND_INTERVAL_MS,
+} from "@t3tools/client-runtime/clientFailures/reporter";
+import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
 import { WS_METHODS, type AssetCreateUrlInput } from "@t3tools/contracts";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -7,8 +12,15 @@ import { userEvent } from "vite-plus/test/browser";
 
 import { AppRoot } from "~/AppRoot";
 import "~/components/ChatView";
+import { connectionAtomRuntime } from "~/connection/runtime";
+import { appAtomRegistry } from "~/rpc/atomRegistry";
 
-import { ENVIRONMENT_ID, answerRpc, type FakeDriver } from "../../../test/fakeEnvironment";
+import {
+  ENVIRONMENT_ID,
+  answerRpc,
+  threadWithHistory,
+  type FakeDriver,
+} from "../../../test/fakeEnvironment";
 import {
   captureReports,
   expectDecodedImage,
@@ -23,7 +35,7 @@ import {
   signAsset,
   validImage,
 } from "../../../test/mediaReasonFixture";
-import { fakeTimers, render } from "../../../test/render";
+import { act, fakeTimers, render } from "../../../test/render";
 
 vi.mock(
   "../../../../../packages/client-runtime/src/connection/driver.ts",
@@ -36,6 +48,63 @@ vi.mock(
     return { ...actual, layer: Layer.succeed(actual.ConnectionDriver, fakeDriver) };
   },
 );
+
+it("reports a delayed mint and a reconnect failure while another thread is open", async () => {
+  const otherThread = threadWithHistory("media-away", 1);
+  using app = await setup("media-delayed", 1400, 900, {
+    otherThread,
+    initialMarkdown: `![${imageAlt}](media-delayed.png)`,
+  });
+  using capture = captureReports();
+  const reply = Promise.withResolvers<void>();
+  const path = "/workspace/render/media-delayed.png";
+  const reports = () => capture.reports.filter((report) => report.resource === path);
+  const mint = vi.fn((input: AssetCreateUrlInput) =>
+    Effect.promise(() => reply.promise).pipe(Effect.andThen(missingFile(input))),
+  );
+  using _asset = answerRpc(WS_METHODS.assetsCreateUrl, (input: AssetCreateUrlInput) =>
+    input.resource._tag === "media-file" && input.resource.path === path
+      ? mint(input)
+      : signAsset(validImage),
+  );
+  await using screen = await render(<AppRoot router={app.router} />, {
+    // AppRoot brings its own router.
+    router: false,
+  });
+  await expect.element(screen.getByText("media-delayed: question 0")).toBeVisible();
+  await vi.waitFor(() => expect(mint).toHaveBeenCalledTimes(1));
+  await act(() => app.router.navigate({ to: `/${ENVIRONMENT_ID}/${otherThread.id}` }));
+  await expect.element(screen.getByText("Answer 0 for media-away.")).toBeVisible();
+
+  using _clock = fakeTimers();
+  await act(async () => reply.resolve());
+  await act(() => vi.advanceTimersByTimeAsync(CLIENT_FAILURE_SEND_INTERVAL_MS));
+  expect(reports()).toEqual([
+    expect.objectContaining({
+      kind: "asset-url",
+      reasonCode: "AssetWorkspaceAssetNotFoundError",
+      surface: "asset:media-file",
+      environmentId: ENVIRONMENT_ID,
+      threadId: app.thread.id,
+      count: 1,
+    }),
+  ]);
+
+  await act(() =>
+    appAtomRegistry.refresh(environmentConnectionAtom(connectionAtomRuntime, ENVIRONMENT_ID)),
+  );
+  await vi.waitFor(() => expect(mint).toHaveBeenCalledTimes(2));
+  await act(() => vi.advanceTimersByTimeAsync(CLIENT_FAILURE_SEND_INTERVAL_MS));
+  expect(reports()).toHaveLength(1);
+
+  // A remount can request a fresh URL. Keep it pending to isolate the cached failure.
+  mint.mockImplementation(() => Effect.never);
+  await act(() => app.router.navigate({ to: `/${ENVIRONMENT_ID}/${app.thread.id}` }));
+  await act(() => vi.advanceTimersByTimeAsync(CLIENT_FAILURE_SEND_INTERVAL_MS));
+  await expect.element(imageUnavailable(screen)).toBeVisible();
+  await act(() => vi.advanceTimersByTime(CLIENT_FAILURE_REPEAT_WINDOW_MS));
+  expect(reports().map((report) => report.count)).toEqual([1, 1]);
+});
 
 it.each([
   ["file-access", /file access|host files/i],
