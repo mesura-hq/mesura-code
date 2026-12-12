@@ -1,8 +1,9 @@
-import { lazy, Suspense, type ComponentProps } from "react";
+import { lazy, Suspense, useState, type ComponentProps } from "react";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { FactoryTimelineItem } from "@t3tools/client-runtime/factory/plan-activities";
 import { RightPanelSurfaceContent } from "./RightPanelSurfaceContent";
-import { useRightPanelStore } from "../../rightPanelStore";
+import { ExternalEditingContext } from "../files/useExternalFileEdit";
+import { type RightPanelSurface, useRightPanelStore } from "../../rightPanelStore";
 
 const FactoryPane = lazy(() => import("../../factory/FactoryPane"));
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
@@ -18,7 +19,15 @@ export function MesuraRightPanelSurfaceContent(
     readonly diffModeMenuRequestId: number;
   },
 ) {
-  const { surface, threadRef, files } = props;
+  const { threadRef, files } = props;
+  const [editingExternal, setEditingExternal] = useState(false);
+  // A different surface (including a keyed attachment) would unmount the
+  // editor before Neovim replies. Request no file until the editor releases it.
+  const surface: RightPanelSurface | null =
+    editingExternal &&
+    (!props.visible || props.surface?.kind !== "file" || props.surface.attachment)
+      ? { kind: "files", id: "files" }
+      : props.surface;
   if (!surface) return null;
   if (surface.kind === "factory")
     return (
@@ -52,34 +61,36 @@ export function MesuraRightPanelSurfaceContent(
     if (!attachment && (files.projectName === null || !files.workspaceRoot)) return null;
     return (
       <Suspense fallback={null}>
-        <FilePreviewPanel
-          key={`${props.environmentId}:${attachment ? `attachment:${attachment.id}` : files.workspaceRoot}`}
-          environmentId={props.environmentId}
-          cwd={files.workspaceRoot ?? ""}
-          projectName={files.projectName ?? ""}
-          projectId={files.projectId}
-          threadRef={threadRef}
-          composerDraftTarget={props.composerDraftTarget}
-          relativePath={surface.kind === "file" ? surface.relativePath : null}
-          {...(attachment ? { attachment } : {})}
-          revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
-          revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
-          onOpenFile={files.onOpenFile}
-          onPendingChange={files.onPendingChange}
-          onNavigateFolder={(path, folderTrail, keepSource) =>
-            useRightPanelStore
-              .getState()
-              .navigateFolder(threadRef, surface.id, path, folderTrail, keepSource)
-          }
-          folderTrail={surface.folderTrail}
-          pendingProjectKey={props.pendingProjectKey}
-          explorerHidden={surface.kind === "file" && surface.explorerHidden === true}
-          onRevealExplorer={() =>
-            useRightPanelStore.getState().revealFileExplorer(threadRef, surface.id)
-          }
-          selectedFilePending={surface.kind === "file" && files.pendingSurfaceIds.has(surface.id)}
-          workspaceMutationId={props.workspaceMutationId}
-        />
+        <ExternalEditingContext value={setEditingExternal}>
+          <FilePreviewPanel
+            key={`${props.environmentId}:${attachment ? `attachment:${attachment.id}` : files.workspaceRoot}`}
+            environmentId={props.environmentId}
+            cwd={files.workspaceRoot ?? ""}
+            projectName={files.projectName ?? ""}
+            projectId={files.projectId}
+            threadRef={threadRef}
+            composerDraftTarget={props.composerDraftTarget}
+            relativePath={surface.kind === "file" ? surface.relativePath : null}
+            {...(attachment ? { attachment } : {})}
+            revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
+            revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
+            onOpenFile={files.onOpenFile}
+            onPendingChange={files.onPendingChange}
+            onNavigateFolder={(path, folderTrail, keepSource) =>
+              useRightPanelStore
+                .getState()
+                .navigateFolder(threadRef, surface.id, path, folderTrail, keepSource)
+            }
+            folderTrail={surface.folderTrail}
+            pendingProjectKey={props.pendingProjectKey}
+            explorerHidden={surface.kind === "file" && surface.explorerHidden === true}
+            onRevealExplorer={() =>
+              useRightPanelStore.getState().revealFileExplorer(threadRef, surface.id)
+            }
+            selectedFilePending={surface.kind === "file" && files.pendingSurfaceIds.has(surface.id)}
+            workspaceMutationId={props.workspaceMutationId}
+          />
+        </ExternalEditingContext>
       </Suspense>
     );
   }

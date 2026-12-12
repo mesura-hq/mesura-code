@@ -39,6 +39,7 @@ type EditableModel = ReturnType<typeof makeEditableHarnessModel>;
 
 function EditorUnderTest(props: {
   readonly editor: unknown;
+  readonly relativePath?: string;
   readonly model: EditableModel;
   readonly flushSave: () => void;
   readonly startInNormalMode?: boolean | undefined;
@@ -49,7 +50,7 @@ function EditorUnderTest(props: {
     environmentId: HARNESS_ENVIRONMENT_ID,
     threadRef: harnessThreadRef,
     cwd: CWD,
-    relativePath: HARNESS_RELATIVE_PATH,
+    relativePath: props.relativePath ?? HARNESS_RELATIVE_PATH,
     enabled: true,
     externalEdits: EXTERNAL_EDITS,
     flushSave: props.flushSave,
@@ -76,11 +77,12 @@ async function setupBrowserFixture0() {
 /** Mounts the hook over `LINES`, with the session agreeing, and waits for it to settle. */
 async function mountReconciled(
   lines: ReadonlyArray<string> = LINES,
-  options: { readonly startInNormalMode?: boolean } = {},
+  options: { readonly startInNormalMode?: boolean; readonly relativePath?: string } = {},
 ) {
+  const relativePath = options.relativePath ?? HARNESS_RELATIVE_PATH;
   const model = makeEditableHarnessModel(
     lines,
-    monacoFileModelKey(HARNESS_ENVIRONMENT_ID, CWD, HARNESS_RELATIVE_PATH),
+    monacoFileModelKey(HARNESS_ENVIRONMENT_ID, CWD, relativePath),
   );
   editorTransport.setSnapshot({ lines, cursor: { line: 1, col: 1 }, topline: 1 });
   const flushSave = vi.fn();
@@ -90,6 +92,7 @@ async function mountReconciled(
       recorder ??= recordEditorCalls(editor);
       return (
         <EditorUnderTest
+          relativePath={relativePath}
           editor={recorder.editor}
           model={model}
           flushSave={flushSave}
@@ -121,20 +124,23 @@ const lastPosition = (calls: ReadonlyArray<{ method: string; args: ReadonlyArray
   calls.findLast((call) => call.method === "setPosition")?.args[0];
 
 describe("the model follows Neovim's text whatever one render carries", () => {
-  it("applies one lines event and puts the caret where its cursor event says", async () => {
-    await using _browserFixture0 = await setupBrowserFixture0();
+  it.each([HARNESS_RELATIVE_PATH, "/archive/draft.md"])(
+    "applies text and caret events for %s",
+    async (relativePath) => {
+      await using _browserFixture0 = await setupBrowserFixture0();
 
-    const { model, calls } = await mountReconciled();
+      const { model, calls } = await mountReconciled(LINES, { relativePath });
 
-    await deliver(
-      { type: "lines", relativePath: HARNESS_RELATIVE_PATH, first: 1, last: 2, lines: ["beta!"] },
-      { type: "cursor", line: 2, col: 5 },
-    );
+      await deliver(
+        { type: "lines", relativePath, first: 1, last: 2, lines: ["beta!"] },
+        { type: "cursor", line: 2, col: 5 },
+      );
 
-    expect(model.getLinesContent()).toEqual(["alpha", "beta!", "gamma"]);
-    expect(lastPosition(calls)).toEqual({ lineNumber: 2, column: 5 });
-    expect(editorTransport.inputs(), "Neovim's own edit read back as typing").toEqual([]);
-  });
+      expect(model.getLinesContent()).toEqual(["alpha", "beta!", "gamma"]);
+      expect(lastPosition(calls)).toEqual({ lineNumber: 2, column: 5 });
+      expect(editorTransport.inputs(), "Neovim's own edit read back as typing").toEqual([]);
+    },
+  );
 
   it("ends at the session's text when two lines events land between two renders", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();

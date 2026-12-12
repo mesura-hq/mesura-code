@@ -5,6 +5,7 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import type * as monaco from "monaco-editor";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
+import { isAbsolutePath } from "@t3tools/shared/path";
 import { resolveShortcutCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -239,6 +240,7 @@ export function useNvimFileEditor(input: NvimFileEditorInput): NvimFileEditorRes
         input: {
           threadId,
           cwd,
+          ...(isAbsolutePath(relativePath) ? { externalBuffer: true } : {}),
           relativePath,
           lines: [...lines],
           ...(startInNormalMode ? { startInNormalMode: true } : {}),
@@ -397,6 +399,9 @@ export function useNvimFileEditor(input: NvimFileEditorInput): NvimFileEditorRes
       });
       await untilAborted(snapshotArrived, stopWaiting.signal, RESYNC_LIMIT_MS);
       stopWaiting.abort();
+      if (isAbsolutePath(relativePath) && keysSinceSyncRef.current > 0 && !signal?.aborted) {
+        throw new Error("Neovim did not confirm pending external edits.");
+      }
     },
     [keyLane, enabled, stateSource, relativePath],
   );
