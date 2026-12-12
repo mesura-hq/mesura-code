@@ -42,6 +42,8 @@ const MIN_SERVER_WORD_LENGTH = 2;
  * is still found by a query typed without.
  */
 export function normalizeThreadSearchText(value: string): string {
+  // Lowercase branch names, PR numbers and URLs often need no Unicode or space conversion.
+  if (/^[a-z0-9_.:/#-]+$/.test(value)) return value;
   return value
     .normalize("NFKD")
     .replace(/[\u0300-\u036f]/g, "")
@@ -87,28 +89,28 @@ function scoreInField(normalizedField: string, word: string): number | null {
   return best;
 }
 
-/**
- * Normalising (NFKD, two regexes, lowercase) runs once per field per query, not once per word,
- * because both callers search on every keystroke over a long thread list.
- */
+/** Stop when the visitor returns true. A word must match within a single field or PR term. */
+function visitSearchFields(
+  fields: ThreadSearchFields,
+  matches: (normalized: string, weight: number) => boolean,
+): boolean {
+  for (const name of ["title", "projectTitle", "branch"] as const) {
+    const value = fields[name];
+    if (value && matches(normalizeThreadSearchText(value), FIELD_WEIGHT[name])) return true;
+  }
+  for (const term of fields.pullRequestTerms ?? []) {
+    if (matches(normalizeThreadSearchText(term), FIELD_WEIGHT.pullRequest)) return true;
+  }
+  return false;
+}
+
+/** Ranking needs all the fields, normalized once even for a multi-word query. */
 function weighFields(fields: ThreadSearchFields): ReadonlyArray<readonly [string, number]> {
   const weighed: Array<readonly [string, number]> = [];
-  const weigh = (value: string | null | undefined, weight: number) => {
-    if (value == null) return;
-    const normalized = normalizeThreadSearchText(value);
-    if (normalized.length === 0) return;
-    weighed.push([normalized, weight] as const);
-  };
-
-  for (const name of ["title", "projectTitle", "branch"] as const) {
-    weigh(fields[name], FIELD_WEIGHT[name] * FIELD_WEIGHT_STEP);
-  }
-  // Each pull request term is its own field rather than one joined string, so
-  // "#41 sidebar" has to find the number in the pull request and the word in
-  // the title separately instead of matching a seam between two terms.
-  for (const term of fields.pullRequestTerms ?? []) {
-    weigh(term, FIELD_WEIGHT.pullRequest * FIELD_WEIGHT_STEP);
-  }
+  visitSearchFields(fields, (normalized, weight) => {
+    if (normalized) weighed.push([normalized, weight * FIELD_WEIGHT_STEP]);
+    return false;
+  });
   return weighed;
 }
 
@@ -166,7 +168,13 @@ export function scoreThreadTokenMatch(input: ThreadTokenMatchInput): number | nu
 
 /** Whether the thread matches at all, for callers that do not rank. */
 export function matchesThreadTokens(input: ThreadTokenMatchInput): boolean {
-  return scoreThreadTokenMatch(input) !== null;
+  const { fields, tokens } = input;
+  const word = tokens[0];
+  if (tokens.length === 0) return true;
+  if (!word || tokens.length > 1) return scoreThreadTokenMatch(input) !== null;
+  if (input.hasContentMatch === true && word === input.contentToken) return true;
+
+  return visitSearchFields(fields, (value) => value.includes(word));
 }
 
 /**
@@ -179,7 +187,7 @@ export function selectThreadContentToken(
   projectTitles: ReadonlyArray<string>,
 ): string | null {
   const eligible = tokens.filter((word) => word.length >= MIN_SERVER_WORD_LENGTH);
-  if (eligible.length === 0) return null;
+  if (eligible.length <= 1) return eligible[0] ?? null;
 
   const normalizedTitles = projectTitles
     .map(normalizeThreadSearchText)

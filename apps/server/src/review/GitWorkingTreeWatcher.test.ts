@@ -84,6 +84,7 @@ const withTempRepository = <A, E, R>(
 const QUIET_WINDOW = Duration.seconds(1);
 
 type Tuning = GitWorkingTreeWatcher.WatcherTuning;
+type RescanOutcome = Parameters<Tuning["afterRescan"]>[1];
 
 /** The real review stack, with `workspaceRoot` as the configured workspace root. */
 function makeLayer(workspaceRoot: string, tuning: Layer.Layer<never> = Layer.empty) {
@@ -110,7 +111,7 @@ function makeLayer(workspaceRoot: string, tuning: Layer.Layer<never> = Layer.emp
  */
 const makeProbe = Effect.fn("makeProbe")(function* (overrides: Partial<Tuning> = {}) {
   const defaults = yield* GitWorkingTreeWatcher.GitWorkingTreeWatcherTuning;
-  const rescans = yield* Queue.unbounded<{ readonly published: boolean }>();
+  const rescans = yield* Queue.unbounded<RescanOutcome>();
   const latestWatch = new Map<string, NodeFS.FSWatcher>();
   const tuning: Tuning = {
     ...defaults,
@@ -152,7 +153,7 @@ const nextEmission = (
   );
 
 /** The next completed re-scan, or a failure naming what was awaited. */
-const nextRescan = (rescans: Queue.Queue<{ readonly published: boolean }>, awaiting: string) =>
+const nextRescan = (rescans: Queue.Queue<RescanOutcome>, awaiting: string) =>
   Queue.take(rescans).pipe(
     Effect.timeoutOption(EMISSION_BOUND),
     Effect.flatMap(
@@ -165,7 +166,7 @@ const nextRescan = (rescans: Queue.Queue<{ readonly published: boolean }>, await
 
 /** Re-scans until one publishes, so the scan behind an emission has finished. */
 const untilPublishingRescan = (
-  rescans: Queue.Queue<{ readonly published: boolean }>,
+  rescans: Queue.Queue<RescanOutcome>,
   awaiting: string,
 ): Effect.Effect<void> =>
   nextRescan(rescans, awaiting).pipe(
@@ -175,7 +176,7 @@ const untilPublishingRescan = (
   );
 
 /** Fails if any re-scan completes within the quiet window. */
-const expectNoRescan = (rescans: Queue.Queue<{ readonly published: boolean }>, after: string) =>
+const expectNoRescan = (rescans: Queue.Queue<RescanOutcome>, after: string) =>
   Queue.take(rescans).pipe(
     Effect.timeoutOption(QUIET_WINDOW),
     Effect.flatMap(
@@ -226,6 +227,31 @@ describe("GitWorkingTreeWatcher via ReviewService.subscribeWorkingTreeChanges", 
           assert.strictEqual(yield* Queue.size(queue), 0);
         }).pipe(Effect.scoped, Effect.provide(makeLayer(repository.root)));
       }),
+  );
+
+  it.live("reuses watches for edits but keeps a layout change across a burst of edits", () =>
+    withTempRepository("tree-watch-layout-", (repository) =>
+      Effect.gen(function* () {
+        const probe = yield* makeProbe();
+        yield* Effect.gen(function* () {
+          const { queue } = yield* subscribeIntoQueue(repository.root);
+          yield* nextEmission(queue, "waiting for the baseline");
+          const watcher = probe.latestWatch.get(repository.root)!;
+          watcher.emit("change", "change", "both.ts");
+          const edit = yield* nextRescan(probe.rescans, "waiting for a content edit");
+          assert.strictEqual(edit.refreshedLayout, false);
+
+          watcher.emit("change", "rename", "directory");
+          watcher.emit("change", "change", "both.ts");
+          const rename = yield* nextRescan(probe.rescans, "waiting for the rename");
+          assert.strictEqual(rename.refreshedLayout, true);
+
+          watcher.emit("change", "change", ".gitignore");
+          const ignore = yield* nextRescan(probe.rescans, "waiting for the ignore change");
+          assert.strictEqual(ignore.refreshedLayout, true);
+        }).pipe(Effect.scoped, Effect.provide(makeLayer(repository.root, probe.layer)));
+      }),
+    ),
   );
 
   it.live("watcher spec: modifying a tracked file emits a new result within one second", () =>

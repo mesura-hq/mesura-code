@@ -114,20 +114,26 @@ export function buildChatBuffer(viewport: HTMLElement): ChatBuffer {
     if (chunks.length === 0) continue;
     const collapses = collapseReader(chunks, styleOf);
     const text = renderedText(rawText, chunks, collapses);
-    const projected = projectBufferLines(text, (offset) =>
-      chunks.some(
-        (chunk) =>
-          chunk.start <= offset &&
-          chunk.end >= offset &&
-          !!(chunk.node instanceof Element ? chunk.node : chunk.node.parentElement)?.closest("pre"),
-      ),
-    );
+    // Both passes visit offsets in order. A block boundary can belong to the end of
+    // one chunk and the start of the next, so keep both for the preformatted check.
+    let boundaryIndex = 0;
+    const projected = projectBufferLines(text, (offset) => {
+      while (boundaryIndex < chunks.length && chunks[boundaryIndex]!.end < offset) boundaryIndex++;
+      for (let i = boundaryIndex; i < chunks.length && chunks[i]!.start <= offset; i++) {
+        const { node } = chunks[i]!;
+        if ((node instanceof Element ? node : node.parentElement)?.closest("pre")) return true;
+      }
+      return false;
+    });
     const rowLines: string[] = [];
     const lineStarts: number[] = [];
+    let firstChunk = 0;
     for (const line of projected) {
-      const start = line.start + leadingCollapsedLength(line.text, line.start, chunks, collapses);
+      while (firstChunk < chunks.length && chunks[firstChunk]!.end <= line.start) firstChunk++;
+      const start =
+        line.start + leadingCollapsedLength(line.text, line.start, chunks, firstChunk, collapses);
       const end = line.start + line.text.length;
-      if (!isScreenReaderOnly(chunks, start, end)) {
+      if (!isScreenReaderOnly(chunks, firstChunk, start, end)) {
         rowLines.push(text.slice(start, end));
         lineStarts.push(start);
       }
@@ -230,10 +236,11 @@ function leadingCollapsedLength(
   line: string,
   lineStart: number,
   chunks: readonly TextChunk[],
+  firstChunk: number,
   collapses: (index: number) => boolean,
 ): number {
   let length = 0;
-  let index = 0;
+  let index = firstChunk;
   while (length < line.length && COLLAPSIBLE_WHITESPACE.test(line[length]!)) {
     const offset = lineStart + length;
     while (index < chunks.length && chunks[index]!.end <= offset) index += 1;
@@ -244,10 +251,17 @@ function leadingCollapsedLength(
   return length;
 }
 
-function isScreenReaderOnly(chunks: readonly TextChunk[], start: number, end: number): boolean {
+function isScreenReaderOnly(
+  chunks: readonly TextChunk[],
+  firstChunk: number,
+  start: number,
+  end: number,
+): boolean {
   let any = false;
-  for (const chunk of chunks) {
-    if (chunk.end <= start || chunk.start >= end) continue;
+  for (let i = firstChunk; i < chunks.length; i++) {
+    const chunk = chunks[i]!;
+    if (chunk.start >= end) break;
+    if (chunk.end <= start) continue;
     any = true;
     if (!chunk.node.parentElement?.closest(".sr-only")) return false;
   }

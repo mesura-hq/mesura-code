@@ -51,6 +51,19 @@ describe("createFeed", () => {
     expect(deltas.map((item) => item.sequence)).toEqual([2]);
   });
 
+  it("accepts reordered rows without a delta and snapshots a same-size replacement", () => {
+    const feed = createFeed();
+    const first = thread("thr_a", "A");
+    const second = thread("thr_b", "B");
+    feed.accept("gen", model(first, second));
+    expect(feed.accept("gen", model(second, first))).toEqual([]);
+    const replacement = model(second, thread("thr_c", "C"));
+    const frames = feed.accept("gen", replacement);
+    expect(decodedFrames(frames)).toEqual([feed.snapshot()]);
+    expect(feed.snapshot().threads.map((row) => row.threadId)).toEqual(["thr_b", "thr_c"]);
+    expect(feed.accept("gen", replacement)).toEqual([]);
+  });
+
   it("puts the snapshot's revision at the last position it emitted", () => {
     // The contract's rule: a delta a consumer may apply is `revision + 1`. A
     // peer connecting after two deltas must therefore open at 2, or its first

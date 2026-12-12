@@ -2,7 +2,7 @@
 /**
  * Keeps one cwd's working-tree changes live: one shared session per cwd, one non-recursive
  * `fs.watch` per directory holding a tracked or unignored file, plus the git dir and branch ref.
- * Each scan arms its watches before it reads, so an edit during the read is not lost. Never
+ * Each layout change arms its watches before the read, so an edit during the read is not lost. Never
  * `recursive: true` or `@parcel/watcher`: both descend into `node_modules` and exhaust inotify.
  */
 import * as NodeFS from "node:fs";
@@ -47,7 +47,10 @@ export interface WatcherTuning {
   /** Runs after each working-tree read, before its result is compared. */
   readonly afterRead: (cwd: string) => void;
   /** Runs after each re-scan, initial read excluded, saying whether it published. */
-  readonly afterRescan: (cwd: string, outcome: { readonly published: boolean }) => void;
+  readonly afterRescan: (
+    cwd: string,
+    outcome: { readonly published: boolean; readonly refreshedLayout: boolean },
+  ) => void;
   readonly afterWatchArmed: (directory: string, watcher: NodeFS.FSWatcher) => void;
 }
 
@@ -174,7 +177,9 @@ export const make = Effect.gen(function* () {
       root,
       files.exitCode === 0 ? files.stdout.split("\0").filter((file) => file.length > 0) : [],
     );
-    const overLimit = worktreeDirectories.size > tuning.maxWatchedDirectories;
+    // A failed listing cannot establish a reusable layout. Poll until it succeeds.
+    const overLimit =
+      files.exitCode !== 0 || worktreeDirectories.size > tuning.maxWatchedDirectories;
     if (!overLimit) {
       for (const directory of worktreeDirectories) directories.set(directory, "worktree");
     }
@@ -191,7 +196,7 @@ export const make = Effect.gen(function* () {
   const reconcileWatches = (
     watches: Map<string, ArmedWatch>,
     layout: WatchLayout,
-    trigger: Queue.Queue<void>,
+    requestScan: (layoutChanged: boolean) => void,
   ): void => {
     for (const [directory, armed] of watches) {
       if (layout.directories.get(directory) !== armed.kind) {
@@ -203,11 +208,17 @@ export const make = Effect.gen(function* () {
     for (const [directory, kind] of layout.directories) {
       if (watches.has(directory)) continue;
       try {
-        const watcher = NodeFS.watch(directory, { recursive: false }, (_event, filename) => {
+        const watcher = NodeFS.watch(directory, { recursive: false }, (event, filename) => {
           // git takes `index.lock` and friends before every write; the rename
           // that follows names the real file. A `.lock` in the tree is a file.
           if (kind === "git" && filename !== null && filename.endsWith(".lock")) return;
-          Queue.offerUnsafe(trigger, undefined);
+          requestScan(
+            kind === "git" ||
+              event !== "change" ||
+              !filename ||
+              filename === ".gitignore" ||
+              filename === ".git",
+          );
         });
         watcher.on("error", () => watcher.close());
         // A watch that ends while still registered died on its own: drop it
@@ -215,7 +226,7 @@ export const make = Effect.gen(function* () {
         watcher.on("close", () => {
           if (watches.get(directory)?.watcher !== watcher) return;
           watches.delete(directory);
-          Queue.offerUnsafe(trigger, undefined);
+          requestScan(true);
         });
         watches.set(directory, { kind, watcher });
         tuning.afterWatchArmed(directory, watcher);
@@ -225,19 +236,6 @@ export const make = Effect.gen(function* () {
       }
     }
   };
-
-  /** The watch set brought up to date, then one read. The order is the point. */
-  const scan = Effect.fn(function* (
-    cwd: string,
-    watches: Map<string, ArmedWatch>,
-    trigger: Queue.Queue<void>,
-  ) {
-    const layout = yield* readWatchLayout(cwd);
-    reconcileWatches(watches, layout, trigger);
-    const result = yield* readWorkingTreeChanges(readDependencies, cwd);
-    tuning.afterRead(cwd);
-    return { result, overLimit: layout.overLimit };
-  });
 
   const openSession = Effect.fn("GitWorkingTreeWatcher.openSession")(function* (cwd: string) {
     const scope = yield* Scope.make("sequential");
@@ -250,30 +248,49 @@ export const make = Effect.gen(function* () {
         for (const { watcher } of armed) watcher.close();
       }),
     );
-    const trigger = yield* Queue.unbounded<void>();
+    const trigger = yield* Queue.dropping<void>(1);
+    let layoutDirty = true;
+    let overLimit = false;
+    const requestScan = (layoutChanged: boolean) => {
+      // Debouncing keeps only the last event. A later edit must not hide a rename.
+      layoutDirty ||= layoutChanged;
+      Queue.offerUnsafe(trigger, undefined);
+    };
+    const scan = Effect.gen(function* () {
+      const refreshedLayout = layoutDirty || overLimit;
+      if (refreshedLayout) {
+        // Clear before yielding. Events during discovery belong to the next scan.
+        layoutDirty = false;
+        const layout = yield* readWatchLayout(cwd);
+        reconcileWatches(watches, layout, requestScan);
+        overLimit = layout.overLimit;
+        // A watch can fail to arm if a directory disappears during discovery.
+        layoutDirty ||= watches.size < layout.directories.size;
+      }
+      const result = yield* readWorkingTreeChanges(readDependencies, cwd);
+      tuning.afterRead(cwd);
+      return { result, refreshedLayout };
+    });
 
-    const first = yield* scan(cwd, watches, trigger).pipe(
-      Effect.onError(() => Scope.close(scope, Exit.void)),
-    );
+    const first = yield* scan.pipe(Effect.onError(() => Scope.close(scope, Exit.void)));
     const results = yield* SubscriptionRef.make(first.result);
 
     let lastPublished = first.result;
-    let overLimit = first.overLimit;
-    const rescan = scan(cwd, watches, trigger).pipe(
+    const rescan = scan.pipe(
       Effect.flatMap((next) =>
         Effect.gen(function* () {
-          overLimit = next.overLimit;
           const published = !resultsEqual(next.result, lastPublished);
           if (published) {
             lastPublished = next.result;
             yield* SubscriptionRef.set(results, next.result);
           }
-          tuning.afterRescan(cwd, { published });
+          tuning.afterRescan(cwd, { published, refreshedLayout: next.refreshedLayout });
         }),
       ),
-      Effect.catchCause((cause) =>
-        Effect.logWarning("GitWorkingTreeWatcher: re-read failed", { cwd, cause }),
-      ),
+      Effect.catchCause((cause) => {
+        layoutDirty = true;
+        return Effect.logWarning("GitWorkingTreeWatcher: re-read failed", { cwd, cause });
+      }),
     );
 
     const events = Stream.fromQueue(trigger).pipe(Stream.debounce(EVENT_DEBOUNCE));

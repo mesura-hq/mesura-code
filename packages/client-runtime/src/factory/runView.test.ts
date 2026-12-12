@@ -674,6 +674,34 @@ describe("phase10 shared run view review regressions", () => {
     );
   });
 
+  it("reuses sessions after a reorder without rescanning every previous row", () => {
+    const state = makeFactoryRunState(eventsJsonl, "verify");
+    const phase = state.phases[0]!;
+    const dispatches = Array.from({ length: 64 }, (_, index) => ({
+      ...phase.dispatches[0]!,
+      turn: index + 1,
+      sessionId: "session-" + index,
+    }));
+    const item = { state: { ...state, phases: [{ ...phase, dispatches }] }, roles: [] };
+    const first = deriveFactoryPhaseView({ item, phaseIndex: phase.index })!;
+    let reads = 0;
+    const roles = first.roles.toReversed().map((row) => ({
+      ...row,
+      get key() {
+        reads++;
+        return row.key;
+      },
+    }));
+    const updated = deriveFactoryPhaseView({
+      item,
+      phaseIndex: phase.index,
+      previous: { ...first, roles },
+    })!;
+    expect(updated.roles).toHaveLength(dispatches.length);
+    expect(reads).toBeLessThanOrEqual(dispatches.length * 4);
+    for (const [index, row] of updated.roles.entries()) expect(row).toBe(roles.at(-index - 1));
+  });
+
   it("phase10 shared run view P2-1 keeps a phase the item did not change identical across decoded items", () => {
     const before = decoded(makeFactoryRunState(eventsJsonl, "verify"));
     const after = decoded(makeFactoryRunState(eventsJsonl, "review"));

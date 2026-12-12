@@ -195,6 +195,19 @@ function reuseIfSame<T>(next: T, previous: T | null | undefined): T {
     : next;
 }
 
+// Most stream updates preserve order. Build an index only when a row moves,
+// so even a full reorder reads the previous view a bounded number of times.
+function previousByKey<T, Key>(rows: readonly T[], key: (row: T) => Key) {
+  let index: Map<Key, T> | undefined;
+  return (id: Key, position: number) => {
+    const row = rows[position];
+    if (row !== undefined && key(row) === id) return row;
+    if (rows.length === 0) return undefined;
+    index ??= new Map(rows.map((item) => [key(item), item]));
+    return index.get(id);
+  };
+}
+
 /**
  * The run's phases in order with their state; `selectedPhase` marks one
  * selected. An entry equal to the previous rail's keeps its identity.
@@ -204,7 +217,8 @@ export function deriveFactoryRunRail(
   selectedPhase: number | null,
   previous?: ReadonlyArray<FactoryRailItem> | null,
 ): ReadonlyArray<FactoryRailItem> {
-  return state.phases.map((candidate) =>
+  const phaseBefore = previousByKey(previous ?? [], (item) => item.index);
+  return state.phases.map((candidate, position) =>
     reuseIfSame<FactoryRailItem>(
       {
         index: candidate.index,
@@ -212,7 +226,7 @@ export function deriveFactoryRunRail(
         status: railStatus(state, candidate),
         selected: candidate.index === selectedPhase,
       },
-      previous?.find((item) => item.index === candidate.index),
+      phaseBefore(candidate.index, position),
     ),
   );
 }
@@ -318,18 +332,6 @@ function spineView(state: FactoryRunState, phase: FactoryRunPhase): FactorySpine
  * only when it finishes), so it keeps its own row rather than borrowing an
  * earlier session's id and turn count.
  */
-function sameSession(
-  row: { role: FactoryRunRole; sessionId: string | null },
-  dispatch: FactoryRunDispatch,
-) {
-  return (
-    row.role === dispatch.role &&
-    row.sessionId !== null &&
-    dispatch.sessionId !== null &&
-    row.sessionId === dispatch.sessionId
-  );
-}
-
 function roleSessionRows(
   phase: FactoryRunPhase,
   progress: ReadonlyArray<FactoryRoleProgress>,
@@ -339,14 +341,18 @@ function roleSessionRows(
     sessionId: string | null;
     dispatches: FactoryRunDispatch[];
   }> = [];
+  const bySession = new Map<string, FactoryRunDispatch[]>();
   for (const dispatch of phase.dispatches) {
-    const session = sessions.find((candidate) => sameSession(candidate, dispatch));
-    if (session === undefined) {
-      sessions.push({ role: dispatch.role, sessionId: dispatch.sessionId, dispatches: [dispatch] });
-    } else {
-      session.dispatches.push(dispatch);
-      session.sessionId ??= dispatch.sessionId;
+    const { role, sessionId } = dispatch;
+    const key = sessionId === null ? null : `${role}:${sessionId}`;
+    const existing = key === null ? undefined : bySession.get(key);
+    if (existing !== undefined) {
+      existing.push(dispatch);
+      continue;
     }
+    const dispatches = [dispatch];
+    sessions.push({ role, sessionId, dispatches });
+    if (key !== null) bySession.set(key, dispatches);
   }
   return sessions.map((session) => {
     const latest = session.dispatches[session.dispatches.length - 1]!;
@@ -466,11 +472,13 @@ function reuseUnchangedRows(
   rows: ReadonlyArray<FactoryRoleSessionRow>,
   previous: ReadonlyArray<FactoryRoleSessionRow>,
 ): ReadonlyArray<FactoryRoleSessionRow> {
-  return rows.map((row) => {
-    const before = previous.find((candidate) => candidate.key === row.key);
+  const rowBefore = previousByKey(previous, (row) => row.key);
+  return rows.map((row, position) => {
+    const before = rowBefore(row.key, position);
     if (before === undefined) return row;
-    const turns = row.turns.map((turn) => {
-      const earlier = before.turns.find((candidate) => candidate.turn === turn.turn);
+    const turnBefore = previousByKey(before.turns, (turn) => turn.turn);
+    const turns = row.turns.map((turn, turnIndex) => {
+      const earlier = turnBefore(turn.turn, turnIndex);
       return earlier !== undefined && sameTurn(earlier, turn) ? earlier : turn;
     });
     const turnsUnchanged =

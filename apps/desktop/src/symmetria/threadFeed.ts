@@ -31,14 +31,33 @@ export type Feed = {
   readonly snapshot: () => WireSnapshot;
 };
 
-const byId = <T>(items: ReadonlyArray<T>, id: (item: T) => string): Map<string, T> =>
-  new Map(items.map((item) => [id(item), item]));
+// The projection fixes key order. Keep each row's wire representation for the next push
+// so a one-thread change costs one pass over the feed, including same-size replacements.
+function indexRows<T>(rows: readonly T[], key: (row: T) => string): Map<string, string> {
+  const index = new Map<string, string>();
+  for (const row of rows) index.set(key(row), JSON.stringify(row));
+  return index;
+}
+
+function lostRows(
+  previous: ReadonlyMap<string, string>,
+  next: ReadonlyMap<string, string>,
+): boolean {
+  if (previous.size > next.size) return true;
+  for (const id of previous.keys()) {
+    if (!next.has(id)) return true;
+  }
+  return false;
+}
 
 export function createFeed(): Feed {
   let revision = 0;
   let generation: string | null = null;
   let threads: ReadonlyArray<WireThread> = [];
   let projects: ReadonlyArray<WireProject> = [];
+
+  let threadRows = new Map<string, string>();
+  let projectRows = new Map<string, string>();
 
   const currentSnapshot = (): WireSnapshot => ({
     ...projectReadModel({ projects: [], threads: [] }, revision),
@@ -70,45 +89,32 @@ export function createFeed(): Feed {
       const nextThreads = projected.threads;
       const nextProjects = projected.projects;
 
-      const heldThreads = byId(threads, (thread) => thread.threadId);
-      const heldProjects = byId(projects, (project) => project.projectId);
+      const previousThreads = threadRows;
+      const previousProjects = projectRows;
+      threadRows = indexRows(nextThreads, (thread) => thread.threadId);
+      projectRows = indexRows(nextProjects, (project) => project.projectId);
+      threads = nextThreads;
+      projects = nextProjects;
 
-      // A discontinuity: a different renderer, or an entity that stopped being
-      // listed. Neither is expressible as a delta — see the module note.
-      const vanished =
-        nextThreads.length < threads.length ||
-        nextProjects.length < projects.length ||
-        threads.some((thread) => !nextThreads.some((next) => next.threadId === thread.threadId)) ||
-        projects.some(
-          (project) => !nextProjects.some((next) => next.projectId === project.projectId),
-        );
-
-      if (generation !== nextGeneration || vanished) {
+      if (
+        generation !== nextGeneration ||
+        lostRows(previousThreads, threadRows) ||
+        lostRows(previousProjects, projectRows)
+      ) {
         generation = nextGeneration;
-        threads = nextThreads;
-        projects = nextProjects;
         return [snapshotFrame()];
       }
 
       const frames: FeedFrame[] = [];
-
-      // Compared by serialisation rather than by field. The projection is a
-      // small closed shape with no cycles and a stable key order, so this is
-      // exact — and it is the comparison that matters, because what the
-      // consumer receives is exactly these bytes.
-      for (const next of nextThreads) {
-        const held = heldThreads.get(next.threadId);
-        if (held !== undefined && JSON.stringify(held) === JSON.stringify(next)) continue;
-        frames.push(deltaFrame({ entity: "thread", thread: next }));
+      for (const thread of threads) {
+        if (previousThreads.get(thread.threadId) === threadRows.get(thread.threadId)) continue;
+        frames.push(deltaFrame({ entity: "thread", thread }));
       }
-      for (const next of nextProjects) {
-        const held = heldProjects.get(next.projectId);
-        if (held !== undefined && JSON.stringify(held) === JSON.stringify(next)) continue;
-        frames.push(deltaFrame({ entity: "project", project: next }));
+      for (const project of projects) {
+        if (previousProjects.get(project.projectId) === projectRows.get(project.projectId))
+          continue;
+        frames.push(deltaFrame({ entity: "project", project }));
       }
-
-      threads = nextThreads;
-      projects = nextProjects;
       return frames;
     },
   };

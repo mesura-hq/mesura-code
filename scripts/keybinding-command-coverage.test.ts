@@ -39,7 +39,7 @@ function commandList(name: string): string[] {
 }
 
 /** Follow runtime imports, including lazy routes. Type imports and test files cannot supply owners. */
-function runtimeSources(): Map<string, ts.SourceFile> {
+function readRuntimeSources(): ReadonlyMap<string, ts.SourceFile> {
   const sources = new Map<string, ts.SourceFile>();
   function load(file: string): void {
     if (sources.has(file)) return;
@@ -87,6 +87,10 @@ function runtimeSources(): Map<string, ts.SourceFile> {
   return sources;
 }
 
+// Parse the runtime graph once. Each mutation replaces a file in its own map.
+const runtimeGraph = readRuntimeSources();
+const runtimeSources = () => new Map(runtimeGraph);
+
 function visitRuntime(node: ts.Node, visit: (node: ts.Node) => void): void {
   if (ts.isTypeNode(node) || ts.isImportDeclaration(node) || ts.isExportDeclaration(node)) return;
   visit(node);
@@ -98,58 +102,72 @@ function visitRuntime(node: ts.Node, visit: (node: ts.Node) => void): void {
  * and Settings metadata do not. Data-driven dispatchers below need both their table and consumer.
  * This is a structural guard, not a proof that every handler is enabled in every UI state.
  */
+function commandsInFile(source: ts.SourceFile): ReadonlySet<string> {
+  const commands = new Set<string>();
+  const file = source.fileName;
+  if (file.endsWith("/keybindings.ts") || file.includes("/settings/Keybindings")) return commands;
+  // A model picker can consume chat shortcuts only while it is open. It cannot own their broad
+  // defaults: counting that secondary consumer hid a deleted ChatView dispatcher during review.
+  const addOwner = (command: string) => {
+    if (/\/(?:Combined)?ModelPickerContent\.tsx$/.test(file) && !command.startsWith("modelPicker."))
+      return;
+    commands.add(command);
+  };
+  visitRuntime(source, (node) => {
+    if (
+      ts.isPropertyAssignment(node) &&
+      ts.isStringLiteral(node.name) &&
+      (ts.isArrowFunction(node.initializer) ||
+        ts.isFunctionExpression(node.initializer) ||
+        ts.isCallExpression(node.initializer) ||
+        (ts.isConditionalExpression(node.initializer) &&
+          ts.isArrowFunction(node.initializer.whenTrue)) ||
+        (ts.isIdentifier(node.initializer) && node.initializer.text !== "undefined"))
+    ) {
+      addOwner(node.name.text);
+    }
+    if (
+      ts.isCallExpression(node) &&
+      ts.isIdentifier(node.expression) &&
+      node.expression.text === "useCommandHandlers"
+    ) {
+      visitRuntime(node, (child) => {
+        if (
+          ts.isArrayLiteralExpression(child) &&
+          child.elements.length === 2 &&
+          child.elements[0] &&
+          ts.isStringLiteral(child.elements[0])
+        )
+          addOwner(child.elements[0].text);
+      });
+    }
+    if (
+      ts.isBinaryExpression(node) &&
+      [ts.SyntaxKind.EqualsEqualsEqualsToken, ts.SyntaxKind.ExclamationEqualsEqualsToken].includes(
+        node.operatorToken.kind,
+      ) &&
+      ts.isStringLiteral(node.right) &&
+      /command|action/i.test(node.left.getText(source))
+    ) {
+      addOwner(node.right.text);
+    }
+    if (ts.isCaseClause(node) && ts.isStringLiteral(node.expression))
+      addOwner(node.expression.text);
+  });
+  return commands;
+}
+
+// Index each original tree once. The mutation tests supply new SourceFiles, so
+// a deleted dispatcher can never inherit ownership from the original file.
+const runtimeHandlers = new Map(
+  Array.from(runtimeGraph.values(), (source) => [source, commandsInFile(source)] as const),
+);
+
 function handlerCommands(sources: Map<string, ts.SourceFile>): Set<string> {
   const commands = new Set<string>();
-  for (const [file, source] of sources) {
-    if (file.endsWith("/keybindings.ts") || file.includes("/settings/Keybindings")) continue;
-    // A model picker can consume chat shortcuts only while it is open. It cannot own their broad
-    // defaults: counting that secondary consumer hid a deleted ChatView dispatcher during review.
-    const addOwner = (command: string) => {
-      if (
-        /\/(?:Combined)?ModelPickerContent\.tsx$/.test(file) &&
-        !command.startsWith("modelPicker.")
-      )
-        return;
+  for (const source of sources.values()) {
+    for (const command of runtimeHandlers.get(source) ?? commandsInFile(source))
       commands.add(command);
-    };
-    visitRuntime(source, (node) => {
-      if (
-        ts.isPropertyAssignment(node) &&
-        ts.isStringLiteral(node.name) &&
-        (ts.isArrowFunction(node.initializer) ||
-          ts.isFunctionExpression(node.initializer) ||
-          ts.isCallExpression(node.initializer) ||
-          (ts.isConditionalExpression(node.initializer) &&
-            ts.isArrowFunction(node.initializer.whenTrue)) ||
-          (ts.isIdentifier(node.initializer) && node.initializer.text !== "undefined"))
-      ) {
-        addOwner(node.name.text);
-      }
-      if (ts.isCallExpression(node) && node.expression.getText(source) === "useCommandHandlers") {
-        visitRuntime(node, (child) => {
-          if (
-            ts.isArrayLiteralExpression(child) &&
-            child.elements.length === 2 &&
-            child.elements[0] &&
-            ts.isStringLiteral(child.elements[0])
-          )
-            addOwner(child.elements[0].text);
-        });
-      }
-      if (
-        ts.isBinaryExpression(node) &&
-        [
-          ts.SyntaxKind.EqualsEqualsEqualsToken,
-          ts.SyntaxKind.ExclamationEqualsEqualsToken,
-        ].includes(node.operatorToken.kind) &&
-        ts.isStringLiteral(node.right) &&
-        /command|action/i.test(node.left.getText(source))
-      ) {
-        addOwner(node.right.text);
-      }
-      if (ts.isCaseClause(node) && ts.isStringLiteral(node.expression))
-        addOwner(node.expression.text);
-    });
   }
   return commands;
 }

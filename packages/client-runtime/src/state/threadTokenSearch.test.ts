@@ -41,6 +41,37 @@ describe("the module surface", () => {
 
 // Criterion 2 — the matching rule.
 describe("the matching rule", () => {
+  it("stops a single-word filter after the title matches", () => {
+    let laterReads = 0;
+    const fields = {
+      title: "Revisión del índice",
+      get projectTitle() {
+        laterReads++;
+        return "Mesura";
+      },
+      get pullRequestTerms() {
+        laterReads++;
+        return ["#41"];
+      },
+    };
+
+    expect(matches("indice", fields)).toBe(true);
+    expect(laterReads).toBe(0);
+  });
+
+  it("finds the same threads as ranking across fields and message hits", () => {
+    const fields = { ...RENAME, pullRequestTerms: ["#41", "Índice de búsquedas"] };
+    for (const query of ["", "feat", "indice", "#41", "mesura #41", "message", "missing"]) {
+      const input = {
+        fields,
+        tokens: tokenizeThreadSearchQuery(query),
+        contentToken: "message",
+        hasContentMatch: true,
+      };
+      expect(matchesThreadTokens(input), query).toBe(scoreThreadTokenMatch(input) !== null);
+    }
+  });
+
   it("finds a thread from its project name plus a word of its title, in either order", () => {
     expect(matches("mesura rename")).toBe(true);
     expect(matches("rename mesura")).toBe(true);
