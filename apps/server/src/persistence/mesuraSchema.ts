@@ -15,6 +15,12 @@ const LEGACY_VOICE_EVENT_TYPES = [
 ] as const;
 
 export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
+  `CREATE INDEX IF NOT EXISTS idx_mesura_image_messages
+    ON orchestration_v2_projection_messages(updated_at, message_id)
+    WHERE role='assistant' AND streaming=0`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_image_items
+    ON orchestration_v2_projection_turn_items(updated_at, turn_item_id)
+    WHERE status='completed' AND type IN ('dynamic_tool','assistant_message')`,
   `CREATE TABLE IF NOT EXISTS mesura_agent_image_snapshots (
     thread_id TEXT NOT NULL,
     source_path TEXT NOT NULL,

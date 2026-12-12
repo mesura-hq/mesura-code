@@ -1,9 +1,14 @@
 import type { ThreadId } from "@t3tools/contracts";
+import {
+  IMAGE_DIMENSIONS_HEADER_BYTES,
+  readImageDimensions,
+} from "@t3tools/shared/imageDimensions";
 import * as Clock from "effect/Clock";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as Hex from "effect/encoding/Hex";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
@@ -29,7 +34,7 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
   const crypto = yield* SecureRandom.SecureRandom;
   const digests = yield* Digest.Digest;
   const config = yield* ServerConfig.ServerConfig;
-  const directory = path.join(config.stateDir, AGENT_IMAGE_DIRECTORY);
+  const directory = path.join(yield* fs.realPath(config.stateDir), AGENT_IMAGE_DIRECTORY);
   const internal = yield* makeIsServerInternalPath;
   // Recovery and the live subscriber share one publisher. Never hold a database transaction across I/O.
   const exclusive = (yield* Semaphore.make(1)).withPermits(1);
@@ -38,23 +43,28 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
   const readImage = Effect.fn("AgentImageSnapshots.readImage")(function* (
     filePath: string,
     mimeType: string,
+    limit = maxBytes,
   ) {
     const file = yield* openMediaFile(filePath);
     if (!file || file.info.size > maxBytes || file.info.size <= 0n) return null;
-    const bytes = yield* readMediaFileHeader(filePath, file, Number(file.info.size));
-    return bytes.length === Number(file.info.size) && matchesImageSignature(mimeType, bytes)
-      ? bytes
-      : null;
+    const length = Math.min(limit, Number(file.info.size));
+    const bytes = yield* readMediaFileHeader(filePath, file, length);
+    return bytes.length === length && matchesImageSignature(mimeType, bytes) ? bytes : null;
   }, Effect.scoped);
 
+  const referenced = (digest: string) =>
+    sql`SELECT 1 FROM mesura_agent_image_snapshots WHERE digest=${digest} LIMIT 1`.pipe(
+      Effect.map((rows) => rows.length > 0),
+    );
   const publish = Effect.fn("AgentImageSnapshots.publish")(function* (
     digest: string,
     bytes: Uint8Array,
   ) {
     const target = path.join(directory, digest);
-    const [known] =
-      yield* sql`SELECT 1 FROM mesura_agent_image_snapshots WHERE digest=${digest} LIMIT 1`;
-    if (known && (yield* fs.exists(target))) return true;
+    const known = yield* referenced(digest);
+    if (known && (yield* fs.exists(target))) {
+      return (yield* fs.lstat(directory)).type === "Directory";
+    }
     if (!known) {
       const [usage] = yield* sql<{ total: number }>`
         SELECT COALESCE(SUM(size_bytes),0) AS total FROM
@@ -81,11 +91,11 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
     function* (threadId: string, sourceId: string, sourcePath: string) {
       const mimeType = guestHostImageType(sourcePath);
       if (!mimeType) return;
-      const [existing] = yield* sql`
+      const existing = sql`
         SELECT 1 FROM mesura_agent_image_snapshots
         WHERE thread_id = ${threadId} AND source_path = ${sourcePath} AND source_id = ${sourceId}
       `;
-      if (existing || (yield* internal(sourcePath))) return;
+      if ((yield* existing).length || (yield* internal(sourcePath))) return;
       // openMediaFile compares the descriptor with both lstat calls and rejects noncanonical paths.
       const bytes = yield* readImage(sourcePath, mimeType);
       if (!bytes) return;
@@ -94,12 +104,30 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
         Effect.gen(function* () {
           const [active] =
             yield* sql`SELECT 1 FROM orchestration_v2_projection_threads WHERE thread_id=${threadId} AND deleted_at IS NULL`;
-          if (!active || !(yield* publish(digest, bytes))) return;
-          yield* sql`
-            INSERT OR IGNORE INTO mesura_agent_image_snapshots
-              (thread_id, source_path, source_id, digest, size_bytes, captured_at)
-            VALUES (${threadId}, ${sourcePath}, ${sourceId}, ${digest}, ${bytes.length}, ${yield* Clock.currentTimeMillis})
-          `;
+          if (!active || (yield* existing).length) return;
+          const capturedAt = yield* Clock.currentTimeMillis;
+          yield* Effect.acquireUseRelease(
+            publish(digest, bytes),
+            (published) =>
+              published
+                ? sql`
+              INSERT OR IGNORE INTO mesura_agent_image_snapshots
+                (thread_id, source_path, source_id, digest, size_bytes, captured_at)
+              VALUES (${threadId}, ${sourcePath}, ${sourceId}, ${digest}, ${bytes.length}, ${capturedAt})
+              RETURNING digest
+            `
+                : Effect.succeed([]),
+            (published, result) => {
+              if (!published || (Exit.isSuccess(result) && result.value.length > 0))
+                return Effect.void;
+              return referenced(digest).pipe(
+                Effect.flatMap((used) =>
+                  used ? Effect.void : fs.remove(path.join(directory, digest), { force: true }),
+                ),
+                Effect.ignore,
+              );
+            },
+          );
         }),
       );
     },
@@ -138,10 +166,7 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
           : null;
       for (const digest of candidates) {
         if (!validDigest.test(digest) && !temporaryBlob.test(digest)) continue;
-        const used = references
-          ? references.has(digest)
-          : (yield* sql`SELECT 1 FROM mesura_agent_image_snapshots WHERE digest = ${digest} LIMIT 1`)
-              .length > 0;
+        const used = references ? references.has(digest) : yield* referenced(digest);
         if (!used)
           yield* fs.remove(path.join(directory, digest), { force: true }).pipe(Effect.ignore);
       }
@@ -169,15 +194,17 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
 
   const lookup = Effect.fn("AgentImageSnapshots.lookup")(
     function* (threadId: ThreadId, sourcePath: string) {
-      if (!guestHostImageType(sourcePath) || (yield* internal(sourcePath))) return null;
+      const mimeType = guestHostImageType(sourcePath);
+      if (!mimeType || (yield* internal(sourcePath))) return null;
       const [row] = yield* sql<{
         digest: string;
       }>`
-        SELECT digest FROM mesura_agent_image_snapshots
-        WHERE thread_id = ${threadId} AND source_path = ${sourcePath}
-        ORDER BY captured_at DESC, rowid DESC LIMIT 1
+        SELECT s.digest FROM mesura_agent_image_snapshots s
+        JOIN orchestration_v2_projection_threads t USING(thread_id)
+        WHERE s.thread_id = ${threadId} AND s.source_path = ${sourcePath} AND t.deleted_at IS NULL
+        ORDER BY s.captured_at DESC, s.rowid DESC LIMIT 1
       `;
-      if (!row) return null;
+      if (!row || !validDigest.test(row.digest)) return null;
       // realpath also reports ENOENT for a dangling link. Require a missing entry under a canonical directory.
       let current = sourcePath;
       while (true) {
@@ -195,8 +222,12 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
         if (parent === current) return null;
         current = parent;
       }
-      const image = yield* read(threadId, sourcePath, row.digest);
-      return image ? { digest: row.digest, bytes: image.bytes } : null;
+      const header = yield* readImage(
+        path.join(directory, row.digest),
+        mimeType,
+        IMAGE_DIMENSIONS_HEADER_BYTES,
+      );
+      return header ? { digest: row.digest, dimensions: readImageDimensions(header) } : null;
     },
     Effect.orElseSucceed(() => null),
   );

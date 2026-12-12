@@ -12,15 +12,21 @@ import {
   ThreadId,
   TurnItemId,
 } from "@t3tools/contracts";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import { symlinksSupported } from "@t3tools/shared/testing/symlinks";
+import * as Digest from "effect/crypto/Digest";
+import * as Fiber from "effect/Fiber";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
+import * as Latch from "effect/Latch";
+import * as Logger from "effect/Logger";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
 import * as Queue from "effect/Queue";
 import * as Ref from "effect/Ref";
+import * as Stream from "effect/Stream";
 import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as TestClock from "effect/testing/TestClock";
@@ -53,6 +59,11 @@ import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolv
 import * as T3ProjectFileLoader from "../project/T3ProjectFileLoader.ts";
 import * as BuiltInDrivers from "../sourceControl/builtInDrivers.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
+import {
+  LIVE_STREAM_MAX_ITEMS,
+  LiveStreamBufferError,
+} from "../orchestration-v2/LiveStreamBudget.ts";
+import { makeSnapshotStore } from "./snapshotStore.ts";
 import * as Snapshots from "./AgentImageSnapshots.ts";
 
 const infrastructure = Layer.mergeAll(
@@ -122,44 +133,44 @@ const setup = Effect.fn("AgentImageSnapshotsTest.setup")(function* () {
   const wait = (id: string) =>
     Queue.take(completed).pipe(Effect.map((actual) => expect(actual).toBe(id)));
   const commit = (event: OrchestrationV2DomainEvent) => sink.write({ events: [event] });
-  const message = (
+  const messageEvent = (
     id: string,
     text: string,
     fields: Partial<OrchestrationV2ConversationMessage> = {},
-  ) =>
+  ): OrchestrationV2DomainEvent => ({
+    type: "message.updated",
+    id: EventId.make(id),
+    threadId,
+    occurredAt: FIXTURE_EPOCH,
+    payload: {
+      id: MessageId.make(id),
+      threadId,
+      runId: null,
+      nodeId: null,
+      role: "assistant",
+      text,
+      attachments: [],
+      streaming: false,
+      createdBy: "agent",
+      creationSource: "provider",
+      createdAt: FIXTURE_EPOCH,
+      updatedAt: FIXTURE_EPOCH,
+      ...fields,
+    },
+  });
+  const message = (...args: Parameters<typeof messageEvent>) => commit(messageEvent(...args));
+  const tool = (status: "completed" | "failed", viewedImagePath = file, id: string = status) =>
     commit({
-      type: "message.updated",
+      type: "turn-item.updated",
       id: EventId.make(id),
       threadId,
       occurredAt: FIXTURE_EPOCH,
       payload: {
-        id: MessageId.make(id),
-        threadId,
-        runId: null,
-        nodeId: null,
-        role: "assistant",
-        text,
-        attachments: [],
-        streaming: false,
-        createdBy: "agent",
-        creationSource: "provider",
-        createdAt: FIXTURE_EPOCH,
-        updatedAt: FIXTURE_EPOCH,
-        ...fields,
-      },
-    });
-  const tool = (status: "completed" | "failed") =>
-    commit({
-      type: "turn-item.updated",
-      id: EventId.make(status),
-      threadId,
-      occurredAt: FIXTURE_EPOCH,
-      payload: {
-        id: TurnItemId.make(status),
+        id: TurnItemId.make(id),
         type: "dynamic_tool",
         toolName: "Read",
-        input: { file_path: file },
-        viewedImagePath: file,
+        input: { file_path: viewedImagePath },
+        viewedImagePath,
         threadId,
         runId: null,
         nodeId: null,
@@ -190,6 +201,7 @@ const setup = Effect.fn("AgentImageSnapshotsTest.setup")(function* () {
     fs,
     path,
     message,
+    messageEvent,
     tool,
     commit,
     rows,
@@ -408,6 +420,213 @@ it.effect.skipIf(!symlinksSupported)(
     }).pipe(Effect.provide(base)),
 );
 
+const blockCopy = Effect.fn("AgentImageSnapshotsTest.blockCopy")(function* (
+  fs: FileSystem.FileSystem,
+) {
+  const started = yield* Deferred.make<void>();
+  const resume = yield* Deferred.make<void>();
+  const slow = {
+    ...fs,
+    writeFile: (...args: Parameters<typeof fs.writeFile>) =>
+      Deferred.succeed(started, undefined).pipe(
+        Effect.andThen(Deferred.await(resume)),
+        Effect.andThen(fs.writeFile(...args)),
+      ),
+  };
+  return { started, resume, slow };
+});
+
+it.effect("replays after a bounded stream overflows during a blocked copy", () =>
+  Effect.gen(function* () {
+    const h = yield* setup();
+    const sink = yield* EventSink.EventSinkV2;
+    const { started, resume, slow } = yield* blockCopy(h.fs);
+    const full = Latch.makeUnsafe();
+    const logger = Logger.make(({ message }) => {
+      if (Array.isArray(message) && message.includes("orchestration live event buffer is full"))
+        full.openUnsafe();
+    });
+    const failure = yield* Deferred.make<unknown>();
+    const observed = EventSink.EventSinkV2.of({
+      ...sink,
+      stream: (input) =>
+        sink.stream(input).pipe(Stream.tapError((error) => Deferred.succeed(failure, error.cause))),
+    });
+    yield* Effect.gen(function* () {
+      yield* h.wait("startup");
+      yield* h.message("held", "![](shot.png)");
+      yield* Deferred.await(started);
+      yield* sink.write({
+        events: Array.from({ length: LIVE_STREAM_MAX_ITEMS + 1 }, (_, i) =>
+          h.messageEvent("draft-" + i, "", { streaming: true }),
+        ),
+      });
+      yield* full.await;
+      yield* h.message("tail", "![](shot.png)");
+      yield* Deferred.succeed(resume, undefined);
+      yield* h.wait("held");
+      expect(yield* Deferred.await(failure)).toBeInstanceOf(LiveStreamBufferError);
+      yield* TestClock.adjust("2 seconds");
+      yield* h.wait("tail");
+      expect(yield* h.rows).toHaveLength(2);
+    }).pipe(
+      Effect.provide(h.service()),
+      Effect.provideService(EventSink.EventSinkV2, observed),
+      Effect.provide(Logger.layer([logger])),
+      Effect.provideService(FileSystem.FileSystem, slow),
+    );
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect.each(["live", "recovery"])(
+  "normalizes tool URLs and preserves literal paths during %s",
+  (mode) =>
+    Effect.gen(function* () {
+      const h = yield* setup();
+      const spaced = h.path.join(h.root, "my shot.png");
+      const literal = h.path.join(
+        h.root,
+        (yield* HostProcess.Platform) === "win32" ? "a%20#.png" : "a%20#?.png",
+      );
+      yield* h.fs.writeFile(spaced, png);
+      yield* h.fs.writeFile(literal, png);
+      const tools = Effect.gen(function* () {
+        yield* h.tool("completed", (yield* h.path.toFileUrl(spaced)).href, "url");
+        yield* h.tool("completed", literal, "literal");
+      });
+      if (mode === "recovery") yield* tools;
+      yield* Effect.gen(function* () {
+        yield* h.wait("startup");
+        if (mode === "live") {
+          yield* tools;
+          yield* h.wait("url");
+          yield* h.wait("literal");
+        }
+        expect((yield* h.rows).map((row) => row.source_path).sort()).toEqual(
+          [literal, spaced].sort(),
+        );
+      }).pipe(Effect.provide(h.service()));
+    }).pipe(Effect.provide(base)),
+);
+
+it.effect("recovers tied timestamps across pages and a recently updated low rowid", () =>
+  Effect.gen(function* () {
+    const h = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* h.message("first", "![](shot.png)");
+    yield* sql`
+      WITH RECURSIVE ids(i) AS (VALUES(1) UNION ALL SELECT i+1 FROM ids WHERE i<16385)
+      INSERT INTO orchestration_v2_projection_messages
+        (message_id,thread_id,role,streaming,created_at,updated_at,payload_json)
+      SELECT 'extra-'||i,thread_id,role,streaming,created_at,updated_at,
+        CASE WHEN i>16255 THEN payload_json ELSE '{}' END
+      FROM orchestration_v2_projection_messages, ids WHERE message_id='first'
+    `;
+    yield* h.wait("startup").pipe(Effect.provide(h.service()));
+    expect(yield* h.rows).toHaveLength(131);
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect("keeps only the winning blob when two captures read different versions", () =>
+  Effect.gen(function* () {
+    const h = yield* setup();
+    const digests = yield* Digest.Digest;
+    const started = yield* Deferred.make<void>();
+    const resume = yield* Deferred.make<void>();
+    const store = yield* makeSnapshotStore(1024).pipe(
+      Effect.provideService(Digest.Digest, {
+        ...digests,
+        digest: (algorithm, bytes) =>
+          digests
+            .digest(algorithm, bytes)
+            .pipe(
+              Effect.tap(() =>
+                bytes.length === png.length
+                  ? Deferred.succeed(started, undefined).pipe(
+                      Effect.andThen(Deferred.await(resume)),
+                    )
+                  : Effect.void,
+              ),
+            ),
+      }),
+    );
+    const capture = store.capture(h.threadId, "same", h.file);
+    const first = yield* capture.pipe(Effect.forkChild);
+    yield* Deferred.await(started);
+    yield* h.fs.writeFile(h.file, new Uint8Array([...png, 1]));
+    yield* capture;
+    yield* Deferred.succeed(resume, undefined);
+    yield* Fiber.join(first);
+    expect(yield* h.fs.readDirectory(h.directory)).toEqual(
+      (yield* h.rows).map((row) => row.digest),
+    );
+    expect(yield* h.rows).toHaveLength(1);
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect("removes a new blob when the reference insert is ignored", () =>
+  Effect.gen(function* () {
+    const h = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* sql`CREATE TRIGGER reject_snapshot BEFORE INSERT ON mesura_agent_image_snapshots BEGIN SELECT RAISE(IGNORE); END`;
+    const store = yield* makeSnapshotStore(1024);
+    yield* store.capture(h.threadId, "ignored", h.file);
+    expect(yield* h.fs.readDirectory(h.directory)).toEqual([]);
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect.skipIf(!symlinksSupported)(
+  "accepts a symlinked state directory but rejects a symlink at the blob directory",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* setup();
+      const config = yield* ServerConfig.ServerConfig;
+      const stateDir = h.path.join(h.root, "state");
+      yield* h.fs.symlink(config.stateDir, stateDir);
+      const store = yield* makeSnapshotStore(1024).pipe(
+        Effect.provideService(ServerConfig.ServerConfig, { ...config, stateDir }),
+      );
+      yield* store.capture(h.threadId, "link", h.file);
+      yield* h.fs.remove(h.file);
+      const digest = (yield* h.rows)[0]!.digest;
+      expect((yield* store.read(h.threadId, h.file, digest))?.bytes).toEqual(png);
+      const moved = h.path.join(h.root, "moved");
+      yield* h.fs.rename(h.directory, moved);
+      yield* h.fs.symlink(moved, h.directory);
+      expect(yield* store.read(h.threadId, h.file, digest)).toBeNull();
+      expect(yield* store.lookup(h.threadId, h.file)).toBeNull();
+    }).pipe(Effect.provide(base)),
+);
+
+it.effect("returns only dimensions and digest without hashing the blob until delivery", () =>
+  Effect.gen(function* () {
+    const h = yield* setup();
+    const digests = yield* Digest.Digest;
+    let hashes = 0;
+    const store = yield* makeSnapshotStore(1024).pipe(
+      Effect.provideService(Digest.Digest, {
+        ...digests,
+        digest: (algorithm, bytes) =>
+          digests.digest(algorithm, bytes).pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                hashes++;
+              }),
+            ),
+          ),
+      }),
+    );
+    yield* store.capture(h.threadId, "header", h.file);
+    yield* h.fs.remove(h.file);
+    const digest = (yield* h.rows)[0]!.digest;
+    const lookup = yield* store.lookup(h.threadId, h.file);
+    expect(hashes).toBe(1);
+    expect(lookup).toEqual({ digest, dimensions: { width: 1, height: 1 } });
+    expect((yield* store.read(h.threadId, h.file, digest))?.bytes).toEqual(png);
+    expect(hashes).toBe(2);
+  }).pipe(Effect.provide(base)),
+);
+
 it.effect("starts a provider turn while the previous image copy waits", () =>
   Effect.gen(function* () {
     const turns = yield* Ref.make<ReadonlyArray<CapturedTurn>>([]);
@@ -425,16 +644,7 @@ it.effect("starts a provider turn while the previous image copy waits", () =>
       const orchestrator = yield* Orchestrator.OrchestratorV2;
       const worker = yield* EffectWorker.OrchestrationEffectWorkerV2;
       const h = yield* setup();
-      const started = yield* Deferred.make<void>();
-      const resume = yield* Deferred.make<void>();
-      const slow = {
-        ...h.fs,
-        writeFile: (...args: Parameters<typeof h.fs.writeFile>) =>
-          Deferred.succeed(started, undefined).pipe(
-            Effect.andThen(Deferred.await(resume)),
-            Effect.andThen(h.fs.writeFile(...args)),
-          ),
-      };
+      const { started, resume, slow } = yield* blockCopy(h.fs);
       yield* Effect.gen(function* () {
         yield* h.wait("startup");
         yield* h.message("held", "![](shot.png)");

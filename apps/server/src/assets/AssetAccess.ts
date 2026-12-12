@@ -474,7 +474,7 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
           },
           fileName,
           fileRevision: `snapshot:${snapshot.digest}`,
-          imageDimensions: readImageDimensions(snapshot.bytes),
+          imageDimensions: snapshot.dimensions,
         };
       }
     }

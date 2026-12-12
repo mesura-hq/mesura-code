@@ -1,5 +1,9 @@
 import type { OrchestrationV2DomainEvent, ThreadId } from "@t3tools/contracts";
-import { classifyMarkdownImageSource } from "@t3tools/shared/markdownLinks";
+import type { ImageDimensions } from "@t3tools/shared/imageDimensions";
+import {
+  classifyMarkdownImageSource,
+  viewedImageMarkdownSource,
+} from "@t3tools/shared/markdownLinks";
 import { chatMarkdownImageSources } from "@t3tools/shared/markdownPipeline";
 import { isNetworkPath } from "@t3tools/shared/path";
 import * as DateTime from "effect/DateTime";
@@ -73,7 +77,7 @@ export class AgentImageSnapshots extends Context.Service<
     readonly lookup: (
       threadId: ThreadId,
       sourcePath: string,
-    ) => Effect.Effect<{ digest: string; bytes: Uint8Array } | null>;
+    ) => Effect.Effect<{ digest: string; dimensions: ImageDimensions | null } | null>;
     readonly read: (
       threadId: ThreadId,
       sourcePath: string,
@@ -115,13 +119,10 @@ export const layerWithOptions = (
           const paths = new Set<string>();
           const sources =
             source.markdown === null
-              ? [source.viewedImagePath!]
+              ? [viewedImageMarkdownSource(source.viewedImagePath!)]
               : chatMarkdownImageSources(source.markdown);
           for (const raw of sources) {
-            const image =
-              source.markdown === null
-                ? { _tag: "WorkspaceFile", path: raw }
-                : classifyMarkdownImageSource(raw, thread.root);
+            const image = classifyMarkdownImageSource(raw, thread.root);
             if (image._tag !== "WorkspaceFile" || isNetworkPath(image.path)) continue;
             const host = yield* toHostDrivePath(image.path);
             if (!thread.root && !path.isAbsolute(host)) continue;
@@ -141,42 +142,42 @@ export const layerWithOptions = (
         function* () {
           yield* store.collect(undefined);
           const cutoff = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 14 }));
-          // LIMIT alone can scan years of tool payloads. Bound each read by the rowid index.
-          const [heads] = yield* sql<{ messages: number; items: number }>`
-            SELECT COALESCE((SELECT MAX(rowid) FROM orchestration_v2_projection_messages),0) AS messages,
-                   COALESCE((SELECT MAX(rowid) FROM orchestration_v2_projection_turn_items),0) AS items
-          `;
-          if (!heads) return;
           const pageSize = 128;
-          for (
-            let offset = 0;
-            offset < 16384 && offset < Math.max(heads.messages, heads.items);
-            offset += pageSize
-          ) {
-            const messages = heads.messages - offset;
-            const items = heads.items - offset;
-            const sources = yield* sql<Source>`
-              SELECT thread_id AS threadId, message_id AS id,
-                     json_extract(payload_json,'$.text') AS markdown, NULL AS viewedImagePath
-              FROM orchestration_v2_projection_messages
-              WHERE rowid BETWEEN ${messages - pageSize + 1} AND ${messages}
-                AND updated_at >= ${cutoff} AND role='assistant' AND streaming=0
-                AND (instr(payload_json,'![')>0 OR payload_json LIKE '%<img%')
-              UNION ALL
-              SELECT thread_id, turn_item_id, NULL, json_extract(payload_json,'$.viewedImagePath')
-              FROM orchestration_v2_projection_turn_items
-              WHERE rowid BETWEEN ${items - pageSize + 1} AND ${items}
-                AND updated_at >= ${cutoff} AND type='dynamic_tool' AND status='completed'
-                AND instr(payload_json,'"viewedImagePath"')>0 AND json_type(payload_json,'$.viewedImagePath')='text'
-              UNION ALL
-              SELECT thread_id, json_extract(payload_json,'$.messageId'), json_extract(payload_json,'$.text'), NULL
-              FROM orchestration_v2_projection_turn_items
-              WHERE rowid BETWEEN ${items - pageSize + 1} AND ${items}
-                AND updated_at >= ${cutoff} AND type='assistant_message' AND status='completed'
-                AND (instr(payload_json,'![')>0 OR payload_json LIKE '%<img%')
-                AND json_extract(payload_json,'$.streaming')=0
-            `;
-            yield* Effect.forEach(sources, capture, { discard: true });
+          type Candidate = Source & { updatedAt: string; key: string };
+          for (const table of ["messages", "items"]) {
+            let updatedAt = cutoff;
+            let key = "";
+            while (true) {
+              // Assistant turn items share a message id, but pagination needs the projection's own key.
+              const sources: ReadonlyArray<Candidate> =
+                table === "messages"
+                  ? yield* sql<Candidate>`
+                  SELECT updated_at AS updatedAt, message_id AS key, thread_id AS threadId,
+                         message_id AS id, json_extract(payload_json,'$.text') AS markdown, NULL AS viewedImagePath
+                  FROM orchestration_v2_projection_messages
+                  WHERE (updated_at,message_id) > (${updatedAt},${key})
+                    AND role='assistant' AND streaming=0
+                    AND (instr(payload_json,'![')>0 OR payload_json LIKE '%<img%')
+                  ORDER BY updated_at,message_id LIMIT ${pageSize}
+                `
+                  : yield* sql<Candidate>`
+                  SELECT updated_at AS updatedAt, turn_item_id AS key, thread_id AS threadId,
+                         CASE WHEN type='dynamic_tool' THEN turn_item_id ELSE json_extract(payload_json,'$.messageId') END AS id,
+                         CASE WHEN type='assistant_message' THEN json_extract(payload_json,'$.text') END AS markdown,
+                         json_extract(payload_json,'$.viewedImagePath') AS viewedImagePath
+                  FROM orchestration_v2_projection_turn_items
+                  WHERE (updated_at,turn_item_id) > (${updatedAt},${key})
+                    AND status='completed' AND type IN ('dynamic_tool','assistant_message')
+                    AND ((type='dynamic_tool' AND instr(payload_json,'"viewedImagePath"')>0
+                          AND json_type(payload_json,'$.viewedImagePath')='text')
+                      OR (type='assistant_message' AND (instr(payload_json,'![')>0 OR payload_json LIKE '%<img%')
+                          AND json_extract(payload_json,'$.streaming')=0))
+                  ORDER BY updated_at,turn_item_id LIMIT ${pageSize}
+                `;
+              yield* Effect.forEach(sources, capture, { discard: true });
+              if (sources.length < pageSize) break;
+              ({ updatedAt, key } = sources[sources.length - 1]!);
+            }
           }
         },
         Effect.catchCause(() => Effect.logWarning("Agent image snapshot recovery failed")),
@@ -184,13 +185,22 @@ export const layerWithOptions = (
 
       let cursor = yield* sink.latestSequence().pipe(Effect.orElseSucceed(() => 0));
       const follow = Effect.suspend(() =>
-        Stream.runForEach(sink.stream({ afterSequence: cursor }), (stored) => {
-          cursor = stored.sequence;
+        Stream.runForEach(sink.stream({ afterSequence: cursor, bounded: true }), (stored) => {
           const event = stored.event;
           const source = sourceOf(event);
-          if (!source && event.type !== "thread.deleted") return Effect.void;
+          if (!source && event.type !== "thread.deleted") {
+            cursor = stored.sequence;
+            return Effect.void;
+          }
           const processEvent = source ? capture(source) : store.collect(event.threadId);
-          return Effect.andThen(processEvent, options.onProcessed?.(event.id) ?? Effect.void);
+          return processEvent.pipe(
+            Effect.tap(() =>
+              Effect.sync(() => {
+                cursor = stored.sequence;
+              }),
+            ),
+            Effect.andThen(options.onProcessed?.(event.id) ?? Effect.void),
+          );
         }),
       ).pipe(Effect.retry(Schedule.spaced("2 seconds")));
       yield* forkParked(follow);
