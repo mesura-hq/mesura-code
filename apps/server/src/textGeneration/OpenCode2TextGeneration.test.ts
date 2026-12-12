@@ -347,7 +347,10 @@ it.layer(layer)("OpenCode2TextGeneration", (it) => {
           },
         })
         .pipe(Effect.flip);
-      assert.equal(failure.detail, "OpenCode could not generate the text.");
+      assert.equal(
+        failure.detail,
+        "The model provider rejected the credentials. Check the provider's sign-in or API key in OpenCode.",
+      );
       assert.deepEqual(failure.cause, refusal);
     }),
   );
@@ -501,7 +504,7 @@ it.layer(layer)("OpenCode2TextGeneration", (it) => {
         (entry) => "label" in entry && entry.label === "session.execution.started",
       );
       const sessionId = "ses_f0ec85cf6ffebfalpvV2E9nocu";
-      const server = yield* OpenCode2AdapterV2Testkit.replayServer({
+      const server = yield* replayTitleGenerationServer({
         provider: "opencode",
         protocol: OpenCode2AdapterV2Testkit.OPENCODE2_HTTP_PROTOCOL,
         version: "2.0.18",

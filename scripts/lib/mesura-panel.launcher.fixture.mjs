@@ -1,4 +1,5 @@
 import React, { useCallback, useLayoutEffect, useRef, useState } from "react";
+import { I18nProvider } from "~/i18n/I18nProvider";
 import { createRoot } from "react-dom/client";
 import { RightPanelSheet } from "@mesura/right-panel-sheet";
 import {
@@ -7,12 +8,12 @@ import {
   focusPanelSurfaceAfterRender,
   usePanelSurfaceKeys,
 } from "@mesura/panel-surface-focus";
-import { initializeI18n } from "@mesura/initialize-i18n";
+import { initializeI18n } from "~/i18n/initializeI18n";
 
 // This fixture uses the real sheet and shared handoff, not the application's
 // provider/store boundary. RightPanelTabs wiring is pinned by its focused suite.
-// The sheet's translated labels read GT's singletons, which the application sets up at startup.
-initializeI18n(() => {});
+// The sheet reads the GT context as well as the translation catalog.
+initializeI18n();
 const parameters = new URLSearchParams(location.search);
 const legacy = parameters.get("policy") === "legacy";
 const inline = parameters.get("mode") === "inline";
@@ -251,4 +252,6 @@ function Panel() {
       );
 }
 
-createRoot(document.getElementById("root")).render(React.createElement(Panel));
+createRoot(document.getElementById("root")).render(
+  React.createElement(I18nProvider, null, React.createElement(Panel)),
+);

@@ -6,6 +6,7 @@ import * as NodePath from "node:path";
 import * as NodeURL from "node:url";
 import * as Console from "effect/Console";
 import * as Effect from "effect/Effect";
+import { releasePackageFiles } from "./lib/tagged-source-version.ts";
 
 const repoRoot = NodePath.resolve(NodePath.dirname(NodeURL.fileURLToPath(import.meta.url)), "..");
 
@@ -263,13 +264,7 @@ try {
   const lockfile = NodeFS.readFileSync(NodePath.resolve(tempRoot, "pnpm-lock.yaml"), "utf8");
   assertContains(lockfile, "lockfileVersion:", "Expected pnpm-lock.yaml to be regenerated.");
 
-  for (const relativePath of [
-    "apps/server/package.json",
-    "apps/desktop/package.json",
-    "apps/docs/package.json",
-    "apps/web/package.json",
-    "packages/contracts/package.json",
-  ]) {
+  for (const relativePath of releasePackageFiles) {
     assertPackageVersion(NodePath.resolve(tempRoot, relativePath), "9.9.9-smoke.0");
   }
 

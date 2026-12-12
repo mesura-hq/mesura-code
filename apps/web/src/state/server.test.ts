@@ -337,7 +337,7 @@ describe("web server config subscription options", () => {
     expect(WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS).toMatchObject({
       usageLimitSources: true,
       hostPressure: true,
-      usageLimitsCommand: true,
+      usageLimitsCommand: false,
       providerCatalogsOnDemand: true,
       providerCatalogDigests: true,
       providerStatusDeltas: true,

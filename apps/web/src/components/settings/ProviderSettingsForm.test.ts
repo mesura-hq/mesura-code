@@ -132,7 +132,7 @@ describe("reconcileRowsDraft", () => {
     expect(cursor?.environmentFields).toEqual([
       {
         name: "CURSOR_API_KEY",
-        label: "Cursor API key",
+        label: "Grok Build API key",
         description: "Optional. Overrides browser sign-in for this provider.",
         placeholder: "Paste API key",
         sensitive: true,

@@ -350,6 +350,7 @@ const syncManagedCopyFile = Effect.fnUntraced(function* (input: {
   readonly link: string;
   readonly target: string;
   readonly copies: Record<string, string>;
+  readonly replaceEmptyPlaceholder?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const linkInfo = yield* fs
@@ -360,7 +361,11 @@ const syncManagedCopyFile = Effect.fnUntraced(function* (input: {
     return;
   }
   const current = linkInfo !== undefined ? yield* fs.readFileString(input.link) : undefined;
-  if (linkInfo !== undefined && current !== input.copies[input.key]) {
+  const previousCopy = input.copies[input.key];
+  // The CLI creates a zero-byte MCP config before a global config is available.
+  const isEmptyPlaceholder =
+    input.replaceEmptyPlaceholder === true && current === "" && previousCopy === undefined;
+  if (linkInfo !== undefined && current !== previousCopy && !isEmptyPlaceholder) {
     delete input.copies[input.key];
     return;
   }
@@ -374,7 +379,7 @@ const syncManagedCopyFile = Effect.fnUntraced(function* (input: {
           .pipe(Effect.catchReason("PlatformError", "NotFound", () => Effect.undefined))
       : undefined;
   if (source === undefined) {
-    if (linkInfo !== undefined) yield* fs.remove(input.link);
+    if (linkInfo !== undefined && !isEmptyPlaceholder) yield* fs.remove(input.link);
     delete input.copies[input.key];
     return;
   }
@@ -650,7 +655,13 @@ const copyAntigravityUserConfigFiles = Effect.fn("copyAntigravityUserConfigFiles
       const key = segments.join("/");
       const link = path.join(input.profileDirectory, ...segments);
       const target = path.join(input.userHome, ".gemini", ...segments);
-      yield* syncManagedCopyFile({ key, link, target, copies }).pipe(
+      yield* syncManagedCopyFile({
+        key,
+        link,
+        target,
+        copies,
+        replaceEmptyPlaceholder: key === "config/mcp_config.json",
+      }).pipe(
         Effect.catch((error) =>
           Effect.logWarning("Antigravity user configuration is not copied into the profile.", {
             link,

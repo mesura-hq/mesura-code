@@ -1,6 +1,6 @@
 import type { ScopedThreadRef } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
-import { AsyncResult } from "effect/reactivity";
+import { AsyncResult, Atom } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -23,8 +23,11 @@ vi.mock("~/browser/previewRuntime", () => ({
 vi.mock("~/state/server", async () => ({
   environmentServerConfigsAtom: (await import("~/test/threadLinkFixture")).threadLinkFixture
     .configs,
-  // state/projects.ts reads this at import; the links under test never call it.
-  serverEnvironment: { configValueAtom: () => undefined },
+  serverEnvironment: {
+    configValueAtom: () => Atom.make(null),
+    threadGroupsEnabledAtom: () => Atom.make(false),
+    hiddenThreadTagsAtom: () => Atom.make(null),
+  },
 }));
 vi.mock("~/connection/catalog", async () => {
   const f = (await import("~/test/threadLinkFixture")).threadLinkFixture;
