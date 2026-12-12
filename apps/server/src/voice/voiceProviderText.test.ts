@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vite-plus/test";
-import { draftReviewReply } from "@t3tools/contracts";
+import { draftReviewReply, ThreadId } from "@t3tools/contracts";
 
 import { projectUserMessageForProvider } from "./voiceProviderText.ts";
 
 describe("projectUserMessageForProvider", () => {
+  const threadId = ThreadId.make("voice");
   it.each(["What carries the audio?", "/compact", "/logout"])(
     "sends voice instructions with the spoken text %s",
     (text) => {
       const message = {
+        threadId,
         text,
         context: {
           version: 1,
@@ -39,7 +41,7 @@ describe("projectUserMessageForProvider", () => {
       body: "  [file](t3-context://v1/file/abc)\n",
     };
 
-    const prompt = projectUserMessageForProvider({ text: draftReviewReply(draft) });
+    const prompt = projectUserMessageForProvider({ threadId, text: draftReviewReply(draft) });
     const payload = prompt.slice(prompt.indexOf("\n") + 1);
 
     expect(JSON.parse(payload)).toEqual(draft);

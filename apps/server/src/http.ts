@@ -730,9 +730,16 @@ export const layerAssetRoute = HttpRouter.add(
       const digest = yield* Digest.Digest;
       const hash = yield* digest.digestHex(Digest.sha256, asset.bytes);
       const etag = `W/"b-${hash.slice(0, 32)}"`;
-      const headers = {
-        "cache-control": "private, max-age=3600",
-        "x-content-type-options": "nosniff",
+      const downloadName =
+        "downloadName" in asset && typeof asset.downloadName === "string"
+          ? asset.downloadName
+          : undefined;
+      const headers: Record<string, string> = {
+        ...assetResponseHeaders(downloadName ?? "", {
+          download: downloadName !== undefined,
+          ...(downloadName !== undefined ? { fileName: downloadName } : {}),
+          mimeType: asset.mimeType,
+        }),
         etag,
       };
       if (matchesIfNoneMatch(request.headers["if-none-match"], etag)) {
@@ -745,7 +752,7 @@ export const layerAssetRoute = HttpRouter.add(
         asset.bytes,
         headers,
         request.method === "HEAD" ? "HEAD" : "GET",
-        asset.mimeType,
+        headers["Content-Type"] ?? asset.mimeType,
       );
     }
     if (asset.kind === "source-control-media") {

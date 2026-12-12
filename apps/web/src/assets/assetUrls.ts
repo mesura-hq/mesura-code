@@ -30,21 +30,6 @@ export type AssetUrlState = RuntimeAssetUrlState & { readonly waiting?: boolean 
 
 const revisionedAssetUrl = makeRevisionedAssetUrlFamily(assetEnvironment.createUrl);
 
-/**
- * Pass `revision` for a workspace file whose bytes can change under the same
- * path; each new revision gets a freshly minted URL.
- */
-export function useAssetUrlState(
-  environmentId: EnvironmentId | null,
-  resource: AssetResource | null,
-  revision?: string | null,
-): AssetUrlState {
-  // Mesura: every failed or blocked asset reaches the owning environment's failure log.
-  const state = useUnreportedAssetUrlState(environmentId, resource, revision);
-  useReportAssetUrlFailures(environmentId, assetUrlStateFailures(resource, state));
-  return state;
-}
-
 /** Mesura: the phase the file-access gate saw, so a blocked asset's report can name it. */
 function useConnectionPhase(environmentId: EnvironmentId | null) {
   return useEnvironmentPresentation(environmentId).presentation?.connection.phase ?? null;
@@ -75,7 +60,11 @@ function useGatedAssetUrlState(
   };
 }
 
-function useUnreportedAssetUrlState(
+/**
+ * Pass `revision` for a workspace file whose bytes can change under the same
+ * path; each new revision gets a freshly minted URL.
+ */
+export function useAssetUrlState(
   environmentId: EnvironmentId | null,
   resource: AssetResource | null,
   revision?: string | null,
@@ -89,14 +78,17 @@ function useUnreportedAssetUrlState(
         ? assetEnvironment.createUrl({ environmentId, input: { resource } })
         : revisionedAssetUrl({ environmentId, input: { resource }, revision }),
   );
-  if (blocked !== null) return blocked;
-  return {
-    ...assetUrlStateFromResult(
+  const state =
+    blocked ??
+    assetUrlStateFromResult(
       result,
       preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : null,
-    ),
-    ...(result.waiting ? { waiting: true } : {}),
-  };
+    );
+  useReportAssetUrlFailures(
+    environmentId,
+    result._tag === "Failure" ? [] : assetUrlStateFailures(resource, state),
+  );
+  return result.waiting ? { ...state, waiting: true } : state;
 }
 
 export function useAssetUrlRefresh(
@@ -137,7 +129,6 @@ export function useAssetUrls(
   const httpBaseUrl =
     preparedConnection._tag === "Some" ? preparedConnection.value.httpBaseUrl : null;
   const urls: Array<string | null> = [];
-  // Mesura: a failed or blocked attachment reaches the owning environment's failure log too.
   const failures: Array<AssetUrlFailure> = [];
   let resultIndex = 0;
   for (const resource of resources) {
@@ -149,16 +140,10 @@ export function useAssetUrls(
     }
     const result = results[resultIndex];
     resultIndex += 1;
-    if (result?._tag === "Failure") {
-      failures.push(
-        ...assetUrlStateFailures(resource, assetUrlStateFromResult(result, httpBaseUrl)),
-      );
-    }
-    urls.push(
-      httpBaseUrl !== null && result && AsyncResult.isSuccess(result)
-        ? resolveAssetUrl(httpBaseUrl, result.value.relativeUrl)
-        : null,
-    );
+    const state =
+      result && AsyncResult.isSuccess(result) ? assetUrlStateFromResult(result, httpBaseUrl) : null;
+    if (state?._tag === "Failure") failures.push(...assetUrlStateFailures(resource, state));
+    urls.push(state?._tag === "Success" ? state.url : null);
   }
   useReportAssetUrlFailures(environmentId, failures);
   return urls;

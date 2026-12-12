@@ -7,6 +7,7 @@ import {
 import { Atom } from "effect/reactivity";
 
 import { connectionAtomRuntime } from "../connection/runtime";
+import { assetUrlFailureReport, reportClientFailure } from "../observability/clientFailures";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { projectFaviconCache } from "../assets/projectFaviconCache";
 import { isElectron } from "../env";
@@ -28,6 +29,8 @@ const localMediaEnvironment = Atom.make((get) => {
 export const assetEnvironment = createAssetEnvironmentAtoms(
   connectionAtomRuntime,
   localMediaEnvironment,
+  (environmentId, resource, cause) =>
+    reportClientFailure(assetUrlFailureReport(environmentId, { resource, cause })),
 );
 
 export const projectFaviconUrlAtom = createProjectFaviconUrlAtomFamily({
