@@ -140,6 +140,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   // project it held.
   "projectScope.toggleAll",
   "thread.openGeneral",
+  "thread.openKosmos",
   // Focuses the sidebar's Search field, which searches every project while it
   // has text. The rename warning below applies to this id too.
   "threadSearch.toggle",

@@ -1,5 +1,9 @@
 import { ModelSelection } from "./modelSelection.ts";
-import { OPEN_GENERAL_THREAD, OpenGeneralThreadError } from "./generalThread.ts";
+import {
+  OPEN_KOSMOS_THREAD,
+  OPEN_GENERAL_THREAD,
+  OpenGeneralThreadError,
+} from "./generalThread.ts";
 import {
   VOICE_WS_METHODS,
   VoiceHistoryStreamItem,
@@ -3454,6 +3458,12 @@ const WsProviderRetryNowRpc = Rpc.make(WS_METHODS.providerRetryNow, {
   error: Schema.Union([ProviderRetryNowError, EnvironmentAuthorizationError]),
 });
 
+const openAssistantThread = {
+  payload: Schema.Struct({ suggestedModel: Schema.NullOr(ModelSelection) }),
+  success: Schema.Struct({ threadId: ThreadId }),
+  error: Schema.Union([OpenGeneralThreadError, EnvironmentAuthorizationError]),
+};
+
 const MesuraWsRpcGroup = RpcGroup.make(
   WsProviderRetryNowRpc,
   WsVoiceSubscribeHistoryRpc,
@@ -3496,11 +3506,8 @@ const MesuraWsRpcGroup = RpcGroup.make(
   WsOrchestrationListThreadSearchCatalogRpc,
   WsOrchestrationSearchThreadEvidenceRpc,
   WsOrchestrationReasonThreadSearchRpc,
-  Rpc.make(OPEN_GENERAL_THREAD, {
-    payload: Schema.Struct({ suggestedModel: Schema.NullOr(ModelSelection) }),
-    success: Schema.Struct({ threadId: ThreadId }),
-    error: Schema.Union([OpenGeneralThreadError, EnvironmentAuthorizationError]),
-  }),
+  Rpc.make(OPEN_GENERAL_THREAD, openAssistantThread),
+  Rpc.make(OPEN_KOSMOS_THREAD, openAssistantThread),
   WsStartThreadSearchChatRpc,
   WsThreadSearchToolConnectRpc,
   WsThreadSearchToolRespondRpc,

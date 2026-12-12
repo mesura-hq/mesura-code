@@ -162,6 +162,7 @@ import {
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { AgentSearchFieldAccessory } from "./searches/AgentSearchFieldAccessory";
+import { useActiveSidebarRows } from "./GeneralThread";
 import { withoutSearchThreads } from "./searches/searchThreadExclusion";
 import { useAgentSearchFieldKeyDown } from "./searches/useStartSearchChat";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
@@ -596,8 +597,8 @@ function useSidebarThreads(input: {
       ? partition
       : partitionSidebarThreads({ ...partitionInput, scopedProjectKeys: searchProjectKeys });
 
-  const { pinnedThreads, activeThreads, workingThreads, snoozedThreads, settledThreads } =
-    partition;
+  const { pinnedThreads, workingThreads, snoozedThreads, settledThreads } = partition;
+  const activeThreads = useActiveSidebarRows(partition.activeThreads, partition.snoozeNow);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -678,6 +679,7 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    activeThreads,
     workingShelfEnabled,
     threads,
     searchableThreads: [
