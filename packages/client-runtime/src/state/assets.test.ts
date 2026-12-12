@@ -3,6 +3,8 @@ import { describe, expect, it } from "@effect/vitest";
 import {
   type AssetCreateUrlResult,
   type AssetResource,
+  AssetAttachmentNotFoundError,
+  AssetWorkspaceAssetInspectionError,
   AssetWorkspaceAssetNotFoundError,
   EnvironmentId,
   ThreadId,
@@ -16,6 +18,7 @@ import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import { vi } from "vite-plus/test";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -26,6 +29,7 @@ import {
 import * as EnvironmentRegistry from "../connection/registry.ts";
 import * as EnvironmentSupervisor from "../connection/supervisor.ts";
 import { resolveMediaSource } from "../mediaSource.ts";
+import { EnvironmentRpcUnavailableError } from "../rpc/client.ts";
 import type * as RpcSession from "../rpc/session.ts";
 import {
   ASSET_URL_MAX_IN_FLIGHT,
@@ -80,7 +84,8 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
   const started = yield* Queue.unbounded<EnvironmentId>();
   const inFlight = new Map<EnvironmentId, number>();
   const maxInFlight = new Map<EnvironmentId, number>();
-  const releases = new Map<EnvironmentId, Queue.Queue<void>>();
+  type MintFailure = AssetAttachmentNotFoundError | EnvironmentRpcUnavailableError;
+  const releases = new Map<EnvironmentId, Queue.Queue<void | MintFailure>>();
   const supervisors = new Map<
     EnvironmentId,
     EnvironmentSupervisor.EnvironmentSupervisor["Service"]
@@ -98,7 +103,14 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
             inFlight.set(environmentId, now);
             maxInFlight.set(environmentId, Math.max(maxInFlight.get(environmentId) ?? 0, now));
             yield* Queue.offer(started, environmentId);
-            yield* Queue.take(releases.get(environmentId)!);
+            const failure = yield* Queue.take(releases.get(environmentId)!);
+            if (failure?._tag === "EnvironmentRpcUnavailableError") {
+              yield* SubscriptionRef.set(
+                sessions.get(environmentId)!,
+                Option.some(makeSession(environmentId)),
+              );
+            }
+            if (failure) return yield* failure;
             return { relativeUrl: "/api/assets/token/image.png", expiresAt: 4_000_000_000_000 };
           }).pipe(
             Effect.ensuring(
@@ -110,7 +122,7 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
       },
     }) as unknown as RpcSession.RpcSession;
   for (const environmentId of environmentIds) {
-    releases.set(environmentId, yield* Queue.unbounded<void>());
+    releases.set(environmentId, yield* Queue.unbounded<void | MintFailure>());
     const session = yield* SubscriptionRef.make(Option.some(makeSession(environmentId)));
     sessions.set(environmentId, session);
     supervisors.set(
@@ -159,24 +171,35 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
   } as unknown as EnvironmentRegistry.EnvironmentRegistry["Service"]);
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+  const reported = yield* Queue.unbounded<void>();
+  const onFailure = vi.fn(() => {
+    Queue.offerUnsafe(reported, undefined);
+  });
   const atoms = createAssetEnvironmentAtoms(
     Atom.runtime(Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry)),
+    undefined,
+    onFailure,
   );
+  const mountImage = (environmentId: EnvironmentId, resource: AssetResource) =>
+    registry.mount(atoms.createUrl({ environmentId, input: { resource } }));
   return {
+    registry,
+    atoms,
+    disconnect: (environmentId: EnvironmentId) =>
+      SubscriptionRef.set(supervisors.get(environmentId)!.state, AVAILABLE_CONNECTION_STATE),
     started,
+    reported,
+    onFailure,
+    mountImage,
     inFlight: (environmentId: EnvironmentId) => inFlight.get(environmentId) ?? 0,
     maxInFlight: (environmentId: EnvironmentId) => maxInFlight.get(environmentId) ?? 0,
-    release: (environmentId: EnvironmentId) => Queue.offer(releases.get(environmentId)!, undefined),
+    release: (environmentId: EnvironmentId, failure?: MintFailure) =>
+      Queue.offer(releases.get(environmentId)!, failure),
     replaceSession: (environmentId: EnvironmentId) =>
       SubscriptionRef.set(sessions.get(environmentId)!, Option.some(makeSession(environmentId))),
     mountImages: (environmentId: EnvironmentId, count: number) => {
       for (let index = 0; index < count; index += 1) {
-        registry.mount(
-          atoms.createUrl({
-            environmentId,
-            input: { resource: { _tag: "attachment", attachmentId: `image-${index}` } },
-          }),
-        );
+        mountImage(environmentId, { _tag: "attachment", attachmentId: `image-${index}` });
       }
     },
   };
@@ -185,6 +208,64 @@ const makeAssetUrlHarness = Effect.fn("TestAssetUrl.makeHarness")(function* (
 describe("asset URL requests", () => {
   const remote = EnvironmentId.make("asset-remote");
   const other = EnvironmentId.make("asset-other");
+
+  it.effect("reports a disconnected attachment once across single and collection readers", () =>
+    Effect.gen(function* () {
+      const h = yield* makeAssetUrlHarness([remote]);
+      yield* h.disconnect(remote);
+      const resource = { _tag: "attachment", attachmentId: "offline" } as const;
+      const collection = h.atoms.createUrls({ environmentId: remote, resources: [resource] });
+      h.registry.mount(collection);
+      const single = h.atoms.createUrl({ environmentId: remote, input: { resource } });
+      yield* AtomRegistry.getResult(h.registry, single, { suspendOnWaiting: true }).pipe(
+        Effect.flip,
+      );
+      expect(h.registry.get(collection)[0]?._tag).toBe("Failure");
+      expect(h.onFailure).toHaveBeenCalledExactlyOnceWith(
+        remote,
+        resource,
+        expect.objectContaining({ code: "EnvironmentRpcUnavailableError" }),
+      );
+    }),
+  );
+
+  it.effect("does not report an unavailable mint retried on the replacement session", () =>
+    Effect.gen(function* () {
+      const h = yield* makeAssetUrlHarness([remote]);
+      const resource = { _tag: "attachment", attachmentId: "retry" } as const;
+      h.mountImage(remote, resource);
+      yield* Queue.take(h.started);
+      yield* h.release(
+        remote,
+        new EnvironmentRpcUnavailableError({ environmentId: remote, message: "Session replaced" }),
+      );
+      yield* Queue.take(h.started);
+      yield* h.release(remote);
+      yield* AtomRegistry.getResult(
+        h.registry,
+        h.atoms.createUrl({ environmentId: remote, input: { resource } }),
+        { suspendOnWaiting: true },
+      );
+      expect(h.onFailure).not.toHaveBeenCalled();
+    }),
+  );
+
+  it.effect("reports a failed mint after the last reader unmounts", () =>
+    Effect.gen(function* () {
+      const harness = yield* makeAssetUrlHarness([remote]);
+      const resource = { _tag: "attachment", attachmentId: "missing" } as const;
+      const unmount = harness.mountImage(remote, resource);
+      yield* Queue.take(harness.started);
+      unmount();
+      const failure = new AssetAttachmentNotFoundError({ resource });
+      yield* harness.release(remote, failure);
+      yield* Queue.take(harness.reported);
+      expect(harness.onFailure).toHaveBeenCalledExactlyOnceWith(remote, resource, {
+        code: failure._tag,
+        message: failure.message,
+      });
+    }),
+  );
 
   it.effect("keeps a thread of images from flooding one environment with requests", () =>
     Effect.gen(function* () {
@@ -232,6 +313,7 @@ describe("asset URL requests", () => {
         yield* Queue.take(harness.started);
       }
       expect(harness.maxInFlight(remote)).toBe(ASSET_URL_MAX_IN_FLIGHT);
+      expect(harness.onFailure).not.toHaveBeenCalled();
     }),
   );
 });
@@ -241,19 +323,25 @@ describe("desktop-local media fallback", () => {
   const local = EnvironmentId.make("media-local");
   const threadId = ThreadId.make("remote-thread");
 
-  // The remote is missing every file; the desktop has one at every absolute path.
-  const makeFallback = Effect.fn("TestAssetUrl.makeFallback")(function* () {
+  const makeFallback = Effect.fn("TestAssetUrl.makeFallback")(function* (localFails = false) {
     const calls: Array<EnvironmentId> = [];
     const supervisor = (environmentId: EnvironmentId) =>
       Effect.gen(function* () {
         const session = {
           client: {
             [WS_METHODS.assetsCreateUrl]: ({ resource }: { resource: AssetResource }) =>
-              Effect.suspend(() => {
+              Effect.gen(function* () {
                 calls.push(environmentId);
-                return environmentId === remote
-                  ? Effect.fail(new AssetWorkspaceAssetNotFoundError({ resource }))
-                  : Effect.succeed({ relativeUrl: "/api/assets/t/local.png", expiresAt: 4e12 });
+                if (environmentId === remote) {
+                  return yield* new AssetWorkspaceAssetNotFoundError({ resource });
+                }
+                if (localFails) {
+                  return yield* new AssetWorkspaceAssetInspectionError({
+                    resource,
+                    cause: "denied",
+                  });
+                }
+                return { relativeUrl: "/api/assets/t/local.png", expiresAt: 4e12 };
               }),
           },
         } as unknown as RpcSession.RpcSession;
@@ -302,9 +390,11 @@ describe("desktop-local media fallback", () => {
     } as unknown as Registry);
     const registry = AtomRegistry.make();
     yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
+    const onFailure = vi.fn();
     const atoms = createAssetEnvironmentAtoms(
       Atom.runtime(Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry)),
       Atom.make({ environmentId: local, httpBaseUrl: "https://media-local.test" }),
+      onFailure,
     );
     const load = (source: string) => {
       const media = resolveMediaSource(source, { threadId, workspaceRoot: "/tmp/repo" });
@@ -318,18 +408,33 @@ describe("desktop-local media fallback", () => {
         Effect.map((result) => ({ loaded: result._tag === "Success", calls: [...calls] })),
       );
     };
-    return { load };
+    return { load, onFailure };
   });
+
+  it.effect("reports only the original error when both environments fail", () =>
+    Effect.gen(function* () {
+      const { load, onFailure } = yield* makeFallback(true);
+      const path = "/tmp/repo/docs/report.png";
+      expect(yield* load(path)).toEqual({ loaded: false, calls: [remote, local] });
+      expect(onFailure).toHaveBeenCalledExactlyOnceWith(
+        remote,
+        expect.objectContaining({ _tag: "media-file", threadId, path }),
+        { code: "AssetWorkspaceAssetNotFoundError", message: "Media file was not found." },
+      );
+    }),
+  );
 
   it.effect("keeps a relative Markdown image on the thread's environment", () =>
     Effect.gen(function* () {
-      const { load } = yield* makeFallback();
+      const { load, onFailure } = yield* makeFallback();
       expect(yield* load("docs/report.png")).toEqual({ loaded: false, calls: [remote] });
+      onFailure.mockClear();
       // The same resolved path written absolute still falls back, and shares no cached result.
       expect(yield* load("/tmp/repo/docs/report.png")).toEqual({
         loaded: true,
         calls: [remote, local],
       });
+      expect(onFailure).not.toHaveBeenCalled();
     }),
   );
 });

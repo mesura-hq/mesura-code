@@ -36,3 +36,9 @@ The server keeps 7 days or 5000 rows, whichever is smaller (`apps/server/src/cli
 ## Reading failures
 
 Agents call the MCP tool `t3_client_failures`, which defaults to the calling thread and the last hour. Its description tells the agent to call it before explaining why the user cannot see something.
+
+## Agent images after a restart
+
+A provider can put screenshots in a temporary directory that disappears at reboot. The server copies images from committed replies and successful image reads outside the thread's effect lane. A slow copy there would delay the next turn.
+
+The client asks for a thread and path, so a live file takes precedence. Only a missing source can use the latest saved copy for that path. This cannot select a historical version per message, restore bytes lost before capture, or grant guests access to the copy.

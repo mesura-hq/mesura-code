@@ -26,6 +26,7 @@ import { environmentSession } from "~/state/session";
 
 import {
   ENVIRONMENT_ID,
+  type FakeThread,
   answerRpc,
   assistantItem,
   emitThreadEvent,
@@ -45,11 +46,23 @@ export async function setup(
   name: string,
   width = 1400,
   height = 900,
-  options: { readonly sessionHangs?: boolean } = {},
+  options: {
+    readonly sessionHangs?: boolean;
+    readonly otherThread?: FakeThread;
+    readonly initialMarkdown?: string;
+  } = {},
 ) {
   using resources = new DisposableStack();
-  const thread = threadWithHistory(name, 1);
-  resources.use(installFakeEnvironment([thread]));
+  const history = threadWithHistory(name, 1);
+  const answer = (markdown: string) =>
+    assistantItem(history.id, history.runs[0]!.id, history.items[1]!.id, 1, markdown);
+  const thread =
+    options.initialMarkdown === undefined
+      ? history
+      : { ...history, items: [history.items[0]!, answer(options.initialMarkdown)] };
+  resources.use(
+    installFakeEnvironment(options.otherThread ? [thread, options.otherThread] : [thread]),
+  );
   const style = document.createElement("style");
   style.textContent = stylesheet;
   document.head.append(style);
@@ -106,7 +119,7 @@ export async function setup(
     act(() =>
       emitThreadEvent(thread.id, {
         type: "turn-item.updated",
-        payload: assistantItem(thread.id, thread.runs[0]!.id, thread.items[1]!.id, 1, markdown),
+        payload: answer(markdown),
       }),
     );
 

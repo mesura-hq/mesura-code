@@ -49,6 +49,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 
 import { base64UrlDecodeUtf8, base64UrlEncode } from "../auth/utils.ts";
+import * as AgentImageSnapshots from "../agentImageSnapshots/AgentImageSnapshots.ts";
 import * as AssetSigner from "./AssetSigner.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import { parseAttachmentFileExtension, resolveAttachmentPathById } from "../attachmentStore.ts";
@@ -149,6 +150,16 @@ const AssetClaimsSchema = Schema.Union([
   }),
   Schema.Struct({
     version: Schema.Literal(1),
+    kind: Schema.Literal("agent-image-snapshot"),
+    threadId: ThreadId,
+    sourcePath: Schema.String,
+    digest: Schema.String,
+    download: Schema.optionalKey(Schema.Boolean),
+    fileName: Schema.String,
+    expiresAt: Schema.Number,
+  }),
+  Schema.Struct({
+    version: Schema.Literal(1),
     kind: Schema.Literal("media-file-exact"),
     filePath: Schema.String,
     download: Schema.optionalKey(Schema.Boolean),
@@ -227,6 +238,7 @@ export type ResolvedAsset =
     }
   | {
       readonly kind: "bytes";
+      readonly downloadName?: string;
       readonly bytes: Uint8Array;
       readonly mimeType: string;
     }
@@ -442,6 +454,30 @@ const finalizeAbsoluteMediaFileAsset = Effect.fn("AssetAccess.finalizeAbsoluteMe
         (cause) => new AssetWorkspaceAssetInspectionError({ resource: input.resource, cause }),
       ),
     );
+    if (!canonicalFile && input.resource._tag === "media-file") {
+      const snapshots = yield* Effect.serviceOption(AgentImageSnapshots.AgentImageSnapshots);
+      const snapshot = Option.isSome(snapshots)
+        ? yield* snapshots.value.lookup(input.resource.threadId, requestedPath)
+        : null;
+      if (snapshot) {
+        const fileName = path.basename(requestedPath);
+        return {
+          claims: {
+            version: 1 as const,
+            kind: "agent-image-snapshot" as const,
+            threadId: input.resource.threadId,
+            sourcePath: requestedPath,
+            digest: snapshot.digest,
+            ...(input.resource.disposition === "attachment" ? { download: true } : {}),
+            fileName,
+            expiresAt: input.expiresAt,
+          },
+          fileName,
+          fileRevision: `snapshot:${snapshot.digest}`,
+          imageDimensions: snapshot.dimensions,
+        };
+      }
+    }
     // The workspace caller pins its containment-checked path; never follow a
     // replacement symlink to a different file during this second resolution.
     if (
@@ -1109,6 +1145,19 @@ export const resolveAsset = Effect.fn("AssetAccess.resolveAsset")(function* (
   const decodedPath = decodeRelativePath(relativePath);
   if (decodedPath === null) return null;
   const path = yield* Path.Path;
+  if (claims.kind === "agent-image-snapshot") {
+    if (decodedPath !== claims.fileName) return null;
+    const snapshots = yield* Effect.serviceOption(AgentImageSnapshots.AgentImageSnapshots);
+    if (Option.isNone(snapshots)) return null;
+    const image = yield* snapshots.value.read(claims.threadId, claims.sourcePath, claims.digest);
+    return image
+      ? ({
+          kind: "bytes",
+          ...image,
+          ...(claims.download ? { downloadName: claims.fileName } : {}),
+        } satisfies ResolvedAsset)
+      : null;
+  }
   if (claims.kind === "media-file-exact") {
     if (decodedPath !== path.basename(claims.filePath)) return null;
     const canonicalFile = yield* resolveCanonicalFile(claims.filePath).pipe(

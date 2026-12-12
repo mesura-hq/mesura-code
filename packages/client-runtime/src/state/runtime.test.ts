@@ -121,8 +121,10 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
     rpcSession,
     isFinal,
     onAnswer,
+    onFailure,
   }: {
     readonly refreshTrigger?: Atom.Atom<unknown>;
+    readonly onFailure?: () => void;
     readonly onAnswer?: QueryAnswerHandler<undefined, A>;
     readonly isFinal?: (value: A) => boolean;
     readonly idleTtlMs?: number;
@@ -172,6 +174,7 @@ const makeEnvironmentQueryHarness = Effect.fn("TestEnvironmentQuery.makeHarness"
     ...(refreshTrigger === undefined ? {} : { refreshTrigger: () => refreshTrigger }),
     ...(idleTtlMs === undefined ? {} : { idleTtlMs }),
     ...(isFinal === undefined ? {} : { isFinal }),
+    ...(onFailure === undefined ? {} : { onFailure }),
     ...(onAnswer === undefined ? {} : { onAnswer }),
   });
 
@@ -1006,7 +1009,8 @@ describe("environment query lifecycle", () => {
           ),
         );
       });
-      const harness = yield* makeEnvironmentQueryHarness(execute);
+      const onFailure = vi.fn();
+      const harness = yield* makeEnvironmentQueryHarness(execute, { onFailure });
       const registry = AtomRegistry.make();
       const observed: Array<AsyncResult.AsyncResult<string, unknown>> = [];
       const unsubscribe = registry.subscribe(
@@ -1032,6 +1036,7 @@ describe("environment query lifecycle", () => {
       yield* Effect.yieldNow;
 
       expect(observed.some(AsyncResult.isFailure)).toBe(false);
+      expect(onFailure).not.toHaveBeenCalled();
 
       yield* SubscriptionRef.set(harness.supervisorSession, Option.some(QUERY_RPC_SESSION));
       yield* SubscriptionRef.set(harness.supervisorState, queryConnectionState({ generation: 2 }));
@@ -1041,6 +1046,7 @@ describe("environment query lifecycle", () => {
         }),
       ).toBe("recovered");
       expect(observed.some(AsyncResult.isFailure)).toBe(false);
+      expect(onFailure).not.toHaveBeenCalled();
     }),
   );
 
@@ -1050,7 +1056,8 @@ describe("environment query lifecycle", () => {
         environmentId: QUERY_ENVIRONMENT.environmentId,
         message: "The environment did not respond to the request.",
       });
-      const harness = yield* makeEnvironmentQueryHarness(Effect.fail(unavailable));
+      const onFailure = vi.fn();
+      const harness = yield* makeEnvironmentQueryHarness(Effect.fail(unavailable), { onFailure });
       const registry = yield* mountEnvironmentQuery(harness.atom);
 
       const exit = yield* AtomRegistry.getResult(registry, harness.atom, {
@@ -1058,6 +1065,7 @@ describe("environment query lifecycle", () => {
       }).pipe(Effect.exit);
 
       expect(exit).toStrictEqual(Exit.fail(unavailable));
+      expect(onFailure).toHaveBeenCalledTimes(1);
     }),
   );
 
@@ -1205,7 +1213,8 @@ describe("environment query lifecycle", () => {
         refreshStarted.openUnsafe();
         return finishRefresh.await.pipe(Effect.as("recovered"));
       });
-      const harness = yield* makeEnvironmentQueryHarness(execute);
+      const onFailure = vi.fn();
+      const harness = yield* makeEnvironmentQueryHarness(execute, { onFailure });
       const registry = yield* mountEnvironmentQuery(harness.atom);
 
       yield* firstStarted.await;
@@ -1227,6 +1236,7 @@ describe("environment query lifecycle", () => {
       const refreshing = registry.get(harness.atom);
       expect(AsyncResult.isFailure(refreshing)).toBe(true);
       expect(refreshing.waiting).toBe(true);
+      expect(onFailure).toHaveBeenCalledTimes(1);
       if (AsyncResult.isFailure(refreshing)) {
         expect(Cause.squash(refreshing.cause)).toBe(expectedFailure);
       }

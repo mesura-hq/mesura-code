@@ -270,6 +270,12 @@ export function createAssetEnvironmentAtoms<R, E>(
     readonly environmentId: EnvironmentId;
     readonly httpBaseUrl: string;
   } | null>,
+  // Mesura: cached mints can finish or rerun after the last reader unmounts.
+  onFailure?: (
+    environmentId: EnvironmentId,
+    resource: AssetResource,
+    reason: ClientFailureReason,
+  ) => void,
 ) {
   // A thread with hundreds of images asks for hundreds of URLs at once. Over a slow remote
   // they would all wait on one socket and read as stalled, so each environment gets a few
@@ -316,6 +322,8 @@ export function createAssetEnvironmentAtoms<R, E>(
   const createUrl = createEnvironmentQueryAtomFamily(runtime, {
     label: "environment-data:assets:create-url",
     execute,
+    onFailure: ({ environmentId, input }, cause) =>
+      onFailure?.(environmentId, input.resource, clientFailureReasonFromCause(cause)),
     // Each mint signs a new URL, so a remounted reader reuses its URL until renewal is due.
     staleTimeMs: ASSET_URL_REFRESH_INTERVAL_MS,
     idleTtlMs: ASSET_URL_IDLE_TTL_MS,
