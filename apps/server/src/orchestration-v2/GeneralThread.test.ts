@@ -1,6 +1,8 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import { GENERAL_THREAD_PREFIX, ProjectId, ThreadId } from "@t3tools/contracts";
+import * as Deferred from "effect/Deferred";
+import * as Fiber from "effect/Fiber";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import { liveThreadShell } from "../mcp/McpToolAccess.testkit.ts";
@@ -17,6 +19,8 @@ it.effect("two clients open one General, independent of its title, until archive
     const launches: ThreadLaunchInput[] = [];
     const other = { ...liveThreadShell(ThreadId.make("ordinary")), projectId, title: "General" };
     const active = [other];
+    const launching = yield* Deferred.make<void>();
+    const release = yield* Deferred.make<void>();
     const dependencies = Layer.mergeAll(
       NodeCrypto.layer,
       ServerSettings.layerTest(),
@@ -26,8 +30,10 @@ it.effect("two clients open one General, independent of its title, until archive
       }),
       Layer.mock(ThreadLaunchService)({
         launch: (input) =>
-          Effect.sync(() => {
+          Effect.gen(function* () {
             launches.push(input);
+            yield* Deferred.succeed(launching, undefined);
+            yield* Deferred.await(release);
             if (input.threadId)
               active.push({ ...liveThreadShell(input.threadId), projectId, title: "Renamed" });
             return {} as never;
@@ -37,7 +43,12 @@ it.effect("two clients open one General, independent of its title, until archive
     yield* Effect.gen(function* () {
       const general = yield* GeneralThread.GeneralThread;
       const open = general.open(other.modelSelection);
-      const [a, b] = yield* Effect.all([open, open], { concurrency: 2 });
+      const first = yield* Effect.forkChild(open);
+      yield* Deferred.await(launching);
+      const second = yield* open.pipe(Effect.forkChild({ startImmediately: true }));
+      yield* Deferred.succeed(release, undefined);
+      const a = yield* Fiber.join(first);
+      const b = yield* Fiber.join(second);
       assert.equal(a.threadId, b.threadId);
       assert.notEqual(a.threadId, other.id);
       assert.lengthOf(launches, 1);
@@ -57,6 +68,9 @@ it("keeps routing instructions out of normal chats and native commands", () => {
   const general = GENERAL_THREAD_PREFIX + "a";
   assert.equal(project("ordinary", "help"), "help");
   assert.equal(project(general, "/compact"), "/compact");
+  assert.equal(project(general, "$deploy app"), "$deploy app");
+  assert.include(project(general, "/home/dev/log para el hilo de pagos"), "t3_thread_send");
+  assert.include(project(general, "$40 de reembolso para pagos"), "t3_thread_send");
   const message = project(general, "Al de pagos, revisá el IVA");
   assert.include(message, "t3_thread_send");
   assert.isTrue(message.endsWith("Al de pagos, revisá el IVA"));

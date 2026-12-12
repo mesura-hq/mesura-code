@@ -26,7 +26,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
-function useGeneralTarget() {
+export function useGeneralTarget() {
   const route = useThreadRouteTarget();
   const primary = usePrimaryEnvironmentId();
   const draftId = route?.kind === "draft" ? route.draftId : null;

@@ -112,9 +112,9 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   // A new command on a free chord: the per-command startup backfill installs it.
   // mod+shift+p stays thread.pin.
   { key: "mod+alt+p", command: "projectScope.toggleAll", when: "!terminalFocus" },
+  { key: "mod+alt+j", command: "thread.openGeneral", when: "!terminalFocus" },
   // A new command on a free chord beside mod+k (the same overlay, narrowed to threads), so per-command
   // backfill installs it without a RETIRED or ADDED entry.
-  { key: "mod+alt+j", command: "thread.openGeneral", when: "!terminalFocus" },
   { key: "mod+alt+k", command: "threadSearch.toggle", when: "!terminalFocus" },
   // Mesura: upstream binds usage.open to mod+u and theme.select to mod+alt+a. mod+u is the chat's vim
   // half-page scroll and Neovim's key in the editor, so usage.open takes mod+alt+u. mod+alt+a is

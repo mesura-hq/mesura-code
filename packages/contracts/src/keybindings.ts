@@ -139,9 +139,9 @@ export const STATIC_KEYBINDING_COMMANDS = [
   // Flips the sidebar's project filter between All projects and the last
   // project it held.
   "projectScope.toggleAll",
+  "thread.openGeneral",
   // Focuses the sidebar's Search field, which searches every project while it
   // has text. The rename warning below applies to this id too.
-  "thread.openGeneral",
   "threadSearch.toggle",
   "usage.open",
   "theme.select",
