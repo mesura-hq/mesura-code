@@ -23,7 +23,8 @@ export function voiceSpeakingInstructions(
     "Speak warmly and directly. Match the user's pace and level of detail. Leave room for them to think. Ask a question only if it helps.",
     "Backchannel policy: Occasional brief listening sounds are welcome. Avoid repetitive agreement. Let the user finish through pauses.",
     "Interruption policy: Yield when the user interrupts. Follow their correction without restarting your answer or greeting.",
-    "Delegate silently. Do not announce that you will check or that work has started. Your first words about the task should convey a useful finding, a necessary question, or a blocker. Respond normally if the user speaks while waiting. Answer explicit status questions from confirmed updates.",
+    // Enforcing silence suppressed real handoffs in Spanish calls. Keep delegation explicit and discourage stock promises.
+    "Lead with the answer. Skip routine confirmations and narration. For work requests, delegate immediately. Give the user space to continue speaking. If you speak before a result, ask a necessary clarification or contribute something specific to the discussion. Avoid stock phrases about checking or starting work. Answer status questions from confirmed updates.",
   ].join("\n");
 }
 

@@ -1033,32 +1033,35 @@ describe("thread voice conversation", () => {
     },
   );
 
-  it("separates a Live reply that starts over the final words without user punctuation", async () => {
-    const harness = makeHarness();
-    harness.conversation.update(makeSnapshot());
-    harness.conversation.event(transcript("Qué es una cola de", 1800, 4000));
-    harness.conversation.event({
-      type: "session.output_transcript.delta",
-      delta: "Una cola",
-      start_ms: 4200,
-      end_ms: 4400,
-    });
-    harness.conversation.event(transcript(" tareas", 4400, 4600));
-    harness.conversation.event({
-      type: "session.output_transcript.delta",
-      delta: " es una lista de trabajos pendientes.",
-      start_ms: 4400,
-      end_ms: 9800,
-    });
-    harness.conversation.event(transcript("Ahora revisá dónde se usa", 13800, 17000));
-    harness.conversation.event(delegation("search", 17200));
-    await settleTranscriptAndDispatch();
-    expect(harness.requests[0]?.text).toBe("Ahora revisá dónde se usa");
-    expect(harness.requests[0]?.context.transcript).toEqual([
-      { role: "user", text: "Qué es una cola de tareas" },
-      { role: "assistant", text: "Una cola es una lista de trabajos pendientes." },
-    ]);
-  });
+  it.each([".", ""])(
+    "separates overlapping Live speech with optional punctuation (%s)",
+    async (punctuation) => {
+      const harness = makeHarness();
+      harness.conversation.update(makeSnapshot());
+      harness.conversation.event(transcript("Qué es una cola de", 1800, 4000));
+      harness.conversation.event({
+        type: "session.output_transcript.delta",
+        delta: "Una cola",
+        start_ms: 4200,
+        end_ms: 4400,
+      });
+      harness.conversation.event(transcript(" tareas", 4400, 4600));
+      harness.conversation.event({
+        type: "session.output_transcript.delta",
+        delta: " es una lista de trabajos pendientes" + punctuation,
+        start_ms: 4400,
+        end_ms: 9800,
+      });
+      harness.conversation.event(transcript("Ahora revisá dónde se usa", 13800, 17000));
+      harness.conversation.event(delegation("search", 17200));
+      await settleTranscriptAndDispatch();
+      expect(harness.requests[0]?.text).toBe("Ahora revisá dónde se usa");
+      expect(harness.requests[0]?.context.transcript).toEqual([
+        { role: "user", text: "Qué es una cola de tareas" },
+        { role: "assistant", text: "Una cola es una lista de trabajos pendientes" + punctuation },
+      ]);
+    },
+  );
 
   it("does not ask for a repeat when a redundant delegation has no new speech", async () => {
     const harness = makeHarness();

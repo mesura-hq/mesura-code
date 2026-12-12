@@ -161,6 +161,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
   let assistantTranscript = "";
   let replyStart: number | undefined;
   let firstSentenceEnd: number | undefined;
+  let replyEnd: number | undefined;
   let earliestUnroutedSpeech = 0;
   let bufferedInputBytes = 0;
   let requestsBlocked = false;
@@ -372,9 +373,22 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     >,
   ) => {
     if (!assistantTranscript) return;
-    // The tail can arrive after the next input, or overlap a user interrupting
-    // a second sentence. Only the first complete sentence establishes a boundary.
-    const end = firstSentenceEnd;
+    // A second sentence can overlap an interruption. Without punctuation on
+    // either side, require a gap so a delayed tail can still complete the reply.
+    const handoff = event.type === "session.delegation.created";
+    const next = handoff ? event.offset_ms : event.start_ms;
+    const substantive =
+      (completeSpokenSentence(assistantTranscript) ?? assistantTranscript.trim()).split(/\s+/u)
+        .length >= 3;
+    // The first fragment from the next speaker can arrive before the tail.
+    // Keep collecting an unpunctuated reply until a handoff or more input.
+    const separated =
+      substantive &&
+      replyEnd !== undefined &&
+      next !== undefined &&
+      next - replyEnd >= TRANSCRIPT_SETTLE_DELAY_MS &&
+      (handoff || (transcripts.at(-1)?.start ?? -1) >= replyEnd);
+    const end = firstSentenceEnd ?? (separated ? replyEnd : undefined);
     if (end === undefined && transcripts.length > 0 && replyStart !== undefined) return;
     const following =
       end === undefined
@@ -384,7 +398,6 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
           );
     // A later handoff can arrive long before its transcript. Never let the
     // settle timer dispatch a question that Live already answered instead.
-    const handoff = event.type === "session.delegation.created";
     if (following < 0 && handoff && (end === undefined || event.offset_ms <= end)) return;
     const count = following < 0 ? transcripts.length : following;
     const boundary = transcripts[count]?.start ?? (handoff ? end : event.start_ms);
@@ -400,8 +413,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       boundary !== undefined &&
       boundary >= end &&
       awaitingTranscript.every((pending) => pending.offset >= boundary) &&
-      ((replyStart >= last.end && /[.!?。！？]\s*$/u.test(last.text)) ||
-        (completeSpokenSentence(assistantTranscript)?.split(/\s+/u).length ?? 0) >= 3)
+      ((replyStart >= last.end && /[.!?。！？]\s*$/u.test(last.text)) || substantive)
     ) {
       const text = consumeSpeech(count);
       earliestUnroutedSpeech = boundary;
@@ -481,7 +493,11 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         const progressAlreadySpoken =
           lastSpokenProgress !== null && lastSpokenProgress.turnId === requestTurnId();
         if (!progressAlreadySpoken) {
-          append("thinking", "The thread accepted this request. No result yet.", next.delegationId);
+          append(
+            "thinking",
+            "The thread accepted this request. Wait for a finding before commenting. No spoken confirmation needed.",
+            next.delegationId,
+          );
         }
         reportStatus("Agent is working · you can keep talking");
       }
@@ -789,6 +805,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
           replyStart = event.start_ms;
           firstSentenceEnd = undefined;
         }
+        replyEnd = event.end_ms;
         assistantTranscript = keepLastCodePoints(
           assistantTranscript + event.delta,
           MAX_ASSISTANT_TRANSCRIPT_CHARS,
