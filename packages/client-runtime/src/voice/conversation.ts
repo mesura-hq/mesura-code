@@ -74,6 +74,7 @@ const MAX_RESULT_CHUNK_BYTES = 500;
 const MAX_VOICE_CONTEXT_ENTRIES = 8;
 const MAX_VOICE_CONTEXT_CHARS = 6_000;
 const MAX_ASSISTANT_TRANSCRIPT_CHARS = 3_000;
+const MIN_UNPUNCTUATED_REPLY_MS = 1_000;
 const SPOKEN_PROGRESS_INTERVAL_MS = 15_000;
 const MAX_PENDING_REQUESTS = 8;
 const MAX_BUFFERED_INPUT_BYTES = 64 * 1024;
@@ -403,8 +404,9 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     const boundary = transcripts[count]?.start ?? (handoff ? end : event.start_ms);
     const last = transcripts[count - 1];
     // Live can omit punctuation and start answering over the last word.
-    // In that case require a full response beyond the input, not a short
-    // listening cue that might split an instruction ("do not" ... "edit").
+    // Counting words alone split "Do not" from "delete" on "Yes, go on."
+    // For ambiguous input require sustained speech and a pause before resuming.
+    const resumedAt = transcripts[count]?.start ?? next;
     if (
       last?.end !== undefined &&
       replyStart !== undefined &&
@@ -413,7 +415,11 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       boundary !== undefined &&
       boundary >= end &&
       awaitingTranscript.every((pending) => pending.offset >= boundary) &&
-      ((replyStart >= last.end && /[.!?。！？]\s*$/u.test(last.text)) || substantive)
+      ((replyStart >= last.end && /[.!?。！？]\s*$/u.test(last.text)) ||
+        (substantive &&
+          end - last.end >= MIN_UNPUNCTUATED_REPLY_MS &&
+          resumedAt !== undefined &&
+          resumedAt - end >= TRANSCRIPT_SETTLE_DELAY_MS))
     ) {
       const text = consumeSpeech(count);
       earliestUnroutedSpeech = boundary;

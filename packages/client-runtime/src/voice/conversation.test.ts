@@ -1144,21 +1144,29 @@ describe("thread voice conversation", () => {
     ]);
   });
 
-  it("keeps a negation across overlapping listening sounds", async () => {
-    const harness = makeHarness();
-    harness.conversation.update(makeSnapshot());
-    harness.conversation.event(transcript("Do not", 0, 600));
-    harness.conversation.event({
-      type: "session.output_transcript.delta",
-      delta: "Mm-hm.",
-      start_ms: 400,
-      end_ms: 800,
-    });
-    harness.conversation.event(transcript(" change files. Just inspect.", 700, 1800));
-    harness.conversation.event(delegation("inspect", 1700));
-    await settleTranscriptAndDispatch();
-    expect(harness.requests[0]?.text).toBe("Do not change files. Just inspect.");
-  });
+  it.each([
+    { cue: "Mm-hm.", start: 400, end: 800, resume: 700 },
+    { cue: "Yes, go on.", start: 400, end: 850, resume: 900 },
+    { cue: "Take your time.", start: 610, end: 850, resume: 900 },
+    { cue: "Take your time.", start: 610, end: 850, resume: 1900 },
+  ])(
+    "keeps a negation across a listening cue ($cue, $resume)",
+    async ({ cue, start, end, resume }) => {
+      const harness = makeHarness();
+      harness.conversation.update(makeSnapshot());
+      harness.conversation.event(transcript("Do not", 0, 600));
+      harness.conversation.event({
+        type: "session.output_transcript.delta",
+        delta: cue,
+        start_ms: start,
+        end_ms: end,
+      });
+      harness.conversation.event(transcript(" delete those files.", resume, resume + 1100));
+      harness.conversation.event(delegation("inspect", resume + 1000));
+      await settleTranscriptAndDispatch();
+      expect(harness.requests[0]?.text).toBe("Do not delete those files.");
+    },
+  );
 
   it("includes bounded preceding voice turns as untrusted context and keeps the latest request separate", async () => {
     const harness = makeHarness();
