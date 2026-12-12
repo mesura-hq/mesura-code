@@ -83,7 +83,9 @@ describe("useFileContextMenu", () => {
       "reveal-in-folder",
     ]);
     await menu.activate("open", BASE_TARGET);
-    await menu.activate("editor:cursor", { ...BASE_TARGET, filePath: "report.txt:12" });
+    const targetWithColon = { ...BASE_TARGET, filePath: "report.txt:12" };
+    await menu.activate("editor:cursor", targetWithColon);
+    await menu.activate("open", targetWithColon);
     expect(state.openInEditor.mock.calls).toEqual([
       [
         {
@@ -94,7 +96,7 @@ describe("useFileContextMenu", () => {
       [
         {
           environmentId: BASE_TARGET.environmentId,
-          input: { cwd: "/workspace/project/report.txt:12", editor: "cursor", position: {} },
+          input: { cwd: "/workspace/project/report.txt:12", editor: "file-manager", position: {} },
         },
       ],
     ]);

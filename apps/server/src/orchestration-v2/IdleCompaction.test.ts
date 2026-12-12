@@ -506,7 +506,11 @@ describe("IdleCompactionService", () => {
             Effect.succeed(new Map(data.messages.map((message) => [message.id, message]))),
         }),
         Layer.mock(ServerSettings.ServerSettingsService)({
-          getSettings: Effect.succeed({ ...DEFAULT_SERVER_SETTINGS, idleCompaction: "onReturn" }),
+          getSettings: Effect.succeed({
+            ...DEFAULT_SERVER_SETTINGS,
+            idleCompaction: "onReturn",
+            idleCompactionEnabled: true,
+          }),
         }),
         Layer.mock(ScheduledTaskService.ScheduledTaskService)({
           findSettled: () =>

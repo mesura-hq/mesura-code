@@ -56,10 +56,6 @@ export async function buildPanelLauncherFixture(outputDirectory: string) {
           repositoryRoot,
           "apps/web/src/lib/panelSurfaceFocus.ts",
         ),
-        "@mesura/initialize-i18n": NodePath.join(
-          repositoryRoot,
-          "apps/web/src/i18n/initializeI18n.ts",
-        ),
         "~": NodePath.join(repositoryRoot, "apps/web/src"),
       },
     },

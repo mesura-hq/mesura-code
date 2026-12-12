@@ -44,7 +44,11 @@ import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadSearch from "./ThreadSearch.ts";
-import { isAutoSettlementCandidate, isSnoozed } from "./ThreadSettlementService.ts";
+import {
+  isAutoSettlementCandidate,
+  isSnoozed,
+  resolveAutoSettlementAt,
+} from "./ThreadSettlementService.ts";
 import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
@@ -647,14 +651,26 @@ describe("thread signal guards", () => {
         type: "thread.snooze",
         commandId: CommandId.make("snooze:guard-snooze"),
         threadId,
-        snoozedUntil: DateTime.formatIso(DateTime.add(yield* DateTime.now, { days: 1 })),
+        snoozedUntil: DateTime.formatIso(DateTime.add(yield* DateTime.now, { days: 3 })),
       });
       const wake = yield* automaticWake(threadId, "guard-snooze");
       yield* endRun(wake, "completed", "guard-snooze-wake");
-      const nowMs = DateTime.toEpochMillis(yield* DateTime.now);
+      const nowMs = DateTime.toEpochMillis(DateTime.add(yield* DateTime.now, { days: 2 }));
       const candidate = yield* settlementCandidate(threadId);
       assert.isTrue(isSnoozed(candidate, nowMs));
-      assert.isFalse(isAutoSettlementCandidate(candidate, nowMs));
+      const settings = {
+        nowMs,
+        pullRequest: null,
+        autoSettleAfterDays: 1,
+        autoSettleOnMerge: true,
+      };
+      assert.isNull(resolveAutoSettlementAt({ ...settings, thread: candidate }));
+      assert.isNotNull(
+        resolveAutoSettlementAt({
+          ...settings,
+          thread: { ...candidate, snoozedAt: null, snoozedUntil: null },
+        }),
+      );
     }).pipe(Effect.provide(layerTest)),
   );
 
