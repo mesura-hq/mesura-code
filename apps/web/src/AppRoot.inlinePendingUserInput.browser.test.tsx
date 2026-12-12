@@ -224,9 +224,7 @@ async function setupBrowserFixture0() {
     const screen = resources.use(await renderAppRoot());
 
     async function renderAppRoot() {
-      // Discard every timer and frame scheduled during mount, including
-      // ChatView's autofocus, so the phone composer starts collapsed.
-      // Pending fake timers never run. Picker interactions use real timers.
+      // Discard scheduled focus frames during mount. Picker interactions use real timers.
       using _timers = discardMountTimers ? fakeTimers() : undefined;
       // AppRoot owns this fixture's memory router.
       return await renderBrowser(<AppRoot router={router as unknown as AppRouter} />, {
@@ -235,11 +233,14 @@ async function setupBrowserFixture0() {
       });
     }
     if (discardMountTimers) {
+      // ChatView requests focus immediately on a fine pointer. On touch, the
+      // composer stays collapsed until a tap so the keyboard does not cover the thread.
+      const touch = window.matchMedia("(pointer: coarse)").matches;
       expect(
         container
           .querySelector("[data-chat-composer-mobile-collapsed]")
           ?.getAttribute("data-chat-composer-mobile-collapsed"),
-      ).toBe("true");
+      ).toBe(String(touch));
     }
     const lifetime = resources.move();
     return { ...screen, [Symbol.asyncDispose]: () => lifetime.disposeAsync() };

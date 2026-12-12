@@ -307,19 +307,26 @@ function ManagedCodexSetup({
     importedAttempt.current = attemptId;
     void transferFinishedProfile(handoffQuery.data.profile);
   }, [handoff, handoffQuery.data]);
-  if (
-    handoff &&
-    (handoffQuery.error ||
-      (handoffQuery.data?.phase === "auth" &&
-        ["failed", "cancelled"].includes(handoffQuery.data.state.phase)))
-  ) {
-    setError(
-      handoffQuery.data?.phase === "auth"
-        ? (handoffQuery.data.state.message ?? gt`ChatGPT sign-in could not finish. Try again.`)
-        : gt`ChatGPT sign-in on the primary environment was interrupted. Try again.`,
-    );
-    setHandoff(null);
-  }
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: imports finished handoff data before disposing a failed query (WORKAROUND below)
+  useEffect(() => {
+    if (
+      handoff &&
+      (handoffQuery.error ||
+        (handoffQuery.data?.phase === "auth" &&
+          ["failed", "cancelled"].includes(handoffQuery.data.state.phase)))
+    ) {
+      // A render reset discards retained finished data before the preceding import effect runs.
+      // WORKAROUND: preserve import-before-disposal ordering until React's setter rule
+      // recognizes ordered external receipt effects.
+      // oxlint-disable-next-line react/set-state-in-effect -- import finished handoff data before disposing a failed query
+      setError(
+        handoffQuery.data?.phase === "auth"
+          ? (handoffQuery.data.state.message ?? gt`ChatGPT sign-in could not finish. Try again.`)
+          : gt`ChatGPT sign-in on the primary environment was interrupted. Try again.`,
+      );
+      setHandoff(null);
+    }
+  }, [gt, handoff, handoffQuery.data, handoffQuery.error]);
   const cancelSignIn = () => {
     setAwaitingProvider(null);
     if (handoff) {

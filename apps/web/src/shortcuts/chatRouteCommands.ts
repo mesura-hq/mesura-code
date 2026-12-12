@@ -134,9 +134,7 @@ export function installChatRouteCommands(router: AnyRouter): () => void {
   const previewCommand =
     (action: PreviewAction): CommandHandler =>
     (event) => {
-      if (action.startsWith("zoom") || action === "reset-zoom") {
-        if (!isBrowserSurfaceFocused()) return false;
-      }
+      if (!isBrowserSurfaceFocused()) return false;
       claim(event);
       const environmentId = readRouteEnvironmentId();
       if (environmentId && canOperatePreview(environmentId)) dispatchPreviewAction(action);

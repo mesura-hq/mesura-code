@@ -7,6 +7,7 @@ import { act, render as renderBrowser, type Screen } from "../test/render";
 // factories of `@t3tools/client-runtime/state/runtime`, which record each read by RPC tag or label.
 import { makeFenceThreadProjection, makeFenceThreadShell } from "./test/fenceThreadShell";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/threads";
+import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
 import { type ReactNode } from "react";
 import { PromiseClipboardItem } from "./test/promiseClipboardItem";
 import {
@@ -17,6 +18,7 @@ import {
 } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import {
+  CheckpointRef,
   DEFAULT_SERVER_SETTINGS,
   EnvironmentId,
   ProjectId,
@@ -54,8 +56,6 @@ const fixture = vi.hoisted(() => ({
   // Commands succeed with nothing to report. With a project in the workspace the
   // composer refreshes providers and reads `providers` off the answer.
   noopCommand: async () => ({ _tag: "Success", value: { providers: [] } }),
-  /** Every fixture atom, so the query hook can tell them from real ones. */
-  atoms: new WeakSet<object>(),
   /** One entry per read of a query or subscription: the request it stands for. */
   requests: [] as Array<{ key: string; input: unknown }>,
   /** Re-reads every mounted fixture atom; a live push. */
@@ -66,6 +66,7 @@ const fixture = vi.hoisted(() => ({
   diffPreview: { kind: "initial" } as FixtureResult,
   diffPreviewsByCwd: new Map<string, FixtureResult>(),
   initialServerConfig: null as ServerConfig | null,
+  checkpoints: [] as ReadonlyArray<ThreadCheckpointSummary>,
   diffFileContentsInputs: [] as unknown[],
   readDiffFileContents: async (input: unknown) => {
     fixture.diffFileContentsInputs.push(input);
@@ -169,7 +170,6 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
         get.addFinalizer(() => fixture.listeners.delete(listener));
         return resolve(key, target.input);
       });
-      fixture.atoms.add(atom);
       cache.set(cacheKey, atom);
       return atom;
     };
@@ -186,22 +186,10 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
       familyFor(options.label),
   };
 });
-vi.mock("./state/query", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("./state/query")>();
-  return {
-    ...actual,
-    // Fixture atoms read for real; anything else reads as an idle, empty query.
-    useEnvironmentQuery: (atom: Parameters<typeof actual.useEnvironmentQuery>[0]) =>
-      actual.useEnvironmentQuery(
-        atom !== null && (fixture.atoms.has(atom) || appRootFence.queryAtoms.has(atom))
-          ? atom
-          : null,
-      ),
-  };
-});
-// The query filter above knows only the fixture's own atoms, not a revisioned wrapper of one.
-vi.mock("./state/revisionedQuery", () => ({ revisionedQuery: <A,>(query: A) => query }));
-vi.mock("./state/entities", async (original) => (await fenceMocks()).mockEntities(original));
+vi.mock("./state/entities", async (original) => ({
+  ...(await (await fenceMocks()).mockEntities(original)),
+  useThreadCheckpointSummaries: () => fixture.checkpoints,
+}));
 vi.mock("./state/environments", async (importOriginal) => {
   const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
   const environments = fixture.environments.map((environment) => ({
@@ -255,6 +243,8 @@ vi.mock("./components/chat/ChatHeader", () => ({ ChatHeader: () => null }));
 // every unknown window message after the run ends.
 vi.mock("./components/DiffWorkerPoolProvider", () => ({
   DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => children,
+  useDiffWorkerPool: () => undefined,
+  useDiffWorkerPoolReady: () => true,
 }));
 vi.mock("./components/BranchToolbar", () => ({ BranchToolbar: () => null }));
 vi.mock("@legendapp/list/react", async () => (await fenceMocks()).mockLegendList());
@@ -353,13 +343,14 @@ async function setupBrowserFixture0() {
   // on every click and cancels it on the next; happy-dom's leaves it unhandled.
   vi.stubGlobal("ClipboardItem", PromiseClipboardItem);
   localStorage.clear();
-  useDiffPanelStore.setState({ byThreadKey: {}, branchBaseRefByThreadKey: {} });
+  useDiffPanelStore.setState(useDiffPanelStore.getInitialState(), true);
   useRightPanelStore.setState({ byThreadKey: {}, userActionRevisionByThreadKey: {} });
   fixture.requests.length = 0;
   fixture.runQuery = null;
   fixture.diffPreview = { kind: "initial" };
   fixture.diffPreviewsByCwd.clear();
   fixture.initialServerConfig = null;
+  fixture.checkpoints = [];
   fixture.diffFileContentsInputs.length = 0;
   fixture.liveChanges = { kind: "success", value: DIRTY };
   fixture.oneShotChanges = { kind: "success", value: DIRTY };
@@ -540,6 +531,17 @@ async function pushLive(result: GitWorkingTreeChangesResult) {
 it("Tree diff fence: the mode menu lists Tree diff, Files diff, Branch changes, Latest turn, Turn, Commits in order", async () => {
   await using _browserFixture0 = await setupBrowserFixture0();
 
+  fixture.checkpoints = [
+    {
+      runId: RunId.make("menu-turn"),
+      checkpointTurnCount: 1,
+      checkpointRef: CheckpointRef.make("menu-checkpoint"),
+      status: "ready",
+      files: [],
+      assistantMessageId: null,
+      completedAt: now,
+    },
+  ];
   await mountDiffSurface("branch");
   const labels = await openModeMenu();
   expect(labels.map((label) => label.replace(/\s+/g, " "))).toEqual([
@@ -1067,7 +1069,10 @@ it("Tree diff keys fence: the palette's Show tree diff row shows Alt+G and opens
   );
   const paletteText = document.body.querySelector("[data-command-palette]")?.textContent;
   expect(row, `Expected a Show tree diff row; the palette shows: ${paletteText}`).toBeDefined();
-  expect(row!.textContent).toContain("Alt+G");
+  expect([...row!.querySelectorAll("[data-slot=kbd]")].map((key) => key.textContent)).toEqual([
+    "Alt",
+    "G",
+  ]);
 
   await act(async () => row!.click());
   await waitFor(diffSurfaceReady);

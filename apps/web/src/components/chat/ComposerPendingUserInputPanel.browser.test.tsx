@@ -1,4 +1,5 @@
 import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -177,6 +178,10 @@ function PanelWithChatShortcuts({
 }
 
 it("lets active option digits answer the question before type-to-focus types into the composer", async () => {
+  // Vim mode reserves ordinary letters for navigation instead of type-to-focus.
+  const settings = getClientSettings();
+  using _restore = { [Symbol.dispose]: () => __setClientSettingsForTests(settings) };
+  __setClientSettingsForTests({ ...settings, vimMode: false });
   const composerKeys: string[] = [];
   const onToggleOption = vi.fn(() => true);
   await using screen = await render(

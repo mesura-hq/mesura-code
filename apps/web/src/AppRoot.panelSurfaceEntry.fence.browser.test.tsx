@@ -222,23 +222,24 @@ vi.mock("./components/files/projectFilesQueryState", async (original) => ({
 }));
 // A device host that finished onboarding, so the Device row opens its surface
 // rather than the setup dialog.
-vi.mock("./state/device", async (original) => ({
-  ...(await original<typeof import("./state/device")>()),
-  useDeviceState: () => ({
-    state: {
-      hosts: [],
-      hostStatus: "ready",
-      hostStatuses: {},
-      devices: [],
-      sessions: [],
-      onboardingCompleted: true,
-      agentAccessEnabled: false,
-      hubBasePath: "/api/device-hub",
-      revision: 1,
-    },
-    loaded: true,
-  }),
-}));
+vi.mock("./state/device", async (original) => {
+  const state = {
+    hosts: [],
+    hostStatus: "ready",
+    hostStatuses: {},
+    devices: [],
+    sessions: [],
+    onboardingCompleted: true,
+    agentAccessEnabled: false,
+    hubBasePath: "/api/device-hub",
+    revision: 1,
+  };
+  return {
+    ...(await original<typeof import("./state/device")>()),
+    readLoadedDeviceState: () => state,
+    useDeviceState: () => ({ state, loaded: true }),
+  };
+});
 // Diff worker startup is outside the panel keyboard behavior this fence owns.
 vi.mock("./components/DiffWorkerPoolProvider", () => ({
   DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => children,
@@ -454,6 +455,8 @@ function unlinkEveryPullRequest(threadId: ThreadId): void {
 async function mountApp(threadId: ThreadId): Promise<void> {
   ({ root } = await renderFenceApp(container, threadId, { vimMode: true }));
   await vi.waitFor(() => expect(document.documentElement.dataset.mesuraVimMode).toBe("on"));
+  // A mobile sheet takes focus on mount. Focusing the composer behind it would open the keyboard.
+  if (window.innerWidth < 640) return;
   // The route focuses the composer on mount. Observe that focus before blur
   // so its startup frame cannot take the keyboard back from a new surface.
   await vi.waitFor(() => {
@@ -465,7 +468,7 @@ async function mountApp(threadId: ThreadId): Promise<void> {
     ).toBe(true);
   });
   // Native actionability settles the editor's layout and pending startup focus.
-  if (window.innerWidth >= 640) await page.elementLocator(composerEditorElement()!).click();
+  await page.elementLocator(composerEditorElement()!).click();
   await act(async () => (document.activeElement as HTMLElement | null)?.blur());
 }
 

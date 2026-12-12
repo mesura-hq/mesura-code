@@ -503,6 +503,8 @@ describe("sidebar render isolation", () => {
     const activeProject = project("active");
     const threads = ["aa", "ba", "ca", "da"].map((activeOrderKey, index) => ({
       ...threadShell(activeProject.id, index),
+      // Mesura sorts by activity. Preserve the same visual order as the manual keys.
+      latestUserMessageAt: `2026-01-01T00:0${4 - index}:00.000Z`,
       activeOrderKey,
     }));
     const keys = threads.map((thread) =>
@@ -576,6 +578,8 @@ describe("sidebar render isolation", () => {
         return ref.threadId === threads[2]!.id || ref.threadId === threads[3]!.id;
       }).length;
     await expect.element(row(0)).toHaveAttribute("aria-current", "page");
+    // Let the first pointer interaction initialize the sidebar before counting route changes.
+    await userEvent.hover(row(0));
     const beforeSwitch = unaffectedRowRenders();
     expect(beforeSwitch).toBeGreaterThan(0);
 

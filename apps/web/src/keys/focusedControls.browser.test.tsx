@@ -144,6 +144,10 @@ it("gives the real minimap arrows, Home, End, Enter and Space without a leader",
   expect(onSelect).toHaveBeenLastCalledWith(items[3]);
   await userEvent.keyboard("{Home}{Enter}");
   expect(onSelect).toHaveBeenLastCalledWith(items[0]);
+  // The first Escape dismisses the preview. The next returns to the chat.
+  await userEvent.keyboard("{Escape}");
+  expect(document.activeElement).toBe(strip);
+  expect(strip.getAttribute("aria-label")).toBe("Jump to message: User message");
   expect(readKeyEngineSnapshot().pending).toEqual([]);
   await userEvent.keyboard("{Escape}");
   expect(document.activeElement).toBe(document.body);

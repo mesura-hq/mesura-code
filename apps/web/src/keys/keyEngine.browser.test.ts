@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { KeyMode } from "@mesura/keys/keymap";
 
+import { mountKeyCommandPalette } from "~/test/keyCommandPalette";
 import { fakeTimers } from "../../test/render";
 import { createWindowListenerFixture, mountKeyDom } from "~/test/keyBrowserFixtures";
 import {
@@ -189,50 +190,56 @@ describe("key engine leader in the chat", () => {
 });
 
 describe("key engine passthrough scopes", () => {
-  const cases: ReadonlyArray<readonly [string, (container: HTMLElement) => void]> = [
-    ["the terminal", () => byTestId("terminal-input").focus()],
-    ["the Monaco editor", () => byTestId("monaco-input").focus()],
-    [
-      "an open dialog holding focus",
-      (container) => {
+  const cases: ReadonlyArray<{
+    name: string;
+    focusIt: (container: HTMLElement) => void;
+    mountLayer?: typeof mountKeyCommandPalette;
+  }> = [
+    { name: "the terminal", focusIt: () => byTestId("terminal-input").focus() },
+    { name: "the Monaco editor", focusIt: () => byTestId("monaco-input").focus() },
+    {
+      name: "an open dialog holding focus",
+      focusIt: (container) => {
         container.insertAdjacentHTML(
           "beforeend",
           '<div role="dialog"><button data-testid="dialog-button">ok</button></div>',
         );
         byTestId("dialog-button").focus();
       },
-    ],
-    [
-      "an open modal dialog with focus left behind it",
-      (container) => {
+    },
+    {
+      name: "an open modal dialog with focus left behind it",
+      focusIt: (container) => {
         container.insertAdjacentHTML("beforeend", '<div role="dialog" aria-modal="true"></div>');
         byTestId("chat-focus").focus();
       },
-    ],
-    [
-      "the command palette",
-      (container) => {
-        container.insertAdjacentHTML("beforeend", "<div data-command-palette></div>");
-        byTestId("chat-focus").focus();
-      },
-    ],
+    },
+    {
+      name: "the command palette",
+      focusIt: () => byTestId("chat-focus").focus(),
+      mountLayer: mountKeyCommandPalette,
+    },
   ];
 
-  it.each(cases)("passes every key through unconsumed in %s", (_name, focusIt) => {
-    using fixture = setup();
-    const { press } = fixture;
-    using _surface = fakeSurface("chat");
-    focusIt(fixture.container);
-    for (const { key, code } of KEYS) {
-      expect({ key, ...press(key, code) }).toEqual({
-        key,
-        prevented: false,
-        reachedLater: true,
-      });
-    }
-    expect(readKeyEngineSnapshot().scope).toBe("passthrough");
-    expect(readKeyEngineSnapshot().pending).toEqual([]);
-  });
+  it.each(cases)(
+    "passes every key through unconsumed in $name",
+    async ({ focusIt, mountLayer }) => {
+      using fixture = setup();
+      const { press } = fixture;
+      using _surface = fakeSurface("chat");
+      await using _layer = await mountLayer?.();
+      focusIt(fixture.container);
+      for (const { key, code } of KEYS) {
+        expect({ key, ...press(key, code) }).toEqual({
+          key,
+          prevented: false,
+          reachedLater: true,
+        });
+      }
+      expect(readKeyEngineSnapshot().scope).toBe("passthrough");
+      expect(readKeyEngineSnapshot().pending).toEqual([]);
+    },
+  );
 });
 
 describe("key engine in a tree", () => {
@@ -440,12 +447,19 @@ describe("flash ownership", () => {
     'role="menu"',
     'data-slot="menu-popup"',
     "data-composer-command-drawer",
-    "data-command-palette",
   ])("cancels when a layer opens with focus left behind: %s", async (attributes) => {
     using fixture = setup();
     byTestId("chat-focus").focus();
     startTestFlash();
     fixture.container.insertAdjacentHTML("beforeend", `<div ${attributes}></div>`);
+    await vi.waitFor(() => expect(isFlashActive()).toBe(false));
+  });
+
+  it("cancels when the command palette opens with focus left behind", async () => {
+    using _fixture = setup();
+    byTestId("chat-focus").focus();
+    startTestFlash();
+    await using _palette = await mountKeyCommandPalette();
     await vi.waitFor(() => expect(isFlashActive()).toBe(false));
   });
 

@@ -1973,11 +1973,12 @@ describe("createDeferredStorage", () => {
     expect(() => storage.flush()).toThrow("quota exceeded");
   });
 
-  it("reports a failed deferred write until the next successful save", () => {
+  it("reports a failed deferred write and flushes the latest edit after storage recovers", () => {
     const base = createMockStorage();
-    base.setItem.mockImplementationOnce(() => {
+    const refuseWrite = () => {
       throw new DOMException("quota exceeded", "QuotaExceededError");
-    });
+    };
+    base.setItem.mockImplementationOnce(refuseWrite).mockImplementationOnce(refuseWrite);
     const storage = createDeferredStorage(base, serialize);
     storage.setItem("key", "draft");
     vi.runAllTimers();

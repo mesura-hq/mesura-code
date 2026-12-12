@@ -3019,9 +3019,13 @@ export function makeClaudeQueryOptions(input: {
         ...launchAppendSystemPrompt,
       ].join("\n\n"),
     },
-    ...(deviceInstructions || browserInstructions || input.onStop !== undefined
+    ...(deviceInstructions ||
+    browserInstructions ||
+    input.onStop !== undefined ||
+    input.hooks !== undefined
       ? {
           hooks: {
+            ...input.hooks,
             ...(deviceInstructions || browserInstructions
               ? {
                   SubagentStart: [

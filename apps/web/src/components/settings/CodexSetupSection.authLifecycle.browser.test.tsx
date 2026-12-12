@@ -1,5 +1,6 @@
-// Entry point: the public CodexSetupSection used by Welcome and provider settings.
+// Entry point: the public CodexSetupSection used by provider settings.
 // Every command and query is controlled here. No provider or shell operation runs.
+import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
 import {
   EnvironmentId,
   ProviderDriverKind,
@@ -11,9 +12,10 @@ import {
   type ProviderAuthState,
   type ProviderInstallState,
 } from "@t3tools/contracts";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";
-import { StrictMode } from "react";
+import { StrictMode, type ReactNode } from "react";
 import { act, render as renderBrowser, type Screen } from "../../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
 
@@ -125,18 +127,42 @@ vi.mock("../../state/presentation", async (importOriginal) => {
     },
   };
 });
-vi.mock("../../state/session", () => ({
-  readPreparedConnection: (id: EnvironmentId) => ({ httpBaseUrl: fixture.httpBaseUrl(id) }),
-  useEnvironmentScope: () => true,
-}));
+vi.mock("../../state/session", () => {
+  const readPreparedConnection = (environmentId: EnvironmentId) => {
+    const httpBaseUrl = fixture.httpBaseUrl(environmentId);
+    const wsBaseUrl = httpBaseUrl.replace(/^http/, "ws");
+    const label = "Auth lifecycle fixture";
+    return {
+      environmentId,
+      label,
+      httpBaseUrl,
+      socketUrl: `${wsBaseUrl}/ws`,
+      httpAuthorization: null,
+      target: new PrimaryConnectionTarget({ environmentId, label, httpBaseUrl, wsBaseUrl }),
+    };
+  };
+  return {
+    readPreparedConnection,
+    usePreparedConnection: (environmentId: EnvironmentId) =>
+      Option.some(readPreparedConnection(environmentId)),
+    useEnvironmentScope: () => true,
+  };
+});
 vi.mock("../../localApi", () => ({
   ensureLocalApi: () => ({ shell: { openExternal: fixture.openExternal } }),
 }));
 vi.mock("./ChatGptUsageButton", () => ({ ChatGptUsageButton: () => null }));
 vi.mock("./ChatGptAccountPicker", () => ({ ChatGptAccountPicker: () => null }));
 vi.mock("./AddCodexAccountDialog", () => ({ AddCodexAccountDialog: () => null }));
-// These cases use the onboarding presentation, which does not render SettingsRow.
-vi.mock("./settingsLayout", () => ({ SettingsRow: () => null }));
+vi.mock("./settingsLayout", () => ({
+  SettingsRow: ({ title, description, control }: Record<string, ReactNode>) => (
+    <div>
+      {title}
+      {description}
+      {control}
+    </div>
+  ),
+}));
 
 const environmentId = EnvironmentId.make("phase3-destination");
 const primaryId = EnvironmentId.make("phase3-primary");
@@ -311,7 +337,7 @@ describe("phase3 Codex auth lifecycle", () => {
       });
       authenticated = true;
       await render();
-      expect(container.textContent).toContain("Ready");
+      expect(container.textContent).toContain("Signed in with ChatGPT.");
       expect(container.textContent).not.toContain("Finishing sign-in...");
     },
   );
@@ -332,12 +358,12 @@ describe("phase3 Codex auth lifecycle", () => {
       } else {
         authenticated = true;
         await render();
-        expect(container.textContent).toContain("Ready");
+        expect(container.textContent).toContain("Signed in with ChatGPT.");
       }
       authenticated = true;
       fixture.auth = receipt("succeeded");
       await render();
-      expect(container.textContent).toContain("Ready");
+      expect(container.textContent).toContain("Signed in with ChatGPT.");
       expect(container.textContent).not.toContain("Finishing sign-in...");
       expect(fixture.commands.refreshProviders).toHaveBeenCalledTimes(
         order === "receipt-first" ? 1 : 0,
@@ -393,7 +419,7 @@ describe("phase3 Codex auth lifecycle", () => {
     expect(fixture.commands.chatGptImportProfile).toHaveBeenCalledTimes(1);
     authenticated = true;
     await render();
-    expect(container.textContent).toContain("Ready");
+    expect(container.textContent).toContain("Signed in with ChatGPT.");
   });
 
   it("consumes auto-start UI state while pendingRef guards StrictMode dispatch", async () => {
@@ -405,7 +431,7 @@ describe("phase3 Codex auth lifecycle", () => {
     strict = true;
     await render();
     expect(fixture.commands.startProviderAuth).toHaveBeenCalledTimes(1);
-    expect(button("Open sign-in page").disabled).toBe(true);
+    expect(button("Signing in...").disabled).toBe(true);
     await act(async () => {
       started.reject(new Error("Controlled request rejection"));
       await started.promise.catch(() => undefined);
@@ -484,7 +510,7 @@ describe("phase3 Codex auth lifecycle", () => {
     fixture.auth = receipt("succeeded");
     authenticated = true;
     await render();
-    expect(container.textContent).toContain("Ready");
+    expect(container.textContent).toContain("Signed in with ChatGPT.");
     expect(fixture.openExternal).not.toHaveBeenCalled();
   });
 });

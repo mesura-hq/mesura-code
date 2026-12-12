@@ -114,9 +114,11 @@ it("closes a nested tooltip when exiting both nested and enclosing triggers dire
 });
 
 it("keeps a held side popup in place when its trigger moves as the pointer enters the popup", async () => {
+  // Leave room for the right-hand popup even after a narrow viewport test.
+  await page.viewport(900, 600);
   await using screen = await render(
     <SharedTooltipProvider>
-      <div className="group flex w-80 justify-end p-2">
+      <div className="group flex w-80 justify-end p-2" data-testid="badge-row">
         {/* Like a sidebar row whose hover actions push its badge aside, then hide when the row loses hover. */}
         <SharedTooltipTrigger
           label="Linked pull request"
@@ -133,6 +135,8 @@ it("keeps a held side popup in place when its trigger moves as the pointer enter
   );
 
   const trigger = screen.getByRole("button", { name: "Badge" });
+  // Enter the row before the badge so the hover layout settles before the tooltip opens.
+  await userEvent.hover(screen.getByTestId("badge-row"));
   await userEvent.hover(trigger);
   const label = page.getByText("Linked pull request");
   await expect.element(label).toBeVisible();

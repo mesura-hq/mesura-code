@@ -91,6 +91,9 @@ export async function setup(
       if (sessionFailure === "session") {
         return new Response("Session fixture unavailable", { status: 502 });
       }
+      // The environment can request its session before router.load() returns. Answer the
+      // initial auth gate, then hold the environment lookup until the test permits a retry.
+      if (options.sessionHangs && sessionRequests === 1) sessionFailure = "hang";
       const response = await fixtureFetch(input, init);
       const permissions = AuthStandardClientScopes.filter(
         (scope) => sessionFailure !== "file-access" || scope !== AuthFilesystemReadScope,
@@ -109,8 +112,6 @@ export async function setup(
     createMemoryHistory({ initialEntries: [`/${ENVIRONMENT_ID}/${thread.id}`] }),
   );
   await router.load();
-  // The auth gate reads the same endpoint on load; only the environment's lookup may hang.
-  if (options.sessionHangs) sessionFailure = "hang";
   if (!options.sessionHangs && appAtomRegistry.get(sessionAtom)._tag !== "Initial") {
     await executeAtomQuery(appAtomRegistry, sessionAtom, { refresh: true, reportFailure: false });
   }
