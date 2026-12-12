@@ -10,6 +10,7 @@ import {
 } from "@t3tools/contracts";
 import { assistantRowNeedsAttention } from "./sidebarThreadAttention";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
+import { Atom } from "effect/reactivity";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, SendIcon } from "lucide-react";
 import { useRef } from "react";
@@ -26,6 +27,7 @@ import {
   usePrimaryEnvironmentId,
 } from "~/state/environments";
 import { useAtomValue } from "@effect/atom-react";
+import { environmentThreadShells } from "~/state/threads";
 import { useUiStateStore } from "../uiStateStore";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
@@ -52,24 +54,37 @@ export function useAssistantTarget() {
   };
 }
 
+// Hiding every idle assistant also hid the only sidebar control for its subthreads.
+// Read the same visible children as the row, even while that row is unmounted.
+const hiddenAssistantRows = Atom.family((idle: readonly EnvironmentThreadShell[]) =>
+  Atom.make((get) =>
+    idle.filter((thread) => {
+      const ref = scopeThreadRef(thread.environmentId, thread.id);
+      return get(environmentThreadShells.subthreadsAtom(ref)).length === 0;
+    }),
+  ),
+);
+
 // The shortcuts replace idle rows only in their own environment. Search still includes both.
 export function useActiveSidebarRows(rows: readonly EnvironmentThreadShell[], now: string) {
   const { environmentId, canOpenGeneral, canOpenKosmos } = useAssistantTarget();
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
-  return rows.filter((thread) => {
-    if (thread.environmentId !== environmentId) return true;
+  const idle = rows.filter((thread) => {
+    if (thread.environmentId !== environmentId) return false;
     const hasShortcut =
       (canOpenKosmos && thread.id.startsWith(KOSMOS_THREAD_PREFIX)) ||
       (canOpenGeneral && thread.id.startsWith(GENERAL_THREAD_PREFIX));
     return (
-      !hasShortcut ||
-      assistantRowNeedsAttention(
+      hasShortcut &&
+      !assistantRowNeedsAttention(
         thread,
         now,
         visits[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
       )
     );
   });
+  const hidden = useAtomValue(hiddenAssistantRows(idle));
+  return hidden.length === 0 ? rows : rows.filter((row) => !hidden.includes(row));
 }
 
 const openGeneral = createEnvironmentRpcCommand(connectionAtomRuntime, {

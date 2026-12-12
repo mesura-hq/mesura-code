@@ -16,6 +16,7 @@ import {
   installFakeEnvironment,
   threadWithHistory,
   type FakeDriver,
+  type FakeThread,
 } from "../../test/fakeEnvironment";
 import { render } from "../../test/render";
 
@@ -37,12 +38,15 @@ const storageKey = "t3code:thread-search-history:v1";
 
 // Mounts the whole app on the second thread with `history` as the saved recent searches.
 // Each test mounts its own app: one long flow overran the per-test timeout on slow CI runners.
-async function openSearchApp(history: ReadonlyArray<string> = []) {
+async function openSearchApp(
+  history: ReadonlyArray<string> = [],
+  extraThreads: readonly FakeThread[] = [],
+) {
   await using stack = new AsyncDisposableStack();
   const searchHistory = useSearchQueryHistoryStore.getState();
   searchHistory.clear();
   for (const query of history) searchHistory.remember(query);
-  stack.use(installFakeEnvironment([first, second]));
+  stack.use(installFakeEnvironment([first, second, ...extraThreads]));
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
     onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
@@ -73,6 +77,24 @@ async function openSearchApp(history: ReadonlyArray<string> = []) {
 }
 
 const menuItem = (name: string) => page.getByRole("menuitem", { name, exact: true });
+
+it("keeps subthreads reachable when an idle assistant has a shortcut", async () => {
+  const kosmos = threadWithHistory("mesura-kosmos-parent", 0);
+  const general = threadWithHistory("mesura-general-idle", 0);
+  const child = threadWithHistory("nested-discussion", 1);
+  const { app, router } = await openSearchApp(
+    [],
+    [kosmos, general, { ...child, sideChatOf: kosmos.id, subthread: true }],
+  );
+  await using _app = app;
+  await expect.element(page.getByText(first.title, { exact: true })).toBeVisible();
+  await expect.element(page.getByText(general.title, { exact: true })).toHaveLength(0);
+  await page.getByRole("button", { name: "Subthreads", exact: true }).click();
+  await page.getByRole("button", { name: new RegExp(child.title) }).click();
+  await vi.waitFor(() => {
+    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${child.id}`);
+  });
+});
 
 it("keeps the search query and results after opening a result", async () => {
   const { app, router, search, results } = await openSearchApp();
