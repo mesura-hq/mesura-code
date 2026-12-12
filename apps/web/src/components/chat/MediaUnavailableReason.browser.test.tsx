@@ -49,7 +49,7 @@ vi.mock(
   },
 );
 
-it("reports a delayed mint and a reconnect failure while another thread is open", async () => {
+it("reports a delayed mint while away and retries the stale URL when its thread reopens", async () => {
   const otherThread = threadWithHistory("media-away", 1);
   using app = await setup("media-delayed", 1400, 900, {
     otherThread,
@@ -93,13 +93,13 @@ it("reports a delayed mint and a reconnect failure while another thread is open"
   await act(() =>
     appAtomRegistry.refresh(environmentConnectionAtom(connectionAtomRuntime, ENVIRONMENT_ID)),
   );
-  await vi.waitFor(() => expect(mint).toHaveBeenCalledTimes(2));
   await act(() => vi.advanceTimersByTimeAsync(CLIENT_FAILURE_SEND_INTERVAL_MS));
+  // The idle query records the connection change. Only an active reader can re-mint.
+  expect(mint).toHaveBeenCalledTimes(1);
   expect(reports()).toHaveLength(1);
 
-  // A remount can request a fresh URL. Keep it pending to isolate the cached failure.
-  mint.mockImplementation(() => Effect.never);
   await act(() => app.router.navigate({ to: `/${ENVIRONMENT_ID}/${app.thread.id}` }));
+  await vi.waitFor(() => expect(mint).toHaveBeenCalledTimes(2));
   await act(() => vi.advanceTimersByTimeAsync(CLIENT_FAILURE_SEND_INTERVAL_MS));
   await expect.element(imageUnavailable(screen)).toBeVisible();
   await act(() => vi.advanceTimersByTime(CLIENT_FAILURE_REPEAT_WINDOW_MS));

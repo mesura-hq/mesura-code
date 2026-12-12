@@ -7,7 +7,7 @@ import {
 } from "@t3tools/contracts";
 import { AsyncResult } from "effect/reactivity";
 import * as monaco from "monaco-editor";
-import { StrictMode, type ReactNode } from "react";
+import { StrictMode, type ReactNode, useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
@@ -24,6 +24,8 @@ const state = vi.hoisted(() => ({
   optimistic: null as ProjectReadFileResult | null,
   writeFile: vi.fn(),
   assetUrl: { _tag: "Loading" } as import("~/assets/assetUrls").AssetUrlState,
+  assetUpdates: new EventTarget(),
+  waitingForRefresh: false,
   assetUrlForRevision: null as
     | ((revision: string | null | undefined) => import("~/assets/assetUrls").AssetUrlState)
     | null,
@@ -94,6 +96,14 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
     resource: import("@t3tools/contracts").AssetResource | null,
     revision?: string | null,
   ) => {
+    // A completed mint wakes the actual asset hook independently of the parent panel.
+    useSyncExternalStore(
+      (notify) => {
+        state.assetUpdates.addEventListener("change", notify);
+        return () => state.assetUpdates.removeEventListener("change", notify);
+      },
+      () => state.waitingForRefresh,
+    );
     if (resource) state.assetResources.push(resource);
     return state.assetUrlForRevision ? state.assetUrlForRevision(revision) : state.assetUrl;
   },
@@ -222,6 +232,7 @@ function setup() {
   state.optimistic = null;
   state.assetUrl = { _tag: "Loading" };
   state.assetUrlForRevision = null;
+  state.waitingForRefresh = false;
   state.assetResources = [];
   state.openedBrowserUrls = [];
   state.diffWorkersReady = true;
@@ -875,10 +886,9 @@ describe("workspace large file preview refresh", () => {
       byteLength: 1_200_000,
       truncated: true,
     };
-    let waitingForRefresh = false;
     state.assetUrlForRevision = (revision) => {
       const refreshed = (revision ?? null) !== workspaceMutationId;
-      if (refreshed && waitingForRefresh) {
+      if (refreshed && state.waitingForRefresh) {
         return {
           _tag: "Success",
           url: `${assetPath}?v=1`,
@@ -907,11 +917,12 @@ describe("workspace large file preview refresh", () => {
     await using screen = await render(filePreview("large.md", workspaceMutationId));
     await expect.element(screen.getByText("Initial large body.")).toBeVisible();
 
-    waitingForRefresh = true;
+    state.waitingForRefresh = true;
     await userEvent.click(screen.getByRole("button", { name: "Refresh", exact: true }));
-    waitingForRefresh = false;
-    await screen.rerender(filePreview("large.md", workspaceMutationId));
-
+    await act(() => {
+      state.waitingForRefresh = false;
+      state.assetUpdates.dispatchEvent(new Event("change"));
+    });
     await expect.element(screen.getByText("Updated large body.")).toBeVisible();
   });
 });
@@ -1022,7 +1033,7 @@ describe("rendered Markdown fragment links", () => {
     const contents = `[Jump](#bottom-section)\n\n## Setup\n\n${sections.join("\n\n")}\n\n## Bottom Section\n\n<a id="setup">Explicit</a> [Back](#setup-1)\n`;
     await using screen = await render(
       <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
-        {markdownPreview(false, contents, "long.md")}
+        {markdownPreview(false, contents, "fragment-links.md")}
       </div>,
     );
     const link = screen.getByRole("link", { name: "Jump" });
