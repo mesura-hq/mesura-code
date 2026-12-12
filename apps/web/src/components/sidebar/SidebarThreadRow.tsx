@@ -96,23 +96,18 @@ import {
   useEnvironmentScope,
   useEnvironmentScopeDenied,
 } from "../../state/session";
-import { formatRelativeTime, parseTimestampDate } from "../../timestampFormat";
+import { formatRelativeTime } from "../../timestampFormat";
 import type { SidebarThreadSummary } from "../../types";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { cn } from "~/lib/utils";
 import { textDirection } from "~/textDirection";
 import { EnvironmentMachineIcon } from "../EnvironmentMachineIcon";
 import {
-  hasUnseenCompletion,
-  resolveThreadListRowStatus,
-} from "@t3tools/client-runtime/state/thread-status";
-import {
   shouldRecedeSidebarThread,
   animateSidebarLayoutChanges,
   resolveSidebarRowAccessibility,
   type SidebarDropVerb,
   type SidebarSection,
-  resolveThreadLastVisitedAt,
   resolveWorkingStartedAt,
   useRetainedValue,
   withoutRemovedCheckout,
@@ -120,8 +115,7 @@ import {
   setFileDragActive,
 } from "../Sidebar.logic";
 import {
-  resolveSidebarThreadAttention,
-  sidebarThreadAttentionFacts,
+  sidebarThreadRowState,
   sidebarThreadAttentionLook,
   sidebarThreadAttentionShowsTime,
   sidebarThreadAttentionSweeps,
@@ -946,7 +940,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   };
   const isRegeneratingTitle = thread.titleRegeneration != null;
   const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[threadKey]);
-  const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
   const isSelected = useThreadSelectionStore((state) => state.selectedThreadKeys.has(threadKey));
   const openPrLink = useOpenPrLink();
   const runningTerminalIds = useThreadRunningTerminalIds({
@@ -996,21 +989,10 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const isUnread = hasUnseenCompletion({ ...thread, lastVisitedAt });
-  const status = resolveThreadListRowStatus({ ...thread, lastVisitedAt });
-  const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
-  const wokeAtDate = props.wokeAt === null ? null : parseTimestampDate(props.wokeAt);
-  const isWoke =
-    wokeAtDate !== null &&
-    (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
-    thread.settledOverride !== "settled";
-  const attention = resolveSidebarThreadAttention(
-    {
-      status,
-      isUnread,
-      isWoke,
-      ...sidebarThreadAttentionFacts(thread),
-    },
+  const { status, isUnread, isWoke, attention } = sidebarThreadRowState(
+    thread,
+    props.wokeAt,
+    localLastVisitedAt,
     messages,
   );
   const shouldRecede = shouldRecedeSidebarThread({

@@ -8,9 +8,12 @@ import {
   resolveProjectProviderInstanceEnabled,
   type OrchestrationProjectShell,
   type ServerProvider,
+  type ServerSettings,
+  type ProjectId,
   OpenGeneralThreadError,
   ThreadId,
 } from "@t3tools/contracts";
+import { defaultModelForProvider } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -30,6 +33,50 @@ const assistants = {
   kosmos: { prefix: KOSMOS_THREAD_PREFIX, title: KOSMOS_AGENT_TITLE },
 };
 type Assistant = keyof typeof assistants;
+
+function selectKosmosModel(
+  providers: ReadonlyArray<ServerProvider>,
+  settings: ServerSettings,
+  projectId: ProjectId,
+  preferred: ModelSelection | null,
+  suggested: ModelSelection | null,
+): ModelSelection | null {
+  const enabled = (instanceId: ModelSelection["instanceId"]) =>
+    resolveProjectProviderInstanceEnabled(settings, projectId, instanceId);
+  const available = providers.filter(
+    (provider) =>
+      enabled(provider.instanceId) &&
+      provider.enabled &&
+      provider.installed &&
+      (provider.status === "ready" || provider.status === "warning") &&
+      isProviderAvailable(provider),
+  );
+  for (const provider of available) {
+    if (provider.driver !== "codex" || provider.status !== "ready") continue;
+    const sol = provider.models.find((model) => model.slug.endsWith("-sol"));
+    if (sol) return { instanceId: provider.instanceId, model: sol.slug };
+  }
+  for (const selection of [preferred, suggested]) {
+    if (selection && available.some((provider) => provider.instanceId === selection.instanceId)) {
+      return selection;
+    }
+  }
+  for (const provider of available.toSorted(
+    (a, b) => Number(b.status === "ready") - Number(a.status === "ready"),
+  )) {
+    const model = defaultModelForProvider(provider);
+    if (model) return { instanceId: provider.instanceId, model };
+  }
+  // The registry may still be loading on the first open. Keep project restrictions in force.
+  return (
+    [preferred, suggested].find(
+      (selection) =>
+        selection &&
+        enabled(selection.instanceId) &&
+        !providers.some((provider) => provider.instanceId === selection.instanceId),
+    ) ?? null
+  );
+}
 
 export class GeneralThread extends Context.Service<
   GeneralThread,
@@ -59,12 +106,8 @@ export const make = Effect.fn("GeneralThread.make")(function* (
     function* (suggestedModel: ModelSelection | null, assistant: Assistant) {
       const { prefix, title } = assistants[assistant];
       const kosmos = assistant === "kosmos";
-      const scratch = kosmos ? undefined : yield* folders.ensureScratchProject;
-      // Keep the same conversation if the user adds or renames the Kosmos project later.
-      const active = yield* threads.listProjectThreads({
-        projectId: scratch?.projectId,
-        includeSubagents: false,
-      });
+      // Both shortcuts must follow a conversation moved to a different project.
+      const active = yield* threads.listProjectThreads({ includeSubagents: false });
       const existing = active.find((thread) => thread.id.startsWith(prefix));
       if (existing) return { threadId: existing.id };
 
@@ -74,28 +117,18 @@ export const make = Effect.fn("GeneralThread.make")(function* (
           )
         : [];
       const target = candidates.length === 1 ? candidates[0] : undefined;
-      const projectId = target?.id ?? (scratch ?? (yield* folders.ensureScratchProject)).projectId;
+      const projectId = target?.id ?? (yield* folders.ensureScratchProject).projectId;
       const current = yield* settings.getSettings;
       const defaults = resolveProjectSettings(current, projectId).settings;
-      let modelSelection = defaults.defaultModelSelection ?? suggestedModel;
-      if (kosmos) {
-        for (const provider of yield* providers) {
-          if (
-            provider.driver !== "codex" ||
-            !provider.enabled ||
-            !provider.installed ||
-            provider.status !== "ready" ||
-            !isProviderAvailable(provider) ||
-            !resolveProjectProviderInstanceEnabled(current, projectId, provider.instanceId)
+      const modelSelection = kosmos
+        ? selectKosmosModel(
+            yield* providers,
+            current,
+            projectId,
+            defaults.defaultModelSelection,
+            suggestedModel,
           )
-            continue;
-          const sol = provider.models.find((model) => model.slug.endsWith("-sol"));
-          if (sol) {
-            modelSelection = { instanceId: provider.instanceId, model: sol.slug };
-            break;
-          }
-        }
-      }
+        : (defaults.defaultModelSelection ?? suggestedModel);
       if (!modelSelection)
         return yield* new OpenGeneralThreadError({
           message: `Select a default model in Settings before opening ${title}.`,

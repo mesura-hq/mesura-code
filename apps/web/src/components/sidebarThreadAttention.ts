@@ -1,3 +1,7 @@
+import {
+  hasUnseenCompletion,
+  resolveThreadListRowStatus,
+} from "@t3tools/client-runtime/state/thread-status";
 import { msg } from "gt-react";
 import { m, type MessageResolver } from "../i18n/messages";
 import { factoryRunShortLabel } from "@t3tools/client-runtime/factory/run-presentation";
@@ -8,7 +12,45 @@ import {
 } from "@t3tools/client-runtime/state/thread-inbox";
 import { factoryRunIsUnclosed, type FactoryRunShellSummary } from "@t3tools/contracts";
 
-import type { SidebarThreadStatus } from "./Sidebar.logic";
+import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
+import { parseTimestampDate } from "../timestampFormat";
+import { resolveThreadLastVisitedAt, type SidebarThreadStatus } from "./Sidebar.logic";
+
+export function sidebarThreadRowState(
+  thread: EnvironmentThreadShell,
+  wokeAt: string | null,
+  localLastVisitedAt: string | undefined,
+  resolve: MessageResolver = m,
+) {
+  const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
+  const visited = { ...thread, lastVisitedAt };
+  const isUnread = hasUnseenCompletion(visited);
+  const status = resolveThreadListRowStatus(visited);
+  const lastVisitedDate = lastVisitedAt === undefined ? null : parseTimestampDate(lastVisitedAt);
+  const wokeAtDate = wokeAt === null ? null : parseTimestampDate(wokeAt);
+  const isWoke =
+    wokeAtDate !== null &&
+    (lastVisitedDate === null || lastVisitedDate < wokeAtDate) &&
+    thread.settledOverride !== "settled";
+  const attention = resolveSidebarThreadAttention(
+    { status, isUnread, isWoke, ...sidebarThreadAttentionFacts(thread) },
+    resolve,
+  );
+  return { status, isUnread, isWoke, attention };
+}
+
+export function assistantRowNeedsAttention(
+  thread: EnvironmentThreadShell,
+  now: string,
+  localLastVisitedAt?: string,
+) {
+  const { status, attention } = sidebarThreadRowState(
+    thread,
+    threadWokeAt(thread, { now }),
+    localLastVisitedAt,
+  );
+  return status !== "ready" || attention !== null;
+}
 
 export type SidebarThreadAttentionKind =
   | "approval"

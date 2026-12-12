@@ -5,6 +5,8 @@ import {
   KOSMOS_THREAD_PREFIX,
   ProjectId,
   ProviderDriverKind,
+  ProviderInstanceId,
+  type ServerProvider,
   ThreadId,
 } from "@t3tools/contracts";
 import * as Deferred from "effect/Deferred";
@@ -17,6 +19,22 @@ import { projectUserMessageForProvider } from "../voice/voiceProviderText.ts";
 import * as GeneralThread from "./GeneralThread.ts";
 import type { ThreadLaunchInput } from "./ThreadLaunchService.ts";
 
+function provider(driver: string, slug: string): ServerProvider {
+  return {
+    instanceId: ProviderInstanceId.make(driver),
+    driver: ProviderDriverKind.make(driver),
+    enabled: true,
+    installed: true,
+    status: "ready",
+    version: "test",
+    auth: { status: "authenticated" },
+    checkedAt: "2026-01-01T00:00:00.000Z",
+    models: [{ slug, name: slug, isCustom: false, capabilities: null }],
+    slashCommands: [],
+    skills: [],
+  };
+}
+
 it.effect("two clients open one General, independent of its title, until archived", () =>
   Effect.gen(function* () {
     const projectId = ProjectId.make("scratch");
@@ -27,7 +45,12 @@ it.effect("two clients open one General, independent of its title, until archive
     const release = yield* Deferred.make<void>();
     const general = yield* GeneralThread.make(
       { ensureScratchProject: Effect.succeed({ projectId }) },
-      { listProjectThreads: () => Effect.succeed([...active]) },
+      {
+        listProjectThreads: ({ projectId: filter }) =>
+          Effect.succeed(
+            active.filter((thread) => filter === undefined || thread.projectId === filter),
+          ),
+      },
       (input) =>
         Effect.gen(function* () {
           launches.push(input);
@@ -41,21 +64,7 @@ it.effect("two clients open one General, independent of its title, until archive
             });
         }),
       Effect.succeed([{ id: ProjectId.make("vault"), title: "Kosmos" }]),
-      Effect.succeed([
-        {
-          instanceId: other.modelSelection.instanceId,
-          driver: ProviderDriverKind.make("codex"),
-          enabled: true,
-          installed: true,
-          status: "ready",
-          version: "test",
-          auth: { status: "authenticated" },
-          checkedAt: "2026-01-01T00:00:00.000Z",
-          models: [{ slug: "test-sol", name: "Sol", isCustom: false, capabilities: null }],
-          slashCommands: [],
-          skills: [],
-        },
-      ]),
+      Effect.succeed([provider("codex", "test-sol")]),
     ).pipe(Effect.provide(Layer.merge(NodeCrypto.layer, ServerSettings.layerTest())));
     const open = general.open(other.modelSelection, "general");
     const first = yield* Effect.forkChild(open);
@@ -80,8 +89,55 @@ it.effect("two clients open one General, independent of its title, until archive
     assert.equal(launches[2]?.modelSelection.model, "test-sol");
     assert.isUndefined(launches[2]?.initialMessage);
     assert.deepEqual(yield* general.open(null, "kosmos"), kosmos);
+    const moved = active.find((thread) => thread.id === next.threadId);
+    assert.isDefined(moved);
+    moved.projectId = ProjectId.make("another-project");
     assert.deepEqual(yield* open, next);
     assert.lengthOf(launches, 3);
+  }),
+);
+
+it.effect.each([
+  { inherited: true, source: "an inherited default", alternative: true },
+  { inherited: false, source: "only a suggestion", alternative: true },
+  { inherited: true, source: "no allowed alternative", alternative: false },
+])("respects project-disabled Codex with $source", ({ inherited, alternative }) =>
+  Effect.gen(function* () {
+    const projectId = ProjectId.make("vault");
+    const codex = provider("codex", "test-sol");
+    const claude = provider("claudeAgent", "test-claude");
+    const suggestion = { instanceId: codex.instanceId, model: "test-sol" };
+    const launches: ThreadLaunchInput[] = [];
+    const service = yield* GeneralThread.make(
+      { ensureScratchProject: Effect.die("Unexpected scratch project") },
+      { listProjectThreads: () => Effect.succeed([]) },
+      (input) => Effect.sync(() => launches.push(input)),
+      Effect.succeed([{ id: projectId, title: "kosmos" }]),
+      Effect.succeed(alternative ? [codex, claude] : [codex]),
+    ).pipe(
+      Effect.provide(
+        Layer.merge(
+          NodeCrypto.layer,
+          ServerSettings.layerTest({
+            defaultModelSelection: inherited ? suggestion : null,
+            projectSettingsOverrides: {
+              [projectId]: { providerInstances: { [codex.instanceId]: { enabled: false } } },
+            },
+          }),
+        ),
+      ),
+    );
+    if (!alternative) {
+      const error = yield* Effect.flip(service.open(suggestion, "kosmos"));
+      assert.equal(error._tag, "OpenGeneralThreadError");
+      assert.isEmpty(launches);
+      return;
+    }
+    yield* service.open(suggestion, "kosmos");
+    assert.deepEqual(launches[0]?.modelSelection, {
+      instanceId: claude.instanceId,
+      model: "test-claude",
+    });
   }),
 );
 

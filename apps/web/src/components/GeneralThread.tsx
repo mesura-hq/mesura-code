@@ -1,5 +1,5 @@
 import { useRouter, useCanGoBack } from "@tanstack/react-router";
-import { scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   KOSMOS_AGENT_TITLE,
@@ -8,10 +8,7 @@ import {
   GENERAL_THREAD_PREFIX,
   OPEN_GENERAL_THREAD,
 } from "@t3tools/contracts";
-import {
-  hasUnseenCompletion,
-  resolveThreadListRowStatus,
-} from "@t3tools/client-runtime/state/thread-status";
+import { assistantRowNeedsAttention } from "./sidebarThreadAttention";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { useGT } from "gt-react";
 import { ArrowLeftIcon, SendIcon } from "lucide-react";
@@ -29,6 +26,7 @@ import {
   usePrimaryEnvironmentId,
 } from "~/state/environments";
 import { useAtomValue } from "@effect/atom-react";
+import { useUiStateStore } from "../uiStateStore";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "./ui/button";
@@ -55,15 +53,21 @@ export function useAssistantTarget() {
 }
 
 // The shortcuts replace idle rows only in their own environment. Search still includes both.
-export function useActiveSidebarRows(rows: readonly EnvironmentThreadShell[]) {
+export function useActiveSidebarRows(rows: readonly EnvironmentThreadShell[], now: string) {
   const { environmentId, canOpenGeneral, canOpenKosmos } = useAssistantTarget();
+  const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
   return rows.filter((thread) => {
     if (thread.environmentId !== environmentId) return true;
     const hasShortcut =
       (canOpenKosmos && thread.id.startsWith(KOSMOS_THREAD_PREFIX)) ||
       (canOpenGeneral && thread.id.startsWith(GENERAL_THREAD_PREFIX));
     return (
-      !hasShortcut || resolveThreadListRowStatus(thread) !== "ready" || hasUnseenCompletion(thread)
+      !hasShortcut ||
+      assistantRowNeedsAttention(
+        thread,
+        now,
+        visits[scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id))],
+      )
     );
   });
 }

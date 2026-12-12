@@ -598,7 +598,7 @@ function useSidebarThreads(input: {
       : partitionSidebarThreads({ ...partitionInput, scopedProjectKeys: searchProjectKeys });
 
   const { pinnedThreads, workingThreads, snoozedThreads, settledThreads } = partition;
-  const activeThreads = useActiveSidebarRows(partition.activeThreads);
+  const activeThreads = useActiveSidebarRows(partition.activeThreads, partition.snoozeNow);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
