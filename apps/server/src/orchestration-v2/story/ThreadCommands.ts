@@ -444,6 +444,7 @@ export const Thread = {
     task: string,
     options: {
       readonly as?: ThreadId;
+      readonly subthread?: true;
       readonly completionWake?: "always" | "settled_only";
     } = {},
   ): CommandBuilder => {
@@ -462,6 +463,7 @@ export const Thread = {
         return {
           type: "delegated_task.request" as const,
           commandId: ctx.nextCommandId("delegate"),
+          ...(options.subthread ? { subthread: true as const } : {}),
           parentThreadId: tid,
           parentRunId: parentRun.id,
           parentNodeId: parentRun.rootNodeId,
@@ -534,6 +536,19 @@ export const Thread = {
         threadId: tid,
         requestId: RuntimeRequestId.make(requestId),
         ...input,
+      }),
+  }),
+
+  setRuntimeMode: (threadId: ThreadId, runtimeMode: RuntimeMode): CommandBuilder => ({
+    _tag: "CommandBuilder",
+    label: `setRuntimeMode (${runtimeMode})`,
+    threadId,
+    build: (ctx, tid) =>
+      Effect.succeed({
+        type: "thread.runtime-mode.set",
+        commandId: ctx.nextCommandId("set-mode"),
+        threadId: tid,
+        runtimeMode,
       }),
   }),
 
@@ -623,7 +638,11 @@ export const Thread = {
   fork: (
     sourceThreadId: ThreadId,
     targetThreadId: ThreadId,
-    options: { readonly title?: string; readonly sideChat?: boolean } = {},
+    options: {
+      readonly title?: string;
+      readonly sideChat?: boolean;
+      readonly subthread?: true;
+    } = {},
   ): CommandBuilder => ({
     _tag: "CommandBuilder",
     label: `${options.sideChat === true ? "sideChat" : "thread.fork"} (${sourceThreadId} → ${targetThreadId})`,
@@ -633,6 +652,7 @@ export const Thread = {
       Effect.succeed({
         type: "thread.fork",
         commandId: ctx.nextCommandId("fork"),
+        ...(options.subthread ? { subthread: true as const } : {}),
         sourceThreadId: source,
         targetThreadId: target,
         sourcePoint: { type: "latest_stable" },
@@ -693,6 +713,7 @@ export const Thread = {
       readonly worktreePath?: string | null;
       readonly expectedWorktreePath?: string | null;
       readonly expectedEmpty?: boolean;
+      readonly subthread?: boolean;
       readonly continuation?: { readonly text: string };
     },
   ): CommandBuilder => ({

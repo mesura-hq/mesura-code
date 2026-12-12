@@ -83,12 +83,15 @@ export function useRightPanelSurfaceClose(input: {
         terminalActions.closeTerminalSession(terminalId, ref);
       }
     }
+    const lineage =
+      surface.kind === "thread"
+        ? readThreadShell(scopeThreadRef(ref.environmentId, surface.threadId))?.lineage
+        : null;
     if (
       surface.kind === "thread" &&
-      // Only a side chat the shell still lists is thrown away with its tab; a subagent belongs to
-      // its parent's work, and an unlisted side chat is already deleted.
-      readThreadShell(scopeThreadRef(ref.environmentId, surface.threadId))?.lineage.sideChat ===
-        true &&
+      // Closing a tab must keep a durable child, even after it returns to the task list.
+      lineage?.sideChat === true &&
+      lineage.subthread === undefined &&
       readEnvironmentScope(ref.environmentId, AuthOrchestrationOperateScope)
     ) {
       const sideChatRef = scopeThreadRef(ref.environmentId, surface.threadId);

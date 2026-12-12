@@ -378,6 +378,7 @@ describe("orchestrator MCP toolkit", () => {
         const delegationStartSequence = yield* orchestrator.getThreadEventSequence(parentThreadId);
         const delegatedCall = yield* invoke("delegate_task", {
           task: delegatedPrompt,
+          subthread: true,
           target: {
             providerInstanceId: codexInstanceId,
             model: codexModel,
@@ -433,6 +434,22 @@ describe("orchestrator MCP toolkit", () => {
         );
         expect(delegatedChild.thread.lineage.relationshipToParent).toBe("subagent");
         expect(isProviderNativeSubagentThread(delegatedChild.thread)).toBe(false);
+        expect(delegatedChild.thread.lineage.subthread).toBe(true);
+        expect(delegatedChild.thread.runtimeMode).toBe("full-access");
+        const childId = delegatedChild.thread.id;
+        const childShell = yield* orchestrator.getThreadShell(childId);
+        expect(childShell?.latestVisibleMessage?.text).toBe(delegatedResult);
+        for (const subthread of [false, true]) {
+          yield* orchestrator.dispatch({
+            type: "thread.metadata.update",
+            commandId: CommandId.make(`change-subthread-${subthread}`),
+            threadId: childId,
+            subthread,
+          });
+          const shell = yield* orchestrator.getThreadShell(childId);
+          expect(shell?.lineage.subthread).toBe(subthread);
+          expect(shell?.latestVisibleMessage?.text).toBe(subthread ? delegatedResult : undefined);
+        }
         const followupStartSequence = yield* orchestrator.getThreadEventSequence(
           localChild(delegated.childThreadId),
         );

@@ -180,7 +180,11 @@ interface ShellSubscription {
 
 function shellIdentity(
   environment: Pick<ExecutionEnvironmentDescriptor, "serverVersion" | "databaseMigration">,
-  flags: { readonly shellThreadFamilies?: boolean; readonly shellOlderSettled?: boolean },
+  flags: {
+    readonly shellThreadFamilies?: boolean;
+    readonly shellOlderSettled?: boolean;
+    readonly subthreads?: boolean;
+  },
 ): ShellOriginIdentity {
   const omitIdleSubagents = flags.shellThreadFamilies === true;
   return {
@@ -189,6 +193,8 @@ function shellIdentity(
     databaseMigration: environment.databaseMigration ?? null,
     omitIdleSubagents,
     omitOlderSettled: flags.shellOlderSettled === true && omitIdleSubagents,
+    // A snapshot from before subthreads omits idle children even at the same sequence.
+    ...(flags.subthreads ? { subthreads: true } : {}),
   };
 }
 
@@ -210,6 +216,7 @@ function sameShellIdentity(left: ShellOriginIdentity, right: ShellOriginIdentity
     left.serverVersion === right.serverVersion &&
     left.databaseMigration === right.databaseMigration &&
     left.omitIdleSubagents === right.omitIdleSubagents &&
+    left.subthreads === right.subthreads &&
     left.omitOlderSettled === right.omitOlderSettled
   );
 }
