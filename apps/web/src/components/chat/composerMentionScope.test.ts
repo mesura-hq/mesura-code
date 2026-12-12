@@ -20,7 +20,7 @@ describe("parseScopedMentionToken", () => {
     ["p@mesura", "project", "mesura"],
     ["e@vps", "machine", "vps"],
   ] as const)("reads %s as a %s mention for %j", (token, scope, query) => {
-    expect(parseScopedMentionToken(token, "")).toEqual({ scope, query });
+    expect(parseScopedMentionToken(token)).toEqual({ scope, query });
   });
 
   it.each(["", "release", "x@foo", "@t@x", "t:x", "tt@x"])(
