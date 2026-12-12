@@ -26,6 +26,8 @@ import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
 import * as WorkspacePaths from "./WorkspacePaths.ts";
+import { externalRevision, saveExternalFile } from "./externalFileEdit.ts";
+import { withWorkspaceLease } from "./workspaceLease.ts";
 import { fileHeaderMimeType } from "./fileHeaderMimeType.ts";
 import { toHostDrivePath } from "./hostDrivePath.ts";
 
@@ -143,7 +145,7 @@ export class WorkspaceFileSystem extends Context.Service<
       ProjectReadFileResult,
       WorkspaceFileSystemError | WorkspacePaths.WorkspacePathOutsideRootError
     >;
-    /** Writes inside a known workspace only. */
+    /** External edits require a revision from an absolute-path read. */
     readonly writeFile: (
       input: ProjectWriteFileInput,
     ) => Effect.Effect<
@@ -434,6 +436,13 @@ export const make = Effect.gen(function* () {
     return yield* resolveRelativeTarget(input);
   });
 
+  // Only canonical local names qualify. Never offer edits through a link or an alias.
+  const editableExternalPath = (requested: string, real: string) =>
+    path.isAbsolute(requested) &&
+    !isNetworkPath(requested) &&
+    requested === real &&
+    !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(requested);
+
   const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
     "WorkspaceFileSystem.readFile",
   )(function* (input) {
@@ -541,6 +550,13 @@ export const make = Effect.gen(function* () {
             contents,
             byteLength: stat.size,
             truncated,
+            ...(!truncated &&
+            offset === stat.size &&
+            stat.nlink === 1 &&
+            editableExternalPath(input.relativePath, realTargetPath) &&
+            !(yield* Effect.promise(() => isInGitFolder(realTargetPath).catch(() => true)))
+              ? { externalRevision: externalRevision(realTargetPath, stat, fileBytes) }
+              : {}),
             ...(target.outsideRoot ? { readOnly: true } : {}),
           };
         }),
@@ -648,6 +664,38 @@ export const make = Effect.gen(function* () {
     "WorkspaceFileSystem.writeFile",
   )(function* (input) {
     yield* knownWorkspaces.assertContains(input.cwd);
+    if (input.externalRevision !== undefined) {
+      const name = input.relativePath;
+      if (!editableExternalPath(name, name) || (yield* isServerInternalPath(name))) {
+        return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
+          workspaceRoot: input.cwd,
+          relativePath: name,
+        });
+      }
+      return yield* withWorkspaceLease(
+        name,
+        Effect.tryPromise({
+          try: async () => {
+            if (
+              !editableExternalPath(name, await NodeFSP.realpath(name)) ||
+              (await isInGitFolder(name))
+            ) {
+              throw new Error("Invalid external file path.");
+            }
+            return saveExternalFile(input, PROJECT_READ_FILE_MAX_BYTES);
+          },
+          catch: (cause) =>
+            new WorkspaceFileSystemOperationError({
+              workspaceRoot: input.cwd,
+              relativePath: name,
+              resolvedPath: name,
+              operationPath: name,
+              operation: "write-file",
+              cause,
+            }),
+        }),
+      );
+    }
     const target = yield* resolveWriteTarget(input);
     const realTargetPath = target.realTargetPath;
     const replacesFile = yield* fileSystem

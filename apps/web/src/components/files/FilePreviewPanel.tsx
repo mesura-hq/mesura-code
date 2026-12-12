@@ -16,7 +16,9 @@ import {
   type ScopedThreadRef,
 } from "@t3tools/contracts";
 import { filePreviewDelimiter } from "@t3tools/shared/delimitedPreview";
-import { AuthFilesystemWriteScope } from "@t3tools/contracts";
+import { Button } from "~/components/ui/button";
+import { requestConfirmDialog } from "~/confirmDialog";
+import { AuthTerminalOperateScope, AuthFilesystemWriteScope } from "@t3tools/contracts";
 import {
   isWorkspaceAudioPreviewPath,
   isWorkspaceImagePreviewPath,
@@ -872,7 +874,7 @@ function RenderedMarkdownSurface({
   workspaceMutationId: string | null;
 }) {
   const saveTarget = { environmentId, cwd, relativePath };
-  useFileSaveSession(saveTarget, onPendingChange);
+  useFileSaveSession(saveTarget, onPendingChange, !readOnly);
   const onTaskListChange = readOnly
     ? undefined
     : ({ markerOffset, checked }: { readonly markerOffset: number; readonly checked: boolean }) => {
@@ -1077,11 +1079,37 @@ function FilePreviewPanelContent({
   const revealHandled =
     revealLine === null ||
     (handledReveal?.path === relativePath && handledReveal.requestId === revealRequestId);
+  const canOperateTerminal = useEnvironmentScope(environmentId, AuthTerminalOperateScope);
+  const externalText =
+    isHostFile &&
+    previewPath !== null &&
+    attachment === undefined &&
+    !isMedia &&
+    !isDocument &&
+    !isPdf &&
+    file.data !== null &&
+    !file.data.truncated;
+  const editKey =
+    externalText &&
+    canWriteFiles &&
+    canReadFiles &&
+    canOperateTerminal &&
+    file.data?.externalRevision &&
+    !file.data.readOnly &&
+    file.data.relativePath === previewPath
+      ? JSON.stringify([environmentId, threadRef.threadId, cwd, previewPath])
+      : null;
+  const [approvedFile, setApprovedFile] = useState<string | null>(null);
+  if (approvedFile !== null && approvedFile !== editKey) setApprovedFile(null);
+  const editingExternal = editKey !== null && approvedFile === editKey;
   const markdownRenderable = isMarkdown && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
-  const renderMarkdown = markdownRenderable && renderMarkdownPreferred && revealHandled;
-  const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled;
-  const renderBrowserFile = isPdf || (isHtml && renderBrowserFilePreferred && revealHandled);
-  const renderTable = tableDelimiter !== null && renderTablePreferred && revealHandled;
+  const renderMarkdown =
+    markdownRenderable && renderMarkdownPreferred && revealHandled && !editingExternal;
+  const renderMermaid = isMermaid && renderMermaidPreferred && revealHandled && !editingExternal;
+  const renderBrowserFile =
+    isPdf || (isHtml && renderBrowserFilePreferred && revealHandled && !editingExternal);
+  const renderTable =
+    tableDelimiter !== null && renderTablePreferred && revealHandled && !editingExternal;
   const renderedMode = isMermaid
     ? ("mermaid" as const)
     : isMarkdown
@@ -1092,6 +1120,7 @@ function FilePreviewPanelContent({
           ? ("html" as const)
           : null;
   const canToggleRendered =
+    !editingExternal &&
     previewPath !== null &&
     attachment === undefined &&
     renderedMode !== null &&
@@ -1157,7 +1186,7 @@ function FilePreviewPanelContent({
     canWriteFiles &&
     !isMedia &&
     !isDocument &&
-    !isHostFile &&
+    (!isHostFile || editingExternal) &&
     !renderMarkdown &&
     !renderMermaid &&
     !renderBrowserFile;
@@ -1395,6 +1424,37 @@ function FilePreviewPanelContent({
           ) : null}
         </div>
       ) : null}
+      {externalText && previewPath && (
+        <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
+          {editingExternal ? (
+            <T>External file · Autosave</T>
+          ) : (
+            <T>Outside this project · Read only</T>
+          )}
+          {editKey && (
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={async () => {
+                if (editingExternal) {
+                  setApprovedFile(null);
+                } else if (
+                  await requestConfirmDialog(
+                    gt("Edit this external file? Changes save automatically to {path}", {
+                      path: previewPath,
+                    }),
+                    { initialFocus: "cancel" },
+                  )
+                ) {
+                  setApprovedFile(editKey);
+                }
+              }}
+            >
+              {editingExternal ? <T>Stop editing</T> : <T>Edit this file</T>}
+            </Button>
+          )}
+        </div>
+      )}
       {relativePath && !attachment && !isHostFile && !canWriteFiles && !fileAccess.isPending ? (
         <div className="shrink-0 border-b px-3 py-1.5 text-2xs text-muted-foreground">
           <T>Read-only connection. Unsaved edits are kept until write access returns.</T>
@@ -1579,7 +1639,7 @@ function FilePreviewPanelContent({
             ) : file.data &&
               (file.data.truncated ||
                 file.data.readOnly === true ||
-                isHostFile ||
+                (isHostFile && !editingExternal) ||
                 !canWriteFiles) ? (
               <SourceFilePreview
                 key={`${threadRef.threadId}:${relativePath}`}

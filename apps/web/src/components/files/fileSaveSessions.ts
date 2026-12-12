@@ -8,6 +8,7 @@ import { environmentSession, readEnvironmentScope, sessionHasScope } from "~/sta
 
 import { FileSaveCoordinator } from "./fileSaveCoordinator";
 import {
+  advanceExternalRevision,
   confirmProjectFileQueryData,
   getUnsavedProjectFileQueryData,
 } from "./projectFilesQueryState";
@@ -154,11 +155,27 @@ const fileSaveSessions = createFileSaveSessions({
       },
     );
   },
-  persist: ({ environmentId, cwd, relativePath }, contents) =>
-    runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
+  persist: async ({ environmentId, cwd, relativePath }, contents) => {
+    const externalRevision = getUnsavedProjectFileQueryData(
       environmentId,
-      input: { cwd, relativePath, contents },
-    }),
+      cwd,
+      relativePath,
+    )?.externalRevision;
+    const result = await runAtomCommand(appAtomRegistry, projectEnvironment.writeFile, {
+      environmentId,
+      input: { cwd, relativePath, contents, ...(externalRevision ? { externalRevision } : {}) },
+    });
+    if (externalRevision && result._tag === "Success" && result.value.externalRevision) {
+      advanceExternalRevision(
+        environmentId,
+        cwd,
+        relativePath,
+        externalRevision,
+        result.value.externalRevision,
+      );
+    }
+    return result;
+  },
   confirm: ({ environmentId, cwd, relativePath }, contents) =>
     confirmProjectFileQueryData(environmentId, cwd, relativePath, contents),
   readUnsaved: ({ environmentId, cwd, relativePath }) =>
@@ -169,11 +186,15 @@ const fileSaveSessions = createFileSaveSessions({
 export function useFileSaveSession(
   { environmentId, cwd, relativePath }: FileSaveTarget,
   onPendingChange: FilePendingListener,
+  enabled = true,
 ): void {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- the lease is a mount-scoped external resource; React runs every unmount cleanup before mount setups, so a surface switch flushes before the next surface recovers.
   useEffect(
-    () => fileSaveSessions.acquire({ environmentId, cwd, relativePath }, onPendingChange),
-    [environmentId, cwd, relativePath, onPendingChange],
+    () =>
+      enabled
+        ? fileSaveSessions.acquire({ environmentId, cwd, relativePath }, onPendingChange)
+        : undefined,
+    [enabled, environmentId, cwd, relativePath, onPendingChange],
   );
 }
 

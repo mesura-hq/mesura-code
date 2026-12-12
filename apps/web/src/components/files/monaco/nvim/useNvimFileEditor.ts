@@ -5,6 +5,8 @@ import { AsyncResult, Atom } from "effect/reactivity";
 import type * as monaco from "monaco-editor";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
+import { isAbsolutePath } from "@t3tools/shared/path";
+import { fileBreadcrumbs } from "../../filePath";
 import { resolveShortcutCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -238,7 +240,11 @@ export function useNvimFileEditor(input: NvimFileEditorInput): NvimFileEditorRes
         environmentId,
         input: {
           threadId,
-          cwd,
+          // Only the Neovim process needs the external file's parent. Changing
+          // the driver cwd too would mismatch Monaco's model key and drop all input.
+          cwd: isAbsolutePath(relativePath)
+            ? (fileBreadcrumbs("", relativePath).at(-2)?.path ?? cwd)
+            : cwd,
           relativePath,
           lines: [...lines],
           ...(startInNormalMode ? { startInNormalMode: true } : {}),

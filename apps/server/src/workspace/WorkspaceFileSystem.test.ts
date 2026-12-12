@@ -359,6 +359,7 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
         });
 
         expect(result).toEqual({
+          externalRevision: expect.any(String),
           relativePath: absolutePath,
           contents: "# Report\n",
           byteLength: 9,
@@ -654,6 +655,41 @@ it.layer(layerTest, { excludeTestServices: true })("WorkspaceFileSystemLive", (i
 
         expect(error).toBeInstanceOf(KnownWorkspaces.UnknownWorkspaceError);
         expect(yield* fileSystem.readDirectory(cwd)).toEqual([]);
+      }),
+    );
+
+    it.effect("edits only the external file revision that was opened", () =>
+      Effect.gen(function* () {
+        const files = yield* WorkspaceFileSystem.WorkspaceFileSystem;
+        const path = yield* Path.Path;
+        const fs = yield* FileSystem.FileSystem;
+        const cwd = yield* makeTempDir;
+        const outside = yield* makeTempDir;
+        const relativePath = path.join(yield* fs.realPath(outside), "draft.md");
+        const target = { cwd, relativePath };
+        yield* fs.writeFileString(relativePath, "\uFEFFdraft");
+        yield* fs.writeFileString(relativePath + ".other", "\uFEFFdraft");
+        const opened = yield* files.readFile(target);
+        expect(opened.externalRevision).toBeTruthy();
+        const edit = { ...target, contents: "edited", externalRevision: opened.externalRevision };
+        yield* files
+          .writeFile({ ...edit, relativePath: relativePath + ".other" })
+          .pipe(Effect.flip);
+        const saved = yield* files.writeFile(edit);
+        expect(saved.externalRevision).toBeTruthy();
+        expect(yield* fs.readFileString(relativePath + ".other")).toBe("draft");
+        expect(Array.from((yield* fs.readFile(relativePath)).slice(0, 3))).toEqual([239, 187, 191]);
+        yield* files.writeFile(edit).pipe(Effect.flip);
+        const next = { ...edit, contents: "second", externalRevision: saved.externalRevision };
+        const second = yield* files.writeFile(next);
+        expect(yield* fs.readFileString(relativePath)).toBe("second");
+        yield* fs.writeFileString(relativePath, "changed elsewhere");
+        const stale = { ...next, externalRevision: second.externalRevision };
+        yield* files.writeFile(stale).pipe(Effect.flip);
+        expect(yield* fs.readFileString(relativePath)).toBe("changed elsewhere");
+        yield* fs.remove(relativePath);
+        yield* files.writeFile(stale).pipe(Effect.flip);
+        expect(yield* fs.exists(relativePath)).toBe(false);
       }),
     );
 
