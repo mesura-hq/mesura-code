@@ -239,7 +239,7 @@ describe("voice conversation HTTP routes", () => {
       expect(JSON.parse(body)).toEqual({
         configured: true,
         canConfigure: false,
-        model: "gpt-live-1",
+        model: "gpt-live-1.1",
         maxDurationSeconds: 900,
       });
       expect(body).not.toContain(API_KEY);
@@ -255,7 +255,7 @@ describe("voice conversation HTTP routes", () => {
       expect(JSON.parse(body)).toEqual({
         configured: true,
         canConfigure: false,
-        model: "gpt-live-1",
+        model: "gpt-live-1.1",
         maxDurationSeconds: 900,
       });
       expect(body).not.toContain(API_KEY);
@@ -323,7 +323,7 @@ describe("voice conversation HTTP routes", () => {
       expect(JSON.parse(body)).toEqual({
         configured: true,
         canConfigure: true,
-        model: "gpt-live-1",
+        model: "gpt-live-1.1",
         maxDurationSeconds: 900,
       });
     }),

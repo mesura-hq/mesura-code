@@ -157,6 +157,12 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
   const queue: PendingRequest[] = [];
   const voiceHistory: VoiceTranscriptEntry[] = [];
   let assistantTranscript = "";
+  let replyStart: number | undefined;
+  let replyEnd: number | undefined;
+  // Live sends offsets, not turn IDs. Keep one candidate exchange in the input buffer
+  // until the next delegation proves which side of the reply owns the request.
+  let earliestUnroutedSpeech = 0;
+  let directExchange: { count: number; reply: string; nextStart: number } | null = null;
   let bufferedInputBytes = 0;
   let requestsBlocked = false;
   const inputEncoder = new TextEncoder();
@@ -208,6 +214,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     queue.length = 0;
     awaitingTranscript.length = 0;
     transcripts.length = 0;
+    directExchange = null;
     bufferedInputBytes = 0;
     reportQueue();
   };
@@ -359,6 +366,48 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     }
   };
 
+  const consumeSpeech = (count: number) => {
+    const consumed = transcripts.splice(0, count);
+    bufferedInputBytes -= consumed.reduce((total, fragment) => total + fragment.bytes, 0);
+    return consumed
+      .map((item) => item.text)
+      .join("")
+      .trim();
+  };
+
+  const rememberDirectExchange = () => {
+    if (!directExchange) return;
+    earliestUnroutedSpeech = directExchange.nextStart;
+    addVoiceHistory({ role: "user", text: consumeSpeech(directExchange.count) });
+    addVoiceHistory({ role: "assistant", text: directExchange.reply });
+    directExchange = null;
+  };
+
+  const finishReply = (nextStart: number | undefined) => {
+    if (!assistantTranscript) return;
+    const last = transcripts.at(-1);
+    // A listening sound, overlap, or missing timestamp cannot safely split an
+    // instruction ("do not" ... "change it"). Keep ambiguous input together.
+    if (
+      awaitingTranscript.length === 0 &&
+      last?.end !== undefined &&
+      replyStart !== undefined &&
+      replyStart >= last.end &&
+      replyEnd !== undefined &&
+      nextStart !== undefined &&
+      nextStart >= replyEnd &&
+      /[.!?。！？]\s*$/u.test(last.text) &&
+      completeSpokenSentence(assistantTranscript) &&
+      assistantTranscript.trim().split(/\s+/u).length >= 3
+    ) {
+      rememberDirectExchange();
+      directExchange = { count: transcripts.length, reply: assistantTranscript, nextStart };
+    } else {
+      addVoiceHistory({ role: "assistant", text: assistantTranscript });
+    }
+    assistantTranscript = "";
+  };
+
   const blockState = () => {
     if (!snapshot) return null;
     const approval = snapshot.hasPendingApprovals === true;
@@ -425,7 +474,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         const progressAlreadySpoken =
           lastSpokenProgress !== null && lastSpokenProgress.turnId === requestTurnId();
         if (!progressAlreadySpoken) {
-          append("commentary", "Okay, I’ll get started.", next.delegationId);
+          append("thinking", "The thread accepted this request. No result yet.", next.delegationId);
         }
         reportStatus("Agent is working · you can keep talking");
       }
@@ -494,12 +543,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
   const flushTranscript = (delegation: (typeof awaitingTranscript)[number], end: number) => {
     if (closed || awaitingTranscript[0] !== delegation || end <= 0) return;
     clearTranscriptTimer(delegation);
-    const consumed = transcripts.splice(0, end);
-    bufferedInputBytes -= consumed.reduce((total, fragment) => total + fragment.bytes, 0);
-    const userText = consumed
-      .map((item) => item.text)
-      .join("")
-      .trim();
+    const userText = consumeSpeech(end);
     awaitingTranscript.shift();
     // Consume empty speech too. Leaving it pending made collectRequests loop forever.
     if (!userText) {
@@ -682,10 +726,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
           }
           if (event.start_ms <= discardedThroughOffset) return;
         }
-        if (assistantTranscript) {
-          addVoiceHistory({ role: "assistant", text: assistantTranscript });
-          assistantTranscript = "";
-        }
+        finishReply(event.start_ms);
         const bytes = inputEncoder.encode(event.delta).byteLength;
         if (
           bufferedInputBytes + bytes > MAX_BUFFERED_INPUT_BYTES ||
@@ -703,6 +744,8 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         });
         collectRequests();
       } else if (event.type === "session.output_transcript.delta") {
+        if (!assistantTranscript) replyStart = event.start_ms;
+        replyEnd = event.end_ms;
         assistantTranscript = keepLastCodePoints(
           assistantTranscript + event.delta,
           MAX_ASSISTANT_TRANSCRIPT_CHARS,
@@ -714,6 +757,16 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         if (seenDelegations.has(event.delegation.id)) return;
         // A quiet append cancels the automatic acknowledgement while transcript collection catches up.
         append("thinking", "", event.delegation.id);
+        // A delegation older than retained speech cannot consume a newer request
+        // or wait at the head of the queue for text that already left the buffer.
+        if (event.offset_ms < earliestUnroutedSpeech) {
+          append(
+            "thinking",
+            "This earlier exchange has ended. No work started.",
+            event.delegation.id,
+          );
+          return;
+        }
         if (discardedThroughOffset !== null && event.offset_ms <= discardedThroughOffset) {
           // A delayed delegation inside the canceled interval must not consume fresh speech.
           append(
@@ -726,6 +779,15 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         if (queue.length + awaitingTranscript.length >= MAX_PENDING_REQUESTS) {
           blockNewRequests(event.delegation.id);
           return;
+        }
+        if (directExchange) {
+          if (event.offset_ms >= directExchange.nextStart) {
+            rememberDirectExchange();
+          } else {
+            // The model spoke before its delegation arrived. Route the original speech.
+            addVoiceHistory({ role: "assistant", text: directExchange.reply });
+            directExchange = null;
+          }
         }
         seenDelegations.add(event.delegation.id);
         awaitingTranscript.push({
