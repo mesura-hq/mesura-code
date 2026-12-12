@@ -905,6 +905,15 @@ describe("environment shell cold start", () => {
       expires: true,
     },
     {
+      label: "a server that now includes idle subthreads",
+      origin: undefined,
+      serverResumes: false,
+      config: { ...FAMILY_CONFIG, subthreads: true },
+      loads: [FAMILY_FLAGS, FAMILY_FLAGS],
+      savedOrigin: { ...CURRENT_ORIGIN, ...FAMILY_FLAGS, subthreads: true },
+      subscribes: { afterSequence: HTTP_SEQUENCE + 1, knownProjectIdentities: "identities-2" },
+    },
+    {
       // The rows loaded with the descriptor's omissions are replaced, never kept.
       label: "a live config with other omissions",
       origin: undefined,
@@ -915,7 +924,7 @@ describe("environment shell cold start", () => {
     },
   ])(
     "asks for the shell once the connection is prepared, with $label",
-    ({ origin, serverResumes, config, loads, subscribes, expires }) =>
+    ({ origin, serverResumes, config, loads, subscribes, expires, savedOrigin }) =>
       Effect.gen(function* () {
         const h = yield* makeColdStart(origin, { serverResumes });
         expect(yield* Queue.take(h.loadOptions)).toEqual(loads[0]);
@@ -959,7 +968,7 @@ describe("environment shell cold start", () => {
           const saves = yield* Queue.takeAll(h.saved);
           expect(saves.at(-1)).toMatchObject({
             snapshot: { snapshotSequence: subscribes.afterSequence },
-            origin: { ...CURRENT_ORIGIN, snapshotAt: NOW },
+            origin: { ...(savedOrigin ?? CURRENT_ORIGIN), snapshotAt: NOW },
           });
         }
 

@@ -20,10 +20,12 @@ import {
   draftRuntimeModeLimitsInstance,
   draftSupportedRuntimeModes,
   resolveCompatibleRuntimeMode,
+  resolveRuntimeModeOption,
   runtimeModeConfig,
   resolveRuntimeModeOptions,
   runtimeModeDenial,
 } from "./runtimeModeConfig";
+import { SUBTHREAD_ACCESS_REQUIRED } from "../../subthreads/subthreadEligibility";
 import { isLocalEnvironmentDisabled } from "../../localEnvironment";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import { useRightPanelStore } from "~/rightPanelStore";
@@ -1251,15 +1253,19 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     gitCwd,
   );
   const runtimeModeLimits = useProviderRuntimeModeLimits(runtimeModeLimitsFor);
-  const { modes: compatibleRuntimeModes, mode: compatibleRuntimeMode } =
-    resolveCompatibleRuntimeMode(
-      runtimeMode,
-      draftSupportedRuntimeModes(
-        selectedProviderEntry?.snapshot.supportedRuntimeModes,
-        multipleModelSelections,
-        providerStatuses,
-      ),
-    );
+  const {
+    modes: compatibleRuntimeModes,
+    mode: compatibleRuntimeMode,
+    blocked: subthreadModeBlocked,
+  } = resolveCompatibleRuntimeMode(
+    runtimeMode,
+    draftSupportedRuntimeModes(
+      selectedProviderEntry?.snapshot.supportedRuntimeModes,
+      multipleModelSelections,
+      providerStatuses,
+    ),
+    activeThread?.lineage.subthread === true,
+  );
   // Modes above an administrator's ceiling, or that the provider cannot run in this folder,
   // stay listed, disabled with the reason.
   const compatibleRuntimeModeOptions = resolveRuntimeModeOptions(
@@ -1268,10 +1274,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     m,
     runtimeModeLimits,
   );
+  if (subthreadModeBlocked) {
+    compatibleRuntimeModeOptions.push({
+      ...resolveRuntimeModeOption(runtimeMode, m),
+      disabledReason: m(SUBTHREAD_ACCESS_REQUIRED),
+    });
+  }
   // A thread or draft already above the ceiling would be refused; offer the broadest mode left.
-  const runtimeModeCeilingDenial = runtimeModeDenial(managedPolicy, compatibleRuntimeMode, m);
+  const runtimeModeCeilingDenial = subthreadModeBlocked
+    ? m(SUBTHREAD_ACCESS_REQUIRED)
+    : runtimeModeDenial(managedPolicy, compatibleRuntimeMode, m);
   const runtimeModeCeilingFallback =
-    runtimeModeCeilingDenial === undefined
+    subthreadModeBlocked || runtimeModeCeilingDenial === undefined
       ? undefined
       : clampManagedRuntimeMode(managedPolicy, compatibleRuntimeMode, compatibleRuntimeModes);
 

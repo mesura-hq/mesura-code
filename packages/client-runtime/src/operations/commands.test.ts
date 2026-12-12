@@ -48,6 +48,7 @@ import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import { v2Now, v2Projection, v2ThreadId } from "../state/orchestrationV2TestFixtures.ts";
 import {
   forkSideChat,
+  updateThreadMetadata,
   interruptThreadTurn,
   promoteQueuedRun,
   revertThreadCheckpoint,
@@ -155,6 +156,36 @@ const makeSupervisor = Effect.fn("TestEnvironmentCommands.makeSupervisor")(funct
 });
 
 describe("V2 environment commands", () => {
+  it.effect("forks a subthread and updates the child in both directions", () =>
+    Effect.gen(function* () {
+      const commands: OrchestrationV2Command[] = [];
+      const supervisor = yield* makeSupervisor({ commands, projects: [] });
+      const child = ThreadId.make("child");
+      yield* Effect.gen(function* () {
+        yield* forkSideChat({ sourceThreadId: v2ThreadId, targetThreadId: child, subthread: true });
+        yield* updateThreadMetadata({ threadId: child, subthread: false });
+        yield* updateThreadMetadata({ threadId: child, subthread: true });
+        yield* forkSideChat({
+          sourceThreadId: v2ThreadId,
+          targetThreadId: ThreadId.make("ordinary"),
+        });
+      }).pipe(Effect.provideService(EnvironmentSupervisor.EnvironmentSupervisor, supervisor));
+      expect(commands).toMatchObject([
+        {
+          type: "thread.fork",
+          sourceThreadId: v2ThreadId,
+          targetThreadId: child,
+          sideChat: true,
+          subthread: true,
+        },
+        { type: "thread.metadata.update", threadId: child, subthread: false },
+        { type: "thread.metadata.update", threadId: child, subthread: true },
+        { type: "thread.fork", sideChat: true },
+      ]);
+      expect(commands[3]).not.toHaveProperty("subthread");
+    }).pipe(Effect.provide(layerTestRandom)),
+  );
+
   it.effect("distinguishes sending a selected queued message from resuming queue order", () =>
     Effect.gen(function* () {
       const commands: OrchestrationV2Command[] = [];

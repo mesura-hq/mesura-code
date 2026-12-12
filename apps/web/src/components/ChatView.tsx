@@ -393,6 +393,7 @@ import { ProviderSubagentBar } from "./chat/ProviderSubagentBar";
 import { getTriggerDisplayModelName } from "./chat/providerIconUtils";
 import { resolveScrollToEndClearance } from "./composerFooterLayout";
 import { ChatHeader } from "./chat/ChatHeader";
+import { canStartSideChat } from "../subthreads/subthreadEligibility";
 import { useSideChat } from "./chat/useSideChat";
 import { sideThreadComposer, sideThreadKindOf } from "@t3tools/client-runtime/side-thread";
 import { useOpenSurfaceInMainView } from "../hooks/useOpenSurfaceInMainView";
@@ -1203,7 +1204,7 @@ export default function ChatView(props: ChatViewProps) {
       ? scopeThreadRef(activeThread.environmentId, activeThread.lineage.parentThreadId)
       : null;
   const sideChatParent = useQuietThreadShell(sideChatParentRef);
-  const parentThreadLink = (() => {
+  const parentLink = (() => {
     if (sideChatParentRef !== null) {
       const title = sideChatParent?.title ?? gt`Parent thread`;
       // Embedded, the parent is the view around it.
@@ -1272,6 +1273,13 @@ export default function ChatView(props: ChatViewProps) {
           }),
     };
   })();
+  const parentThreadLink =
+    parentLink && activeThread?.lineage.subthread === true
+      ? {
+          ...parentLink,
+          relation: { label: gt`Parent thread`, actionLabel: gt`Open parent thread` },
+        }
+      : parentLink;
   // The header's breadcrumb opens a parent in this environment only.
   const headerParentThreadLink =
     parentSubagentThreadRef === null
@@ -3506,15 +3514,12 @@ export default function ChatView(props: ChatViewProps) {
   ]);
 
   usePasteToFocusComposer(embedded ? null : activeThreadId, composerRef);
-  // A delegated task is a remote thread's subagent.
-  const isSubagentThread =
-    activeThread?.lineage.relationshipToParent === "subagent" || delegatedFrom !== null;
+  const hiddenChild = activeThread !== undefined && !canStartSideChat(activeThread);
   // Side chats do not nest or start from subagents, and older servers would fork a listed thread.
   const sideChatsOffered =
     !embedded &&
     canOperateThread &&
-    activeThread?.lineage.sideChat !== true &&
-    !isSubagentThread &&
+    !hiddenChild &&
     serverConfig?.environment.capabilities.sideChats === true;
   const sideChat = useSideChat({
     threadRef: sideChatsOffered && isServerThread ? activeThreadRef : null,
@@ -3538,7 +3543,7 @@ export default function ChatView(props: ChatViewProps) {
   const sideChatDisabledReason =
     activeThread?.lineage.sideChat === true
       ? gt`Side chats cannot start side chats.`
-      : isSubagentThread
+      : hiddenChild
         ? gt`Subagent threads cannot start side chats.`
         : serverConfig === null
           ? gt`Side chats are not ready yet. Try again in a moment.`

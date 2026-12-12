@@ -94,6 +94,50 @@ describe("v2 thread shell lists", () => {
     expect(groups()).toEqual([group, group]);
   });
 
+  it("indexes marked children per environment and keeps unrelated rows stable", () => {
+    const { registry, threads, snapshotAtom } = makeHarness([environmentId, remoteEnvironmentId]);
+    const parent = v2ThreadShell;
+    const task = {
+      ...parent,
+      id: ThreadId.make("child"),
+      lineage: {
+        ...parent.lineage,
+        parentThreadId: parent.id,
+        relationshipToParent: "subagent" as const,
+        subthread: true,
+      },
+    };
+    const chat = {
+      ...task,
+      id: ThreadId.make("chat"),
+      lineage: { ...task.lineage, relationshipToParent: "fork" as const, sideChat: true },
+    };
+    const demoted = { ...task, lineage: { ...task.lineage, subthread: false } };
+    const ref = { environmentId, threadId: parent.id };
+    const children = threads.subthreadsAtom(ref);
+    const dispose = registry.mount(children);
+    const publish = (...rows: OrchestrationV2ThreadShell[]) =>
+      registry.set(snapshotAtom(environmentId), { ...v2ShellSnapshot, threads: rows });
+    publish(parent, task, chat, { ...chat, id: ThreadId.make("archived"), archivedAt: v2Now });
+    const first = registry.get(children);
+    expect(first.map((child) => child.id)).toEqual([task.id, chat.id]);
+    expect(
+      registry.get(threads.subthreadsAtom({ ...ref, environmentId: remoteEnvironmentId })),
+    ).toEqual([]);
+    publish({ ...parent, title: "Renamed" }, task, chat);
+    expect(registry.get(children)).toBe(first);
+    const runId = RunId.make("subthread-run");
+    const running = { ...task, status: "running" as const, activeRunId: runId, latestRunId: runId };
+    publish(parent, running, chat);
+    const working = registry.get(children);
+    expect(working[0]?.status).toBe("running");
+    publish(parent, { ...running, updatedAt: DateTime.add(v2Now, { seconds: 1 }) }, chat);
+    expect(registry.get(children)).toBe(working);
+    publish(parent, demoted, chat);
+    expect(registry.get(children).map((child) => child.id)).toEqual([chat.id]);
+    dispose();
+  });
+
   it("updates cached point and list reads on connection loss and recovery without changing runtime", () => {
     const { registry, threads, snapshotAtom, connectionPhaseAtom } = makeHarness([
       environmentId,
