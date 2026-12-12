@@ -95,6 +95,7 @@ export function buildChatBuffer(viewport: HTMLElement): ChatBuffer {
       element.querySelector<HTMLElement>("[data-assistant-citation-source]") ?? element;
     const { text: rawText, chunks } = readAssistantText(source, {
       objectStops: true,
+      keepInlineScreenReaderText: true,
       readableRegions: true,
       tableRows: true,
       emptyPreformatted: true,

@@ -150,6 +150,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "composer.sendAlternate",
   "composer.sendBackground",
   "composer.sendAndNewThread",
+  "composer.sendAndNextThread",
   "composer.dictation",
   "composer.host",
   "composer.cycleHost",
@@ -190,6 +191,7 @@ export const STATIC_KEYBINDING_COMMANDS = [
   "chat.newLocal",
   "chat.newWithoutProject",
   "chat.find",
+  "chat.citeSelection",
   "editor.openFavorite",
   "traitsPicker.toggle",
   // Both open a branch-toolbar control. The workspace one exists only while

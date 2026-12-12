@@ -649,6 +649,7 @@ export async function mockSidebarEntities(
     catalogValueAtom,
     snapshotAtom,
     connectionPhaseAtom: () => connectedPhaseAtom,
+    threadGroupsEnabledAtom: () => Atom.make(false),
     hiddenThreadTagsAtom: () => Atom.make(null),
   });
   const emptyShell = Atom.make(null);

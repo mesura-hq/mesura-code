@@ -14,6 +14,8 @@ export interface ResolveLinkTargetInput {
   readonly event: {
     readonly metaKey: boolean;
     readonly ctrlKey: boolean;
+    readonly shiftKey?: boolean | undefined;
+    readonly altKey?: boolean | undefined;
     readonly button?: number | undefined;
   };
   readonly preference: BrowserLinkTarget;
@@ -40,7 +42,14 @@ export function resolveLinkTarget(input: ResolveLinkTargetInput): BrowserLinkTar
   // agent preview operations use their own entry points and keep their policy.
   if (input.linkClient.viewportWidth < 768 || input.linkClient.primaryPointerCoarse)
     return "system";
-  if (input.event.metaKey || input.event.ctrlKey || input.event.button === 1) return "system";
+  if (
+    input.event.metaKey ||
+    input.event.ctrlKey ||
+    input.event.shiftKey ||
+    input.event.altKey ||
+    input.event.button === 1
+  )
+    return "system";
   if (input.preference !== "app") return "system";
   if (!input.canOpenInApp) return "system";
   if (!isWebUrl(input.url)) return "system";

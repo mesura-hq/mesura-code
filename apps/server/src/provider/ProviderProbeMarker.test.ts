@@ -4,7 +4,7 @@
  * has it. Recording fakes (`testFixtures/*SpawnEnvironmentPeer.mjs`) spawn through the real
  * probe paths and report the environment each child saw.
  */
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The test uses Node fixtures to exercise the host filesystem.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -166,6 +166,7 @@ export const makeOpenAiTranscription: Effect.Effect<
       const decoded = yield* decodeTranscriptionBody(body).pipe(
         Effect.mapError(
           () =>
+            // oxlint-disable-next-line t3code/require-error-cause -- The decode failure can include the transcript or the upstream body.
             new OpenAiTranscriptionError({
               reason: "OpenAI answered in an unexpected format.",
               retryable: false,

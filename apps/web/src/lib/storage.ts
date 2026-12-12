@@ -39,7 +39,42 @@ function isStateStorage(
 }
 
 export function resolveStorage(storage: Partial<StateStorage> | null | undefined): StateStorage {
-  return isStateStorage(storage) ? storage : createMemoryStorage();
+  if (!isStateStorage(storage)) return createMemoryStorage();
+  const fallback = createMemoryStorage();
+  const shadowedNames = new Set<string>();
+  return {
+    getItem: (name) => {
+      if (shadowedNames.has(name)) return fallback.getItem(name);
+      try {
+        return storage.getItem(name);
+      } catch {
+        return fallback.getItem(name);
+      }
+    },
+    setItem: (name, value) => {
+      try {
+        const result = storage.setItem(name, value);
+        shadowedNames.delete(name);
+        fallback.removeItem(name);
+        return result;
+      } catch {
+        shadowedNames.add(name);
+        fallback.setItem(name, value);
+        return undefined;
+      }
+    },
+    removeItem: (name) => {
+      fallback.removeItem(name);
+      try {
+        const result = storage.removeItem(name);
+        shadowedNames.delete(name);
+        return result;
+      } catch {
+        shadowedNames.add(name);
+        return undefined;
+      }
+    },
+  };
 }
 
 export function createDeferredStorage<TValue>(
@@ -47,10 +82,18 @@ export function createDeferredStorage<TValue>(
   serialize: (value: TValue) => string,
   debounceMs: number = 300,
 ): DeferredStorage<TValue> {
-  const resolvedStorage = resolveStorage(baseStorage);
+  // A forced draft save must report a quota failure even if the debounce already fired.
+  // The general storage fallback would turn that failure into a memory-only success.
+  const resolvedStorage = isStateStorage(baseStorage) ? baseStorage : createMemoryStorage();
+  let writeFailure: { cause: unknown } | undefined;
   const debouncedSetItem = new Debouncer(
     (name: string, value: TValue) => {
-      resolvedStorage.setItem(name, serialize(value));
+      try {
+        resolvedStorage.setItem(name, serialize(value));
+        writeFailure = undefined;
+      } catch (cause) {
+        writeFailure = { cause };
+      }
     },
     { wait: debounceMs },
   );
@@ -65,9 +108,11 @@ export function createDeferredStorage<TValue>(
       // cancel() leaves the captured value in Pacer's lastArgs.
       debouncedSetItem.reset();
       resolvedStorage.removeItem(name);
+      writeFailure = undefined;
     },
     flush: () => {
       debouncedSetItem.flush();
+      if (writeFailure) throw writeFailure.cause;
     },
   };
 }

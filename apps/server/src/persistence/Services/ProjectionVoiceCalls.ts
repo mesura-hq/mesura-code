@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - batch identity is a SHA-256 digest.
+// oxlint-disable effecttsgo/node-builtin-import -- batch identity is a SHA-256 digest.
 /**
  * ProjectionVoiceCallRepository - Mesura: projection of persisted voice call history.
  *

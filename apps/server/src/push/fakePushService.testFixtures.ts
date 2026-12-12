@@ -4,9 +4,9 @@
  * decrypts with it does not trust the library under test. Subscriptions keep a real `https://`
  * endpoint; the returned `httpClient` layer routes every request to the loopback server.
  */
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no ECDH, HMAC or AES-GCM, which the receiver needs.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no ECDH, HMAC or AES-GCM, which the receiver needs.
 import * as NodeCrypto from "node:crypto";
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- the fake push service is a raw HTTP server that records bodies byte for byte.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- the fake push service is a raw HTTP server that records bodies byte for byte.
 import * as NodeHttp from "node:http";
 
 import * as Effect from "effect/Effect";

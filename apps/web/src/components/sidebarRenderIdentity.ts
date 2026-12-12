@@ -14,11 +14,13 @@ const ITEM = "\u0000";
 /** A string equal for two item lists exactly when they have the same structure. */
 export function sidebarListItemsIdentityKey(items: readonly SidebarListItem[]): string {
   return items
-    .map((item) =>
-      item.kind === "thread"
-        ? `t${FIELD}${item.key}${FIELD}${item.section}`
-        : `m${FIELD}${item.marker}`,
-    )
+    .map((item) => {
+      if (item.kind === "marker") return `m${FIELD}${item.marker}`;
+      const row = `${item.key}${FIELD}${item.section}${FIELD}${item.group ?? ""}`;
+      return item.kind === "group"
+        ? `g${FIELD}${row}${item.collapsed ? FIELD : ""}`
+        : `t${FIELD}${row}${item.hidden ? FIELD : ""}`;
+    })
     .join(ITEM);
 }
 
@@ -26,10 +28,17 @@ export function sidebarListItemsIdentityKey(items: readonly SidebarListItem[]): 
 export function sidebarListItemsFromIdentityKey(key: string): readonly SidebarListItem[] {
   if (key === "") return [];
   return key.split(ITEM).map((encoded): SidebarListItem => {
-    const [kind, first, second] = encoded.split(FIELD);
-    return kind === "t"
-      ? { kind: "thread", key: first!, section: second as SidebarSection }
-      : { kind: "marker", marker: first as SidebarListMarker };
+    const [kind, first, second, group, flag] = encoded.split(FIELD);
+    if (kind === "m") return { kind: "marker", marker: first as SidebarListMarker };
+    const row = { key: first!, section: second as SidebarSection };
+    return kind === "g"
+      ? { kind: "group", ...row, group: group!, ...(flag === undefined ? {} : { collapsed: true }) }
+      : {
+          kind: "thread",
+          ...row,
+          ...(group ? { group } : {}),
+          ...(flag === undefined ? {} : { hidden: true }),
+        };
   });
 }
 

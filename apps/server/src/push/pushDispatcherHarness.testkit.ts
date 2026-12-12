@@ -120,6 +120,8 @@ const layerProjectService = Layer.succeed(
     getShell: unused,
     listShells: unused,
     commitIconDiscovery: unused,
+    finishClone: unused,
+    topologyRevision: Effect.succeed(0),
     getById: (projectId) =>
       Effect.succeed(projectId === PROJECT_ID ? Option.some(project as never) : Option.none()),
   }),

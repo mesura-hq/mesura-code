@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - this promise-based manager owns and clears a bounded Node timer.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- this promise-based manager owns and clears a bounded Node timer.
 import * as NodeTimers from "node:timers";
 import type {
   VoiceConversationLanguage,
@@ -49,7 +49,7 @@ export const VoiceSessionManagerConfig = Context.Reference<
   Omit<VoiceSessionManagerOptions, "onServerEnd" | "onSweep">
 >("t3/voice/VoiceSessionManagerConfig", { defaultValue: () => ({}) });
 
-// @effect-diagnostics-next-line extendsNativeError:off - Promise-based manager errors carry HTTP status into the Effect boundary.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- Promise-based manager errors carry HTTP status into the Effect boundary.
 export class VoiceSessionError extends Error {
   readonly status: number;
 

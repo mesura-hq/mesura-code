@@ -31,6 +31,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";
 import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
@@ -256,6 +257,7 @@ describe("push.presence phase 4 regression: the pushPresence capability", () => 
         Effect.provide(
           ServerEnvironment.layer.pipe(
             Layer.provide(ServerSecretStore.layer),
+            Layer.provide(ServerSettings.layerTest()),
             Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
           ),
         ),

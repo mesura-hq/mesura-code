@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the repository index as an external consumer.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the repository index as an external consumer.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -81,8 +81,10 @@ it("tracks no file under a removed native mobile path", () => {
 
 it("matches by prefix, so files upstream adds under a removed directory are caught too", () => {
   assert.isTrue(isRemovedNativeMobilePath("apps/mobile/src/new-upstream-screen.tsx"));
+  assert.isTrue(isRemovedNativeMobilePath("apps/mobile-nitro/Modules/T3Clerk/Package.swift"));
   assert.isTrue(isRemovedNativeMobilePath("scripts/mobile-new-upstream-tool.ts"));
   assert.isTrue(isRemovedNativeMobilePath(".github/workflows/mobile-new-lane.yml"));
+  assert.isTrue(isRemovedNativeMobilePath(".github/scripts/mobile-preview-comment.cjs"));
   assert.isFalse(isRemovedNativeMobilePath("apps/web/src/mobile-layout.ts"));
   assert.isFalse(isRemovedNativeMobilePath("scripts/lib/native-mobile-removal.ts"));
   assert.isAbove(REMOVED_NATIVE_MOBILE_PREFIXES.length, 0);

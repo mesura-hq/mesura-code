@@ -1,3 +1,4 @@
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import { Button } from "../ui/button";
 import {
   type ContextWindowSnapshot,
@@ -23,6 +24,7 @@ export function ContextWindowMeter(props: {
   compactDisabled?: boolean | undefined;
   compactDisabledReason?: string | null | undefined;
 }) {
+  const formattingLocale = useFormattingLocale();
   const { usage, modelDisplayName, onCompact, compactDisabled, compactDisabledReason } = props;
   const usedPercentage = formatContextWindowUsedPercentage(usage.usedPercentage);
   const normalizedPercentage = Math.max(0, Math.min(100, usage.usedPercentage ?? 0));
@@ -116,13 +118,13 @@ export function ContextWindowMeter(props: {
                 <span>{usedPercentage}</span>
                 <span className="mx-1">·</span>
                 <span>
-                  {formatContextWindowTokens(usage.usedTokens)}/
-                  {formatContextWindowTokens(limitTokens)}
+                  {formatContextWindowTokens(usage.usedTokens, formattingLocale)}/
+                  {formatContextWindowTokens(limitTokens, formattingLocale)}
                 </span>
               </div>
             ) : (
               <div className="text-secondary-label text-2xs tabular-nums">
-                {formatContextWindowTokens(usage.usedTokens)}
+                {formatContextWindowTokens(usage.usedTokens, formattingLocale)}
               </div>
             )}
           </div>
@@ -149,7 +151,7 @@ export function ContextWindowMeter(props: {
             <div className="flex items-center justify-between gap-3 text-2xs leading-4">
               <span className="text-secondary-label">Total processed</span>
               <span className="font-medium tabular-nums text-secondary-label">
-                {formatContextWindowTokens(totalProcessedTokens)}
+                {formatContextWindowTokens(totalProcessedTokens, formattingLocale)}
               </span>
             </div>
           ) : null}
@@ -157,7 +159,7 @@ export function ContextWindowMeter(props: {
             <div className="flex items-center justify-between gap-3 text-2xs leading-4">
               <span className="text-secondary-label">Model window</span>
               <span className="font-medium tabular-nums text-secondary-label">
-                {formatContextWindowTokens(modelWindowTokens)}
+                {formatContextWindowTokens(modelWindowTokens, formattingLocale)}
               </span>
             </div>
           ) : null}

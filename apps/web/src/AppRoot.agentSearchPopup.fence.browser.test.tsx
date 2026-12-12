@@ -130,6 +130,7 @@ const fenceShell = vi.hoisted(() => {
         catalogValueAtom,
         connectionPhaseAtom: () => connectedPhaseAtom,
         snapshotAtom,
+        threadGroupsEnabledAtom: () => Atom.make(false),
         hiddenThreadTagsAtom: () => Atom.make(null),
       }),
       projects: createEnvironmentProjectAtoms({ catalogValueAtom, snapshotAtom }),

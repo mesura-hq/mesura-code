@@ -6,6 +6,7 @@ import {
   CommandId,
   EventId,
   IsoDateTime,
+  NonBlankString,
   NonNegativeInt,
   ProjectId,
   ProviderItemId,
@@ -45,7 +46,7 @@ export const ApplicationProjectCreatedPayload = Schema.Struct({
   repositoryIdentity: Schema.optional(Schema.NullOr(RepositoryIdentity)),
   defaultModelSelection: Schema.NullOr(ModelSelection),
   defaultThreadEnvMode: Schema.optional(Schema.NullOr(ThreadEnvMode)),
-  faviconPath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  faviconPath: Schema.optional(Schema.NullOr(NonBlankString)),
   projectIcon: Schema.optional(Schema.NullOr(StoredProjectIcon)),
   scripts: Schema.Array(ProjectScript),
   trackedFolders: Schema.optional(ProjectTrackedFolders),
@@ -63,7 +64,7 @@ export const ApplicationProjectMetaUpdatedPayload = Schema.Struct({
   // Absent = leave unchanged; null = clear the override.
   defaultThreadEnvMode: Schema.optional(Schema.NullOr(ThreadEnvMode)),
   autoPull: Schema.optional(Schema.Boolean),
-  faviconPath: Schema.optional(Schema.NullOr(TrimmedNonEmptyString)),
+  faviconPath: Schema.optional(Schema.NullOr(NonBlankString)),
   projectIcon: Schema.optional(Schema.NullOr(StoredProjectIcon)),
   // Mesura: the project's agent icon search; optional so older events decode.
   iconDiscovery: Schema.optional(Schema.NullOr(ProjectIconDiscoveryState)),

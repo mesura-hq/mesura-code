@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - names a scratch directory for files the test opens.
 import * as NodeOS from "node:os";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";

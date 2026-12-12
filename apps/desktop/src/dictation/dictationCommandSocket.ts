@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- `node:net` has no Effect service, and the path is
+// oxlint-disable effecttsgo/node-builtin-import -- `node:net` has no Effect service, and the path is
 // pure string resolution for a bind line.
 /**
  * While a session exists, the Hyprland binds write one line per key press here instead of

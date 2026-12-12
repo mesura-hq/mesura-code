@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Owns only an isolated browser fixture's filesystem output.
+// oxlint-disable effecttsgo/node-builtin-import -- Owns only an isolated browser fixture's filesystem output.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

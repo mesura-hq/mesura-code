@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the drift test reads the emitted
+// oxlint-disable effecttsgo/node-builtin-import -- the drift test reads the emitted
 // artifacts off disk, which is the whole point of it.
 import * as NodeFS from "node:fs";
 

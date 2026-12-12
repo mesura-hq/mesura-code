@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - fixtures are made by the ffmpeg binary under test.
+// oxlint-disable effecttsgo/node-builtin-import -- fixtures are made by the ffmpeg binary under test.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

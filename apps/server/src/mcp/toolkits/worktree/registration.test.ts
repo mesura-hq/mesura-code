@@ -63,6 +63,9 @@ import * as HandoffTestkit from "../../../peer/handoff/ThreadHandoff.testkit.ts"
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as Workflows from "../../../workflows/Workflows.ts";
 import * as TaskFolders from "../../../workspace/TaskFolders.ts";
+import * as WorkspaceFolders from "../../../workspace/WorkspaceFolders.ts";
+import * as ThreadViewers from "../../../orchestration-v2/ThreadViewers.ts";
+import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 
 const layerStubServices = Layer.mergeAll(
   Layer.mock(AssetSigner.AssetSigner)({}),
@@ -109,6 +112,9 @@ const layerStubServices = Layer.mergeAll(
   Layer.mock(IssueService.IssueService)({}),
   Layer.mock(MilestoneHub.MilestoneHub)({}),
   Layer.mock(TaskFolders.TaskFolders)({}),
+  Layer.mock(WorkspaceFolders.WorkspaceFolders)({}),
+  Layer.mock(McpSignIn.McpSignIn)({}),
+  ThreadViewers.layer,
   Layer.mock(ThreadImportService.ThreadImportService)({}),
   Layer.mock(ThreadIssueService.ThreadIssueService)({}),
   Layer.mock(Workflows.Workflows)({}),

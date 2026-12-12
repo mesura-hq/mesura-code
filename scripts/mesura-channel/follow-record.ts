@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Reads the Dev follower's record; `build` and `follow-dev` share it.
+// oxlint-disable effecttsgo/node-builtin-import -- Reads the Dev follower's record; `build` and `follow-dev` share it.
 import * as NodeFS from "node:fs";
 
 import type { BuildArtifact } from "./build.ts";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - Command-line entry for the channel delivery scripts.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- Command-line entry for the channel delivery scripts.
 // Builds, stages and installs the side-by-side Dev and Lab channels; see docs/operations/mesura-channels.md.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

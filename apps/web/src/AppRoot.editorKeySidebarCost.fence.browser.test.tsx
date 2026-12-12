@@ -110,6 +110,7 @@ vi.mock("./state/entities", async (original) => {
     catalogValueAtom,
     connectionPhaseAtom: () => connectedPhaseAtom,
     snapshotAtom,
+    threadGroupsEnabledAtom: () => Atom.make(false),
     hiddenThreadTagsAtom: () => Atom.make(null),
   });
   const emptyShell = Atom.make(null);

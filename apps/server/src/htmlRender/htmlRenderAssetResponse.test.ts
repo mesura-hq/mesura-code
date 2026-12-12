@@ -1,5 +1,6 @@
 import { expect, it } from "@effect/vitest";
 import { describe } from "vite-plus/test";
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpPlatform from "@effect/platform-node/NodeHttpPlatform";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as Effect from "effect/Effect";
@@ -11,7 +12,7 @@ import { injectHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
 
 import { assetFileResponse, assetResponseHeaders } from "../http.ts";
 
-const layer = Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer);
+const layer = Layer.mergeAll(NodeHttpPlatform.layer, NodeServices.layer, NodeCrypto.layer);
 const legacy =
   '<!doctype html><head><style id="t3-theme">old theme</style>' +
   '<script>(function(){var s=document.getElementById("t3-theme");legacy();})();</script>' +

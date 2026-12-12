@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - verifies repository integration boundaries.
+// oxlint-disable effecttsgo/node-builtin-import -- verifies repository integration boundaries.
 /**
  * Fence for the removal of Symmetria Shell's dictation link: dictation is Mesura's own now, and
  * this fails if Shell's dictation sockets, renderer bridge or prototype page return to the desktop

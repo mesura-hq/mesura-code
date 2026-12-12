@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- This host integration uses Node APIs for synchronous file and process access.
 /**
  * Watches one project file and reports a revision, not contents: the client re-reads through
  * `projects.readFile`, so truncation, binary detection and the path-escape checks keep one

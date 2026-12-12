@@ -1,3 +1,4 @@
+import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Effect from "effect/Effect";
@@ -53,5 +54,5 @@ it.effect.each([false, true])(
       } else if (Exit.isFailure(result)) {
         return assert.fail(Cause.pretty(result.cause));
       }
-    }),
+    }).pipe(Effect.provide(NodeCrypto.layer)),
 );

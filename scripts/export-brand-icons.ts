@@ -1,5 +1,5 @@
 #!/usr/bin/env node
-// @effect-diagnostics nodeBuiltinImport:off - Sharp and exported byte-level helpers operate on host file paths before the Effect command boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- Sharp and exported byte-level helpers operate on host file paths before the Effect command boundary.
 
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";

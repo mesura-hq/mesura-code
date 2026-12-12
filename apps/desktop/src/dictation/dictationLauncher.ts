@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Pure path resolution for a command line.
+// oxlint-disable effecttsgo/node-builtin-import -- Pure path resolution for a command line.
 import * as NodePath from "node:path";
 
 import { DICTATION_FLAG } from "./dictationCommandLine.ts";

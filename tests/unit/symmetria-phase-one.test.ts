@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - drives repository tools and temporary compiler fixtures.
+// oxlint-disable effecttsgo/node-builtin-import -- drives repository tools and temporary compiler fixtures.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

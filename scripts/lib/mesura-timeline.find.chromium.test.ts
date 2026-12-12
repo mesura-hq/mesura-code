@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Real Chromium geometry regression; no Effect runtime or application state.
+// oxlint-disable effecttsgo/node-builtin-import -- Real Chromium geometry regression; no Effect runtime or application state.
 /** Uses the installed measured list and the same Find policy as MessagesTimeline. */
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the rework specs run the generated bind lines
+// oxlint-disable effecttsgo/node-builtin-import -- the rework specs run the generated bind lines
 // through `/bin/sh` against a real Unix socket, as Hyprland would.
 /**
  * Entry point: `createHyprlandSessionBinds`, driven by the renderer's dictation state and app quit,

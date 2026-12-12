@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads a vendored stylesheet off the checkout, outside any Effect
+// oxlint-disable effecttsgo/node-builtin-import -- reads a vendored stylesheet off the checkout, outside any Effect
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 

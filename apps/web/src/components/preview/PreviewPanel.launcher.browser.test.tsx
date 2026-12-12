@@ -48,6 +48,7 @@ const STUB_PREVIEW_STATE = {
   serverRevision: 0,
   listLoaded: true,
   suppressedTabIds: new Set<string>(),
+  closingTabIds: new Set<string>(),
   desktopOverlay: null,
   desktopByTabId: {},
   recentlySeenUrls: [],

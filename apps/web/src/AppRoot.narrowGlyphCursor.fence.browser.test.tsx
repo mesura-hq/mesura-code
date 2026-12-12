@@ -1,7 +1,6 @@
 import { page } from "vite-plus/test/browser";
 import { flushBrowserTasks } from "./test/browserTasks";
 import { act, type Screen } from "../test/render";
-// @effect-diagnostics nodeBuiltinImport:off - reads the app's stylesheets off the checkout, outside any Effect.
 // Readable block cursor on narrow glyphs (modal keys phase 7), in the chat buffer and the composer.
 // The widened cursor is `[data-mesura-block-cursor="glyph"]` with inline geometry; a colour comes
 // from its inline style, else the last matching `mesura.css` rule. Glyph geometry is stubbed

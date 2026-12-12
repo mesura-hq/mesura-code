@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads a symlink without following it.
+// oxlint-disable effecttsgo/node-builtin-import -- reads a symlink without following it.
 import * as NodeFS from "node:fs";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, it } from "@effect/vitest";

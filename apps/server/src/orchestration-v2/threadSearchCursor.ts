@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - threadSearchEvidenceKey is a pure, synchronous cursor key; an effectful Crypto digest would make every cursor helper effectful.
+// oxlint-disable effecttsgo/node-builtin-import -- threadSearchEvidenceKey is a pure, synchronous cursor key; an effectful Crypto digest would make every cursor helper effectful.
 import * as NodeCrypto from "node:crypto";
 
 /**

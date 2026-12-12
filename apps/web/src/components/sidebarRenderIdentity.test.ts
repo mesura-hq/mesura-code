@@ -62,7 +62,8 @@ describe("sidebarListItemsIdentityKey", () => {
       { kind: "marker", marker: "pinned-header" },
       { kind: "thread", key: "env:a", section: "pinned" },
       { kind: "marker", marker: "pinned-divider" },
-      { kind: "thread", key: "env:b", section: "active" },
+      { kind: "group", key: "group:a", group: "a", section: "active", collapsed: true },
+      { kind: "thread", key: "env:b", section: "active", group: "a", hidden: true },
     ];
     expect(sidebarListItemsFromIdentityKey(sidebarListItemsIdentityKey(items))).toEqual(items);
     expect(sidebarListItemsFromIdentityKey(sidebarListItemsIdentityKey([]))).toEqual([]);

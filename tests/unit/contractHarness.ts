@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - drives repository tools as an external consumer.
+// oxlint-disable effecttsgo/node-builtin-import -- drives repository tools as an external consumer.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 import * as NodeURL from "node:url";

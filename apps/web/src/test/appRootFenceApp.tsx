@@ -33,7 +33,7 @@ import { AppRoot } from "../AppRoot";
 import { AppRouteModal } from "../components/AppRouteModal";
 import { AppSidebarLayout } from "../components/AppSidebarLayout";
 import { CommandPalette } from "../components/CommandPalette";
-import { CustomSnoozeDialogHost } from "../components/CustomSnoozeDialog";
+import { CustomSnoozeDialogHost } from "../components/LazyRootDialogs";
 import { Route as ChatLayoutRoute } from "../routes/_chat";
 import {
   appRootFence,

@@ -12,10 +12,11 @@ import {
   DEFAULT_TEXT_GENERATION_REASONING_EFFORT,
   type ProviderInstanceId,
   type ModelSelection,
-  type ServerProviderModel,
+  type ServerProvider,
   TextGenerationError,
 } from "@t3tools/contracts";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";
+import { compareSemverVersions, parseSemver } from "@t3tools/shared/semver";
 
 import { resolveAttachmentPath } from "../attachmentStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -25,7 +26,7 @@ import {
   codexMcpListLaunchArgs,
   resolveCodexLaunchArgs,
 } from "../provider/codexLaunchArgs.ts";
-import { codexAppServerEnvironment } from "../provider/CodexProvider.ts";
+import { codexAppServerEnvironment, probeCodexCliVersion } from "../provider/CodexProvider.ts";
 import * as TextGenerationOperations from "@t3tools/provider-core/server/textGenerationOperations";
 import {
   ProjectIconSelection,
@@ -139,10 +140,38 @@ const codexMcpServerOffFlags = (names: ReadonlyArray<string>) =>
       : [],
   );
 const encodeJsonString = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+type CodexTextGenerationSnapshot = Pick<ServerProvider, "models" | "version" | "installedVersion">;
+// Codex's own snake_case feature names; Codex special-cases an ephemeral "thread_title".
+const CODEX_THREAD_SOURCE = {
+  generateThreadTitle: "thread_title",
+  generateCommitMessage: "commit_message",
+  generatePrContent: "pr_content",
+  generateBranchName: "branch_name",
+  generateReviewGuide: "review_guide",
+  generateTranscriptionPostProcessing: "transcription_post_processing",
+} as const satisfies Partial<Record<CodexOperation, string>>;
+// Without it `codex exec` tags these threads "user", like a user's own chat. Codex 0.150 added it.
+const codexThreadSourceArgs = (
+  snapshot: CodexTextGenerationSnapshot,
+  operation: CodexOperation,
+) => {
+  if (!(operation in CODEX_THREAD_SOURCE)) return [];
+  const source = CODEX_THREAD_SOURCE[operation as keyof typeof CODEX_THREAD_SOURCE];
+  const version =
+    snapshot.installedVersion !== undefined ? snapshot.installedVersion : snapshot.version;
+  return version != null &&
+    parseSemver(version) !== null &&
+    compareSemverVersions(version, "0.150.0") >= 0
+    ? ["--thread-source", source]
+    : [];
+};
 export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(function* (
   codexConfig: CodexSettings,
   environment?: NodeJS.ProcessEnv,
-  getModels: Effect.Effect<ReadonlyArray<ServerProviderModel>> = Effect.succeed([]),
+  getSnapshot: Effect.Effect<CodexTextGenerationSnapshot> = Effect.succeed({
+    models: [],
+    version: null,
+  }),
   resolveRuntime?: Effect.Effect<
     import("../provider/CodexManagedRuntime.ts").CodexEffectiveRuntime,
     import("@t3tools/contracts").ProviderSetupError,
@@ -184,6 +213,11 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         prefix: `t3code-${prefix}-${process.pid}-`,
       })
       .pipe(
+        // Codex cannot open a path that runs through a symlinked temp directory (Arch's /tmp),
+        // so hand it the resolved path.
+        Effect.flatMap((filePath) =>
+          fileSystem.realPath(filePath).pipe(Effect.orElseSucceed(() => filePath)),
+        ),
         Effect.tap((filePath) =>
           fileSystem
             .writeFileString(filePath, content)
@@ -243,13 +277,28 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     return imagePaths;
   });
 
-  const listEnabledMcpServers = Effect.fn("listEnabledMcpServers")(
-    function* (input: {
-      readonly binary: string;
-      readonly cwd: string;
-      readonly env: NodeJS.ProcessEnv;
-      readonly launchArgs: ReadonlyArray<string>;
-    }) {
+  // No override turns every MCP server off, so a run whose servers cannot be listed would leave
+  // them able to act on the prompt; it fails instead.
+  const listEnabledMcpServers = Effect.fn("listEnabledMcpServers")(function* (input: {
+    readonly operation: CodexOperation;
+    readonly binary: string;
+    readonly cwd: string;
+    readonly env: NodeJS.ProcessEnv;
+    readonly launchArgs: ReadonlyArray<string>;
+  }) {
+    const failed = (reason: string, cause?: unknown) =>
+      Effect.logWarning("codex mcp list failed; text generation stops", { reason }).pipe(
+        Effect.andThen(
+          Effect.fail(
+            new TextGenerationError({
+              operation: input.operation,
+              detail: "Codex could not list its MCP servers to turn them off for this request.",
+              ...(cause === undefined ? {} : { cause }),
+            }),
+          ),
+        ),
+      );
+    const listed = yield* Effect.gen(function* () {
       const spawnCommand = yield* resolveSpawnCommand(
         input.binary,
         [...input.launchArgs, ...CODEX_NO_PLUGIN_ARGS, "mcp", "list", "--json"],
@@ -271,35 +320,19 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         ],
         { concurrency: "unbounded" },
       );
-      if (exitCode !== 0) {
-        yield* Effect.logWarning("codex mcp list failed; text generation keeps its MCP servers", {
-          reason: "exit",
-          exitCode,
-        });
-        return [];
-      }
-      const servers = yield* decodeCodexMcpServers(stdout).pipe(
-        Effect.tapError(() =>
-          Effect.logWarning("codex mcp list failed; text generation keeps its MCP servers", {
-            reason: "decode",
-          }),
-        ),
-      );
-      return servers.filter((server) => server.enabled).map((server) => server.name);
-    },
-    Effect.scoped,
-    Effect.timeoutOption(CODEX_MCP_LIST_TIMEOUT_MS),
-    Effect.flatMap(
-      Option.match({
-        onNone: () =>
-          Effect.logWarning("codex mcp list failed; text generation keeps its MCP servers", {
-            reason: "timeout",
-          }).pipe(Effect.as<ReadonlyArray<string>>([])),
-        onSome: (names) => Effect.succeed(names),
-      }),
-    ),
-    Effect.orElseSucceed((): ReadonlyArray<string> => []),
-  );
+      return { stdout, exitCode };
+    }).pipe(
+      Effect.scoped,
+      Effect.timeoutOption(CODEX_MCP_LIST_TIMEOUT_MS),
+      Effect.catch((cause) => failed("spawn", cause)),
+    );
+    if (Option.isNone(listed)) return yield* failed("timeout");
+    if (listed.value.exitCode !== 0) return yield* failed("exit");
+    const servers = yield* decodeCodexMcpServers(listed.value.stdout).pipe(
+      Effect.catch((cause) => failed("decode", cause)),
+    );
+    return servers.filter((server) => server.enabled).map((server) => server.name);
+  });
 
   const runCodexCommandJson = Effect.fn("runCodexJson")(function* <S extends Schema.Top>({
     operation,
@@ -352,7 +385,8 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
         : undefined;
       const effectiveConfig = resolved?.config ?? codexConfig;
       const effectiveEnvironment = resolved?.environment ?? resolvedEnvironment;
-      const models = yield* getModels;
+      const snapshot = yield* getSnapshot;
+      const models = snapshot.models;
       const requestedModel = modelSelection.model;
       const listed = models.filter((candidate) => !candidate.isCustom);
       // An unlisted slug is one this account can't run, e.g. gpt-6-luna on a ChatGPT login.
@@ -395,6 +429,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
       const enabledMcpServers = isolateTools
         ? []
         : yield* listEnabledMcpServers({
+            operation,
             binary,
             cwd: workingDirectory,
             env,
@@ -402,6 +437,22 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           });
       const mcpServersOff = codexMcpServersOff(enabledMcpServers);
       const execLaunchArgs = codexExecLaunchArgs(launchArgs);
+      // A user's daybreak=true fails models without Daybreak. Strict config rejects the key
+      // before Codex 0.161. Probe the executable because discovery may predate a CLI replacement.
+      // Unknown versions leave the key unset.
+      const strictConfig = execLaunchArgs.includes("--strict-config");
+      const strictConfigVersion = strictConfig
+        ? yield* probeCodexCliVersion({
+            binaryPath: binary,
+            cwd: workingDirectory,
+            environment: env,
+          })
+        : null;
+      const disableDaybreak =
+        !strictConfig ||
+        (strictConfigVersion != null &&
+          parseSemver(strictConfigVersion) !== null &&
+          compareSemverVersions(strictConfigVersion, "0.161.0") >= 0);
       // A launch-arg mcp_servers={...} table replaces ours and can re-enable dotted names.
       const launchArgsSetMcpTable = execLaunchArgs.some((arg) => /\bmcp_servers\s*=/.test(arg));
       const spawnCommand = yield* resolveSpawnCommand(
@@ -421,6 +472,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
                 ...codexMcpServerOffFlags(enabledMcpServers),
               ]),
           "--ephemeral",
+          ...codexThreadSourceArgs(snapshot, operation),
           "--skip-git-repo-check",
           "-s",
           "read-only",
@@ -433,6 +485,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
           "features.codex_hooks=false",
           "--config",
           "features.hooks=false",
+          ...(disableDaybreak ? ["--config", "daybreak=false"] : []),
           ...(serviceTier ? ["--config", `service_tier="${serviceTier}"`] : []),
           "--output-schema",
           schemaPath,
@@ -563,7 +616,7 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
     instanceId: ProviderInstanceId,
     input: ProjectIconSelectionInput,
   ) {
-    if (!offersProjectIconSelectionModel(yield* getModels)) {
+    if (!offersProjectIconSelectionModel((yield* getSnapshot).models)) {
       return yield* new ProjectIconSelectionUnavailable({
         detail: `${PROJECT_ICON_SELECTION_MODEL} is not available on this Codex instance.`,
       });
@@ -597,7 +650,9 @@ export const makeCodexTextGeneration = Effect.fn("makeCodexTextGeneration")(func
   });
 
   return {
-    ...TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson),
+    ...TextGenerationOperations.fromRunner("CodexTextGeneration", runCodexJson, {
+      enforcesOutputSchema: true,
+    }),
     selectProjectIcon,
   };
 });

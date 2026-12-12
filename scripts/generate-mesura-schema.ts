@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - This build script writes the generated schema without starting an Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- This build script writes the generated schema without starting an Effect runtime.
 import * as NodeFS from "node:fs";
 
 import { buildMesuraProjectFileJsonSchema } from "@t3tools/shared/t3ProjectFile";

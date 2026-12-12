@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the developer's own config directory.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the developer's own config directory.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodeServices from "@effect/platform-node/NodeServices";

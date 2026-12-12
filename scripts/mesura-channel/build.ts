@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - A plain CLI with no Effect runtime; builds a channel AppImage on the build host.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- A plain CLI with no Effect runtime; builds a channel AppImage on the build host.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - This file shares the prototype's Node filesystem validation boundary.
+// oxlint-disable effecttsgo/node-builtin-import -- This file shares the prototype's Node filesystem validation boundary.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeCrypto from "node:crypto";
 import * as NodeFSP from "node:fs/promises";

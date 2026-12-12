@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - runs the package as an external consumer.
+// oxlint-disable effecttsgo/node-builtin-import -- runs the package as an external consumer.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

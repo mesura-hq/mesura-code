@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - these specs play Hyprland's event socket, which is
+// oxlint-disable effecttsgo/node-builtin-import -- these specs play Hyprland's event socket, which is
 // the only way to observe what the watcher reads from it.
 /**
  * Entry point: `watchHyprlandConfigReloads`. Hyprland's event socket is a real `node:net` server

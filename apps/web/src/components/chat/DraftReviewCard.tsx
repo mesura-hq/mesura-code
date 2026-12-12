@@ -86,7 +86,7 @@ export function DraftReviewCard({
 
   return (
     <section
-      aria-label={resolve(msg("Draft: {title}", { title }))}
+      aria-label={resolve(msg`Draft: ${{ title }}`)}
       className="overflow-hidden rounded-xl border border-border bg-card text-card-foreground shadow-sm"
       data-mesura-owns-keys
     >
@@ -119,7 +119,7 @@ export function DraftReviewCard({
           <Button
             variant="ghost-muted"
             size="icon-sm"
-            aria-label={resolve(msg("Dismiss {title}", { title }))}
+            aria-label={resolve(msg`Dismiss ${{ title }}`)}
             disabled={saving || unavailable}
             onClick={() => void act("dismiss", onDismiss)}
           >

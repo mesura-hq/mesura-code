@@ -261,9 +261,9 @@ const layerFor = (provider: MockProvider) => {
     Layer.provide(Layer.mock(PeerLinkRequests.PeerLinkRequests)({})),
     Layer.provide(Layer.mock(PeerLinks.PeerLinks)({})),
     Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
-    Layer.provide(NodeCrypto.layer),
     Layer.provideMerge(ThreadManagementService.layer.pipe(Layer.provideMerge(layerOrchestration))),
     Layer.provide(Layer.mergeAll(IdAllocator.layer, McpProviderSessions.layer, NodeServices.layer)),
+    Layer.provideMerge(NodeCrypto.layer),
   );
 };
 

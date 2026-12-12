@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Dirent inspection bounds discovery without stat calls for every repository file.
+// oxlint-disable effecttsgo/node-builtin-import -- Dirent inspection bounds discovery without stat calls for every repository file.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 import { ProjectFaviconPath } from "@t3tools/contracts";

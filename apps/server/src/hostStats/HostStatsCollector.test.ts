@@ -83,6 +83,7 @@ function fakeProcessHandle(
   return ChildProcessSpawner.makeHandle({
     pid: ChildProcessSpawner.ProcessId(4242),
     exitCode,
+    exitStatus: Effect.map(exitCode, (code) => ({ _tag: "Exited", code })),
     isRunning: Effect.succeed(false),
     kill: () => Effect.void,
     unref: Effect.succeed(Effect.void),

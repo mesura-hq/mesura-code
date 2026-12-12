@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - this drives the socket as a peer
+// oxlint-disable effecttsgo/node-builtin-import -- this drives the socket as a peer
 // would, which is the only way to observe what a consumer actually receives.
 import * as NodeNet from "node:net";
 import * as NodeOS from "node:os";

@@ -98,9 +98,7 @@ function watchEnvironment(
         kind: "session",
         reasonCode: "session-unresolved",
         message: m(
-          msg("The session state stayed unresolved for {seconds} seconds while connected.", {
-            seconds: SESSION_UNRESOLVED_AFTER_MS / 1000,
-          }),
+          msg`The session state stayed unresolved for ${{ seconds: SESSION_UNRESOLVED_AFTER_MS / 1000 }} seconds while connected.`,
         ),
         surface: "environment-session",
         environmentId,

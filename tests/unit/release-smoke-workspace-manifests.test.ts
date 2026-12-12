@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads repository files as an external consumer.
+// oxlint-disable effecttsgo/node-builtin-import -- reads repository files as an external consumer.
 /**
  * `scripts/release-smoke.ts` rebuilds the lockfile in a fixture that copies only the
  * workspace manifests it lists. A workspace package that another package depends on

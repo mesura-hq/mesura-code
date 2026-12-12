@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Builds a real-sheet browser fixture without application services.
+// oxlint-disable effecttsgo/node-builtin-import -- Builds a real-sheet browser fixture without application services.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";

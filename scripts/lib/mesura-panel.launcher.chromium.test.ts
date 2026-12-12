@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Real Base UI lifecycle regression without an application profile or services.
+// oxlint-disable effecttsgo/node-builtin-import -- Real Base UI lifecycle regression without an application profile or services.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

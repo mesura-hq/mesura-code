@@ -1,6 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off - an append-only file written outside any Effect.
-// @effect-diagnostics preferSchemaOverJson:off - the trace is free-form JSONL for a person to read.
-// @effect-diagnostics globalDate:off - a wall-clock stamp on a line a person reads, not domain time.
+// oxlint-disable effecttsgo/node-builtin-import -- an append-only file written outside any Effect.
+// oxlint-disable effecttsgo/global-date -- a wall-clock stamp on a line a person reads, not domain time.
 import * as NodeFS from "node:fs";
 
 import type { EditorSessionEvent } from "@t3tools/contracts";

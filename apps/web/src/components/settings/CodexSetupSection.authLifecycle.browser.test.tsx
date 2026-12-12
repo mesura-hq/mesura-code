@@ -205,7 +205,6 @@ async function render() {
         provider={provider(authenticated)}
         mode="managed"
         enabled
-        presentation="onboarding"
         onModeChange={() => undefined}
         autoStart={autoStart}
         onAutoStartConsumed={fixture.consumed}

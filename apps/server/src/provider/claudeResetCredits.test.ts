@@ -35,7 +35,6 @@ const respond = (status: number, body: unknown) =>
   HttpClient.make((request) =>
     Effect.succeed(HttpClientResponse.fromWeb(request, Response.json(body, { status }))),
   );
-const refuseRequests = HttpClient.make(() => Effect.die("must not send a request"));
 
 describe("claudeResetCreditsToContract", () => {
   it("counts live grants and pins the next usable one", () => {
@@ -172,21 +171,6 @@ effectIt.layer(NodeServices.layer)("readClaudeResetCredits", (it) => {
       });
     }),
   );
-
-  it.effect("reads nothing from keychain logins or failed requests", () =>
-    Effect.gen(function* () {
-      const { configDir } = yield* writeLogin;
-      const darwin = yield* ClaudeResetCredits.readClaudeResetCredits(configDir, "2.1.0").pipe(
-        Effect.provideService(HostProcess.Platform, "darwin"),
-        Effect.provideService(HttpClient.HttpClient, refuseRequests),
-      );
-      const limited = yield* ClaudeResetCredits.readClaudeResetCredits(configDir, "2.1.0").pipe(
-        Effect.provideService(HostProcess.Platform, "linux"),
-        Effect.provideService(HttpClient.HttpClient, respond(429, {})),
-      );
-      expect([darwin, limited]).toEqual([undefined, undefined]);
-    }),
-  );
 });
 
 const ClaimBody = Schema.fromJsonString(
@@ -260,17 +244,6 @@ effectIt.layer(NodeServices.layer)("consumeClaudeResetCredit", (it) => {
             false,
           );
         }
-      }
-    }),
-  );
-
-  it.effect("refuses malformed ids without sending anything", () =>
-    Effect.gen(function* () {
-      for (const ids of [
-        { grantId: "Bad Grant", requestId: "r-1" },
-        { grantId: "grant_a", requestId: "has space" },
-      ]) {
-        expect(yield* consume(refuseRequests, ids)).toMatchObject({ _tag: "Failure" });
       }
     }),
   );

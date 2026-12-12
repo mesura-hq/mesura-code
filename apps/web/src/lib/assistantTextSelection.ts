@@ -1,6 +1,6 @@
 import { type AssistantCitation } from "@t3tools/contracts";
 
-import { mathWrapperOf } from "../markdown-clipboard";
+import { MARKDOWN_CHROME_SELECTOR, mathWrapperOf } from "../markdown-clipboard";
 
 export {
   createAssistantTextSelector,
@@ -39,7 +39,8 @@ export function findAssistantCitationSourceAnchor(
 }
 
 const CONTROL_SELECTOR = "button, input, textarea, select, [role=button], [contenteditable]";
-const EXCLUDED_SELECTOR = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
+const EXCLUDED_CONTENT = `${CONTROL_SELECTOR}, [hidden], [aria-hidden=true], script, style, template, noscript, svg`;
+const EXCLUDED_SELECTOR = `${EXCLUDED_CONTENT}, ${MARKDOWN_CHROME_SELECTOR}`;
 const BLOCK_SELECTOR =
   "address, article, aside, blockquote, dd, div, dl, dt, figcaption, figure, footer, h1, h2, h3, h4, h5, h6, header, hr, li, main, nav, ol, p, pre, section, table, td, th, tr, ul";
 
@@ -55,6 +56,7 @@ export function readAssistantText(
   root: HTMLElement,
   options: {
     objectStops?: boolean;
+    keepInlineScreenReaderText?: boolean;
     readableRegions?: boolean;
     tableRows?: boolean;
     emptyPreformatted?: boolean;
@@ -63,6 +65,11 @@ export function readAssistantText(
     inlineChildren?: (element: Element) => boolean;
   } = {},
 ) {
+  // Dropping every .sr-only span lost inline labels in Vim navigation.
+  // The chat buffer filters whole lines after projection. Citations still skip both classes.
+  const excludedSelector = options.keepInlineScreenReaderText
+    ? `${EXCLUDED_CONTENT}, .select-none`
+    : EXCLUDED_SELECTOR;
   const parts: string[] = [];
   const chunks: TextChunk[] = [];
   let length = 0;
@@ -95,7 +102,7 @@ export function readAssistantText(
       separator = true;
       return;
     }
-    if (element.matches(EXCLUDED_SELECTOR)) {
+    if (element.matches(excludedSelector)) {
       if (
         options.readableRegions &&
         element.matches('[role="button"]') &&
@@ -190,6 +197,7 @@ function isUsableRange(root: HTMLElement, range: Range): boolean {
 
 function isUnselectable(text: Text): boolean {
   const element = mathWrapperOf(text.parentElement) ?? text.parentElement;
+  if (element?.closest(MARKDOWN_CHROME_SELECTOR)) return true;
   const view = element?.ownerDocument?.defaultView;
   return !!element && !!view && view.getComputedStyle(element).userSelect === "none";
 }

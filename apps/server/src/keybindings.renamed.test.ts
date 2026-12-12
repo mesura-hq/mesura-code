@@ -32,10 +32,8 @@ it.layer(NodeServices.layer)("renamed keybinding commands", (it) => {
         ]),
       );
 
-      const configState = yield* Effect.gen(function* () {
-        const keybindings = yield* Keybindings.Keybindings;
-        return yield* keybindings.loadConfigState;
-      });
+      const keybindings = yield* Keybindings.Keybindings;
+      const configState = yield* keybindings.loadConfigState;
 
       assert.deepEqual(configState.issues, []);
       const miller = configState.keybindings.filter((entry) => entry.command === "fileTree.miller");

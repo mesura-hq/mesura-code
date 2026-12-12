@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - pre-ready Electron setup reads settings, prepares the Linux desktop entry, and asks Hyprland for its version synchronously before app services are available.
+// oxlint-disable effecttsgo/node-builtin-import -- pre-ready Electron setup reads settings, prepares the Linux desktop entry, and asks Hyprland for its version synchronously before app services are available.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
@@ -17,6 +17,8 @@ import { resolveDesktopAppBranding } from "./DesktopEnvironment.ts";
 import { ownsSharedDesktopIntegrations, resolveMesuraChannel } from "./mesuraChannel.ts";
 import {
   renderLinuxDesktopEntry,
+  appImageUrlHandlerPath,
+  renderAppImageUrlHandler,
   replacedVersionedAppImagePath,
 } from "./DesktopLinuxUrlHandler.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
@@ -145,26 +147,50 @@ export const make = Effect.gen(function* () {
             }
           } catch {}
         }
+        const ownsUrlScheme = ownsSharedDesktopIntegrations({
+          isDevelopment: linux.isDevelopment,
+          mesuraChannel: resolveProcessMesuraChannel(),
+        });
+        let execTarget =
+          Option.getOrUndefined(linuxDesktopEntryConfig.launcherPath) ??
+          Option.getOrUndefined(appImagePath) ??
+          process.execPath;
+        if (
+          ownsUrlScheme &&
+          Option.isNone(linuxDesktopEntryConfig.launcherPath) &&
+          Option.isSome(appImagePath)
+        ) {
+          const handlerPath = appImageUrlHandlerPath(
+            applicationsDir,
+            linux.linuxDesktopEntryName,
+            NodePath.posix.join,
+          );
+          // Only the instance holding the single-instance lock records itself, after startup.
+          if (!NodeFS.existsSync(handlerPath)) {
+            NodeFS.mkdirSync(NodePath.posix.dirname(handlerPath), { recursive: true });
+            NodeFS.writeFileSync(
+              handlerPath,
+              renderAppImageUrlHandler({
+                appImagePath: appImagePath.value,
+                executablePath: process.execPath,
+                pid: process.pid,
+              }),
+              { encoding: "utf8", mode: 0o755 },
+            );
+          }
+          execTarget = handlerPath;
+        }
         NodeFS.writeFileSync(
           desktopEntryPath,
           renderLinuxDesktopEntry({
-            ownsUrlScheme: ownsSharedDesktopIntegrations({
-              isDevelopment: linux.isDevelopment,
-              mesuraChannel: resolveProcessMesuraChannel(),
-            }),
+            ownsUrlScheme,
             wmClass: linux.linuxWmClass,
             displayName: resolveDesktopAppBranding({
               isDevelopment: linux.isDevelopment,
               appVersion: Electron.app.getVersion(),
               channel: resolveProcessMesuraChannel(),
             }).displayName,
-            execTarget:
-              Option.getOrUndefined(
-                Option.orElse(
-                  linuxDesktopEntryConfig.launcherPath,
-                  () => linuxDesktopEntryConfig.appImagePath,
-                ),
-              ) ?? process.execPath,
+            execTarget,
             scheme: ElectronProtocol.getDesktopScheme(linux.isDevelopment),
             ...(iconPath === undefined ? {} : { iconPath }),
           }),

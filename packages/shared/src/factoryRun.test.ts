@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the test reads the record-version-1 fixture from disk.
+// oxlint-disable effecttsgo/node-builtin-import -- the test reads the record-version-1 fixture from disk.
 // Entry point: `foldFactoryRunLine` and `summarizeFactoryRun` from `@t3tools/shared/factoryRun`,
 // the pure fold the server's run tracker and both clients share.
 import * as NodeFS from "node:fs";

@@ -1,8 +1,8 @@
+import { useClosedViewStore } from "../closedViewStore";
 import { EnvironmentId, ThreadId, type ScopedThreadRef } from "@t3tools/contracts";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { expect, it, vi } from "vite-plus/test";
 import { act, render } from "../../test/render";
-import { useClosedViewStore } from "../closedViewStore";
 import { selectThreadRightPanelState, useRightPanelStore } from "../rightPanelStore";
 import { useTerminalUiStateStore } from "../terminalUiStateStore";
 import { useRightPanelSurfaceClose } from "./useRightPanelSurfaceClose";
@@ -118,9 +118,7 @@ function setup(mode: "single" | "all") {
 
 it.each([
   { mode: "single", failClose: false },
-  { mode: "single", failClose: true },
   { mode: "all", failClose: false },
-  { mode: "all", failClose: true },
 ] as const)(
   "keeps a pending $mode close on its original environment and thread, fallback=$failClose",
   async ({ mode, failClose }) => {

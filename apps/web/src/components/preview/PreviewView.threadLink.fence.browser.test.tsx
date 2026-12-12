@@ -189,6 +189,7 @@ const url = "https://example.com/first-load";
 const desktop: DesktopPreviewTabState = {
   tabId: target.tabId,
   webContentsId: 42,
+  viewerSize: null,
   navStatus: { kind: "Loading", url, title: "" },
   canGoBack: false,
   canGoForward: false,

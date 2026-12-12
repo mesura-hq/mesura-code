@@ -230,13 +230,8 @@ describe("the package export map", () => {
   it("maps a subpath under ./state/ to this module", () => {
     // The module itself is proven to exist by this file importing it above:
     // a missing file fails every other test here before this one runs.
-    const entry = Object.entries(manifest.exports).find(([, value]) =>
-      value.default.endsWith("threadTokenSearch.ts"),
-    );
-
-    expect(entry, "no subpath export points at threadTokenSearch.ts").toBeDefined();
-    const [subpath, value] = entry ?? ["", { types: "", default: "" }];
-    expect(subpath.startsWith("./state/")).toBe(true);
-    expect(value.types).toBe(value.default);
+    const entry = manifest.exports["./state/thread-token-search"];
+    expect(entry.default).toBe("./src/state/threadTokenSearch.ts");
+    expect(entry.types).toBe(entry.default);
   });
 });

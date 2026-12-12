@@ -92,6 +92,7 @@ const readUsage = Effect.fn(function* (input: {
     Effect.timeout(SUBSCRIPTION_READ_TIMEOUT),
     Effect.mapError(
       () =>
+        // oxlint-disable-next-line t3code/require-error-cause -- The cause can include the request and its authorization header.
         new SubscriptionReadError({
           reason: "unreachable",
           detail: `${input.vendor} usage endpoint did not answer.`,
@@ -173,6 +174,7 @@ export function makeSubscriptionHttpGet(
       Effect.flatMap((response) =>
         response.text.pipe(Effect.map((body) => ({ status: response.status, body }))),
       ),
+      // oxlint-disable-next-line t3code/require-error-cause -- The cause can include the request and its authorization header.
       Effect.mapError(() => new SubscriptionTransportError({ detail: "usage request failed" })),
     );
 }

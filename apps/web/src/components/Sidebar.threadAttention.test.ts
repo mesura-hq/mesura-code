@@ -17,9 +17,9 @@ import {
 } from "./sidebarThreadAttention";
 import {
   hasUnseenCompletion,
-  resolveSidebarThreadStatus,
-  resolveThreadStatusPill,
-} from "./Sidebar.logic";
+  resolveThreadListStatus as resolveSidebarThreadStatus,
+} from "@t3tools/client-runtime/state/thread-status";
+import { resolveThreadStatusPill } from "./Sidebar.logic";
 
 const environmentId = EnvironmentId.make("environment-sidebar-thread-attention");
 

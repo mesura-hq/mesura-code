@@ -17,9 +17,7 @@ export function noticeRuntimeModeChangeDuringTurn(input: {
   toastManager.add({
     type: "info",
     title: m(
-      msg("{mode} may not reach the running turn", {
-        mode: m(runtimeModeConfig[input.nextMode].label),
-      }),
+      msg`${{ mode: m(runtimeModeConfig[input.nextMode].label) }} may not reach the running turn`,
     ),
     description: m(msg("A turn usually keeps the permissions it started with until it ends.")),
   });

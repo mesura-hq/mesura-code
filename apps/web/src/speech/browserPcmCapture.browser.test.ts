@@ -17,7 +17,6 @@ it("records from the chosen microphone, cancels an unanswered prompt, and stops 
     {
       getMicrophoneId: async () => "blue-yeti",
       onLevel: vi.fn(),
-      onDurationLimit: vi.fn(),
       onError: vi.fn(),
     },
     async () => ({ locale: "en", transcribe: async () => "" }),
@@ -63,7 +62,6 @@ it("takes the shared microphone claim while capturing and gives it back on failu
     {
       getMicrophoneId: async () => "",
       onLevel: vi.fn(),
-      onDurationLimit: vi.fn(),
       onError: vi.fn(),
     },
     async () => ({ locale: "en", transcribe: async () => "" }),
@@ -95,7 +93,6 @@ it("keeps the claim until a cancelled saved-device request settles, and opens no
     {
       getMicrophoneId: async () => "blue-yeti",
       onLevel: vi.fn(),
-      onDurationLimit: vi.fn(),
       onError: vi.fn(),
     },
     async () => ({ locale: "en", transcribe: async () => "" }),

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Builds an isolated browser test fixture without an Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- Builds an isolated browser test fixture without an Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";

@@ -1,13 +1,6 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-// @effect-diagnostics nodeBuiltinImport:off - the replay spec edits the closed SQLite file directly.
-// Phase 2 fence: persisted voice history, exercised through the real voice HTTP entry point
-// (`voiceConversationHttpApiLayer` served by `HttpApiBuilder.layer` + `HttpRouter.toWebHandler`)
-// over the real application event store, the voice projection, the server's migrations and a
-// SQLite file that survives a simulated server restart. Test doubles: the authentication
-// middleware (principals the real middleware would produce), the secret store, the OpenAI Live
-// endpoint, and the thread reads behind the call context (`ThreadManagementService`). Threads
-// are v2 projection rows and v2 `thread.created` / `thread.deleted` event rows, as the v2
-// projector writes them.
+// Test persistence through the voice HTTP API and v2 projector. A SQLite file survives the
+// simulated server restart. Replace external services and authentication in the fixture.
 import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

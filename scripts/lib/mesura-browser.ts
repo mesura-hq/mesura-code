@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - Browser automation helper for agents; no Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- Browser automation helper for agents; no Effect runtime.
 /**
  * A paired headless browser on this worktree's dev server, for agents verifying UI.
  * The profile lives in the worktree's gitignored home, so pairing survives a reboot; one process holds it.

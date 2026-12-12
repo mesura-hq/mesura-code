@@ -1,12 +1,6 @@
-// Entry point: `effectiveSnoozed` and `threadRaisedHandWhileSnoozed`, which the sidebar, the thread
-// action menu and the chat lifecycle hook read to decide whether a snoozed thread is still hidden.
 import { describe, expect, it } from "vite-plus/test";
 
-import {
-  effectiveSnoozed,
-  threadRaisedHandWhileSnoozed,
-  type ThreadSnoozeShell,
-} from "./threadSettled.ts";
+import { effectiveSnoozed, type ThreadSnoozeShell } from "./threadSettled.ts";
 
 const NOW = "2026-04-10T12:00:00.000Z";
 const SNOOZED_AT = "2026-04-10T09:00:00.000Z";
@@ -29,13 +23,12 @@ const withSignal = (kind: "needs_input" | "ready_to_close") =>
 
 describe("snooze and the agent signal", () => {
   it("snooze agent signal spec: needs_input wakes a snoozed thread early", () => {
-    expect(threadRaisedHandWhileSnoozed(withSignal("needs_input"))).toBe(true);
     expect(effectiveSnoozed(withSignal("needs_input"), { now: NOW })).toBe(false);
   });
 
   it("snooze agent signal guard: a snoozed thread without a signal stays snoozed", () => {
-    expect(threadRaisedHandWhileSnoozed(snoozedShell)).toBe(false);
     expect(effectiveSnoozed(snoozedShell, { now: NOW })).toBe(true);
+    expect(effectiveSnoozed(withSignal("ready_to_close"), { now: NOW })).toBe(true);
   });
 
   it("snooze agent signal guard: a pending question still wakes a snoozed thread", () => {

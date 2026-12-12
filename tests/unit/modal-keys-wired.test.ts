@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads repository files as an external consumer.
+// oxlint-disable effecttsgo/node-builtin-import -- reads repository files as an external consumer.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -10,7 +10,7 @@ it("modal keys seam guard: document frames retain keyboard entry and focused exi
   const html = read("apps/web/src/components/files/BrowserDocumentFrame.tsx");
   assert.include(html, tokens('data-mesura-chat-object-entry=""'));
   assert.include(html, tokens("event.source === frame.contentWindow"));
-  assert.include(html, tokens("document.activeElement !== frame"));
+  assert.include(html, tokens("frame.ownerDocument.activeElement !== frame"));
   assert.include(html, tokens("isEmbeddedDocumentExit(event.data)"));
   assert.include(html, tokens('focusPane("chat")'));
   assert.include(
@@ -21,6 +21,7 @@ it("modal keys seam guard: document frames retain keyboard entry and focused exi
   assert.include(mcp, tokens('data-mesura-chat-object-entry=""'));
   // Upstream's attachMcpAppDocumentLink hands the frame's messages to a `(data) => …` callback.
   assert.include(mcp, tokens("isEmbeddedDocumentExit(data)"));
+  assert.include(mcp, tokens("frame.ownerDocument.activeElement !== frame"));
   assert.include(mcp, tokens('focusPane("chat")'));
 });
 
@@ -714,13 +715,13 @@ it("modal keys seam guard round 2: arrows move over the sidebar rows and only En
   // Mesura: separate Working and Snoozed sections mount rows outside the sortable items.
   assert.include(
     sidebar.text,
-    tokens('const isSnoozedEntry = workingShelfEnabled && section === "snoozed";'),
-    "Sidebar no longer restricts the separate Snoozed entry to the Working layout",
+    tokens("const MemoSortableThreadRow = memo(SortableThreadRow);"),
+    "the sortable row no longer uses the memoized upstream wrapper",
   );
   assert.include(
     sidebar.text,
     tokens(
-      'const ThreadRow = section === "working" || isSnoozedEntry ? UnsortableThreadRow : SortableThreadRow;',
+      'const ThreadRow = section === "working" || (workingShelfEnabled && section === "snoozed") ? UnsortableThreadRow : MemoSortableThreadRow;',
     ),
     "Sidebar no longer picks its row component per section",
   );
@@ -805,7 +806,7 @@ it("modal keys seam guard round 2: the panel launcher takes its keys, opens on +
   );
   // The clicked panel must own the launcher when several panels are mounted.
   // Upstream translates the label (`gt`); the row labels above go through `m` and `messages`.
-  const addButton = region(source, 'aria-label={gt("Add panel surface")}', "</Button>", file);
+  const addButton = region(source, "aria-label={gt`Add panel surface`}", "</Button>", file);
   assert.include(
     addButton,
     tokens(
@@ -1362,11 +1363,13 @@ it("modal keys seam guard: rich chat content retains atomic object markers", () 
       `${name} lost ${marker}`,
     );
   }
-  // Upstream's Words renderer draws formulas as hast elements: one display and one inline wrapper.
-  assert.equal(
-    countOf(read("apps/web/src/markdown/wordsHast.ts"), 'dataMesuraChatObject: "math"'),
-    2,
-    'wordsHast.ts mathWrapper lost dataMesuraChatObject: "math"',
+  // The common properties of the Words wrapper must mark both inline and display formulas.
+  const file = "apps/web/src/markdown/wordsHast.ts";
+  const mathWrapper = region(read(file), "function mathWrapper(", "function restoreMath(", file);
+  assert.include(
+    region(mathWrapper, "properties: {", "...(display", file),
+    tokens('dataMesuraChatObject: "math"'),
+    "the shared math wrapper no longer marks formulas as chat objects",
   );
 });
 

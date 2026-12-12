@@ -1,5 +1,5 @@
 import { vi } from "vite-plus/test";
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The test uses Node fixtures to exercise the host filesystem.
 /**
  * Drives `memoizeRepositoryReads` over the counting real driver: only reads under
  * `UseRepositoryStateMemo` are memoized, and a change to anything they depend on (an included

@@ -4,7 +4,12 @@ import {
   scopeProjectRef,
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
-import { DEFAULT_SERVER_SETTINGS, type ScopedProjectRef, type ThreadId } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  type ScopedProjectRef,
+  type ThreadGroup,
+  type ThreadId,
+} from "@t3tools/contracts";
 import { type AnyRouter, useRouter } from "@tanstack/react-router";
 import {
   composerDraftHasUserContent,
@@ -109,6 +114,11 @@ export function createNewThreadHandler(router: AnyRouter) {
       replace?: boolean;
       /** Composer text for the draft, set before it shows. A draft with user text keeps it. */
       prompt?: string;
+      /**
+       * Opens the project's draft for this thread group, which joins the group when sent. It is
+       * never the project's ordinary draft, and an ordinary call never opens or changes it.
+       */
+      group?: ThreadGroup;
     },
     // Which draft the thread ended up in, so a caller that has something to put in it — a
     // prepared checkout, a task to write — addresses that one rather than looking the project
@@ -232,7 +242,8 @@ export function createNewThreadHandler(router: AnyRouter) {
     const hasWorktreePathOption = options?.worktreePath !== undefined;
     const hasEnvModeOption = options?.envMode !== undefined;
     const hasStartFromOriginOption = options?.startFromOrigin !== undefined;
-    const storedDraftThread = getDraftSessionByLogicalProjectKey(logicalProjectKey);
+    const group = options?.group;
+    const storedDraftThread = getDraftSessionByLogicalProjectKey(logicalProjectKey, group?.id);
     const storedDraftSessionSnapshot = storedDraftThread
       ? getDraftSession(storedDraftThread.draftId)
       : null;
@@ -267,6 +278,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       latestActiveDraftThread &&
       currentRouteTarget?.kind === "draft" &&
       latestActiveDraftThread.logicalProjectKey === logicalProjectKey &&
+      latestActiveDraftThread.group?.id === group?.id &&
       latestActiveDraftThread.environmentId === projectRef.environmentId &&
       latestActiveDraftThread.projectId === projectRef.projectId &&
       latestActiveDraftThread.promotedTo == null &&
@@ -308,7 +320,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     }
     if (
       emptyStoredDraftThread &&
-      (getDraftSessionByLogicalProjectKey(logicalProjectKey)?.draftId !==
+      (getDraftSessionByLogicalProjectKey(logicalProjectKey, group?.id)?.draftId !==
         storedDraftThread?.draftId ||
         (storedDraftSessionSnapshot !== null &&
           getDraftSession(emptyStoredDraftThread.draftId) !== storedDraftSessionSnapshot) ||
@@ -382,6 +394,8 @@ export function createNewThreadHandler(router: AnyRouter) {
             ...workspaceContext,
             ...(!isDraftAlreadyOpen ? { runtimeMode: defaultRuntimeMode } : {}),
             ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
+            // Also takes the group's current name.
+            ...(group ? { group } : {}),
           },
         );
         const opened = {
@@ -417,7 +431,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         return null;
       }
       // Reuse drafts registered while awaiting so their pending navigation cannot lose them.
-      const racedDraft = getDraftSessionByLogicalProjectKey(logicalProjectKey);
+      const racedDraft = getDraftSessionByLogicalProjectKey(logicalProjectKey, group?.id);
       if (
         racedDraft &&
         // Only a draft REGISTERED during the await counts as a raced
@@ -436,6 +450,7 @@ export function createNewThreadHandler(router: AnyRouter) {
           runtimeMode: racedDraft.runtimeMode,
           interactionMode: racedDraft.interactionMode,
           ...pickExplicitWorkspaceOptions(options),
+          ...(group ? { group } : {}),
         });
         seedPrompt(racedDraft.draftId);
         await router.navigate({
@@ -457,6 +472,7 @@ export function createNewThreadHandler(router: AnyRouter) {
           : {}),
         runtimeMode: defaultRuntimeMode,
         ...(carryInteractionMode ? { interactionMode: carryInteractionMode } : {}),
+        ...(group ? { group } : {}),
       });
       applyImplicitDraftModelDefaults(
         useComposerDraftStore.getState(),

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - a second msgpack-RPC client on a Unix socket.
 /**
  * A second channel into a manager's Neovim, for state the wire omits (`win_viewport` has no
  * `leftcol`). The adapter adds `--listen` on a test-owned socket, and the manager's own traffic

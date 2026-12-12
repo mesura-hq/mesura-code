@@ -1,8 +1,8 @@
 import { expect, it } from "@effect/vitest";
-import * as Schema from "effect/Schema";
 import { Tool } from "effect/ai";
 
 import { PreviewToolkit } from "./tools.ts";
+import * as Schema from "effect/Schema";
 
 const schemaHasMultipleAllOfDescriptions = (schema: unknown): boolean => {
   if (!schema || typeof schema !== "object") return false;

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- The test uses Node fixtures to exercise the host filesystem.
 // Entry point: `makeProjectIconDiscovery`, the service behind the
 // `projectIcons.preview` and `projectIcons.discover` RPCs, running against the
 // real V2 `ProjectService` (project commands, event sink and project store) on

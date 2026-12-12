@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the operations are the file manager's promise-based surface
+// oxlint-disable effecttsgo/node-builtin-import -- the operations are the file manager's promise-based surface
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

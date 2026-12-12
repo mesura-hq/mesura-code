@@ -1,5 +1,5 @@
 import * as PlatformError from "effect/PlatformError";
-// @effect-diagnostics nodeBuiltinImport:off - Effect has no free-space query; `statfs` fills that gap.
+// oxlint-disable effecttsgo/node-builtin-import -- Effect has no free-space query; `statfs` fills that gap.
 import * as NodeFSP from "node:fs/promises";
 import type { HostStatsGpu, HostStatsSample } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";

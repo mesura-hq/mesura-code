@@ -1,5 +1,5 @@
 import * as PlatformError from "effect/PlatformError";
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- This host integration uses Node APIs for synchronous file and process access.
 /**
  * Mesura: while it runs, each Linux server writes `<registry dir>/<pid>.json` with its base dir, so
  * hosts dock discovery finds a server whose base dir `/proc` cannot show (the desktop app passes it

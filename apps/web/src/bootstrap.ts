@@ -3,6 +3,12 @@ import { chunkLoadState, handleChunkLoadErrors } from "./lib/chunkReloadGuard";
 
 handleChunkLoadErrors();
 
+// Safari has no Symbol.dispose, so a lowered `using` finds no disposer there and throws.
+for (const name of ["dispose", "asyncDispose"] as const) {
+  if (!(name in Symbol)) {
+    Object.defineProperty(Symbol, name, { value: Symbol.for(`Symbol.${name}`) });
+  }
+}
 // Mesura: the desktop's dictation widget window loads only the widget, not the app.
 const isDictationWidgetWindow =
   typeof window !== "undefined" &&

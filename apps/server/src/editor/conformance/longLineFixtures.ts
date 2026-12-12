@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the frozen fixture files beside this module.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the frozen fixture files beside this module.
 /**
  * The editor latency bench's files, byte for byte: the Markdown from a port of the bench's seeded
  * `fixtures/make-fixtures.mjs`, the TypeScript frozen in `fixtures/sample.ts.txt`.

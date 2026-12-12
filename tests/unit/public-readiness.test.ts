@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - hashes repository text as an external consumer.
+// oxlint-disable effecttsgo/node-builtin-import -- hashes repository text as an external consumer.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

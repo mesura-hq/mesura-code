@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Hyprland's event socket is a native compositor boundary, as `hyprctl` is.
+// oxlint-disable effecttsgo/node-builtin-import -- Hyprland's event socket is a native compositor boundary, as `hyprctl` is.
 import * as NodeNet from "node:net";
 import * as NodePath from "node:path";
 

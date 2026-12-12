@@ -58,10 +58,10 @@ export const EditorSessionOpenInput = Schema.Struct({
    */
   startInNormalMode: Schema.optionalKey(Schema.Boolean),
 });
-export type EditorSessionOpenInput = Schema.Codec.Encoded<typeof EditorSessionOpenInput>;
+export type EditorSessionOpenInput = typeof EditorSessionOpenInput.Encoded;
 
 export const EditorSessionAttachInput = EditorSessionThreadInput;
-export type EditorSessionAttachInput = Schema.Codec.Encoded<typeof EditorSessionAttachInput>;
+export type EditorSessionAttachInput = typeof EditorSessionAttachInput.Encoded;
 
 /**
  * `lane` names one client's key stream for a thread and `index` counts its batches upwards. The
@@ -80,7 +80,7 @@ export const EditorSessionInputInput = Schema.Struct({
   keys: Schema.String.check(Schema.isMaxLength(1024)),
   sequence: Schema.optional(EditorInputSequence),
 });
-export type EditorSessionInputInput = Schema.Codec.Encoded<typeof EditorSessionInputInput>;
+export type EditorSessionInputInput = typeof EditorSessionInputInput.Encoded;
 
 /**
  * Read after the keys ran, so a no-op batch still answers. The client releases the editor on Escape
@@ -111,14 +111,14 @@ export const EditorSessionViewportInput = Schema.Struct({
   cols: EditorColsSchema,
   source: Schema.optional(EditorViewportSource),
 });
-export type EditorSessionViewportInput = Schema.Codec.Encoded<typeof EditorSessionViewportInput>;
+export type EditorSessionViewportInput = typeof EditorSessionViewportInput.Encoded;
 
 export const EditorSessionSetCursorInput = Schema.Struct({
   ...EditorSessionThreadInput.fields,
   line: EditorLineSchema,
   col: EditorColumnSchema,
 });
-export type EditorSessionSetCursorInput = Schema.Codec.Encoded<typeof EditorSessionSetCursorInput>;
+export type EditorSessionSetCursorInput = typeof EditorSessionSetCursorInput.Encoded;
 
 const EditorTextEdit = Schema.Struct({
   startLine: EditorLineSchema,
@@ -143,12 +143,10 @@ export const EditorSessionReplaceTextInput = Schema.Struct({
    */
   edits: Schema.Array(EditorTextEdit).check(Schema.isMaxLength(1000)),
 });
-export type EditorSessionReplaceTextInput = Schema.Codec.Encoded<
-  typeof EditorSessionReplaceTextInput
->;
+export type EditorSessionReplaceTextInput = typeof EditorSessionReplaceTextInput.Encoded;
 
 export const EditorSessionCloseInput = EditorSessionThreadInput;
-export type EditorSessionCloseInput = Schema.Codec.Encoded<typeof EditorSessionCloseInput>;
+export type EditorSessionCloseInput = typeof EditorSessionCloseInput.Encoded;
 
 const EditorCursor = Schema.Struct({
   line: EditorLineSchema,

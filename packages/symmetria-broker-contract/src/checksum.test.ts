@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the recorded checksum is only
+// oxlint-disable effecttsgo/node-builtin-import -- the recorded checksum is only
 // meaningful against the bytes actually on disk.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";

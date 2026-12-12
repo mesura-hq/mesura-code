@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - A plain CLI with no Effect runtime; one tick of the Dev follower.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- A plain CLI with no Effect runtime; one tick of the Dev follower.
 /**
  * Builds Dev after each merge to `dev` and stages it once the laptop answers. The timer
  * `systemd/mesura-channel-dev.timer` runs one tick every 15 minutes; see

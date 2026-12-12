@@ -166,6 +166,9 @@ const makeHarness = Effect.fn("BackgroundSyncTest.makeHarness")(function* () {
   });
   const unexpected = (what: string) => () => Effect.die(`Unexpected ${what}`);
   const environmentRegistry = EnvironmentRegistry.EnvironmentRegistry.of({
+    relayGeneration: Effect.succeed(0),
+    followServerLabel: () => Effect.succeedNone,
+    setPinned: unexpected("environment pin"),
     entries: yield* SubscriptionRef.make<ReadonlyMap<EnvironmentId, ConnectionCatalogEntry>>(
       new Map(),
     ),
@@ -180,7 +183,6 @@ const makeHarness = Effect.fn("BackgroundSyncTest.makeHarness")(function* () {
     removeRelayEnvironments: unexpected("environment removal"),
     retryNow: () => Effect.void,
     setEnabled: unexpected("environment toggle"),
-    setLabel: unexpected("environment rename"),
     setCompatibility: unexpected("compatibility update"),
     state: () => SubscriptionRef.get(supervisor.state),
     stateChanges: () => SubscriptionRef.changes(supervisor.state),

@@ -1,4 +1,4 @@
-import { msg, useGT, useMessages } from "gt-react";
+import { msg, useGT, useMessages, type Msg } from "gt-react";
 
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import {
@@ -9,12 +9,12 @@ import {
 
 const ALL_SCOPES = "all";
 
-const SCOPE_LABEL: Record<ComposerMentionScope, string> = {
-  file: msg("Files", { $context: "@ mention filter" }),
-  thread: msg("Threads", { $context: "@ mention filter" }),
-  model: msg("Models", { $context: "@ mention filter" }),
-  project: msg("Projects", { $context: "@ mention filter" }),
-  machine: msg("Machines", { $context: "@ mention filter" }),
+const SCOPE_LABEL: Record<ComposerMentionScope, string | Msg> = {
+  file: msg({ context: "@ mention filter" })`Files`,
+  thread: msg({ context: "@ mention filter" })`Threads`,
+  model: msg({ context: "@ mention filter" })`Models`,
+  project: msg({ context: "@ mention filter" })`Projects`,
+  machine: msg({ context: "@ mention filter" })`Machines`,
 };
 
 /** Filters the `@` menu to one kind; each filter shows the prefix that types it, as in `t@`. */
@@ -31,7 +31,7 @@ export function ComposerMentionScopeBar(props: {
       onMouseDown={(event) => event.preventDefault()}
     >
       <ToggleGroup
-        aria-label={gt("Mention filter")}
+        aria-label={gt`Mention filter`}
         variant="segmented"
         value={[props.scope ?? ALL_SCOPES]}
         onValueChange={(value) => {
@@ -45,7 +45,7 @@ export function ComposerMentionScopeBar(props: {
         }}
       >
         <Toggle value={ALL_SCOPES} tabIndex={-1}>
-          {gt("All", { $context: "@ mention filter" })}
+          {gt({ context: "@ mention filter" })`All`}
         </Toggle>
         {COMPOSER_MENTION_SCOPES.map((scope) => (
           <Toggle key={scope} value={scope} tabIndex={-1}>

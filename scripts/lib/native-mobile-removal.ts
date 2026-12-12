@@ -6,7 +6,9 @@
  */
 export const REMOVED_NATIVE_MOBILE_PREFIXES = [
   "apps/mobile/",
+  "apps/mobile-nitro/",
   ".github/scripts/mirror-play-apk.cjs",
+  ".github/scripts/mobile-",
   "scripts/scenarios/t3-mobile.ts",
   ".agents/skills/test-t3-mobile/",
   ".agents/skills/ios-debugger-agent/",
@@ -77,6 +79,12 @@ export const REMOVED_NATIVE_MOBILE_PATCHED_PACKAGES = [
   "@expo/ui",
   "@react-native-ai/apple",
   "@react-native-menu/menu",
+  "@react-native/normalize-colors",
+  "nitro-ui-cli",
+  "nitro-ui-dev",
+  "nitro-ui-navigation",
+  "nitro-ui-renderer",
+  "@zip.js/zip.js",
   "@react-navigation/native-stack",
   "expo-audio",
   "expo-blur",
@@ -98,6 +106,7 @@ export const REMOVED_NATIVE_MOBILE_PATCHED_PACKAGES = [
   "react-native-svg",
   "react-native-shiki-engine",
   "react-native-webview",
+  "react-native-worklets",
   "uniwind",
 ] as const;
 

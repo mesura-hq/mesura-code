@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- a synchronous sha256 fingerprint of a credential, computed in a pure helper.
+// oxlint-disable effecttsgo/node-builtin-import -- a synchronous sha256 fingerprint of a credential, computed in a pure helper.
 /**
  * The subscriptions this environment meters. A provider instance reads a subscription but does
  * not own it, so a plan keeps its row while its agent is idle, uninstalled or never started.

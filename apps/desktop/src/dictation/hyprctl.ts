@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- `hyprctl` is a native compositor boundary, as in CaptureShortcutConfig.
+// oxlint-disable effecttsgo/node-builtin-import -- `hyprctl` is a native compositor boundary, as in CaptureShortcutConfig.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 

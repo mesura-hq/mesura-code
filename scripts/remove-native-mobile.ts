@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - A one-shot git maintenance script.
+// oxlint-disable effecttsgo/node-builtin-import -- A one-shot git maintenance script.
 /**
  * Deletes the native mobile paths and native-only `patchedDependencies` an upstream merge brought back
  * (ADR-008). Run it from the repository root after `git merge upstream/main`, conflicts or not.
@@ -30,7 +30,9 @@ const removedPaths = [...trackedPaths]
   .filter(
     (path) =>
       isRemovedNativeMobilePath(path) ||
-      (NodeFS.existsSync(path) && isNativeMobileScenario(path, NodeFS.readFileSync(path, "utf8"))),
+      (path.startsWith("scripts/scenarios/") &&
+        NodeFS.existsSync(path) &&
+        isNativeMobileScenario(path, NodeFS.readFileSync(path, "utf8"))),
   )
   .sort();
 

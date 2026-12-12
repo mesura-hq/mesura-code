@@ -3,9 +3,6 @@
  * can write to it, and that it does not outlive the process. It uses Effect's `FileSystem` and
  * `Path` because diagnostics forbid node builtins here, hence a module apart from `node:net`.
  */
-// @effect-diagnostics nodeBuiltinImport:off - `os.tmpdir()` has no Effect
-// service, and the fallback below is precisely about which directory the
-// operating system offers when the session manager gave us none.
 import * as NodeOS from "node:os";
 
 import * as Effect from "effect/Effect";

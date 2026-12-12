@@ -1,5 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- This host integration uses Node APIs for synchronous file and process access.
 /**
  * A GitManager over real git whose every spawned process goes through one counting spawner, so
  * `spawned` lists them in order. The source control registry is the server's real one: without

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - these specs drive the socket as the bind's client
+// oxlint-disable effecttsgo/node-builtin-import -- these specs drive the socket as the bind's client
 // would, which is the only way to observe what the main process binds and forwards.
 /**
  * Entry points: `makeDictationCommandSocket` and `forwardDictationCommand` (also called from

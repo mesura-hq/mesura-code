@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- This host integration uses Node APIs for synchronous file and process access.
 /**
  * Follows a file that only grows (a Software Factory run's `events.jsonl`, a role's output):
  * complete lines from a byte offset, so a large file is read once, then only its new bytes.

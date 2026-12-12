@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the marker stylesheet off the checkout; no DOM test environment applies CSS.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the marker stylesheet off the checkout; no DOM test environment applies CSS.
 import * as NodeFS from "node:fs";
 import * as NodeURL from "node:url";
 

@@ -21,7 +21,7 @@ import { useThreadActions } from "../../hooks/useThreadActions";
 import { readEnvironmentServerConfigLoaded, readThreadShell } from "../../state/entities";
 import { readEnvironmentScope } from "../../state/session";
 import { resolveActiveThreadRouteRef, resolveThreadRouteTarget } from "../../threadRoutes";
-import { requestCustomSnooze } from "../CustomSnoozeDialog";
+import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { pickSnoozePreset, resolveSnoozePresets, type SnoozePreset } from "../Sidebar.snooze";
 import {
   Dialog,
@@ -82,7 +82,7 @@ export function SnoozeCommandHost() {
     if (!snoozeAndAdvance(target, choice)) (isMobile ? setOpenMobile : setOpen)(true);
   };
   const wake = (target: ScopedThreadRef) => {
-    void reportAction(unsnoozeThread(target), gt("Failed to wake thread"));
+    void reportAction(unsnoozeThread(target), gt`Failed to wake thread`);
   };
 
   const run = useStableCallback((wakeOnly: boolean) => {
@@ -99,18 +99,18 @@ export function SnoozeCommandHost() {
     const thread = target && readThreadShell(target);
     let reason: string | null = null;
     if (!thread || !target || thread.deletedAt !== null || thread.archivedAt !== null) {
-      reason = gt("No target thread. Open a thread or focus a thread in the sidebar.");
+      reason = gt`No target thread. Open a thread or focus a thread in the sidebar.`;
     } else if (!readEnvironmentScope(target.environmentId, AuthOrchestrationOperateScope)) {
-      reason = gt("This connection cannot change the target thread.");
+      reason = gt`This connection cannot change the target thread.`;
     } else if (!readEnvironmentServerConfigLoaded(target.environmentId)) {
-      reason = gt("Snooze is unavailable until the thread’s environment connects.");
+      reason = gt`Snooze is unavailable until the thread’s environment connects.`;
     } else if (!wakeOnly && !canSnooze(thread, { now: new Date().toISOString() })) {
-      reason = gt("Cannot snooze this thread while it has a pending request or queued turn.");
+      reason = gt`Cannot snooze this thread while it has a pending request or queued turn.`;
     }
     if (reason || !target || !thread) {
       toastManager.add({
         type: "warning",
-        title: wakeOnly ? gt("Could not wake thread") : gt("Could not snooze thread"),
+        title: wakeOnly ? gt`Could not wake thread` : gt`Could not snooze thread`,
         description: reason ?? undefined,
       });
       return;
@@ -119,7 +119,7 @@ export function SnoozeCommandHost() {
     const snoozed = effectiveSnoozed(thread, { now: now.toISOString() });
     if (wakeOnly) {
       if (snoozed) wake(target);
-      else toastManager.add({ title: gt("Thread is not snoozed") });
+      else toastManager.add({ title: gt`Thread is not snoozed` });
       return;
     }
     setRequest({
@@ -219,9 +219,9 @@ function SnoozePopup(props: {
         }}
       >
         <DialogHeader>
-          <DialogTitle>{gt("Snooze thread")}</DialogTitle>
+          <DialogTitle>{gt`Snooze thread`}</DialogTitle>
           <DialogDescription>
-            {gt("Choose when this thread returns to your inbox.")}
+            {gt`Choose when this thread returns to your inbox.`}
           </DialogDescription>
         </DialogHeader>
         <DialogPanel>

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - owner keys are one-way SHA-256 digests.
+// oxlint-disable effecttsgo/node-builtin-import -- owner keys are one-way SHA-256 digests.
 /**
  * VoiceHistory - Mesura: spoken voice calls, stored as voice events (`VoiceHistoryEvents`). An
  * acknowledgement follows the commit of its event and projection, so it reads back what it

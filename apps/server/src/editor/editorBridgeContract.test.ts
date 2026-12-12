@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads this package's own files as an external consumer.
+// oxlint-disable effecttsgo/node-builtin-import -- reads this package's own files as an external consumer.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import { assert, describe, it } from "@effect/vitest";

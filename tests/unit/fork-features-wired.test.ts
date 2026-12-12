@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads repository files as an external consumer.
+// oxlint-disable effecttsgo/node-builtin-import -- reads repository files as an external consumer.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 
@@ -57,14 +57,20 @@ it("handles the attach shortcut in the composer that owns the file input", () =>
   );
   assert.include(
     shortcuts,
-    'import { composerShortcutCommands } from "./composerShortcuts";',
+    'import { COMPOSER_SHORTCUT_COMMANDS, composerShortcutCommands } from "./composerShortcuts";',
     "the shortcut listener no longer imports the composer command map",
+  );
+  assert.include(
+    between(commands, "const COMPOSER_SHORTCUT_KEYS = [", "] as const"),
+    '"composer.attachFiles"',
+    "the shortcut filter no longer admits the attachment command",
   );
   const dispatch = between(
     shortcuts,
     "const command = resolveChatShortcutCommand(",
     "const dismissFind =",
   );
+  assert.include(dispatch, "COMPOSER_SHORTCUT_COMMANDS.has(candidate)");
   assert.include(
     dispatch,
     "composerShortcutCommands(input.composerRef, input.branchToolbarRef)[command]",
@@ -96,12 +102,22 @@ it("handles the attach shortcut in the composer that owns the file input", () =>
   );
   assert.include(
     shortcuts,
-    'target.addEventListener("keydown", onKeyDownCapture, true);',
+    "const paneWindow = pane?.ownerDocument.defaultView ?? window;",
+    "the chat listener no longer receives keys in its own window",
+  );
+  assert.include(
+    shortcuts,
+    "pane ? handleSideChatShortcut(event, pane) : handleShortcut(event);",
+    "the chat listener no longer dispatches keys to the active composer",
+  );
+  assert.include(
+    shortcuts,
+    'paneWindow.addEventListener("keydown", onKeyDownCapture, true);',
     "the chat chord handler no longer listens for normal keyboard input",
   );
   assert.include(
     shortcuts,
-    'target.removeEventListener("keydown", onKeyDownCapture, true);',
+    'paneWindow.removeEventListener("keydown", onKeyDownCapture, true);',
     "the chat chord handler no longer releases its listener",
   );
   const command = between(commands, '"composer.attachFiles":', '"modelPicker.toggle":');
@@ -178,7 +194,7 @@ it("handles the attach shortcut in the composer that owns the file input", () =>
   );
   assert.match(
     composer,
-    /<ComposerAttachInput\s+ref=\{composerAttachInputRef\}\s+mediaRef=\{composerAttachMediaInputRef\}\s+addComposerAttachments=\{addComposerAttachments\}/,
+    /<ComposerAttachInput\s+ref=\{composerAttachInputRef\}\s+mediaRef=\{composerAttachMediaInputRef\}\s+onPickFiles=\{addComposerAttachmentsAndFocus\}/,
     "the composer no longer mounts the file inputs with the shared attachment intake",
   );
   const buttonStart = attachButton.indexOf("export function ComposerAttachButton(");
@@ -207,6 +223,11 @@ it("handles the attach shortcut in the composer that owns the file input", () =>
   );
   assert.include(
     input,
+    "onPickFiles(files);",
+    "the extracted file input no longer passes picked files to its owner",
+  );
+  assert.include(
+    between(composer, "const addComposerAttachmentsAndFocus =", "const onComposerCommandKeyStable"),
     "void addComposerAttachments(files)",
     "the picked files no longer reach the composer's attachment intake",
   );
@@ -260,12 +281,18 @@ it("orders the active sidebar list through the fork's sort setting", () => {
   );
   assert.include(
     partition,
-    "sortActiveThreadsForSidebar(active, input.sidebarThreadSortOrder)",
+    "sortActive: (active) => sortActiveThreadsForSidebar(active, input.sidebarThreadSortOrder)",
     "the sidebar sorts the active list without the thread sort setting, so the setting is inert again",
+  );
+  const threadList = read("packages/client-runtime/src/state/threadList.ts");
+  assert.match(
+    between(threadList, "const activeThreads = adjacentGroupMembers(", "const workingThreads ="),
+    /input\.sortActive\s*\? input\.sortActive\(active\)/,
+    "the shared partition no longer calls the supplied active sort before grouping",
   );
   assert.match(
     partition,
-    /activeThreads:\s*optimisticDrop\?\.section[^?]*\? sortedActive\s*:/,
+    /activeThreads:\s*optimisticDrop\?\.section[^?]*\? partition\.activeThreads\s*:/,
     "the partition no longer returns its sorted active list",
   );
   assert.match(

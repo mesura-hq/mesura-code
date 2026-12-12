@@ -1,3 +1,4 @@
+import { useFormattingLocale } from "../../i18n/I18nProvider";
 import {
   CONTEXT_WINDOW_COLD_CACHE_MESSAGE,
   type ContextWindowSegmentKind,
@@ -34,6 +35,7 @@ function BreakdownRow(props: {
  * nothing when the provider reports no input.
  */
 export function ContextWindowRequestBreakdown(props: { usage: ContextWindowSnapshot }) {
+  const formattingLocale = useFormattingLocale();
   const breakdown = deriveContextWindowRequestBreakdown(props.usage);
   if (!breakdown) {
     return null;
@@ -49,7 +51,7 @@ export function ContextWindowRequestBreakdown(props: { usage: ContextWindowSnaps
         <ContextWindowSegmentedBar segments={requestSegments} scale="request" className="h-2" />
       ) : null}
       <BreakdownRow label="Input" {...(cacheParts.length === 0 ? { dotKind: "input" } : {})}>
-        {formatContextWindowTokens(breakdown.inputTokens)}
+        {formatContextWindowTokens(breakdown.inputTokens, formattingLocale)}
         {breakdown.cachedPercentage !== null ? (
           <>
             <span className="mx-1">·</span>
@@ -71,11 +73,11 @@ export function ContextWindowRequestBreakdown(props: { usage: ContextWindowSnaps
       ) : null}
       {breakdown.outputTokens !== null ? (
         <BreakdownRow label="Output" dotKind="output">
-          {formatContextWindowTokens(breakdown.outputTokens)}
+          {formatContextWindowTokens(breakdown.outputTokens, formattingLocale)}
           {breakdown.reasoningTokens !== null && breakdown.reasoningTokens > 0 ? (
             <>
               <span className="mx-1">·</span>
-              thinking {formatContextWindowTokens(breakdown.reasoningTokens)}
+              thinking {formatContextWindowTokens(breakdown.reasoningTokens, formattingLocale)}
             </>
           ) : null}
         </BreakdownRow>

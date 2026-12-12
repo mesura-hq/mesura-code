@@ -3,7 +3,6 @@
  * adapter test feeds these raw model outputs through its own fake CLI or
  * runtime, so every provider is held to the same wire shape and result.
  */
-// @effect-diagnostics nodeBuiltinImport:off - a fixture path, read once at module load.
 import * as NodeOS from "node:os";
 
 import type {

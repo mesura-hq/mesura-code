@@ -2,7 +2,7 @@
 // Expected exports: parseChannelArgs (channel.ts), planBuild (build.ts), planStage (stage.ts),
 // planLabReset and copyLabAuthRows (lab-reset.ts), planConnect and formatPairingUrl (connect.ts).
 // Phase 4 expects decideFollowDevTick(state, observations) and runFollowDevTick(options) from follow-dev.ts.
-// @effect-diagnostics nodeBuiltinImport:off - The launcher subprocess and SQLite tests use disposable host files.
+// oxlint-disable effecttsgo/node-builtin-import -- The launcher subprocess and SQLite tests use disposable host files.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

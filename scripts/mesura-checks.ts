@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - A plain CLI over git and the repository toolchain; no Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- A plain CLI over git and the repository toolchain; no Effect runtime.
 /**
  * AGENTS.md `Deterministic Checks`, one check per run: `<fmt|lint|typecheck|knip> [<base> | --all]`.
  * `<base>` defaults to the merge base with `origin/dev`; untracked files count as changed.
@@ -35,7 +35,7 @@ const VITE_PLUS_BUILTIN_NOTE = /as a Vite\+ built-in command/u;
 
 const repositoryRoot = NodePath.resolve(import.meta.dirname, "..");
 
-// @effect-diagnostics-next-line extendsNativeError:off - This synchronous CLI catches ToolingFailure at main; it never enters an Effect failure channel.
+// oxlint-disable-next-line effecttsgo/extends-native-error -- This synchronous CLI catches ToolingFailure at main; it never enters an Effect failure channel.
 class ToolingFailure extends Error {}
 
 function git(args: ReadonlyArray<string>): string {
@@ -201,19 +201,8 @@ function checkFormat(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEn
   return classifyToolExit("vp fmt", result);
 }
 
-function checkLint(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEnv): number {
-  if (changeSet === "all") {
-    // Errors only, as CI's `vp check` fails: the repository carries upstream warnings.
-    const result = run("vp", ["lint", "--report-unused-disable-directives"], environment);
-    process.stdout.write(result.output);
-    return classifyToolExit("vp lint", result);
-  }
-  const files = changeSet.files.filter((file) => LINTABLE_EXTENSIONS.test(file));
-  if (files.length === 0) {
-    process.stdout.write("lint: no changed source files\n");
-    return EXIT_CLEAN;
-  }
-  const result = run("vp", ["lint", "--format", "json", ...files], environment);
+function lintBatch(files: string[], environment: NodeJS.ProcessEnv): LintDiagnostic[] {
+  const result = run("effect-tsgo", ["vp", "lint", "--format", "json", ...files], environment);
   const jsonText = result.output.slice(
     result.output.indexOf("{"),
     result.output.lastIndexOf("}") + 1,
@@ -232,13 +221,39 @@ function checkLint(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEnv)
   } catch {
     throw new ToolingFailure(`vp lint did not return JSON:\n${result.output.slice(0, 2000)}`);
   }
-  const diagnostics: LintDiagnostic[] = parsed.diagnostics.map((diagnostic) => ({
+  return parsed.diagnostics.map((diagnostic) => ({
     filename: diagnostic.filename,
     line: diagnostic.labels?.[0]?.span?.line ?? 0,
     severity: diagnostic.severity,
     code: diagnostic.code ?? "syntax",
     message: diagnostic.message,
   }));
+}
+
+function checkLint(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEnv): number {
+  if (changeSet === "all") {
+    // Errors only, as CI's `vp check` fails: the repository carries upstream warnings.
+    const result = run(
+      "effect-tsgo",
+      ["vp", "lint", "--report-unused-disable-directives"],
+      environment,
+    );
+    process.stdout.write(result.output);
+    return classifyToolExit("vp lint", result);
+  }
+  const files = changeSet.files.filter((file) => LINTABLE_EXTENSIONS.test(file));
+  if (files.length === 0) {
+    process.stdout.write("lint: no changed source files\n");
+    return EXIT_CLEAN;
+  }
+  // A sync can touch thousands of files. The type-aware linter retains the ASTs
+  // for each invocation, so release them between batches on shared hosts.
+  const diagnostics: LintDiagnostic[] = [];
+  const batchSize = 400;
+  for (let offset = 0; offset < files.length; offset += batchSize) {
+    const batch = files.slice(offset, offset + batchSize);
+    diagnostics.push(...lintBatch(batch, environment));
+  }
   const changedLines = parseChangedLineRanges(
     git([
       "-c",

@@ -216,6 +216,7 @@ function agentOwnsTarget() {
   applyPreviewDesktopState(ref, "layout-target", {
     hasWebContents: true,
     loading: false,
+    viewerSize: null,
     navStatus: { _tag: "Idle" },
     canGoBack: false,
     canGoForward: false,

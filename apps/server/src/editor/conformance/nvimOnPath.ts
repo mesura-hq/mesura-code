@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - locates the real nvim binary before spawning it.
+// oxlint-disable effecttsgo/node-builtin-import -- locates the real nvim binary before spawning it.
 /**
  * A file that needs Neovim registers its suites only when `nvimAvailable`, else calls
  * `reportMissingNvim` once: an empty suite fails, and tests skipped one by one look like a pass.

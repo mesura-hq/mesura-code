@@ -4,7 +4,7 @@
  * NUL; the NULs keep a rename from cancelling a content change. The bytes are already canonical
  * (sorted keys), so an Effect release that reorders keys does not read as a contract change.
  */
-// @effect-diagnostics nodeBuiltinImport:off - hashing a build artifact is a
+// oxlint-disable effecttsgo/node-builtin-import -- hashing a build artifact is a
 // package tool, not runtime contract logic, and the Effect `Crypto` service
 // would make every caller effectful for one synchronous digest.
 import * as NodeCrypto from "node:crypto";

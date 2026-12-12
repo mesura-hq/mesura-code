@@ -1,4 +1,4 @@
-import { msg } from "gt-react";
+import { msg, plural, part } from "gt-react";
 
 import { m, type MessageResolver } from "../../i18n/messages";
 import type {
@@ -177,16 +177,16 @@ export function formatSkippedDomains(
   if (domains.length === 1) return domains[0]!;
   if (domains.length <= 3)
     return resolve(
-      msg("{domains} and {last}", {
-        domains: domains.slice(0, -1).join(", "),
-        last: domains.at(-1),
-      }),
+      msg`${{ domains: domains.slice(0, -1).join(", ") }} and ${{ last: domains.at(-1) }}`,
     );
   return resolve(
-    msg("{count, plural, one {{domains} and {count} more} other {{domains} and {count} more}}", {
-      domains: domains.slice(0, 3).join(", "),
-      count: domains.length - 3,
-    }),
+    msg`${plural(
+      { count: domains.length - 3 },
+      {
+        one: part`${{ domains: domains.slice(0, 3).join(", ") }} and ${{ count: domains.length - 3 }} more`,
+        other: part`${{ domains: domains.slice(0, 3).join(", ") }} and ${{ count: domains.length - 3 }} more`,
+      },
+    )}`,
   );
 }
 
@@ -296,40 +296,34 @@ export function formatImportResult(
 ): { readonly title: string; readonly description: string; readonly skippedDomains: string } {
   const { imported, skipped, targetName } = result;
   const environment = destinationEnvironmentName;
-  const destination = result.serverBrowser ? "server" : "desktop";
-  const interrupted = result.interrupted ? "yes" : "no";
+  const formatted = (imported || skipped).toLocaleString();
   const title =
     imported > 0
       ? resolve(
-          msg(
-            "{count, plural, one {Imported {formatted} cookie} other {Imported {formatted} cookies}}",
-            { count: imported, formatted: imported.toLocaleString() },
-          ),
+          msg`${plural({ count: imported }, { one: part`Imported ${{ formatted }} cookie`, other: part`Imported ${{ formatted }} cookies` })}`,
         )
       : skipped > 0
         ? resolve(
-            msg(
-              "{count, plural, one {Skipped {formatted} cookie} other {Skipped {formatted} cookies}}",
-              { count: skipped, formatted: skipped.toLocaleString() },
-            ),
+            msg`${plural({ count: skipped }, { one: part`Skipped ${{ formatted }} cookie`, other: part`Skipped ${{ formatted }} cookies` })}`,
           )
         : resolve(msg("No cookies found"));
+  const target = targetName;
   const description =
     imported > 0
       ? [
           resolve(
-            msg(
-              "{destination, select, server {{interrupted, select, yes {Added to {target} in {environment}''s server browser before the import stopped.} other {Added to {target} in {environment}''s server browser.}}} other {{interrupted, select, yes {Added to {target} for {environment} before the import stopped.} other {Added to {target} for {environment}.}}}}",
-              { destination, interrupted, target: targetName, environment },
-            ),
+            result.serverBrowser
+              ? result.interrupted
+                ? msg`Added to ${{ target }} in ${{ environment }}'s server browser before the import stopped.`
+                : msg`Added to ${{ target }} in ${{ environment }}'s server browser.`
+              : result.interrupted
+                ? msg`Added to ${{ target }} for ${{ environment }} before the import stopped.`
+                : msg`Added to ${{ target }} for ${{ environment }}.`,
           ),
           ...(skipped > 0
             ? [
                 resolve(
-                  msg(
-                    "{count, plural, one {{formatted} cookie skipped.} other {{formatted} cookies skipped.}}",
-                    { count: skipped, formatted: skipped.toLocaleString() },
-                  ),
+                  msg`${plural({ count: skipped }, { one: part`${{ formatted: skipped.toLocaleString() }} cookie skipped.`, other: part`${{ formatted: skipped.toLocaleString() }} cookies skipped.` })}`,
                 ),
               ]
             : []),
@@ -337,16 +331,14 @@ export function formatImportResult(
         ].join(" ")
       : skipped > 0
         ? resolve(
-            msg(
-              "{destination, select, server {No cookies were imported in {environment}''s server browser.} other {No cookies were imported for {environment}.}}",
-              { destination, environment },
-            ),
+            result.serverBrowser
+              ? msg`No cookies were imported in ${{ environment }}'s server browser.`
+              : msg`No cookies were imported for ${{ environment }}.`,
           )
         : resolve(
-            msg(
-              "{destination, select, server {There were no cookies to import in {environment}''s server browser.} other {There were no cookies to import for {environment}.}}",
-              { destination, environment },
-            ),
+            result.serverBrowser
+              ? msg`There were no cookies to import in ${{ environment }}'s server browser.`
+              : msg`There were no cookies to import for ${{ environment }}.`,
           );
   return {
     title,

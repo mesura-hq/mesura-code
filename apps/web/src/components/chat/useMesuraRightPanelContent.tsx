@@ -65,6 +65,7 @@ export function MesuraRightPanelSurfaceContent(
           revealLine={surface.kind === "file" ? (surface.revealLine ?? null) : null}
           revealRequestId={surface.kind === "file" ? surface.revealRequestId : 0}
           onOpenFile={files.onOpenFile}
+          onAttachFile={files.onAttachFile}
           onPendingChange={files.onPendingChange}
           onNavigateFolder={(path, folderTrail, keepSource) =>
             useRightPanelStore

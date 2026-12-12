@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off -- This guard inspects runtime source without loading the application.
+// oxlint-disable effecttsgo/node-builtin-import -- This guard inspects runtime source without loading the application.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 import ts from "typescript-legacy";

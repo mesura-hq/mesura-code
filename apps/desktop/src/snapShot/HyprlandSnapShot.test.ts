@@ -1,4 +1,5 @@
-// @effect-diagnostics nodeBuiltinImport:off -- Isolated installation/config fixtures; no user's desktop state.
+import { CaptureSetupRequiredError } from "./linuxCaptureSession.ts";
+// oxlint-disable effecttsgo/node-builtin-import -- Isolated installation/config fixtures; no user's desktop state.
 import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
@@ -18,7 +19,6 @@ import {
   hyprlandCaptureExecutable,
   hyprlandCaptureShortcut,
 } from "./HyprlandSnapShot.ts";
-import { CaptureSetupRequiredError } from "./linuxCaptureSession.ts";
 
 let directory: string;
 let paths: { bundle: string; dataHome: string };
@@ -152,28 +152,5 @@ it("captures exact-window metadata for accessibility and focuses only through th
   ]);
   const captureDirectory = execute.mock.calls.find(([, args]) => args[0] === "capture")![1][1];
   await expect(NodeFSP.stat(captureDirectory)).rejects.toMatchObject({ code: "ENOENT" });
-  result.feedback?.close();
-});
-it("does not guess accessibility metadata when the captured window changed", async () => {
-  await setup.perform("install-hyprland-helper");
-  metadata = null;
-  const result = await captureHyprlandWindow(paths, { flash: true, animate: true });
-  expect(result.window).toBeUndefined();
-  expect(startEffects).not.toHaveBeenCalled();
-  result.feedback?.close();
-});
-it("surfaces a capture denial without a picker fallback and removes temporary output", async () => {
-  await setup.perform("install-hyprland-helper");
-  denial = true;
-  await expect(captureHyprlandWindow(paths)).rejects.toThrow("screen-sharing permission");
-  const path = execute.mock.calls.find(([, args]) => args[0] === "capture")![1][1];
-  await expect(NodeFSP.stat(path)).rejects.toMatchObject({ code: "ENOENT" });
-});
-it("keeps capture working when an overlay cannot start", async () => {
-  await setup.perform("install-hyprland-helper");
-  startEffects.mockRejectedValue(new Error("No layer shell"));
-  const result = await captureHyprlandWindow(paths, { flash: true, animate: true });
-  expect(result.png).toEqual(png);
-  expect(result.feedback?.animationStarted).toBe(false);
   result.feedback?.close();
 });

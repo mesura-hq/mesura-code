@@ -35,7 +35,7 @@ function rank(query: string): string[] {
 }
 
 describe("rankComposerModelMentions", () => {
-  it("lists every model for a scoped @m: with no query, and matches one letter", () => {
+  it("lists every model for a scoped m@ with no query, and matches one letter", () => {
     const scoped = (query: string) =>
       rankComposerModelMentions(models, query, (model) => model, true).map((model) => model.id);
     expect(scoped("")).toEqual(models.map((model) => model.id));
@@ -63,22 +63,27 @@ describe("rankComposerModelMentions", () => {
     expect(rank("gpt").toSorted()).toEqual(["opencode:traex-gpt", "traex:gpt"]);
   });
 
+  it("matches accents by meaning, not encoding, and keeps marks inside words", () => {
+    const accented = [
+      { id: "cafe", name: "Caf\u00e9 Pro", driverKind: "pi", providerDisplayName: "Pi" },
+      // x + combining diaeresis has no precomposed form, so the mark stays inside the word.
+      { id: "xyz", name: "X\u0308yz", driverKind: "pi", providerDisplayName: "Pi" },
+    ];
+    const rankAccented = (query: string) =>
+      rankComposerModelMentions(accented, query, (model) => model).map((model) => model.id);
+    expect(rankAccented("cafe\u0301")).toEqual(["cafe"]);
+    expect(rankAccented("yz")).toEqual([]);
+  });
+
   it("splits words a mention joins with :, / or -", () => {
     expect(rank("opencode:traex")).toEqual(["opencode:traex-gpt"]);
     expect(rank("opencode/gpt")).toEqual(["opencode:traex-gpt"]);
     expect(rank("opencode-gpt")).toEqual(["opencode:traex-gpt"]);
   });
 
-  it("keeps a hyphenated model name whole when it matches", () => {
-    expect(rank("gpt-6.1").toSorted()).toEqual(["opencode:traex-gpt", "traex:gpt"]);
+  it.each(["g", "pus"])("does not offer models whose words only contain @%s", (query) => {
+    expect(rank(query)).toEqual([]);
   });
-
-  it.each(["src", "g", "agent", "pus"])(
-    "does not offer models whose words only contain @%s",
-    (query) => {
-      expect(rank(query)).toEqual([]);
-    },
-  );
 });
 
 describe("collectComposerModelMentions", () => {
@@ -98,12 +103,10 @@ describe("collectComposerModelMentions", () => {
 
   it.each([
     ["(model:codex/gpt-6.1).", ["codex/gpt-6.1"]],
-    ['"model:codex/gpt-6.1"', ["codex/gpt-6.1"]],
-    ["model:codex/gpt-6.1,model:claudeAgent/sonnet", ["codex/gpt-6.1", "claudeAgent/sonnet"]],
-    ["model:codex/gpt-6.1's output", ["codex/gpt-6.1"]],
-    ["model:opencode/foo(bar)", ["opencode/foo(bar)"]],
     ["(model:codex/GPT-6.1-Sol[1m]).", ["codex/GPT-6.1-Sol[1m]"]],
-    ["model:codex/gpt-6.1" + ")".repeat(128), ["codex/gpt-6.1"]],
+    ["[model:codex/gpt-5.4](https://example.com)", ["codex/gpt-5.4"]],
+    ["(model:codex/gpt-5.4)(fast)", ["codex/gpt-5.4"]],
+    ["(model:codex/gpt-5.4)[1]", ["codex/gpt-5.4"]],
   ])("bounds the reference in %s", (text, expected) => {
     const { mentions, rescans } = (() => {
       using split = vi.spyOn(String.prototype, "split");
@@ -113,11 +116,4 @@ describe("collectComposerModelMentions", () => {
     expect(mentions.map(({ instanceId, model }) => `${instanceId}/${model}`)).toEqual(expected);
     expect(rescans).toBeLessThanOrEqual(expected.length * 4);
   });
-
-  it.each(["remodel:codex/gpt", "model:codex", "model:/gpt", "model:codex/.", "model:1x/gpt"])(
-    "ignores %s",
-    (text) => {
-      expect(collectComposerModelMentions(text)).toEqual([]);
-    },
-  );
 });

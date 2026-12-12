@@ -1,5 +1,5 @@
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
-// @effect-diagnostics nodeBuiltinImport:off - expected digests are computed independently of the handlers' Effect Crypto.
+// oxlint-disable effecttsgo/node-builtin-import -- expected digests are computed independently of the handlers' Effect Crypto.
 // Entry point: the `present_plan` tool, driven through `FactoryToolkit.handle` with the
 // production handlers behind the MCP access gate and the real snapshot store, and, for
 // registration, through the MCP server that `McpHttpServer.toolkitRegistration` builds.

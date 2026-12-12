@@ -4,8 +4,7 @@
  * run tracker publishes. Web and Android render from here so they cannot
  * disagree. Hermes has no ES2023 array methods: none are used here.
  */
-import { msg, mFallback } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import { msg, mFallback, type M } from "gt-i18n";
 import {
   isFactoryRunFinished,
   type FactoryRunPhaseStatus,
@@ -70,7 +69,7 @@ const TONE_BY_FINISHED_STATUS = {
  */
 export function factoryRunLabel(
   run: FactoryRunShellSummary | null | undefined,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): FactoryRunLabel | null {
   if (run == null) return null;
   switch (run.status) {
@@ -122,7 +121,7 @@ export function factoryPhaseMarkTone(status: FactoryRunPhaseStatus): FactoryPhas
 /** The clock time of an event: absolute, so it never goes stale on screen. */
 export function factoryEventClock(iso: string): string {
   // The reader's local clock and Intl formatting, which Effect's DateTime does not do.
-  // @effect-diagnostics-next-line globalDate:off
+  // oxlint-disable-next-line effecttsgo/global-date -- This synchronous formatter reads the wall clock outside the Effect runtime.
   return new Date(iso).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
 }
 
@@ -165,7 +164,7 @@ export function factoryCostText(cost: {
 /** The run card's content, from the compact summary of a `factory.run` activity. */
 export function factoryRunCardModel(
   summary: FactoryRunSummary,
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): FactoryRunCardModel {
   const status = factoryRunLabel(
     {

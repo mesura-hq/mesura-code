@@ -263,7 +263,7 @@ export function embeddedDocumentAgent(
     if (observer) return;
     observer = new MutationObserver(() => {
       if (reprojectTimer !== undefined) return;
-      // @effect-diagnostics-next-line globalTimers:off - runs in the embedded page, which has no Effect runtime
+      // oxlint-disable-next-line effecttsgo/global-timers -- runs in the embedded page, which has no Effect runtime
       reprojectTimer = setTimeout(() => {
         reprojectTimer = undefined;
         const before = text;

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - the home directory a launch defaults to.
 import * as NodeOS from "node:os";
 import {
   DEFAULT_SERVER_SETTINGS,

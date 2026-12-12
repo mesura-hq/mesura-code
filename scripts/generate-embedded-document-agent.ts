@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - This build script writes a generated source file without starting an Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- This build script writes a generated source file without starting an Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 

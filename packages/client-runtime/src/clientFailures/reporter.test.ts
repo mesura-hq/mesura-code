@@ -148,7 +148,7 @@ async function scheduledSetup(
       const call = {
         destination,
         resources: reports.map((report) => report.resource),
-        // @effect-diagnostics-next-line globalDate:off -- the faked Date of vi.useFakeTimers.
+        // oxlint-disable-next-line effecttsgo/global-date -- the faked Date of vi.useFakeTimers.
         at: Date.now() - start,
         signal,
       };
@@ -159,10 +159,10 @@ async function scheduledSetup(
   const reporter = makeClientFailureReporter({
     send,
     primaryEnvironmentId: () => primaryEnvironmentId,
-    // @effect-diagnostics-next-line globalDate:off -- the faked Date of vi.useFakeTimers.
+    // oxlint-disable-next-line effecttsgo/global-date -- the faked Date of vi.useFakeTimers.
     now: vi.fn(() => Date.now()),
     schedule: (delayMs, run) => {
-      // @effect-diagnostics-next-line globalTimers:off -- the web scheduler's own timer, faked here.
+      // oxlint-disable-next-line effecttsgo/global-timers -- the web scheduler's own timer, faked here.
       const timer = setTimeout(run, delayMs);
       return () => clearTimeout(timer);
     },

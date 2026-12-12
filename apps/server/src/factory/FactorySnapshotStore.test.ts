@@ -1,5 +1,5 @@
 import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
-// @effect-diagnostics-next-line nodeBuiltinImport:off - hashes fixtures synchronously to compare digests.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- hashes fixtures synchronously to compare digests.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

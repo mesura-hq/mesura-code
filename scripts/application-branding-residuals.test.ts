@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Branding contracts inspect repository-owned package assets and documentation.
+// oxlint-disable effecttsgo/node-builtin-import -- Branding contracts inspect repository-owned package assets and documentation.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

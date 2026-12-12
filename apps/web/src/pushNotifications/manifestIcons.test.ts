@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the shipped manifest and icons off the checkout, outside any Effect.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the shipped manifest and icons off the checkout, outside any Effect.
 /**
  * Entry point: `apps/web/public/manifest.webmanifest`, the file the browser
  * reads to install the app, and the PNG files it lists, read from disk.

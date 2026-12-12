@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- This host integration uses Node APIs for synchronous file and process access.
 /**
  * Keeps one cwd's working-tree changes live: one shared session per cwd, one non-recursive
  * `fs.watch` per directory holding a tracked or unignored file, plus the git dir and branch ref.

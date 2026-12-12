@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the confined store directory exists before any Effect runs
+// oxlint-disable effecttsgo/node-builtin-import -- the confined store directory exists before any Effect runs
 import * as NodeEvents from "node:events";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

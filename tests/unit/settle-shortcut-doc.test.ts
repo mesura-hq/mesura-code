@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads two repository files as an external consumer.
+// oxlint-disable effecttsgo/node-builtin-import -- reads two repository files as an external consumer.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

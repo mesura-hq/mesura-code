@@ -36,7 +36,7 @@ export function SidebarSnoozedSection(props: {
     <li className="list-none">
       <SidebarSeparateSection
         rowId="shelf:snoozed"
-        label={gt("Snoozed", { $context: "sidebar section" })}
+        label={gt({ context: "sidebar section" })`Snoozed`}
         expanded={props.expanded}
         onToggle={props.onToggle}
         accessory={

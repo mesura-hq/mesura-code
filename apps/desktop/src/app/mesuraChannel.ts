@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - the channel decides the Electron profile, which is set before Electron is ready and before any Effect service exists.
+// oxlint-disable effecttsgo/node-builtin-import -- the channel decides the Electron profile, which is set before Electron is ready and before any Effect service exists.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";
 

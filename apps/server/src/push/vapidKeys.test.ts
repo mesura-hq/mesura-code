@@ -4,7 +4,7 @@ import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
  * `VapidKeys.layer` over the real `ServerSecretStore`. A restart is a fresh secret store and a
  * fresh `VapidKeys` layer over the same server directory.
  */
-// @effect-diagnostics-next-line nodeBuiltinImport:off -- Effect's Crypto has no P-256 ECDH, which checks the key pair here.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- Effect's Crypto has no P-256 ECDH, which checks the key pair here.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

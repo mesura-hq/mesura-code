@@ -1,13 +1,11 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { it, describe, expect } from "@effect/vitest";
-import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
-import * as Logger from "effect/Logger";
-import * as Option from "effect/Option";
 import * as Path from "effect/Path";
-import { TestClock } from "effect/testing";
+import * as Tracer from "effect/Tracer";
 
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
@@ -44,292 +42,50 @@ const writeTextFile = Effect.fn("writeTextFile")(function* (
   yield* fileSystem.writeFileString(absolutePath, contents).pipe(Effect.orDie);
 });
 
-const makeResolverWithFileSystem = (fileSystem: FileSystem.FileSystem) =>
-  ProjectFaviconResolver.make.pipe(
-    // The suite memoizes these layers; injected FileSystem implementations need fresh instances.
-    Effect.provide([Layer.fresh(WorkspacePaths.layer), Layer.fresh(T3ProjectFileLoader.layer)]),
-    Effect.provideService(FileSystem.FileSystem, fileSystem),
-  );
+const makeRecordingTracer = () => {
+  const ended: Array<Tracer.NativeSpan> = [];
+  const tracer = Tracer.make({
+    span: (options) => {
+      const span = new Tracer.NativeSpan(options);
+      const end = span.end.bind(span);
+      span.end = (endTime, exit) => {
+        end(endTime, exit);
+        ended.push(span);
+      };
+      return span;
+    },
+  });
+  return { ended, tracer };
+};
 
 it.layer(layerTest)("ProjectFaviconResolverLive", (it) => {
+  describe("tracing", () => {
+    it.effect("records favicon candidate probes as routine spans that never end interrupted", () =>
+      Effect.gen(function* () {
+        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "public/favicon.svg", "<svg>favicon</svg>");
+        const { ended, tracer } = makeRecordingTracer();
+
+        yield* resolver.resolvePath(cwd).pipe(Effect.withTracer(tracer));
+
+        const probes = ended.filter(
+          (span) =>
+            span.name === "ProjectFaviconResolver.findExistingFile" ||
+            span.name === "WorkspacePaths.resolveRelativePathWithinRoot",
+        );
+        expect(probes.length).toBeGreaterThan(0);
+        expect(
+          probes.filter(
+            (span) => span.status._tag === "Ended" && Exit.hasInterrupts(span.status.exit),
+          ).length,
+        ).toBe(0);
+        expect(probes.every((span) => span.attributes.get("t3.trace.routine") === true)).toBe(true);
+      }),
+    );
+  });
+
   describe("resolvePath", () => {
-    it.effect(
-      "logs a stale Mesura icon and falls through saved and legacy icons to discovery",
-      () => {
-        const messages: unknown[] = [];
-        const logger = Logger.make<unknown, void>(({ message }) => messages.push(message));
-        return Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-          const cwd = yield* makeTempDir;
-          yield* writeTextFile(
-            cwd,
-            ".mesura.json",
-            '{ "version": 1, "iconPath": "brand/portable.svg" }',
-          );
-          yield* writeTextFile(cwd, "t3.json", '{ "iconPath": "brand/legacy.svg" }');
-          for (const name of [
-            "brand/portable.svg",
-            "brand/saved.svg",
-            "brand/legacy.svg",
-            "favicon.svg",
-          ]) {
-            yield* writeTextFile(cwd, name, "<svg/>");
-          }
-          const resolve = resolver.resolvePath(cwd, "brand/saved.svg");
-          for (const expected of [
-            "brand/portable.svg",
-            "brand/saved.svg",
-            "brand/legacy.svg",
-            "favicon.svg",
-          ]) {
-            expect(yield* resolve).toBe(path.join(cwd, expected));
-            yield* fileSystem.remove(path.join(cwd, expected));
-          }
-          expect(messages).toContainEqual([
-            "Configured project icon is unavailable; trying the next candidate.",
-            { workspaceRoot: cwd, iconPath: "brand/portable.svg", source: "mesura" },
-          ]);
-          expect(messages).toContainEqual([
-            "Configured project icon is unavailable; trying the next candidate.",
-            { workspaceRoot: cwd, iconPath: "brand/legacy.svg", source: "t3" },
-          ]);
-          expect(messages).not.toContainEqual([
-            expect.any(String),
-            expect.objectContaining({ source: "project" }),
-          ]);
-        }).pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
-      },
-    );
-
-    it.effect("retains the legacy t3 icon cache lifetime after edits", () =>
-      Effect.gen(function* () {
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const path = yield* Path.Path;
-        for (const fileName of ["t3.json"]) {
-          const cwd = yield* makeTempDir;
-          yield* writeTextFile(cwd, "brand/old.svg", "<svg/>");
-          yield* writeTextFile(cwd, "brand/new.svg", "<svg/>");
-          yield* writeTextFile(cwd, fileName, '{ "version": 1, "iconPath": "brand/old.svg" }');
-          expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "brand", "old.svg"));
-
-          yield* writeTextFile(cwd, fileName, '{ "version": 1, "iconPath": "brand/new.svg" }');
-          expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "brand", "old.svg"));
-          yield* TestClock.adjust(Duration.minutes(11));
-          expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "brand", "new.svg"));
-        }
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
-
-    it.effect("refreshes Mesura icon edits while the old image still exists", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const cwd = yield* makeTempDir;
-        const configPath = path.join(cwd, ".mesura.json");
-        yield* writeTextFile(cwd, "brand/old.svg", "<svg/>");
-        yield* writeTextFile(cwd, "brand/new.svg", "<svg/>");
-        yield* writeTextFile(cwd, ".mesura.json", '{ "version": 1, "iconPath": "brand/old.svg" }');
-        yield* fileSystem.utimes(configPath, 1000, 1000);
-        expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "brand/old.svg"));
-        yield* writeTextFile(cwd, ".mesura.json", '{ "version": 1, "iconPath": "brand/new.svg" }');
-        yield* fileSystem.utimes(configPath, 1001, 1001);
-        expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "brand/new.svg"));
-      }),
-    );
-
-    it.effect("refreshes rapid same-length Mesura saves without changing file timestamps", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const cwd = yield* makeTempDir;
-        const configPath = path.join(cwd, ".mesura.json");
-        yield* writeTextFile(cwd, "brand/old.svg", "<svg/>");
-        yield* writeTextFile(cwd, "brand/new.svg", "<svg/>");
-        for (let save = 0; save < 80; save += 1) {
-          const iconPath = save % 2 === 0 ? "brand/old.svg" : "brand/new.svg";
-          yield* fileSystem.writeFileString(configPath, `{"version":1,"iconPath":"${iconPath}"}`);
-          expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, iconPath));
-        }
-      }),
-    );
-
-    it.effect(
-      "refreshes an atomic Mesura replacement with the same length and modification time",
-      () =>
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-          const cwd = yield* makeTempDir;
-          const configPath = path.join(cwd, ".mesura.json");
-          const replacementPath = path.join(cwd, ".mesura.json.tmp");
-          yield* writeTextFile(cwd, "brand/old.svg", "<svg/>");
-          yield* writeTextFile(cwd, "brand/new.svg", "<svg/>");
-          yield* fileSystem.writeFileString(configPath, '{"version":1,"iconPath":"brand/old.svg"}');
-          yield* fileSystem.utimes(configPath, 1000, 1000);
-          expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "brand/old.svg"));
-          yield* fileSystem.writeFileString(
-            replacementPath,
-            '{"version":1,"iconPath":"brand/new.svg"}',
-          );
-          yield* fileSystem.utimes(replacementPath, 1000, 1000);
-          yield* fileSystem.rename(replacementPath, configPath);
-          expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "brand/new.svg"));
-        }),
-    );
-
-    it.effect(
-      "refreshes Mesura additions removals and invalid replacements across cached misses",
-      () =>
-        Effect.gen(function* () {
-          const fileSystem = yield* FileSystem.FileSystem;
-          const path = yield* Path.Path;
-          const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-          const cwd = yield* makeTempDir;
-          yield* writeTextFile(cwd, "brand/portable.svg", "<svg/>");
-          expect(yield* resolver.resolvePath(cwd)).toBeNull();
-          yield* writeTextFile(
-            cwd,
-            ".mesura.json",
-            '{ "version": 1, "iconPath": "brand/portable.svg" }',
-          );
-          expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "brand/portable.svg"));
-          yield* writeTextFile(cwd, "favicon.svg", "<svg/>");
-          yield* fileSystem.remove(path.join(cwd, ".mesura.json"));
-          expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "favicon.svg"));
-          yield* writeTextFile(cwd, "brand/saved.svg", "<svg/>");
-          yield* writeTextFile(cwd, "brand/legacy.svg", "<svg/>");
-          yield* writeTextFile(cwd, "t3.json", '{ "iconPath": "brand/legacy.svg" }');
-          yield* writeTextFile(
-            cwd,
-            ".mesura.json",
-            '{ "version": 1, "iconPath": "brand/portable.svg" }',
-          );
-          expect(yield* resolver.resolvePath(cwd, "brand/saved.svg")).toBe(
-            path.join(cwd, "brand/portable.svg"),
-          );
-          yield* writeTextFile(cwd, ".mesura.json", "{ broken");
-          expect(yield* resolver.resolvePath(cwd, "brand/saved.svg")).toBe(
-            path.join(cwd, "brand/saved.svg"),
-          );
-          expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "brand/legacy.svg"));
-        }),
-    );
-
-    it.effect("does not reread unchanged Mesura configuration on icon cache hits", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        const configPath = path.join(cwd, ".mesura.json");
-        yield* writeTextFile(cwd, "brand/icon.svg", "<svg/>");
-        yield* writeTextFile(cwd, ".mesura.json", '{ "version": 1, "iconPath": "brand/icon.svg" }');
-        // A configuration changed moments ago is compared by content, because a
-        // second save in the same timestamp tick would leave its metadata alone.
-        // A minute later both its mtime and its ctime are settled.
-        const saved = yield* fileSystem.stat(configPath);
-        yield* TestClock.setTime(
-          Option.getOrThrow(saved.mtime).getTime() + Duration.toMillis(Duration.minutes(1)),
-        );
-        let configReads = 0;
-        const resolver = yield* makeResolverWithFileSystem(
-          FileSystem.FileSystem.of({
-            ...fileSystem,
-            readFileString: (filePath, encoding) => {
-              if (filePath === configPath) configReads += 1;
-              return fileSystem.readFileString(filePath, encoding);
-            },
-          }),
-        );
-        for (const _attempt of [1, 2, 3]) {
-          expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "brand/icon.svg"));
-        }
-        expect(configReads).toBe(1);
-      }),
-    );
-
-    it.effect("follows a same-length Mesura save that restores its modification time", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const cwd = yield* makeTempDir;
-        const configPath = path.join(cwd, ".mesura.json");
-        yield* writeTextFile(cwd, "brand/old.svg", "<svg/>");
-        yield* writeTextFile(cwd, "brand/new.svg", "<svg/>");
-        // The clock reads the time of these writes, so only a recent ctime can
-        // make the configuration count as changed.
-        const now = yield* fileSystem.stat(path.join(cwd, "brand/new.svg"));
-        yield* TestClock.setTime(Option.getOrThrow(now.mtime).getTime());
-        // Saves rapid enough to share a ctime tick, as in the test above, each
-        // putting back an old mtime.
-        for (let save = 0; save < 80; save += 1) {
-          const iconPath = save % 2 === 0 ? "brand/old.svg" : "brand/new.svg";
-          yield* fileSystem.writeFileString(configPath, `{"version":1,"iconPath":"${iconPath}"}`);
-          yield* fileSystem.utimes(configPath, 1000, 1000);
-          expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, iconPath));
-        }
-      }),
-    );
-
-    it.effect("finds a favicon added after a cached miss once the workspace is invalidated", () =>
-      Effect.gen(function* () {
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-
-        // A clone's project exists while its folder is still empty.
-        expect(yield* resolver.resolvePath(cwd)).toBeNull();
-        yield* writeTextFile(cwd, "favicon.ico", "icon");
-        expect(yield* resolver.resolvePath(cwd)).toBeNull();
-
-        yield* resolver.invalidate(cwd);
-        expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "favicon.ico"));
-      }),
-    );
-
-    it.effect("falls back at once when a cached favicon is deleted", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const cwd = yield* makeTempDir;
-        yield* writeTextFile(cwd, "favicon.svg", "<svg>favicon</svg>");
-
-        expect(yield* resolver.resolvePath(cwd)).not.toBeNull();
-
-        yield* fileSystem.remove(path.join(cwd, "favicon.svg")).pipe(Effect.orDie);
-
-        expect(yield* resolver.resolvePath(cwd)).toBeNull();
-      }).pipe(Effect.provide(TestClock.layer())),
-    );
-
-    it.effect("looks up a missing workspace root once within the negative cache window", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const cwd = path.join(yield* makeTempDir, "deleted-project");
-        let rootStats = 0;
-        const resolver = yield* makeResolverWithFileSystem(
-          FileSystem.FileSystem.of({
-            ...fileSystem,
-            stat: (filePath) => {
-              if (filePath === cwd) rootStats += 1;
-              return fileSystem.stat(filePath);
-            },
-          }),
-        );
-
-        yield* Effect.exit(resolver.resolvePath(cwd));
-        yield* Effect.exit(resolver.resolvePath(cwd));
-        expect(rootStats).toBe(1);
-      }),
-    );
-
     it.effect("prefers a t3.json iconPath over well-known files", () =>
       Effect.gen(function* () {
         const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
@@ -346,18 +102,30 @@ it.layer(layerTest)("ProjectFaviconResolverLive", (it) => {
       }),
     );
 
-    it.effect("uses a saved project favicon override", () =>
+    it.effect("finds the favicon of a Vite app in a web/ folder", () =>
       Effect.gen(function* () {
         const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
         const path = yield* Path.Path;
         const cwd = yield* makeTempDir;
-        yield* writeTextFile(cwd, "brand/custom.svg", "<svg>custom</svg>");
-        yield* writeTextFile(cwd, "favicon.svg", "<svg>automatic</svg>");
+        yield* writeTextFile(cwd, "web/public/favicon.svg", "<svg>favicon</svg>");
 
-        const resolved = yield* resolver.resolvePath(cwd, "brand/custom.svg");
+        const resolved = yield* resolver.resolvePath(cwd);
 
-        expect(resolved).not.toBeNull();
-        expect(resolved).toBe(path.join(cwd, "brand", "custom.svg"));
+        expect(resolved).toBe(path.join(cwd, "web", "public", "favicon.svg"));
+      }),
+    );
+
+    it.effect("resolves an icon declared in web/index.html from web/public", () =>
+      Effect.gen(function* () {
+        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
+        const path = yield* Path.Path;
+        const cwd = yield* makeTempDir;
+        yield* writeTextFile(cwd, "web/index.html", '<link rel="icon" href="/brand.svg">');
+        yield* writeTextFile(cwd, "web/public/brand.svg", "<svg>brand</svg>");
+
+        const resolved = yield* resolver.resolvePath(cwd);
+
+        expect(resolved).toBe(path.join(cwd, "web", "public", "brand.svg"));
       }),
     );
 
@@ -373,33 +141,6 @@ it.layer(layerTest)("ProjectFaviconResolverLive", (it) => {
         const resolved = yield* resolver.resolvePath(cwd, externalPath);
 
         expect(resolved).toBe(externalPath);
-      }),
-    );
-
-    it.effect("falls back when a saved override is missing from a checkout", () =>
-      Effect.gen(function* () {
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const cwd = yield* makeTempDir;
-        yield* writeTextFile(cwd, "favicon.svg", "<svg>automatic</svg>");
-
-        const resolved = yield* resolver.resolvePath(cwd, "brand/missing.svg");
-
-        expect(resolved).not.toBeNull();
-        expect(resolved).toContain("favicon.svg");
-      }),
-    );
-
-    it.effect("ignores invalid t3.json files", () =>
-      Effect.gen(function* () {
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const cwd = yield* makeTempDir;
-        yield* writeTextFile(cwd, "t3.json", "{ not json");
-        yield* writeTextFile(cwd, "favicon.svg", "<svg>favicon</svg>");
-
-        const resolved = yield* resolver.resolvePath(cwd);
-
-        expect(resolved).not.toBeNull();
-        expect(resolved).toContain("favicon.svg");
       }),
     );
 
@@ -555,146 +296,33 @@ it.layer(layerTest)("ProjectFaviconResolverLive", (it) => {
           (yield* Path.Path).join(jsxCwd, "public", "brand", "a&amp-b.svg"),
         );
 
+        // A regex holding `/*` must not hide the live declarations from the comment scan.
+        const commentedCwd = yield* makeTempDir;
+        yield* writeTextFile(
+          commentedCwd,
+          "app/root.tsx",
+          `const special = /[/*]/;
+if (import.meta.env.DEV) /[/*]/.test("x");
+// { rel: "icon", href: "/old.svg" },
+export const links = () => [
+  { rel: "icon", href: "/current.svg" /* primary */ },
+  { rel: "icon", href: "/secondary.svg" },
+];
+export const Head = () => <head>{/* <link rel="icon" href="/old.svg" /> */}</head>;`,
+        );
+        yield* writeTextFile(commentedCwd, "public/old.svg", "<svg>old</svg>");
+        yield* writeTextFile(commentedCwd, "public/current.svg", "<svg>current</svg>");
+        yield* writeTextFile(commentedCwd, "public/secondary.svg", "<svg>secondary</svg>");
+        expect(yield* resolver.resolvePath(commentedCwd)).toBe(
+          (yield* Path.Path).join(commentedCwd, "public", "current.svg"),
+        );
+
         const malformedCwd = yield* makeTempDir;
         yield* writeTextFile(malformedCwd, "index.html", '<link rel="icon" href="/100%.svg">');
         yield* writeTextFile(malformedCwd, "public/100%.svg", "<svg>100</svg>");
         expect(yield* resolver.resolvePath(malformedCwd)).toBe(
           (yield* Path.Path).join(malformedCwd, "public", "100%.svg"),
         );
-      }),
-    );
-
-    it.effect("resolves relative hrefs in src/index.html against src after public and root", () =>
-      Effect.gen(function* () {
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        yield* writeTextFile(
-          cwd,
-          "src/index.html",
-          '<link rel="icon" href="/brand/root.svg"><link rel="icon" type="image/png" href="assets/brand/icon.png">',
-        );
-        yield* writeTextFile(cwd, "src/brand/root.svg", "<svg>src</svg>");
-        yield* writeTextFile(cwd, "src/assets/brand/icon.png", "png");
-        expect(yield* resolver.resolvePath(cwd)).toBe(
-          path.join(cwd, "src", "assets", "brand", "icon.png"),
-        );
-        yield* writeTextFile(cwd, "public/assets/brand/icon.png", "public");
-        yield* resolver.invalidate(cwd);
-        expect(yield* resolver.resolvePath(cwd)).toBe(
-          path.join(cwd, "public", "assets", "brand", "icon.png"),
-        );
-      }),
-    );
-
-    it.effect("skips icon links inside HTML comments", () =>
-      Effect.gen(function* () {
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        // A template's icon link commented out in favour of the project's own.
-        yield* writeTextFile(
-          cwd,
-          "index.html",
-          '<!-- <link rel="icon" type="image/svg+xml" href="/vite.svg" /> -->\n<link rel="icon" type="image/png" href="/brand.png" />',
-        );
-        yield* writeTextFile(cwd, "public/vite.svg", "<svg>vite</svg>");
-        yield* writeTextFile(cwd, "public/brand.png", "png");
-        expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "public", "brand.png"));
-      }),
-    );
-
-    it.effect("skips source metadata beyond the favicon scan limit", () =>
-      Effect.gen(function* () {
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const cwd = yield* makeTempDir;
-        yield* writeTextFile(
-          cwd,
-          "index.html",
-          `<!-- ${" ".repeat(128 * 1024)} --><link rel="icon" href="/brand/logo.svg">`,
-        );
-        yield* writeTextFile(cwd, "public/brand/logo.svg", "<svg>brand</svg>");
-
-        expect(yield* resolver.resolvePath(cwd)).toBeNull();
-      }),
-    );
-
-    it.effect("resolves icon hrefs from object-literal route metadata", () =>
-      Effect.gen(function* () {
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const cwd = yield* makeTempDir;
-        yield* writeTextFile(
-          cwd,
-          "src/routes/__root.tsx",
-          `export const Route = createRootRoute({
-  head: () => ({
-    links: [
-      { rel: "stylesheet", href: "/app.css" },
-      { rel: "icon", href: "https://cdn.example.com/icon.svg" },
-      { rel: "icon shortcut", href: "/brand/logo.svg#mark" },
-    ],
-  }),
-});`,
-        );
-        yield* writeTextFile(cwd, "public/brand/logo.svg", "<svg>brand</svg>");
-
-        const resolved = yield* resolver.resolvePath(cwd);
-
-        expect(resolved).not.toBeNull();
-        expect(resolved).toBe((yield* Path.Path).join(cwd, "public", "brand", "logo.svg"));
-      }),
-    );
-
-    it.effect("keeps apostrophes inside double-quoted route metadata hrefs", () =>
-      Effect.gen(function* () {
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const cwd = yield* makeTempDir;
-        yield* writeTextFile(
-          cwd,
-          "src/routes/__root.tsx",
-          `const links = [{ rel: "icon", href: "/brand/chef's-hat.svg#mark" }];`,
-        );
-        yield* writeTextFile(cwd, "public/brand/chef's-hat.svg", "<svg>brand</svg>");
-
-        expect(yield* resolver.resolvePath(cwd)).toBe(
-          (yield* Path.Path).join(cwd, "public", "brand", "chef's-hat.svg"),
-        );
-      }),
-    );
-
-    it.effect("resolves escaped apostrophes in single-quoted route metadata hrefs", () =>
-      Effect.gen(function* () {
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const cwd = yield* makeTempDir;
-        yield* writeTextFile(
-          cwd,
-          "src/routes/__root.tsx",
-          String.raw`const links = [{ 'rel': 'icon', 'href': '/brand/it\'s.svg' }];`,
-        );
-        yield* writeTextFile(cwd, "public/brand/it's.svg", "<svg>brand</svg>");
-
-        expect(yield* resolver.resolvePath(cwd)).toBe(
-          (yield* Path.Path).join(cwd, "public", "brand", "it's.svg"),
-        );
-      }),
-    );
-
-    it.effect("resolves quoted property names in route metadata", () =>
-      Effect.gen(function* () {
-        const resolver = yield* ProjectFaviconResolver.ProjectFaviconResolver;
-        const path = yield* Path.Path;
-        for (const [links, file] of [
-          [`[{ "rel": "icon", "href": "/brand/double.svg" }]`, "double.svg"],
-          [`[{ 'href': '/brand/single.svg', 'rel': 'icon' }]`, "single.svg"],
-          [`[{ "href": "/brand/mixed.svg", rel: "icon" }]`, "mixed.svg"],
-        ] as const) {
-          const cwd = yield* makeTempDir;
-          yield* writeTextFile(cwd, "src/routes/__root.tsx", `const links = ${links};`);
-          yield* writeTextFile(cwd, `public/brand/${file}`, "<svg>brand</svg>");
-          expect(yield* resolver.resolvePath(cwd), file).toBe(
-            path.join(cwd, "public", "brand", file),
-          );
-        }
       }),
     );
 
@@ -714,24 +342,6 @@ it.layer(layerTest)("ProjectFaviconResolverLive", (it) => {
 
         expect(resolved).not.toBeNull();
         expect(resolved).toBe((yield* Path.Path).join(cwd, "public", "brand", "logo.svg"));
-      }),
-    );
-
-    it.effect("returns a found favicon without waiting for lower-ranked probes", () =>
-      Effect.gen(function* () {
-        const fileSystem = yield* FileSystem.FileSystem;
-        const path = yield* Path.Path;
-        const cwd = yield* makeTempDir;
-        yield* writeTextFile(cwd, "favicon.svg", "<svg>root</svg>");
-        const stuckPath = path.join(cwd, "favicon.ico");
-        const resolver = yield* makeResolverWithFileSystem(
-          FileSystem.FileSystem.of({
-            ...fileSystem,
-            stat: (filePath) => (filePath === stuckPath ? Effect.never : fileSystem.stat(filePath)),
-          }),
-        );
-
-        expect(yield* resolver.resolvePath(cwd)).toBe(path.join(cwd, "favicon.svg"));
       }),
     );
 

@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - writes a scratch configuration for a real Neovim.
 /**
  * A manager over a real Neovim, and a recorder for its attach stream, for the
  * conformance files that drive `EditorSessionManager` the way the websocket

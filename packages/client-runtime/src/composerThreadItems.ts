@@ -6,11 +6,12 @@ import {
   type ThreadId,
 } from "@t3tools/contracts";
 import { foldSearchQuery, rankSearchItems, scoreThreadSearch } from "@t3tools/shared/paletteSearch";
+import { fileBasename } from "@t3tools/shared/path";
 
 import type { EnvironmentProject, EnvironmentThreadShell } from "./state/models.ts";
 import { threadSearchSubject, type ThreadSearchShell } from "./state/threadSearch.ts";
 import { mFallback, msg } from "gt-i18n";
-import type { MFunctionType } from "gt-i18n/types";
+import type { M } from "gt-i18n";
 
 const COMPOSER_THREAD_RESULT_LIMIT = 5;
 /** A `t@` menu lists only threads, so it shows more of them, even before a query. */
@@ -29,30 +30,29 @@ export function matchComposerProjectItems(input: {
 }) {
   const query = foldSearchQuery(input.query);
   if (query.length === 0 && !input.scoped) return [];
-  return (
-    input.projects
-      .filter(
-        (project) =>
-          project.environmentId === input.environmentId &&
-          !project.archivedAt &&
-          !project.isScratch &&
-          (foldSearchQuery(project.title).includes(query) ||
-            foldSearchQuery(project.workspaceRoot).includes(query)),
-      )
-      // A `p@` menu lists every project; the mixed menu keeps room for other kinds.
-      .slice(0, input.scoped ? undefined : 5)
-      .map((project) => ({
-        id: `project:${project.environmentId}:${project.id}`,
-        type: "path" as const,
-        path: project.workspaceRoot,
-        label: project.title,
-        description: project.workspaceRoot,
-      }))
-  );
+  return input.projects
+    .filter(
+      (project) =>
+        project.environmentId === input.environmentId &&
+        !project.archivedAt &&
+        !project.isScratch &&
+        // Match the project's own folder; its parent folders are shared with every other project.
+        (foldSearchQuery(project.title).includes(query) ||
+          foldSearchQuery(fileBasename(project.workspaceRoot)).includes(query)),
+    )
+    .slice(0, input.scoped ? undefined : 5)
+    .map((project) => ({
+      id: `project:${project.environmentId}:${project.id}`,
+      type: "path" as const,
+      path: project.workspaceRoot,
+      label: project.title,
+      description: project.workspaceRoot,
+    }));
 }
 
 export type ComposerThreadCandidate = ThreadSearchShell &
-  Pick<EnvironmentThreadShell, "archivedAt" | "lineage">;
+  Pick<EnvironmentThreadShell, "archivedAt" | "lineage"> &
+  Partial<Pick<EnvironmentThreadShell, "delegatedFrom" | "handoff">>;
 
 export interface ComposerThreadItem {
   readonly id: string;
@@ -81,7 +81,7 @@ export function matchComposerThreadItems(
     /** Only threads are listed: an empty query lists the most recent ones. */
     scoped?: boolean;
   },
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ComposerThreadItem[] {
   const query = foldSearchQuery(input.query);
   if (query.length === 0 && !input.scoped) return [];
@@ -97,6 +97,8 @@ export function matchComposerThreadItems(
         input.linkedEnvironments.has(shell.environmentId)) &&
       !(shell.environmentId === input.environmentId && shell.id === input.excludeThreadId) &&
       shell.archivedAt === null &&
+      shell.handoff?.state !== "departed" &&
+      shell.delegatedFrom == null &&
       (isListedThreadLineage(shell.lineage) || isOwnSideChat(shell)),
   );
   const ranked =
@@ -126,10 +128,10 @@ export function matchComposerThreadItems(
         description: isOwnSideChat(shell)
           ? resolve(msg("Side chat"))
           : machine !== undefined
-            ? resolve(msg("Thread on {machine}", { machine }))
+            ? resolve(msg`Thread on ${{ machine }}`)
             : input.scoped
               ? ""
-              : resolve(msg("Thread", { $context: "noun, search result type" })),
+              : resolve(msg({ context: "noun, search result type" })`Thread`),
       };
     });
 }
@@ -168,9 +170,9 @@ export function matchComposerEnvironmentItems(
     /** Only machines are listed: an empty query lists all of them. */
     scoped?: boolean;
   },
-  resolve: MFunctionType = mFallback,
+  resolve: M = mFallback,
 ): ComposerEnvironmentItem[] {
-  const query = input.query.trim().toLowerCase();
+  const query = foldSearchQuery(input.query);
   if (query.length === 0 && !input.scoped) return [];
   const paired = new Set(input.environments.map((environment) => environment.environmentId));
   const linkedOnly = Array.from(input.linkedEnvironments, ([environmentId, label]) => ({
@@ -182,7 +184,7 @@ export function matchComposerEnvironmentItems(
     .filter(
       (environment) =>
         environment.environmentId !== input.environmentId &&
-        environment.label.toLowerCase().includes(query),
+        foldSearchQuery(environment.label).includes(query),
     )
     .map((environment) => ({
       id: `environment:${environment.environmentId}`,
@@ -190,6 +192,6 @@ export function matchComposerEnvironmentItems(
       environmentId: environment.environmentId,
       machine: environment.machine,
       label: environment.label,
-      description: resolve(msg("Machine", { $context: "noun, search result type" })),
+      description: resolve(msg({ context: "noun, search result type" })`Machine`),
     }));
 }

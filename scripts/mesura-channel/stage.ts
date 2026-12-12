@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Copies a channel build and its launcher to the laptop.
+// oxlint-disable effecttsgo/node-builtin-import -- Copies a channel build and its launcher to the laptop.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

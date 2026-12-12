@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Wipes Lab on the laptop; runs there inside the Lab AppImage's Node.
+// oxlint-disable effecttsgo/node-builtin-import -- Wipes Lab on the laptop; runs there inside the Lab AppImage's Node.
 /**
  * Puts a new branch in Lab. The build host builds and stages it, then sends the laptop half of the
  * plan to `runLabResetOnLaptop`, bundled into one file and run with the staged AppImage's own Node

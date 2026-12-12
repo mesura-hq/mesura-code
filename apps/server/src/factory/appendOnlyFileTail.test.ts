@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads this process's own descriptors from /proc.
+// oxlint-disable effecttsgo/node-builtin-import -- reads this process's own descriptors from /proc.
 // Entry points: `makeAppendOnlyFileTail` and `watchAppendOnlyFile`, on real files in a temporary
 // directory. The watch test waits on the watch's own signal, never on a sleep.
 import * as NodeFS from "node:fs";

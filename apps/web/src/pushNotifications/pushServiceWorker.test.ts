@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - loads the shipped worker script off the checkout, outside any Effect.
+// oxlint-disable effecttsgo/node-builtin-import -- loads the shipped worker script off the checkout, outside any Effect.
 /**
  * Runs the shipped `public/push-sw.js` as a classic script in a `node:vm` context whose
  * global is a fake `ServiceWorkerGlobalScope`, so the script may reach the fixtures

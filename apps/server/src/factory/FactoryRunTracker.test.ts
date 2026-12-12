@@ -7,7 +7,7 @@ import * as EffectNodeCrypto from "@effect/platform-node/NodeCrypto";
 // restarted tracker reads. The run directory is a real temporary directory, and lines are appended
 // while the tail runs. Tests wait on the tracker's own `drain` or on emitted snapshots, never on
 // sleeps.
-// @effect-diagnostics-next-line nodeBuiltinImport:off - hashes report fixtures synchronously to compare digests.
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- hashes report fixtures synchronously to compare digests.
 import * as NodeCrypto from "node:crypto";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - ffmpeg streams through child-process pipes, outside the Effect runtime.
+// oxlint-disable effecttsgo/node-builtin-import -- ffmpeg streams through child-process pipes, outside the Effect runtime.
 import * as NodeChildProcess from "node:child_process";
 import type * as NodeStream from "node:stream";
 

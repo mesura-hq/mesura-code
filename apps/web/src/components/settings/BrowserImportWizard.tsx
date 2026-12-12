@@ -4,7 +4,7 @@ import { browserImportFailureMessage } from "@t3tools/client-runtime/contract-la
 import type { BROWSER_IMPORT_FAILURE_COPY, BrowserImportSource } from "@t3tools/contracts";
 import { ArrowDownIcon, ArrowRightIcon, CheckIcon, HardDriveIcon } from "lucide-react";
 import { useRef, useState } from "react";
-import { msg, T, useGT, useMessages, Var } from "gt-react";
+import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
 import type { MessageResolver } from "~/i18n/messages";
 
 import { cn, randomUUID } from "~/lib/utils";
@@ -97,7 +97,7 @@ export function BrowserImportWizard({
     );
     if (chosen === undefined) {
       setTargetError(
-        gt("That profile is no longer available. Choose where to import these cookies."),
+        gt`That profile is no longer available. Choose where to import these cookies.`,
       );
       setStep({ step: "configure" });
       return;
@@ -238,10 +238,13 @@ function cookieCountLabel(count: number | undefined, resolve: MessageResolver): 
   if (count === undefined) return undefined;
   if (count === 0) return resolve(msg("no cookies"));
   return resolve(
-    msg("{count, plural, one {{formatted} cookie} other {{formatted} cookies}}", {
-      count,
-      formatted: count.toLocaleString(),
-    }),
+    msg`${plural(
+      { count },
+      {
+        one: part`${{ formatted: count.toLocaleString() }} cookie`,
+        other: part`${{ formatted: count.toLocaleString() }} cookies`,
+      },
+    )}`,
   );
 }
 
@@ -288,7 +291,7 @@ function FullDiskAccessStep({
     setOpeningError(null);
     void Promise.resolve()
       .then(onOpenSettings)
-      .catch(() => setOpeningError(gt("Could not open System Settings. Try Allow again.")))
+      .catch(() => setOpeningError(gt`Could not open System Settings. Try Allow again.`))
       .finally(() => setOpening(false));
   };
   return (
@@ -296,14 +299,14 @@ function FullDiskAccessStep({
       <DialogHeader>
         <DialogTitle>
           <T>
-            Let T3 Code read <Var>{source.name}</Var>&rsquo;s cookies
+            Let Mesura Code read <Var>{source.name}</Var>&rsquo;s cookies
           </T>
         </DialogTitle>
         <DialogDescription>
           <T>
-            To import cookies from <Var>{source.name}</Var>, T3 Code needs Full Disk Access. Turn it
-            on in System Settings, then come back to finish the import. You can revoke it again once
-            the import is done.
+            To import cookies from <Var>{source.name}</Var>, Mesura Code needs Full Disk Access.
+            Turn it on in System Settings, then come back to finish the import. You can revoke it
+            again once the import is done.
           </T>
         </DialogDescription>
       </DialogHeader>
@@ -319,10 +322,8 @@ function FullDiskAccessStep({
                   aria-hidden="true"
                 />
               ),
-              title: gt("Full Disk Access"),
-              description: gt("Read {browser}''s cookies for this import.", {
-                browser: source.name,
-              }),
+              title: gt`Full Disk Access`,
+              description: gt`Read ${{ browser: source.name }}'s cookies for this import.`,
               granted: permission.status.fullDiskAccess,
               onAllow: () => void allow(),
             },
@@ -336,12 +337,8 @@ function FullDiskAccessStep({
         {!permission.isReady(["fullDiskAccess"]) ? (
           <p className="mt-3 text-xs text-muted-foreground">
             {stillRequired
-              ? gt(
-                  "Access is still required. Quit and reopen Mesura Code if you just allowed it, then retry the import.",
-                )
-              : gt(
-                  "If access doesn't update after you allow it, quit and reopen Mesura Code, then retry the import.",
-                )}
+              ? gt`Access is still required. Quit and reopen Mesura Code if you just allowed it, then retry the import.`
+              : gt`If access doesn't update after you allow it, quit and reopen Mesura Code, then retry the import.`}
           </p>
         ) : null}
       </DialogPanel>
@@ -384,9 +381,9 @@ function ConfigureStep({
   const targetFeedback =
     targetError ??
     (targetMissing
-      ? gt("That profile is no longer available. Choose where to import these cookies.")
+      ? gt`That profile is no longer available. Choose where to import these cookies.`
       : targetUncreatable
-        ? gt("You've reached the profile limit. Choose an existing profile to import into.")
+        ? gt`You've reached the profile limit. Choose an existing profile to import into.`
         : undefined);
   return (
     <>
@@ -406,7 +403,7 @@ function ConfigureStep({
         <div className="flex flex-col gap-3 sm:flex-row sm:items-center sm:gap-4">
           <section className="flex-1 space-y-2">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              {gt("From", { $context: "source browser profile" })}
+              {gt({ context: "source browser profile" })`From`}
             </p>
             {source.profiles.map((profile) => (
               <SelectableTile
@@ -424,13 +421,13 @@ function ConfigureStep({
           </div>
           <section className="flex-1 space-y-2">
             <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-              {gt("Into", { $context: "destination profile" })}
+              {gt({ context: "destination profile" })`Into`}
             </p>
             {canCreateProfile ? (
               <SelectableTile
                 selected={target.kind === "new"}
-                title={gt("New profile")}
-                subtitle={gt("Created for these cookies")}
+                title={gt`New profile`}
+                subtitle={gt`Created for these cookies`}
                 onSelect={() => onTargetChange({ kind: "new" })}
               />
             ) : null}
@@ -439,7 +436,7 @@ function ConfigureStep({
                 key={profile.id}
                 selected={target.kind === "existing" && target.profileId === profile.id}
                 title={profile.name}
-                subtitle={gt("Existing profile")}
+                subtitle={gt`Existing profile`}
                 onSelect={() => onTargetChange({ kind: "existing", profileId: profile.id })}
               />
             ))}
@@ -471,7 +468,7 @@ function ConfigureStep({
           disabled={sourceProfileDirectory === "" || targetMissing || targetUncreatable}
           onClick={onImport}
         >
-          {gt("Import", { $context: "verb" })}
+          {gt({ context: "verb" })`Import`}
         </Button>
       </DialogFooter>
     </>
@@ -562,15 +559,15 @@ function CheckingStep({
         </DialogTitle>
         <DialogDescription>
           {check === "fullDiskAccess"
-            ? gt("Checking Full Disk Access.")
-            : gt("Checking whether the browser has closed.")}
+            ? gt`Checking Full Disk Access.`
+            : gt`Checking whether the browser has closed.`}
         </DialogDescription>
       </DialogHeader>
       <DialogPanel>
         <div className="flex items-center gap-3 py-2">
           <Spinner size="md" tone="muted" />
           <span className="text-sm text-muted-foreground">
-            {check === "fullDiskAccess" ? gt("Checking access…") : gt("Checking…")}
+            {check === "fullDiskAccess" ? gt`Checking access…` : gt`Checking…`}
           </span>
         </div>
       </DialogPanel>
@@ -598,7 +595,7 @@ function DoneStep({
       {summary.skippedDomains !== "" ? (
         <DialogPanel>
           <p className="text-xs font-medium uppercase tracking-wide text-muted-foreground">
-            {gt("Skipped", { $context: "heading, cookie domains that were skipped" })}
+            {gt({ context: "heading, cookie domains that were skipped" })`Skipped`}
           </p>
           <p className="mt-1 text-sm text-foreground">{summary.skippedDomains}</p>
         </DialogPanel>

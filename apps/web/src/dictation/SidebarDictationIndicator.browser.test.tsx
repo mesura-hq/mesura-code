@@ -132,6 +132,7 @@ function threadRow(variant: "card" | "slim", width = 280) {
   return (
     <ul className="dark bg-sidebar text-foreground p-2" style={{ width }}>
       <UnsortableThreadRow
+        multiplePullRequestsSupported={false}
         thread={thread}
         variant={variant}
         layout={DEFAULT_SIDEBAR_ROW_LAYOUT}
@@ -185,7 +186,6 @@ function threadRow(variant: "card" | "slim", width = 280) {
         onUnsettle={() => {}}
         onSnooze={() => {}}
         onUnsnooze={() => {}}
-        onPin={() => {}}
         onUnpin={() => {}}
         onAcknowledgeWoke={() => {}}
       />

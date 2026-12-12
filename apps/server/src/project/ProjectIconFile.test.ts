@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - These tests stage symlink swaps with Node's filesystem calls.
+// oxlint-disable effecttsgo/node-builtin-import -- These tests stage symlink swaps with Node's filesystem calls.
 // Entry point: `writeProjectIconFile`, the import write the thread tool uses,
 // running its real writer process. The writer inherits `NODE_OPTIONS`, so a
 // `--require` preload written to a temporary directory swaps an import

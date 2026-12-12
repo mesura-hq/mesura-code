@@ -3,7 +3,7 @@
  * It must decode, and re-encoding must reproduce the file byte for byte, key order and
  * two-space indentation included, so a field that reorders, renames or drops fails here.
  */
-// @effect-diagnostics nodeBuiltinImport:off - a test helper reads fixtures off
+// oxlint-disable effecttsgo/node-builtin-import -- a test helper reads fixtures off
 // disk directly; pulling in the Effect `FileSystem` layer to read two files
 // would make every assertion effectful for nothing.
 import * as NodeFS from "node:fs";

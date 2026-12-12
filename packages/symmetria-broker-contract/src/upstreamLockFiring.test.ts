@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - drives the real compiler over files on disk.
+// oxlint-disable effecttsgo/node-builtin-import -- drives the real compiler over files on disk.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

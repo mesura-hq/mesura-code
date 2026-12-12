@@ -26,7 +26,7 @@ export function SidebarWorkingSection(props: {
   const seen = useSeenOnScreen(sectionRef);
   useWorkingSweep(sectionRef, expanded && seen && count > 0);
   const shortcutLabel = shortcutLabelForCommand(keybindings, "sidebar.toggleWorking");
-  const action = expanded ? gt("Collapse working threads") : gt("Show working threads");
+  const action = expanded ? gt`Collapse working threads` : gt`Show working threads`;
 
   return (
     <div ref={sectionRef} data-working-section="" data-testid="sidebar-working-section">
@@ -35,7 +35,7 @@ export function SidebarWorkingSection(props: {
           whose `--sidebar` differs, so a sticky background there shows as a dark bar. */}
       <SidebarSeparateSection
         rowId="shelf:working"
-        label={gt("Working")}
+        label={gt`Working`}
         expanded={expanded}
         onToggle={() => setWorkingSectionExpanded(!expanded)}
         headerWrapperClassName="md:sticky md:top-0 md:z-20 md:bg-sidebar md:surface-grain"

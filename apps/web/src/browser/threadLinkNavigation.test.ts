@@ -282,6 +282,7 @@ function native() {
         [target.tabId]: {
           hasWebContents: true,
           loading: false,
+          viewerSize: null,
           navStatus: { _tag: "Idle" },
           canGoBack: false,
           canGoForward: false,
@@ -301,6 +302,7 @@ function native() {
     const state: DesktopPreviewTabState = {
       tabId: target.tabId,
       webContentsId: 42,
+      viewerSize: null,
       navStatus: { kind, url, title: "" },
       canGoBack: false,
       canGoForward: false,

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Read by a plain CLI and by repository guards.
+// oxlint-disable effecttsgo/node-builtin-import -- Read by a plain CLI and by repository guards.
 /**
  * Logic behind `scripts/mesura-checks.ts`, the change gate that AGENTS.md's
  * `Deterministic Checks` section runs. Everything but `readWorkspacePackages` is

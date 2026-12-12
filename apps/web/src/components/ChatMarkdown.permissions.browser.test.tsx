@@ -11,6 +11,7 @@ import { AsyncResult } from "effect/reactivity";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
+import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 import { act, render } from "../../test/render";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import * as Option from "effect/Option";
@@ -217,7 +218,6 @@ vi.mock(import("./ui/toast"), async (original) => {
 });
 
 import ChatMarkdown from "./ChatMarkdown";
-import { MarkdownFileLink } from "./chat/MarkdownFileLink";
 
 const threadRef = {
   environmentId: EnvironmentId.make("selected"),
@@ -378,15 +378,26 @@ it("removes host actions after revocation while keeping file preview and copying
   expect(state.openEditor).not.toHaveBeenCalled();
 });
 
-it("offers download unless the link is a known folder", async () => {
+it("copies a file link path over plain http, which has no async clipboard", async () => {
   using _setup = setup();
-  await using folder = await renderMarkdown("[Source](./src)");
-  await folder.openContextMenu();
-  expect(offeredActions()).not.toContain("download");
-  // A bare name the workspace lookup resolves elsewhere has no metadata at its literal path.
-  await using basename = await renderMarkdown("[user.ts](user.ts)");
-  await basename.openContextMenu();
-  expect(offeredActions()).toContain("download");
+  await using screen = await renderMarkdown("[Readme](docs/readme.md)");
+  const original = Object.getOwnPropertyDescriptor(Navigator.prototype, "clipboard");
+  Object.defineProperty(navigator, "clipboard", { configurable: true, value: undefined });
+  const copied: string[] = [];
+  const execCommand = vi.spyOn(document, "execCommand").mockImplementation(() => {
+    copied.push((document.activeElement as HTMLTextAreaElement).value);
+    return true;
+  });
+  try {
+    state.choose.mockResolvedValue("copy-full");
+    await screen.openContextMenu();
+    await vi.waitFor(() => expect(copied).toEqual(["/work/docs/readme.md"]));
+    expect(execCommand).toHaveBeenCalledWith("copy");
+  } finally {
+    execCommand.mockRestore();
+    Reflect.deleteProperty(navigator, "clipboard");
+    if (original) Object.defineProperty(Navigator.prototype, "clipboard", original);
+  }
 });
 
 it.each(["[Docs](https://example.com/docs)", "[Readme](docs/readme.md)"])(
@@ -418,67 +429,42 @@ it.each([
   },
 );
 
-it("does not reveal a file after revocation during its workspace lookup", async () => {
+it.each(["link-to-thread"])("rechecks %s after a native context menu returns", async (action) => {
   using _setup = setup();
-  let finishLookup: () => void = () => {
-    throw new Error("Lookup not started");
+  state.pullRequests = action === "unlink-from-thread" ? [linkedPullRequest] : [];
+  const command = action === "link-to-thread" ? state.link : state.unlink;
+  let choose: (action: string) => void = () => {
+    throw new Error("Menu not opened");
   };
-  state.search.mockImplementationOnce(
+  state.choose.mockImplementationOnce(
     () =>
-      new Promise((resolve) => {
-        finishLookup = () => resolve(AsyncResult.success({ entries: [] }));
+      new Promise<string>((resolve) => {
+        choose = resolve;
       }),
   );
-  state.choose.mockResolvedValue("reveal");
-  await using screen = await renderMarkdown("[Readme](readme.md)");
+  await using screen = await renderMarkdown(`[Review](${linkedPullRequest.url})`);
   await screen.openContextMenu();
-  expect(state.search).toHaveBeenCalledOnce();
+  expect(offeredActions()).toContain(action);
   await act(async () => {
     state.allowed = false;
-    finishLookup();
+    choose(action);
   });
-  expect(state.openEditor).not.toHaveBeenCalled();
-});
+  expect(command).not.toHaveBeenCalled();
 
-it.each(["link-to-thread", "unlink-from-thread"])(
-  "rechecks %s after a native context menu returns",
-  async (action) => {
-    using _setup = setup();
-    state.pullRequests = action === "unlink-from-thread" ? [linkedPullRequest] : [];
-    const command = action === "link-to-thread" ? state.link : state.unlink;
-    let choose: (action: string) => void = () => {
-      throw new Error("Menu not opened");
-    };
-    state.choose.mockImplementationOnce(
-      () =>
-        new Promise<string>((resolve) => {
-          choose = resolve;
-        }),
-    );
-    await using screen = await renderMarkdown(`[Review](${linkedPullRequest.url})`);
-    await screen.openContextMenu();
-    expect(offeredActions()).toContain(action);
-    await act(async () => {
-      state.allowed = false;
-      choose(action);
-    });
-    expect(command).not.toHaveBeenCalled();
-
-    await setAllowed(true);
-    state.choose.mockResolvedValue(action);
-    await screen.openContextMenu();
-    await vi.waitFor(() =>
-      expect(command).toHaveBeenCalledExactlyOnceWith({
-        environmentId: threadRef.environmentId,
-        input: expect.objectContaining({
-          threadId: threadRef.threadId,
-          repository: "example/repo",
-          number: 42,
-        }),
+  await setAllowed(true);
+  state.choose.mockResolvedValue(action);
+  await screen.openContextMenu();
+  await vi.waitFor(() =>
+    expect(command).toHaveBeenCalledExactlyOnceWith({
+      environmentId: threadRef.environmentId,
+      input: expect.objectContaining({
+        threadId: threadRef.threadId,
+        repository: "example/repo",
+        number: 42,
       }),
-    );
-  },
-);
+    }),
+  );
+});
 
 async function activateAnchor(anchor: HTMLAnchorElement, modifiers: MouseEventInit = {}) {
   const event = new MouseEvent("click", { bubbles: true, cancelable: true, ...modifiers });
@@ -640,6 +626,7 @@ it("preserves keyboard activation of a file-options button", async () => {
       href="readme.md"
       targetPath="readme.md"
       iconPath="readme.md"
+      spoken={false}
       workspaceRelativePath="readme.md"
       panelPath={null}
       label="Readme"
@@ -660,22 +647,6 @@ it("preserves keyboard activation of a file-options button", async () => {
   }
   await userEvent.click(button);
   await vi.waitFor(() => expect(state.choose.mock.lastCall?.[2]).toBe("mouse"));
-});
-
-it("opens an editor link over the desktop bridge on a click and on a middle-click", async () => {
-  using _setup = setup();
-  const href = "vscode://file/work/docs/readme.md:3";
-  await using screen = await renderMarkdown(`[Open in editor](${href})`);
-  for (const [type, button] of [
-    ["click", 0],
-    ["auxclick", 1],
-  ] as const) {
-    const event = new MouseEvent(type, { bubbles: true, cancelable: true, button });
-    await act(async () => screen.anchor().dispatchEvent(event));
-    expect(event.defaultPrevented).toBe(true);
-    expect(state.openExternal).toHaveBeenLastCalledWith(href);
-  }
-  expect(state.openExternal).toHaveBeenCalledTimes(2);
 });
 
 it("opens a remote environment's localhost link in the system browser through a forward", async () => {

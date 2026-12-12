@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalTimers:off - the file manager's operations are a promise surface its registry calls directly, so the bounded wait is a plain timer
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- the file manager's operations are a promise surface its registry calls directly, so the bounded wait is a plain timer
 import * as NodeChildProcess from "node:child_process";
 import type * as NodeStream from "node:stream";
 

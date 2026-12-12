@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off
+// oxlint-disable effecttsgo/node-builtin-import -- This host integration uses Node APIs for synchronous file and process access.
 /**
  * Mesura: answers the pull-request sweep's local git reads (only those under
  * `UseRepositoryStateMemo`) from memory while a spawn-free `stat` fingerprint of HEAD, refs and

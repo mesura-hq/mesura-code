@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - drives generated artifacts and package tools.
+// oxlint-disable effecttsgo/node-builtin-import -- drives generated artifacts and package tools.
 import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";

@@ -4,12 +4,12 @@
 // rendered row reads its id and title from this entry via `searchableSetting`.
 import { describe, expect, it } from "vite-plus/test";
 
-import { searchSettings, SETTINGS_SEARCH_ITEMS, type SettingsSearchItem } from "./settingsSearch";
+import { searchSettings, type SettingsSearchItem } from "./settingsSearch";
 
 const CONTEXT_WINDOW_INDICATOR_ID = "context-window-indicator";
 
 function findCatalogItem(id: string): SettingsSearchItem | undefined {
-  const items: ReadonlyArray<SettingsSearchItem> = SETTINGS_SEARCH_ITEMS;
+  const items = searchSettings("context window indicator");
   return items.find((item) => item.id === id);
 }
 

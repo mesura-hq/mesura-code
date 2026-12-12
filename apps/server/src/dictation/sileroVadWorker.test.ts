@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - drives the CLI entry point as a child process.
+// oxlint-disable effecttsgo/node-builtin-import -- drives the CLI entry point as a child process.
 import * as NodeChildProcess from "node:child_process";
 import * as NodePath from "node:path";
 

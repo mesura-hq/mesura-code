@@ -158,6 +158,7 @@ const make = Effect.gen(function* () {
       Effect.catchDefect(Effect.fail),
       Effect.mapError(
         () =>
+          // oxlint-disable-next-line t3code/require-error-cause -- The RPC error excludes the untrusted report payload from the response.
           new ClientFailureReportInvalidError({
             detail: "detail is not a serializable JSON object.",
           }),

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Host paths for the channel delivery scripts.
+// oxlint-disable effecttsgo/node-builtin-import -- Host paths for the channel delivery scripts.
 /**
  * The one place that names the machines, homes and paths the channel scripts act on. The channel
  * identities themselves (home directory name, executable, ports, artifact name) come from

@@ -109,6 +109,7 @@ export const makeStartThreadSearchChat = Effect.gen(function* () {
       Effect.logWarning("Could not create search conversation.", { cause }),
     ),
     Effect.mapError(
+      // oxlint-disable-next-line t3code/require-error-cause -- The preceding handler logs the cause and this MCP error carries only the message.
       () => new ThreadSearchToolError({ message: "Could not create the search conversation." }),
     ),
   );

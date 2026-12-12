@@ -57,28 +57,28 @@ function httpStatusOf(cause: ClientFailureReason): number | null {
 function shortReason(cause: ClientFailureReason, gt: Translate): string {
   switch (cause.code) {
     case "missing-file-access":
-      return gt("No access to host files");
+      return gt`No access to host files`;
     case "file-access": {
       const phase = cause.detail?.["connectionPhase"];
       return phase === undefined || phase === "connected"
-        ? gt("Session not confirmed")
-        : gt("Environment not connected");
+        ? gt`Session not confirmed`
+        : gt`Environment not connected`;
     }
     case "session-unresolved":
-      return gt("Session not confirmed");
+      return gt`Session not confirmed`;
     case "AssetWorkspaceAssetNotFoundError":
-      return gt("File not found on the host");
+      return gt`File not found on the host`;
     case "interrupted":
-      return gt("Request interrupted");
+      return gt`Request interrupted`;
   }
   if (cause.code === MEDIA_LOAD_FAILED || cause.code.startsWith("http-")) {
     const status = httpStatusOf(cause);
-    if (status === null) return gt("Download failed");
+    if (status === null) return gt`Download failed`;
     // The host sent the bytes; the browser could not decode them.
-    if (status >= 200 && status < 300) return gt("File could not be displayed");
-    return gt("Download failed (HTTP {status})", { status: String(status) });
+    if (status >= 200 && status < 300) return gt`File could not be displayed`;
+    return gt`Download failed (HTTP ${{ status: String(status) }})`;
   }
-  return gt("Could not get the file link");
+  return gt`Could not get the file link`;
 }
 
 export interface MediaUnavailableReasonProps {
@@ -136,7 +136,7 @@ export function MediaUnavailableReason(props: MediaUnavailableReasonProps) {
             }}
           >
             <RotateCwIcon aria-hidden />
-            {retrying ? gt("Retrying…") : gt("Retry")}
+            {retrying ? gt`Retrying…` : gt`Retry`}
           </Button>
         )}
       </span>

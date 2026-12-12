@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - Isolated HTTP and Chromium fixtures; no Effect runtime in the browser harness.
+// oxlint-disable effecttsgo/node-builtin-import -- Isolated HTTP and Chromium fixtures; no Effect runtime in the browser harness.
 /** Exercises openMesuraPage with real Chromium; no installed app, server, or profile is used. */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";

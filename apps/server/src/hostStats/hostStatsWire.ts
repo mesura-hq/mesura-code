@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - `HostOs` has no uptime; boot time is uptime before now.
 import * as NodeOS from "node:os";
 import {
   HOST_STATS_CONTRACT_VERSION,

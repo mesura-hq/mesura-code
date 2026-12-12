@@ -16,7 +16,7 @@ import {
   type FactoryRunPlanShare,
 } from "@t3tools/shared/factoryPlanAllowance";
 import { factoryTraceUsdText } from "@t3tools/shared/factoryRunTrace";
-import { T, useGT, Var } from "gt-react";
+import { T, useGT, Var, plural, part } from "gt-react";
 import { memo, useEffect, useRef, useSyncExternalStore } from "react";
 
 import { Badge } from "../components/ui/badge";
@@ -128,7 +128,7 @@ function PlanRow({ share, usage }: { share: FactoryRunPlanShare; usage: FactoryR
       <div className="grid grid-cols-[7.5rem_1fr] gap-x-3 text-xs">
         <span className="text-foreground">{plan.plan}</span>
         <span className="text-muted-foreground">
-          {gt("{price} plan · not used in this run", { price })}
+          {gt`${{ price }} plan · not used in this run`}
         </span>
       </div>
     );
@@ -138,10 +138,7 @@ function PlanRow({ share, usage }: { share: FactoryRunPlanShare; usage: FactoryR
       <div className="grid grid-cols-[7.5rem_1fr] gap-x-3 text-xs">
         <span className="text-foreground">{plan.plan}</span>
         <span className="text-muted-foreground">
-          {gt(
-            "{price} plan · {count, plural, =1 {its 1 turn has no price} other {its {count} turns have no price}}",
-            { price, count: share.unpricedTurns },
-          )}
+          {gt`${{ price }} plan · ${plural({ count: share.unpricedTurns }, { one: "its 1 turn has no price", other: part`its ${{ count: share.unpricedTurns }} turns have no price` })}`}
         </span>
       </div>
     );
@@ -149,18 +146,13 @@ function PlanRow({ share, usage }: { share: FactoryRunPlanShare; usage: FactoryR
   const moved = weekMovedPercent(usage, plan.provider);
   const partial = share.unpricedTurns > 0;
   const basis = [
-    gt("{price} plan", { price }),
-    gt("API {spend} of ≈ {allowance} a month", {
-      spend: factoryTraceUsdText(share.apiUsd),
-      allowance: `$${plan.monthlyApiUsd.toLocaleString("en-US")}`,
-    }),
+    gt`${{ price }} plan`,
+    gt`API ${{ spend: factoryTraceUsdText(share.apiUsd) }} of ≈ ${{ allowance: `$${plan.monthlyApiUsd.toLocaleString("en-US")}` }} a month`,
     moved === null
       ? null
-      : gt("weekly meter +{moved} during the run", { moved: `${Number(moved.toFixed(2))}%` }),
+      : gt`weekly meter +${{ moved: `${Number(moved.toFixed(2))}%` }} during the run`,
     partial
-      ? gt("{count, plural, =1 {1 turn unpriced} other {{count} turns unpriced}}", {
-          count: share.unpricedTurns,
-        })
+      ? gt`${plural({ count: share.unpricedTurns }, { one: "1 turn unpriced", other: part`${{ count: share.unpricedTurns }} turns unpriced` })}`
       : null,
   ].filter((part) => part !== null);
   return (
@@ -169,10 +161,7 @@ function PlanRow({ share, usage }: { share: FactoryRunPlanShare; usage: FactoryR
       <div
         className="relative h-1.5 overflow-hidden rounded-full bg-muted"
         role="img"
-        aria-label={gt("{plan}: about {percent} of the month", {
-          plan: plan.plan,
-          percent: percentText(share.monthPercent),
-        })}
+        aria-label={gt`${{ plan: plan.plan }}: about ${{ percent: percentText(share.monthPercent) }} of the month`}
       >
         <div
           className="absolute inset-y-0 left-0 rounded-full bg-foreground/70"
@@ -212,7 +201,7 @@ export const FactoryPlanShareBlock = memo(function FactoryPlanShareBlock({
     return (
       <div
         className="flex flex-col gap-2 rounded-xl border border-border/70 p-3"
-        aria-label={gt("Loading the plan share")}
+        aria-label={gt`Loading the plan share`}
       >
         <Skeleton className="h-3 w-2/3" />
         <Skeleton className="h-1.5 w-full" />
@@ -229,7 +218,7 @@ export const FactoryPlanShareBlock = memo(function FactoryPlanShareBlock({
   return (
     <section
       className="flex flex-col gap-2.5 rounded-xl border border-border/70 p-3"
-      aria-label={gt("Share of your plans")}
+      aria-label={gt`Share of your plans`}
     >
       <div className="flex items-baseline justify-between gap-2">
         <p className="text-xs text-muted-foreground">
@@ -242,10 +231,10 @@ export const FactoryPlanShareBlock = memo(function FactoryPlanShareBlock({
         </p>
         <Badge variant={stale ? "warning" : "outline"}>
           {stale
-            ? gt("stale estimate")
+            ? gt`stale estimate`
             : partial
-              ? gt("partial estimate")
-              : gt("estimate", { $context: "label: the figures are approximate" })}
+              ? gt`partial estimate`
+              : gt({ context: "label: the figures are approximate" })`estimate`}
         </Badge>
       </div>
       {shares.map((share) => (
@@ -253,12 +242,8 @@ export const FactoryPlanShareBlock = memo(function FactoryPlanShareBlock({
       ))}
       <p className="text-search-label text-muted-foreground">
         {stale
-          ? gt("Monthly allowances measured {date}; re-measure them before trusting this.", {
-              date: MEASURED_ON_TEXT,
-            })
-          : gt("Monthly allowances measured {date}, re-measured monthly.", {
-              date: MEASURED_ON_TEXT,
-            })}
+          ? gt`Monthly allowances measured ${{ date: MEASURED_ON_TEXT }}; re-measure them before trusting this.`
+          : gt`Monthly allowances measured ${{ date: MEASURED_ON_TEXT }}, re-measured monthly.`}
       </p>
     </section>
   );

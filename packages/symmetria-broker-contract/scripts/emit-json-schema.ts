@@ -3,7 +3,7 @@
  * Nothing under `schema/` is edited by hand, and the suite fails if it is. All logic lives in
  * `src/jsonSchema.ts`, which the tests use directly.
  */
-// @effect-diagnostics nodeBuiltinImport:off - a build script writes files with
+// oxlint-disable effecttsgo/node-builtin-import -- a build script writes files with
 // the platform API rather than through an Effect runtime it would have to boot.
 import * as NodeFS from "node:fs";
 import * as NodePath from "node:path";

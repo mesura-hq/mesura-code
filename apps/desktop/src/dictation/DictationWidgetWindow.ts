@@ -1,4 +1,4 @@
-// @effect-diagnostics globalTimers:off globalDate:off -- The result timer runs from IPC callbacks outside any Effect fiber.
+// oxlint-disable effecttsgo/global-timers, effecttsgo/global-date -- The result timer runs from IPC callbacks outside any Effect fiber.
 import type * as Electron from "electron";
 
 import { DICTATION_WIDGET_STATE_CHANNEL } from "../ipc/channels.ts";

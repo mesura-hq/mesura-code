@@ -5,7 +5,6 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
  * The collector, agent count query and server discovery are fakes, and the clock is `TestClock`.
  * A payload's size is its JSON after the contract schema encodes it. 1 KB = 1024 bytes.
  */
-// @effect-diagnostics nodeBuiltinImport:off - the host facts are compared with Node's own reading.
 import * as NodeOS from "node:os";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
@@ -35,6 +34,7 @@ import * as TestClock from "effect/testing/TestClock";
 import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import * as ServerConfig from "../config.ts";
+import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { PersistenceSqlError } from "../persistence/Errors.ts";
 import { ServerActivation } from "../serverActivation.ts";
@@ -526,6 +526,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           Effect.provide(
             ServerEnvironment.layer.pipe(
               Layer.provide(ServerSecretStore.layer),
+              Layer.provide(ServerSettings.layerTest()),
               Layer.provide(ServerConfig.layerTest(process.cwd(), baseDir)),
             ),
           ),

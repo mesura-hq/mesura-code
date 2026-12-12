@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - these assertions read the emitted
+// oxlint-disable effecttsgo/node-builtin-import -- these assertions read the emitted
 // artifacts off disk, because the artifact is the thing under test. Same
 // exemption, and same reason, as `jsonSchema.test.ts`.
 import * as NodeFS from "node:fs";

@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off globalDate:off - Hands pairing links to each laptop app over SSH.
+// oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- Hands pairing links to each laptop app over SSH.
 // Never opens the stable laptop server or vigilia: `t3 pair` and `t3 auth pairing create` both write
 // the server's database directly, so their links come from that server's own "Create link".
 import * as NodeFS from "node:fs";

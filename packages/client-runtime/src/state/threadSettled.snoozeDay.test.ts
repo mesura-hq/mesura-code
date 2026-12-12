@@ -1,4 +1,4 @@
-// @effect-diagnostics globalDate:off -- Tests exercise local calendar snooze boundaries.
+// oxlint-disable effecttsgo/global-date -- Tests exercise local calendar snooze boundaries.
 // Entry point: `resolveSnoozePresets`, the function the sidebar snooze menu calls.
 import { describe, expect, it, vi } from "vite-plus/test";
 

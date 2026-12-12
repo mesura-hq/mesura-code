@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - These black-box tests create disposable host files around the exported raster helpers.
+// oxlint-disable effecttsgo/node-builtin-import -- These black-box tests create disposable host files around the exported raster helpers.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

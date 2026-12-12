@@ -1,5 +1,5 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-// @effect-diagnostics nodeBuiltinImport:off - the fixture drives real git and the real disk synchronously.
+// oxlint-disable effecttsgo/node-builtin-import -- the fixture drives real git and the real disk synchronously.
 /**
  * Specs for `ReviewService.subscribeWorkingTreeChanges` over the real watcher layer and real git
  * in a temp repository. Waits are on emitted results or completed re-scans, never fixed sleeps.

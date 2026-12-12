@@ -17,7 +17,6 @@ import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
-import * as Exit from "effect/Exit";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
@@ -173,7 +172,7 @@ const make = Effect.gen(function* () {
           ),
         ),
       ),
-      Effect.onExit((exit) => (Exit.isSuccess(exit) ? Effect.void : closeCard)),
+      Effect.onError(() => closeCard),
     );
     if (Option.isNone(answered)) yield* closeCard;
     const proposed: TakeoverOutcome = Option.isSome(answered) ? answered.value : "cancelled";

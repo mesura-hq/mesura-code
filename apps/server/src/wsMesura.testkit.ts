@@ -18,10 +18,13 @@ import * as FactoryRunTracker from "./factory/FactoryRunTracker.ts";
 import * as FactorySnapshotStore from "./factory/FactorySnapshotStore.ts";
 import * as FileManagerHost from "./fileManager/FileManagerHost.ts";
 import { HostStatsService } from "./hostStats/HostStatsService.ts";
+import * as ThreadSearchBroker from "./mcp/ThreadSearchBroker.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
+import * as ProviderRetryNow from "./orchestration-v2/ProviderRetryNow.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
 import * as ThreadSearchEvidence from "./orchestration-v2/ThreadSearchEvidence.ts";
+import * as BrowserTakeoverRequests from "./preview/BrowserTakeoverRequests.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
 import { ClientPresence } from "./push/ClientPresence.ts";
@@ -29,12 +32,37 @@ import { PushSubscriptions } from "./push/PushSubscriptions.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import * as StartThreadSearchChat from "./textGeneration/StartThreadSearchChat.ts";
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import { AccountLimitsService } from "./usage/AccountLimitsService.ts";
 import { VcsProvisioningService } from "./vcs/VcsProvisioningService.ts";
 import * as WorkspaceFileWatcher from "./workspace/WorkspaceFileWatcher.ts";
-import { VoiceHistoryNoticesLive } from "./voice/voiceHistoryNotices.ts";
+import { VoiceHistoryNotices, VoiceHistoryNoticesLive } from "./voice/voiceHistoryNotices.ts";
 import { layerMesuraServerScope } from "./wsMesura.ts";
+
+export const layerUnusedBrowserTakeovers = Layer.mock(
+  BrowserTakeoverRequests.BrowserTakeoverRequests,
+)({});
+
+/** For tests that serve the full WebSocket but do not exercise the fork's RPCs. */
+export const layerUnusedMesuraRpcServices = Layer.mergeAll(
+  Layer.mock(AccountLimitsService)({}),
+  Layer.mock(ClientPresence)({}),
+  Layer.mock(DictationJobs)({}),
+  Layer.mock(EditorSessionManager.EditorSessionManager)({}),
+  Layer.mock(FactoryRunTracker.FactoryRunTracker)({}),
+  Layer.mock(FactorySnapshotStore.FactorySnapshotStore)({}),
+  Layer.mock(FileManagerHost.FileManagerHost)({}),
+  Layer.mock(HostStatsService)({}),
+  Layer.mock(ProviderRetryNow.ProviderRetryNow)({}),
+  Layer.mock(PushSubscriptions)({}),
+  Layer.mock(StartThreadSearchChat.StartThreadSearchChat)({}),
+  Layer.mock(TextGeneration.TextGeneration)({}),
+  Layer.mock(ThreadSearchBroker.ThreadSearchBroker)({}),
+  Layer.mock(ThreadSearchEvidence.ThreadSearchEvidence)({}),
+  Layer.mock(VoiceHistoryNotices)({}),
+  Layer.mock(WorkspaceFileWatcher.WorkspaceFileWatcher)({}),
+);
 
 /** The server-scope services, built once; `projectCreates` counts search-project creations. */
 export const makeMesuraServerScope = Effect.fn("WsMesuraTestFixtures.makeServerScope")(function* (

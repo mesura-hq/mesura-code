@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - the home and temp directories a launch defaults to.
 import * as NodeOS from "node:os";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

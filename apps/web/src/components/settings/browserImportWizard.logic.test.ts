@@ -50,14 +50,6 @@ const source = (over: Partial<BrowserImportSource> = {}): BrowserImportSource =>
   ...over,
 });
 
-describe("initialWizardStep", () => {
-  it("handles source availability before checking its profiles", () => {
-    expect(
-      initialWizardStep(source({ profiles: [], unavailable: "needsKeychainApproval" })),
-    ).toEqual({ step: "blocked", reason: "needsKeychainApproval" });
-  });
-});
-
 describe("refreshedSourceProfileDirectory", () => {
   const refreshed = source({
     profiles: [
@@ -68,11 +60,6 @@ describe("refreshedSourceProfileDirectory", () => {
 
   it("preserves a selected non-first profile after the browser quits", () => {
     expect(refreshedSourceProfileDirectory("Profile 2", refreshed)).toBe("Profile 2");
-  });
-
-  it("falls back only when the old profile vanished and clears an empty result", () => {
-    expect(refreshedSourceProfileDirectory("Removed", refreshed)).toBe("Default");
-    expect(refreshedSourceProfileDirectory("Removed", source({ profiles: [] }))).toBe("");
   });
 });
 

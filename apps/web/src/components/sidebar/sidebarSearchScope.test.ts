@@ -1,13 +1,14 @@
 /**
  * The sidebar's search pool reaches every project while the query has text, and results keep the
  * sidebar's order (field matches, then message matches) with no word score. The pipeline is the one
- * `Sidebar.tsx` runs: scope rule, then `filterSidebarV2VisibleThreads`, then `searchSidebarThreads`.
+ * `Sidebar.tsx` runs: scope rule, then `filterVisibleThreadListThreads`, then `searchSidebarThreads`.
  */
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
 import { describe, expect, it } from "vite-plus/test";
 
-import { filterSidebarV2VisibleThreads, searchSidebarThreads } from "../Sidebar.logic";
+import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
+import { searchSidebarThreads } from "../Sidebar.logic";
 import { resolveSidebarSearchProjectKeys } from "./sidebarSearchScope";
 
 const environmentId = EnvironmentId.make("environment-search-scope");
@@ -23,7 +24,7 @@ function shell(id: string, title: string, projectId: string, branch: string | nu
     environmentId,
     id: ThreadId.make(id),
     title,
-    projectId,
+    projectId: ProjectId.make(projectId),
     branch,
     createdAt: "2026-10-01T00:00:00.000Z",
     updatedAt: "2026-10-01T00:00:00.000Z",
@@ -45,11 +46,10 @@ function searchPool(
   scopedProjectKeys: ReadonlySet<string> | null,
   contentMatchIds: ReadonlyArray<string> = [],
 ) {
-  const visible = filterSidebarV2VisibleThreads(
-    threads,
-    resolveSidebarSearchProjectKeys(query, scopedProjectKeys),
-    NO_DELEGATED,
-  );
+  const visible = filterVisibleThreadListThreads(threads, {
+    scopedProjectKeys: resolveSidebarSearchProjectKeys(query, scopedProjectKeys),
+    delegatedUnderParent: NO_DELEGATED,
+  });
   const { titleMatches, contentMatches } = searchSidebarThreads(
     visible,
     query,
@@ -94,11 +94,10 @@ describe("sidebar search pool with a project filter", () => {
   });
 
   it("search scope spec: clearing the query hands the pool back to the Alpha filter", () => {
-    const visible = filterSidebarV2VisibleThreads(
-      threads,
-      resolveSidebarSearchProjectKeys("", ALPHA_ONLY),
-      NO_DELEGATED,
-    );
+    const visible = filterVisibleThreadListThreads(threads, {
+      scopedProjectKeys: resolveSidebarSearchProjectKeys("", ALPHA_ONLY),
+      delegatedUnderParent: NO_DELEGATED,
+    });
     expect(visible.map((thread) => thread.id)).toEqual(["alpha-rename", "alpha-other"]);
   });
 

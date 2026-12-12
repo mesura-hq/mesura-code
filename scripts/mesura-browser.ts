@@ -1,4 +1,3 @@
-// @effect-diagnostics nodeBuiltinImport:off - A plain CLI over the browser helper.
 /**
  * One-shot screenshots from a paired headless browser on this worktree's dev server.
  * For interactions, import `openMesuraPage` from `./lib/mesura-browser.ts` instead.

@@ -31,9 +31,12 @@ const resolveProjectRepository = Effect.fn("issues.resolveProjectRepository")(fu
   projectId: IssueReferenceInput["projectId"],
 ) {
   const projects = yield* ProjectStore.ProjectStoreV2;
-  const project = yield* projects
-    .getShell(projectId)
-    .pipe(Effect.mapError(() => new IssueReadError({ message: "Could not read this project." })));
+  const project = yield* (
+    projects
+      .getShell(projectId)
+      // oxlint-disable-next-line t3code/require-error-cause -- The RPC error omits the project store's database details.
+      .pipe(Effect.mapError(() => new IssueReadError({ message: "Could not read this project." })))
+  );
   if (Option.isNone(project))
     return yield* new IssueReadError({ message: "This project is no longer available." });
   const cwd = project.value.workspaceRoot;
@@ -73,6 +76,7 @@ const resolveProjectRepository = Effect.fn("issues.resolveProjectRepository")(fu
   });
   const repository = yield* decodeRepository(output.stdout).pipe(
     Effect.mapError(
+      // oxlint-disable-next-line t3code/require-error-cause -- The decode failure can include the provider response body.
       () => new IssueReadError({ message: "GitHub returned an invalid repository." }),
     ),
   );
@@ -121,6 +125,7 @@ export const resolveIssueReference = Effect.fn("issues.resolveReference")(functi
   yield* failWhenTruncated(output, "GitHub returned an unexpectedly large reference.");
   const record = yield* decodeReferenceRecord(output.stdout).pipe(
     Effect.mapError(
+      // oxlint-disable-next-line t3code/require-error-cause -- The decode failure can include the provider response body.
       () => new IssueReadError({ message: "GitHub returned an invalid issue reference." }),
     ),
   );

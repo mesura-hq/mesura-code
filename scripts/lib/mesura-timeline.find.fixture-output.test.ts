@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - Tests exclusive filesystem ownership without a browser.
+// oxlint-disable effecttsgo/node-builtin-import -- Tests exclusive filesystem ownership without a browser.
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";

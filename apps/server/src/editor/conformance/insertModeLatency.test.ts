@@ -1,4 +1,4 @@
-// @effect-diagnostics nodeBuiltinImport:off - reads the developer's config and a source file.
+// oxlint-disable effecttsgo/node-builtin-import -- reads the developer's config and a source file.
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
