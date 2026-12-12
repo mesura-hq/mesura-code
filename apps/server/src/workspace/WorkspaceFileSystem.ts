@@ -22,6 +22,7 @@ import * as Path from "effect/Path";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Schema from "effect/Schema";
 
+import { ServerConfig } from "../config.ts";
 import { makeIsServerInternalPath } from "../auth/serverInternalPaths.ts";
 import * as KnownWorkspaces from "./KnownWorkspaces.ts";
 import * as WorkspaceEntries from "./WorkspaceEntries.ts";
@@ -186,6 +187,14 @@ export const make = Effect.gen(function* () {
   const knownWorkspaces = yield* KnownWorkspaces.KnownWorkspaces;
   const workspaceEntries = yield* WorkspaceEntries.WorkspaceEntries;
   const isServerInternalPath = yield* makeIsServerInternalPath;
+  const { attachmentsDir } = yield* ServerConfig;
+  const isStoredAttachment = (name: string) =>
+    Effect.promise(async () => {
+      const root = await NodeFSP.realpath(attachmentsDir).catch((cause: NodeJS.ErrnoException) =>
+        cause.code === "ENOENT" ? path.resolve(attachmentsDir) : null,
+      );
+      return root === null || KnownWorkspaces.isWithinRoot(path, name, root);
+    });
   const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
   const toHostPath = (requestedPath: string) =>
@@ -437,10 +446,10 @@ export const make = Effect.gen(function* () {
   });
 
   // Only canonical local names qualify. Never offer edits through a link or an alias.
-  const editableExternalPath = (requested: string, real: string) =>
+  const editableExternalPath = (requested: string) =>
     path.isAbsolute(requested) &&
     !isNetworkPath(requested) &&
-    requested === real &&
+    requested.trim() === requested &&
     !/[\x00-\x1f\x7f\u202a-\u202e\u2066-\u2069]/u.test(requested);
 
   const readFile: WorkspaceFileSystem["Service"]["readFile"] = Effect.fn(
@@ -553,7 +562,9 @@ export const make = Effect.gen(function* () {
             ...(!truncated &&
             offset === stat.size &&
             stat.nlink === 1 &&
-            editableExternalPath(input.relativePath, realTargetPath) &&
+            editableExternalPath(input.relativePath) &&
+            input.relativePath === realTargetPath &&
+            !(yield* isStoredAttachment(realTargetPath)) &&
             !(yield* Effect.promise(() => isInGitFolder(realTargetPath).catch(() => true)))
               ? { externalRevision: externalRevision(realTargetPath, stat, fileBytes) }
               : {}),
@@ -666,7 +677,11 @@ export const make = Effect.gen(function* () {
     yield* knownWorkspaces.assertContains(input.cwd);
     if (input.externalRevision !== undefined) {
       const name = input.relativePath;
-      if (!editableExternalPath(name, name) || (yield* isServerInternalPath(name))) {
+      if (
+        !editableExternalPath(name) ||
+        (yield* isServerInternalPath(name)) ||
+        (yield* isStoredAttachment(name))
+      ) {
         return yield* new WorkspacePaths.WorkspacePathOutsideRootError({
           workspaceRoot: input.cwd,
           relativePath: name,
@@ -674,26 +689,26 @@ export const make = Effect.gen(function* () {
       }
       return yield* withWorkspaceLease(
         name,
-        Effect.tryPromise({
-          try: async () => {
-            if (
-              !editableExternalPath(name, await NodeFSP.realpath(name)) ||
-              (await isInGitFolder(name))
-            ) {
-              throw new Error("Invalid external file path.");
-            }
-            return saveExternalFile(input, PROJECT_READ_FILE_MAX_BYTES);
-          },
-          catch: (cause) =>
-            new WorkspaceFileSystemOperationError({
-              workspaceRoot: input.cwd,
-              relativePath: name,
-              resolvedPath: name,
-              operationPath: name,
-              operation: "write-file",
-              cause,
-            }),
-        }),
+        // Cancellation cannot stop a Node write. Hold the lease until its promise settles.
+        Effect.uninterruptible(
+          Effect.tryPromise({
+            try: async () => {
+              if (name !== (await NodeFSP.realpath(name)) || (await isInGitFolder(name))) {
+                throw new Error("Invalid external file path.");
+              }
+              return saveExternalFile(input, PROJECT_READ_FILE_MAX_BYTES);
+            },
+            catch: (cause) =>
+              new WorkspaceFileSystemOperationError({
+                workspaceRoot: input.cwd,
+                relativePath: name,
+                resolvedPath: name,
+                operationPath: name,
+                operation: "write-file",
+                cause,
+              }),
+          }),
+        ),
       );
     }
     const target = yield* resolveWriteTarget(input);

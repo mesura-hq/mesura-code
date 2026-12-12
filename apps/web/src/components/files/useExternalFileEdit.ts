@@ -1,0 +1,43 @@
+import { useEffect, useRef, useState } from "react";
+import type { MonacoFileSurfaceControl } from "./monaco/MonacoFileSurface";
+
+interface ExternalEdit {
+  readonly scope: string;
+  readonly path: string;
+  readonly status: "editing" | "settling" | "failed";
+}
+
+// Keep the outgoing buffer mounted while the last Neovim input reaches Monaco.
+// The latest requested path wins if the user navigates again during the flush.
+export function useExternalFileEdit(scope: string, requested: string | null) {
+  const control = useRef<MonacoFileSurfaceControl | null>(null);
+  const [approved, setApproved] = useState<ExternalEdit | null>(null);
+  const active = approved?.scope === scope ? approved : null;
+  if (approved && !active) setApproved(null);
+  const stop = () => {
+    if (active) setApproved({ ...active, status: "settling" });
+  };
+  if (active?.status === "editing" && requested !== active.path) stop();
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- wait for the outgoing editor's Neovim snapshot before switching files
+  useEffect(() => {
+    if (active?.status !== "settling") return;
+    const settle = control.current?.settle() ?? Promise.resolve();
+    void settle.then(
+      () => setApproved((current) => (current === active ? null : current)),
+      () =>
+        setApproved((current) => (current === active ? { ...active, status: "failed" } : current)),
+    );
+  }, [active]);
+
+  return {
+    control,
+    path: active?.path ?? requested,
+    editing: active !== null,
+    settling: active?.status === "settling",
+    failed: active?.status === "failed",
+    approve: (path: string) => setApproved({ scope, path, status: "editing" }),
+    revoke: () => setApproved(null),
+    stop,
+  };
+}

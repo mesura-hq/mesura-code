@@ -101,6 +101,7 @@ import { FULL_TEXT_MAX_BYTES } from "./largeTextProtocol";
 import { resolveCenteredFileLineScrollTop } from "./fileLineReveal";
 import { projectFileCacheKey } from "./fileContentRevision";
 import { useProjectEditorModels } from "./monaco/useProjectEditorModels";
+import { useExternalFileEdit } from "./useExternalFileEdit";
 import { useProjectFileWatch } from "./useProjectFileWatch";
 import { MonacoFileSurface } from "./monaco/MonacoFileSurface";
 import {
@@ -955,8 +956,11 @@ function FilePreviewPanelContent({
   explorerHidden = false,
   onRevealExplorer,
 }: FilePreviewPanelProps) {
-  const relativePath =
-    attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath;
+  const external = useExternalFileEdit(
+    JSON.stringify([environmentId, threadRef.threadId, cwd, attachment?.id]),
+    attachment === undefined ? resolveFilePreviewPath(requestedPath, cwd) : requestedPath,
+  );
+  const relativePath = external.path;
   const storedFilePending = useFileSurfacePending(
     pendingProjectKey,
     attachment === undefined && requestedPath !== null ? `file:${requestedPath}` : null,
@@ -1090,19 +1094,16 @@ function FilePreviewPanelContent({
     !isPdf &&
     file.data !== null &&
     !file.data.truncated;
-  const editKey =
+  const canEditExternal =
     externalText &&
     canWriteFiles &&
     canReadFiles &&
     canOperateTerminal &&
     file.data?.externalRevision &&
     !file.data.readOnly &&
-    file.data.relativePath === previewPath
-      ? JSON.stringify([environmentId, threadRef.threadId, cwd, previewPath])
-      : null;
-  const [approvedFile, setApprovedFile] = useState<string | null>(null);
-  if (approvedFile !== null && approvedFile !== editKey) setApprovedFile(null);
-  const editingExternal = editKey !== null && approvedFile === editKey;
+    file.data.relativePath === previewPath;
+  if (external.editing && !canEditExternal) external.revoke();
+  const editingExternal = Boolean(canEditExternal && external.editing);
   // Reading the registry imperatively here left the status cached after a failed save.
   const externalDraft = externalText && file.unsaved ? file.data : null;
   const markdownRenderable = isMarkdown && (file.data?.byteLength ?? 0) <= FULL_TEXT_MAX_BYTES;
@@ -1435,7 +1436,7 @@ function FilePreviewPanelContent({
       ) : null}
       {externalText && previewPath && (
         <div className="flex shrink-0 items-center justify-between gap-2 border-b px-3 py-1 text-xs text-muted-foreground">
-          {externalDraft ? (
+          {externalDraft || (editingExternal && external.failed) ? (
             <T>Unsaved changes</T>
           ) : editingExternal ? (
             <T>External file · Autosave</T>
@@ -1465,13 +1466,14 @@ function FilePreviewPanelContent({
               <T>Discard</T>
             </Button>
           )}
-          {editKey && (
+          {canEditExternal && (
             <Button
+              disabled={external.settling}
               size="sm"
               variant="outline"
               onClick={async () => {
                 if (editingExternal) {
-                  setApprovedFile(null);
+                  external.stop();
                 } else if (
                   await requestConfirmDialog(
                     gt("Edit this external file? Changes save automatically to {path}", {
@@ -1480,7 +1482,7 @@ function FilePreviewPanelContent({
                     { initialFocus: "cancel" },
                   )
                 ) {
-                  setApprovedFile(editKey);
+                  external.approve(previewPath);
                 }
               }}
             >
@@ -1509,6 +1511,7 @@ function FilePreviewPanelContent({
       ) : null}
       <div className="flex min-h-0 flex-1 overflow-hidden">
         <div
+          inert={external.settling}
           className={cn(
             // `relative` positions the reading spinner over the editor rather than in
             // place of it.
@@ -1692,6 +1695,7 @@ function FilePreviewPanelContent({
                  * editing and the Neovim config need it. Monaco keeps its own inline review comments.
                  */}
                 <MonacoFileSurface
+                  controlRef={external.control}
                   environmentId={environmentId}
                   cwd={cwd}
                   relativePath={editorFile.relativePath}

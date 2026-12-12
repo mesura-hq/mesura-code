@@ -6,7 +6,6 @@ import type * as monaco from "monaco-editor";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 
 import { isAbsolutePath } from "@t3tools/shared/path";
-import { fileBreadcrumbs } from "../../filePath";
 import { resolveShortcutCommand } from "~/keybindings";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import { useAtomCommand } from "~/state/use-atom-command";
@@ -240,11 +239,8 @@ export function useNvimFileEditor(input: NvimFileEditorInput): NvimFileEditorRes
         environmentId,
         input: {
           threadId,
-          // Only the Neovim process needs the external file's parent. Changing
-          // the driver cwd too would mismatch Monaco's model key and drop all input.
-          cwd: isAbsolutePath(relativePath)
-            ? (fileBreadcrumbs("", relativePath).at(-2)?.path ?? cwd)
-            : cwd,
+          cwd,
+          ...(isAbsolutePath(relativePath) ? { externalBuffer: true } : {}),
           relativePath,
           lines: [...lines],
           ...(startInNormalMode ? { startInNormalMode: true } : {}),
@@ -403,6 +399,9 @@ export function useNvimFileEditor(input: NvimFileEditorInput): NvimFileEditorRes
       });
       await untilAborted(snapshotArrived, stopWaiting.signal, RESYNC_LIMIT_MS);
       stopWaiting.abort();
+      if (isAbsolutePath(relativePath) && keysSinceSyncRef.current > 0 && !signal?.aborted) {
+        throw new Error("Neovim did not confirm pending external edits.");
+      }
     },
     [keyLane, enabled, stateSource, relativePath],
   );
