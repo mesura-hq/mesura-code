@@ -89,19 +89,32 @@ function rejectIncompatibleMode(ref: ScopedThreadRef) {
   return true;
 }
 
+function useSubthreadMutation() {
+  const [pending, setPending] = useState(false);
+  const run = async (action: () => Promise<void>) => {
+    if (pending) return;
+    setPending(true);
+    await action().finally(() => setPending(false));
+  };
+  return { pending, run };
+}
+
 export function useChangeSubthread() {
   const gt = useGT();
+  const { pending, run } = useSubthreadMutation();
   const update = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
-  return async (child: ScopedThreadRef, subthread: boolean) => {
-    if (subthread && rejectIncompatibleMode(child)) return;
-    const result = await update({
-      environmentId: child.environmentId,
-      input: { threadId: child.threadId, subthread },
+  const change = (child: ScopedThreadRef, subthread: boolean) =>
+    run(async () => {
+      if (subthread && rejectIncompatibleMode(child)) return;
+      const result = await update({
+        environmentId: child.environmentId,
+        input: { threadId: child.threadId, subthread },
+      });
+      if (result._tag === "Failure") reportFailure(result, gt`Could not synchronize the thread.`);
     });
-    if (result._tag === "Failure") reportFailure(result, gt`Could not synchronize the thread.`);
-  };
+  return { change, pending };
 }
 
 export function useNewSubthread(parent: ScopedThreadRef | null) {
@@ -110,12 +123,11 @@ export function useNewSubthread(parent: ScopedThreadRef | null) {
   const navigate = useNavigateToChild();
   const allowed = useSubthreadAccess(parent);
   const thread = useQuietThreadShell(parent);
-  const [pending, setPending] = useState(false);
+  const { pending, run } = useSubthreadMutation();
   if (!parent || !thread || !allowed || thread.archivedAt || !canStartSideChat(thread)) return null;
-  const create = async () => {
-    if (pending || rejectIncompatibleMode(parent)) return;
-    setPending(true);
-    try {
+  const create = () =>
+    run(async () => {
+      if (rejectIncompatibleMode(parent)) return;
       const targetThreadId = newThreadId();
       const result = await fork({
         environmentId: parent.environmentId,
@@ -143,9 +155,6 @@ export function useNewSubthread(parent: ScopedThreadRef | null) {
       } catch {
         toastManager.add({ type: "error", title: gt`Could not open a thread` });
       }
-    } finally {
-      setPending(false);
-    }
-  };
+    });
   return { create, pending };
 }

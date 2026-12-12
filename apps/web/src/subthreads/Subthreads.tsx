@@ -13,7 +13,6 @@ import {
   PlusIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
-import { useState } from "react";
 import { ThreadDetailsControl } from "../components/chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "../components/chat/ThreadDetailsSection";
 import { ThreadRelationshipIcon } from "../components/chat/ThreadRelationshipIcon";
@@ -83,8 +82,7 @@ export function SubthreadAction({
   demote = false,
 }: ParentProps & { id: ThreadId; demote?: boolean }) {
   const gt = useGT();
-  const change = useChangeSubthread();
-  const [pending, setPending] = useState(false);
+  const { change, pending } = useChangeSubthread();
   const label = demote ? gt`Make it a task` : gt`Make sub-thread`;
   const Icon = demote ? ListChecksIcon : MessageSquarePlusIcon;
   return (
@@ -98,14 +96,7 @@ export function SubthreadAction({
           size="sm"
           aria-label={label}
           disabled={pending}
-          onClick={async () => {
-            setPending(true);
-            try {
-              await change(scopeThreadRef(parent.environmentId, id), !demote);
-            } finally {
-              setPending(false);
-            }
-          }}
+          onClick={() => change(scopeThreadRef(parent.environmentId, id), !demote)}
         />
       }
     >
