@@ -23,18 +23,19 @@ describe("parseScopedMentionToken", () => {
     expect(parseScopedMentionToken(token, "")).toEqual({ scope, query });
   });
 
-  it.each([
-    ["", ""],
-    ["release", ""],
-    ["x@foo", ""],
-    ["@t@x", ""],
-    ["t:x", ""],
-    ["t@example.com", ""],
-    ["T@EXAMPLE.COM", ""],
-    ["m@exa", "mple.com"],
-    ["e@mail.example.org", ""],
-  ])("does not read %j (rest %j) as a scoped mention", (token, rest) => {
-    expect(parseScopedMentionToken(token, rest)).toBeNull();
+  it.each(["", "release", "x@foo", "@t@x", "t:x", "tt@x"])(
+    "does not read %j as a scoped mention",
+    (token) => {
+      expect(parseScopedMentionToken(token)).toBeNull();
+    },
+  );
+
+  it("keeps a dotted query open when the filter row switches scope", () => {
+    const token = formatComposerMentionToken("thread", "composer.md");
+    expect(detectComposerTrigger(token, token.length)).toMatchObject({
+      query: "composer.md",
+      mentionScope: "thread",
+    });
   });
 
   it("rewrites a scope change as a token, keeping the typed query", () => {
@@ -64,16 +65,9 @@ describe("detectComposerTrigger with a scope letter before @", () => {
     expect(detectComposerTrigger("@t:x", 4)?.mentionScope).toBeUndefined();
   });
 
-  it("reads an email around the caret as an email", () => {
-    expect(detectComposerTrigger("write m@example.com now", 9)).toBeNull();
+  it.each(["juan@gmail.com", "git@github.com", "x@y", "at@home"])("leaves %s alone", (text) => {
+    expect(detectComposerTrigger(text, text.length)).toBeNull();
   });
-
-  it.each(["juan@gmail.com", "git@github.com", "x@y", "at@home", "t@example.com"])(
-    "leaves %s alone",
-    (text) => {
-      expect(detectComposerTrigger(text, text.length)).toBeNull();
-    },
-  );
 });
 
 describe("composerItemMentionScope", () => {

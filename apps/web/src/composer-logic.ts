@@ -290,7 +290,7 @@ export function detectComposerTrigger(text: string, cursorInput: number): Compos
       rangeEnd: cursor,
     };
   }
-  const scopedMention = parseScopedMentionToken(token, text.slice(cursor).split(/\s/u, 1)[0]!);
+  const scopedMention = parseScopedMentionToken(token);
   if (scopedMention) {
     return {
       kind: "path",

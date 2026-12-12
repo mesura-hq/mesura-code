@@ -22,28 +22,20 @@ const SCOPE_BY_LETTER = new Map(
   COMPOSER_MENTION_SCOPES.map((scope) => [COMPOSER_MENTION_SCOPE_LETTER[scope], scope]),
 );
 
-// `t@example.com` is an email. File names have dots too (`f@composer.md`), so files stay open.
-const EMAIL_DOMAIN = /^[\p{L}\p{N}-]+(?:\.[\p{L}\p{N}-]+)*\.\p{L}{2,}$/u;
-
 export interface ComposerScopedMention {
   readonly scope: ComposerMentionScope;
   readonly query: string;
 }
 
 /**
- * Reads a scoped mention from the token before the caret (`t@rel`). `restOfWord` is the text
- * after the caret up to the next whitespace, so a whole email address is recognized.
+ * Reads a scoped mention from the token before the caret (`t@rel`). An email whose local part is
+ * one scope letter (`t@example.com`) also opens the menu; a space or Escape closes it.
  */
-export function parseScopedMentionToken(
-  token: string,
-  restOfWord: string,
-): ComposerScopedMention | null {
+export function parseScopedMentionToken(token: string): ComposerScopedMention | null {
   const match = /^(\p{L})@/u.exec(token);
   const scope = match ? SCOPE_BY_LETTER.get(match[1]!.toLowerCase()) : undefined;
   if (!match || scope === undefined) return null;
-  const query = token.slice(match[0].length);
-  if (scope !== "file" && EMAIL_DOMAIN.test(query + restOfWord)) return null;
-  return { scope, query };
+  return { scope, query: token.slice(match[0].length) };
 }
 
 /** The mention token for a scope, keeping what the user already typed after the prefix. */
