@@ -4,8 +4,7 @@ import { memo, type MouseEvent as ReactMouseEvent } from "react";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
 import { cn } from "~/lib/utils";
 import { stopDictation } from "./dictationController";
-import { useDictationSessionStore } from "./dictationSessionStore";
-import { useThreadDictationActivity } from "./threadDictationActivity";
+import { useThreadDictationIndicator } from "./threadDictationActivity";
 import { SidebarDictationWaveform } from "./SidebarDictationWaveform";
 
 const STOP_LABELS: Record<DictationMode, string> = {
@@ -22,10 +21,9 @@ export const SidebarDictationIndicator = memo(function SidebarDictationIndicator
   readonly threadRef: ScopedThreadRef;
   readonly className?: string;
 }) {
-  const activity = useThreadDictationActivity(props.threadRef);
-  const mode = useDictationSessionStore((state) => state.session?.mode ?? null);
-  if (activity === null) return null;
-  if (activity === "transcribing" || mode === null) {
+  const mode = useThreadDictationIndicator(props.threadRef);
+  if (mode === null) return null;
+  if (mode === "transcribing") {
     return (
       <Tooltip>
         <TooltipTrigger

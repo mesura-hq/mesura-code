@@ -317,6 +317,43 @@ describe("the sidebar's recording mark", () => {
     },
   );
 
+  it("keeps microphone sampling work independent of the number of inactive threads", async () => {
+    using _setup = await setup("inject");
+    await using screen = await render(
+      <>
+        {rows()}
+        {Array.from({ length: 100 }, (_, index) => (
+          <SidebarDictationIndicator
+            key={index}
+            threadRef={scopeThreadRef(environmentId, ThreadId.make("idle-" + index))}
+          />
+        ))}
+      </>,
+    );
+    await expect.element(screen.getByRole("button", { name: /insert it/ })).toBeVisible();
+    const session = useDictationSessionStore.getState().session!;
+    let reads = 0;
+    await act(() => {
+      useDictationSessionStore.setState({
+        session: {
+          ...session,
+          level: 0.5,
+          get mode() {
+            reads++;
+            return session.mode;
+          },
+          get thread() {
+            reads++;
+            return session.thread;
+          },
+        },
+      });
+    });
+    expect(reads).toBeLessThan(10);
+    await act(() => selectDictationMode("submit"));
+    await expect.element(screen.getByRole("button", { name: /send it/ })).toBeVisible();
+  });
+
   it("updates microphone bars without re-rendering the sidebar row or indicator", async () => {
     using _setup = await setup("inject");
     commitCounter.start();

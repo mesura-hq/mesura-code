@@ -1,4 +1,5 @@
-import type { DictationTarget, ScopedThreadRef } from "@t3tools/contracts";
+import { useSyncExternalStore } from "react";
+import type { DictationMode, DictationTarget, ScopedThreadRef } from "@t3tools/contracts";
 
 import {
   type DictationRecordingSession,
@@ -24,7 +25,6 @@ function isThread(target: DictationTarget, thread: ScopedThreadRef) {
 }
 
 interface DictationActivitySources {
-  readonly session: DictationRecordingSession | null;
   /** This device's jobs the server lists as transcribing in the thread's environment. */
   readonly transcribing: ReadonlyArray<string> | undefined;
   /** This tab's stopped jobs in that environment that no server list has shown yet. */
@@ -36,11 +36,10 @@ function recordsInto(session: DictationRecordingSession | null, thread: ScopedTh
   return session?.thread != null && isThread(session.thread, thread);
 }
 
-function threadDictationActivity(
+function transcriptionForThread(
   sources: DictationActivitySources,
   thread: ScopedThreadRef,
-): ThreadDictationActivity {
-  if (recordsInto(sources.session, thread)) return "recording";
+): "transcribing" | null {
   for (const jobId of [...(sources.transcribing ?? []), ...(sources.unlisted ?? [])]) {
     const own = sources.jobs[jobId];
     if (
@@ -57,10 +56,10 @@ function threadDictationActivity(
 }
 
 export function readThreadDictationActivity(thread: ScopedThreadRef): ThreadDictationActivity {
+  if (recordsInto(useDictationSessionStore.getState().session, thread)) return "recording";
   const activity = useDictationWidgetActivityStore.getState();
-  return threadDictationActivity(
+  return transcriptionForThread(
     {
-      session: useDictationSessionStore.getState().session,
       transcribing: activity.transcribing[thread.environmentId],
       unlisted: activity.unlisted[thread.environmentId],
       jobs: useOwnDictationJobsStore.getState().jobs,
@@ -69,18 +68,42 @@ export function readThreadDictationActivity(thread: ScopedThreadRef): ThreadDict
   );
 }
 
-/**
- * Selects the recording as a boolean: the level samples a recording writes ten times a second
- * then re-render no row.
- */
-export function useThreadDictationActivity(thread: ScopedThreadRef): ThreadDictationActivity {
-  const recording = useDictationSessionStore((state) => recordsInto(state.session, thread));
+// A selector per row still ran twice per microphone sample even when React skipped
+// every render. Only the waveform needs samples. Rows share one subscription.
+const recordingListeners = new Set<() => void>();
+let unsubscribeRecording: (() => void) | undefined;
+
+function subscribeRecording(listener: () => void) {
+  recordingListeners.add(listener);
+  unsubscribeRecording ??= useDictationSessionStore.subscribe(({ session }, previous) => {
+    if (session?.thread === previous.session?.thread && session?.mode === previous.session?.mode)
+      return;
+    for (const notify of recordingListeners) notify();
+  });
+  return () => {
+    recordingListeners.delete(listener);
+    if (recordingListeners.size === 0) {
+      unsubscribeRecording?.();
+      unsubscribeRecording = undefined;
+    }
+  };
+}
+
+export function useThreadDictationIndicator(
+  thread: ScopedThreadRef,
+): DictationMode | "transcribing" | null {
+  const mode = useSyncExternalStore(
+    subscribeRecording,
+    () => {
+      const { session } = useDictationSessionStore.getState();
+      return session && recordsInto(session, thread) ? session.mode : null;
+    },
+    () => null,
+  );
   const transcribing = useDictationWidgetActivityStore(
     (state) => state.transcribing[thread.environmentId],
   );
   const unlisted = useDictationWidgetActivityStore((state) => state.unlisted[thread.environmentId]);
   const jobs = useOwnDictationJobsStore((state) => state.jobs);
-  return recording
-    ? "recording"
-    : threadDictationActivity({ session: null, transcribing, unlisted, jobs }, thread);
+  return mode ?? transcriptionForThread({ transcribing, unlisted, jobs }, thread);
 }
