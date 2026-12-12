@@ -55,8 +55,7 @@ export function useOpenGeneralThread(onOpened: () => void) {
   return async () => {
     if (!environmentId || pending.current) return;
     const origin = router.state.location.href;
-    pending.current = true;
-    try {
+    const openAndNavigate = async () => {
       const settings = readEnvironment(environmentId)?.serverConfig?.settings;
       const suggestedModel = settings
         ? resolveProjectDefaultProviderModelSelection(
@@ -72,9 +71,11 @@ export function useOpenGeneralThread(onOpened: () => void) {
         to: "/$environmentId/$threadId",
         params: buildThreadRouteParams(scopeThreadRef(environmentId, result.value.threadId)),
       });
-    } finally {
+    };
+    pending.current = true;
+    return openAndNavigate().finally(() => {
       pending.current = false;
-    }
+    });
   };
 }
 
