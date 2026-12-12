@@ -33,20 +33,21 @@ it("holds the file surface until Neovim delivers its last key before Diff opens"
   input.mockReset().mockReturnValue(key.promise);
   type Props = ComponentProps<typeof MesuraRightPanelSurfaceContent>;
   const environmentId = EnvironmentId.make("external");
+  // The other panel kinds are stubbed. Use the real file and thread inputs.
+  const filePanel: Pick<Props, "environmentId" | "threadRef" | "files" | "visible"> = {
+    environmentId,
+    threadRef: { environmentId, threadId: ThreadId.make("thread") },
+    files: {
+      projectName: "project",
+      workspaceRoot: "/project",
+      pendingSurfaceIds: new Set<string>(),
+      onOpenFile: vi.fn(),
+      onPendingChange: vi.fn(),
+    },
+    visible: true,
+  };
   const panel = (surface: Props["surface"]) => (
-    <MesuraRightPanelSurfaceContent
-      {...({
-        surface,
-        environmentId,
-        threadRef: { environmentId, threadId: ThreadId.make("thread") },
-        files: {
-          projectName: "project",
-          workspaceRoot: "/project",
-          pendingSurfaceIds: new Set<string>(),
-        },
-        visible: true,
-      } as Props)}
-    />
+    <MesuraRightPanelSurfaceContent {...({ ...filePanel, surface } as Props)} />
   );
   await using screen = await render(
     panel({
