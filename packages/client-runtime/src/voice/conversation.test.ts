@@ -979,6 +979,60 @@ describe("thread voice conversation", () => {
     },
   );
 
+  it.each(["delayed tail", "interrupted answer"])(
+    "keeps an answer together during delivery (%s)",
+    async (order) => {
+      const harness = makeHarness();
+      harness.conversation.update(makeSnapshot());
+      const interrupted = order === "interrupted answer";
+      const start = {
+        type: "session.output_transcript.delta",
+        delta: interrupted ? "A list of items." : "A list of",
+        start_ms: 900,
+        end_ms: 1600,
+      } as const;
+      const tail = {
+        type: "session.output_transcript.delta",
+        delta: interrupted ? " You might" : " items.",
+        start_ms: 1600,
+        end_ms: interrupted ? 3400 : 2500,
+      } as const;
+      const work = transcript("Inspect the code.", 3000, 3900);
+      harness.conversation.event(transcript("What is a queue?", 0, 800));
+      harness.conversation.event(start);
+      for (const event of interrupted ? [tail, work] : [work, tail])
+        harness.conversation.event(event);
+      harness.conversation.event(delegation("inspect", 3800));
+      await settleTranscriptAndDispatch();
+      expect(harness.requests[0]?.text).toBe(work.delta);
+      expect(harness.requests[0]?.context.transcript).toEqual([
+        { role: "user", text: "What is a queue?" },
+        { role: "assistant", text: start.delta + tail.delta },
+      ]);
+    },
+  );
+
+  it.each([5707, 6087])(
+    "preserves all %i characters for late work beyond the context limit",
+    async (length) => {
+      const harness = makeHarness();
+      harness.conversation.update(makeSnapshot());
+      const original = "Do not edit. Inspect " + "x".repeat(length - 22) + ".";
+      harness.conversation.event(transcript(original, 0, 800));
+      harness.conversation.event({
+        type: "session.output_transcript.delta",
+        delta: "I will check. " + "y".repeat(1100),
+        start_ms: 900,
+        end_ms: 2500,
+      });
+      harness.conversation.event(transcript("And the build.", 3000, 3900));
+      harness.conversation.event(delegation("late", 800));
+      await settleTranscriptAndDispatch();
+      expect(harness.requests[0]?.text).toBe(original);
+      expect(harness.errors).toEqual([]);
+    },
+  );
+
   it("matches a late delegation to speech before the model's reply", async () => {
     const harness = makeHarness();
     harness.conversation.update(makeSnapshot());

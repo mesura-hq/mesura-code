@@ -160,7 +160,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
   const voiceHistory: VoiceTranscriptEntry[] = [];
   let assistantTranscript = "";
   let replyStart: number | undefined;
-  let replyEnd: number | undefined;
+  let firstSentenceEnd: number | undefined;
   let earliestUnroutedSpeech = 0;
   let bufferedInputBytes = 0;
   let requestsBlocked = false;
@@ -345,23 +345,13 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     isInteractionBlocked();
 
   const addVoiceHistory = (entry: VoiceTranscriptEntry) => {
-    const text = keepLastCodePoints(entry.text.trim(), MAX_VOICE_CONTEXT_CHARS);
+    const text = entry.text.trim();
     if (!text) return;
+    // Applying the prompt budget here truncated late requests or evicted them
+    // with their own replies. Each input already has a byte cap. Keep at most
+    // eight entries and limit prompt text only in boundedVoiceTranscriptContext.
     voiceHistory.push({ ...entry, text });
-    while (
-      voiceHistory.length > MAX_VOICE_CONTEXT_ENTRIES ||
-      voiceHistory.reduce((total, item) => total + Array.from(item.text).length, 0) >
-        MAX_VOICE_CONTEXT_CHARS
-    ) {
-      if (voiceHistory.length <= 1) {
-        voiceHistory[0] = {
-          ...voiceHistory[0]!,
-          text: keepLastCodePoints(voiceHistory[0]!.text, MAX_VOICE_CONTEXT_CHARS),
-        };
-        break;
-      }
-      voiceHistory.shift();
-    }
+    if (voiceHistory.length > MAX_VOICE_CONTEXT_ENTRIES) voiceHistory.shift();
   };
 
   const consumeSpeech = (count: number) => {
@@ -382,7 +372,10 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     >,
   ) => {
     if (!assistantTranscript) return;
-    const end = replyEnd;
+    // The tail can arrive after the next input, or overlap a user interrupting
+    // a second sentence. Only the first complete sentence establishes a boundary.
+    const end = firstSentenceEnd;
+    if (end === undefined && transcripts.length > 0 && replyStart !== undefined) return;
     const following =
       end === undefined
         ? -1
@@ -406,17 +399,14 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       boundary !== undefined &&
       boundary >= end &&
       awaitingTranscript.every((pending) => pending.offset >= boundary) &&
-      /[.!?。！？]\s*$/u.test(last.text) &&
-      completeSpokenSentence(assistantTranscript)
+      /[.!?。！？]\s*$/u.test(last.text)
     ) {
       const text = consumeSpeech(count);
       earliestUnroutedSpeech = boundary;
       addVoiceHistory({
         role: "user",
         text,
-        ...(text.length <= MAX_VOICE_CONTEXT_CHARS
-          ? { handoff: { from: last.start ?? last.end, until: boundary } }
-          : {}),
+        handoff: { from: last.start ?? last.end, until: boundary },
       });
     }
     addVoiceHistory({ role: "assistant", text: assistantTranscript });
@@ -791,12 +781,17 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         });
         collectRequests();
       } else if (event.type === "session.output_transcript.delta") {
-        if (!assistantTranscript) replyStart = event.start_ms;
-        replyEnd = event.end_ms;
+        if (!assistantTranscript) {
+          replyStart = event.start_ms;
+          firstSentenceEnd = undefined;
+        }
         assistantTranscript = keepLastCodePoints(
           assistantTranscript + event.delta,
           MAX_ASSISTANT_TRANSCRIPT_CHARS,
         );
+        if (firstSentenceEnd === undefined && completeSpokenSentence(assistantTranscript)) {
+          firstSentenceEnd = event.end_ms;
+        }
       } else if (
         event.type === "session.delegation.created" &&
         event.delegation.target === "client"
