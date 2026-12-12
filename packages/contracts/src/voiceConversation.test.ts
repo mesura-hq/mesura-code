@@ -128,6 +128,7 @@ describe("voice history contracts phase 2 fence", () => {
       model: "gpt-live-1",
       maxDurationSeconds: 900,
     };
+    expect(decodeSettings({ ...older, model: "gpt-live-1.1" }).model).toBe("gpt-live-1.1");
     expect(decodeSettings(older).historyOwnerId).toBeUndefined();
     expect(decodeSettings({ ...older, historyOwnerId: "a1b2" }).historyOwnerId).toBe("a1b2");
     expect(() => decodeSettings({ ...older, historyOwnerId: "" })).toThrow();
