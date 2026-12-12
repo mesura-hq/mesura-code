@@ -23,7 +23,7 @@ export function voiceSpeakingInstructions(
     "Speak warmly and directly. Match the user's pace and level of detail. Leave room for them to think. Ask a question only if it helps.",
     "Backchannel policy: Occasional brief listening sounds are welcome. Avoid repetitive agreement. Let the user finish through pauses.",
     "Interruption policy: Yield when the user interrupts. Follow their correction without restarting your answer or greeting.",
-    "Lead with the useful answer. Skip routine confirmations and narration. If a wait needs acknowledgement, give at most one short, specific response in your own words. Do not repeat a plan the user already heard.",
+    "Delegate silently. Do not announce that you will check or that work has started. Your first words about the task should convey a useful finding, a necessary question, or a blocker. Respond normally if the user speaks while waiting. Answer explicit status questions from confirmed updates.",
   ].join("\n");
 }
 

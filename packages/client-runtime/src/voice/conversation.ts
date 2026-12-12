@@ -389,17 +389,19 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     const count = following < 0 ? transcripts.length : following;
     const boundary = transcripts[count]?.start ?? (handoff ? end : event.start_ms);
     const last = transcripts[count - 1];
-    // Never cut an instruction on an overlapping listening sound or an
-    // unfinished clause. The handoff offset can fall inside its final fragment.
+    // Live can omit punctuation and start answering over the last word.
+    // In that case require a full response beyond the input, not a short
+    // listening cue that might split an instruction ("do not" ... "edit").
     if (
       last?.end !== undefined &&
       replyStart !== undefined &&
-      replyStart >= last.end &&
       end !== undefined &&
+      end > last.end &&
       boundary !== undefined &&
       boundary >= end &&
       awaitingTranscript.every((pending) => pending.offset >= boundary) &&
-      /[.!?。！？]\s*$/u.test(last.text)
+      ((replyStart >= last.end && /[.!?。！？]\s*$/u.test(last.text)) ||
+        (completeSpokenSentence(assistantTranscript)?.split(/\s+/u).length ?? 0) >= 3)
     ) {
       const text = consumeSpeech(count);
       earliestUnroutedSpeech = boundary;
@@ -539,7 +541,9 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       if (end === 0) {
         clearTranscriptTimer(delegation);
         awaitingTranscript.shift();
-        reportUnmatchedSpeech(delegation.id);
+        // Live occasionally hands off again during its own answer, without
+        // any new user speech. Do not speak over the next question.
+        append("thinking", "No new user speech for this handoff.", delegation.id);
         continue;
       }
       if (!reachedOffset) {
