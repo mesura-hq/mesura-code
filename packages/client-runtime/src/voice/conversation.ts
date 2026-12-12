@@ -26,6 +26,8 @@ interface VoiceTranscriptEntry {
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly delegationId?: string;
+  /** Only complete, untruncated speech can be reclaimed for a delayed handoff. */
+  readonly handoff?: { readonly from: number; readonly until: number };
 }
 
 export interface VoiceConversationOptions extends VoiceConversationPreferences {
@@ -72,6 +74,7 @@ const MAX_RESULT_CHUNK_BYTES = 500;
 const MAX_VOICE_CONTEXT_ENTRIES = 8;
 const MAX_VOICE_CONTEXT_CHARS = 6_000;
 const MAX_ASSISTANT_TRANSCRIPT_CHARS = 3_000;
+const MIN_UNPUNCTUATED_REPLY_MS = 1_000;
 const SPOKEN_PROGRESS_INTERVAL_MS = 15_000;
 const MAX_PENDING_REQUESTS = 8;
 const MAX_BUFFERED_INPUT_BYTES = 64 * 1024;
@@ -157,6 +160,10 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
   const queue: PendingRequest[] = [];
   const voiceHistory: VoiceTranscriptEntry[] = [];
   let assistantTranscript = "";
+  let replyStart: number | undefined;
+  let firstSentenceEnd: number | undefined;
+  let replyEnd: number | undefined;
+  let earliestUnroutedSpeech = 0;
   let bufferedInputBytes = 0;
   let requestsBlocked = false;
   const inputEncoder = new TextEncoder();
@@ -340,23 +347,90 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     isInteractionBlocked();
 
   const addVoiceHistory = (entry: VoiceTranscriptEntry) => {
-    const text = keepLastCodePoints(entry.text.trim(), MAX_VOICE_CONTEXT_CHARS);
+    const text = entry.text.trim();
     if (!text) return;
+    // Applying the prompt budget here truncated late requests or evicted them
+    // with their own replies. Each input already has a byte cap. Keep at most
+    // eight entries and limit prompt text only in boundedVoiceTranscriptContext.
     voiceHistory.push({ ...entry, text });
-    while (
-      voiceHistory.length > MAX_VOICE_CONTEXT_ENTRIES ||
-      voiceHistory.reduce((total, item) => total + Array.from(item.text).length, 0) >
-        MAX_VOICE_CONTEXT_CHARS
+    if (voiceHistory.length > MAX_VOICE_CONTEXT_ENTRIES) voiceHistory.shift();
+  };
+
+  const consumeSpeech = (count: number) => {
+    const consumed = transcripts.splice(0, count);
+    bufferedInputBytes -= consumed.reduce((total, fragment) => total + fragment.bytes, 0);
+    return consumed
+      .map((item) => item.text)
+      .join("")
+      .trim();
+  };
+
+  // Live timestamps describe conversation order even when the data channel
+  // delivers the handoff or the next input before the preceding reply.
+  const finishReply = (
+    event: Extract<
+      LiveVoiceEvent,
+      { type: "session.input_transcript.delta" | "session.delegation.created" }
+    >,
+  ) => {
+    if (!assistantTranscript) return;
+    // A second sentence can overlap an interruption. Without punctuation on
+    // either side, require a gap so a delayed tail can still complete the reply.
+    const handoff = event.type === "session.delegation.created";
+    const next = handoff ? event.offset_ms : event.start_ms;
+    const substantive =
+      (completeSpokenSentence(assistantTranscript) ?? assistantTranscript.trim()).split(/\s+/u)
+        .length >= 3;
+    // The first fragment from the next speaker can arrive before the tail.
+    // Keep collecting an unpunctuated reply until a handoff or more input.
+    const separated =
+      substantive &&
+      replyEnd !== undefined &&
+      next !== undefined &&
+      next - replyEnd >= TRANSCRIPT_SETTLE_DELAY_MS &&
+      (handoff || (transcripts.at(-1)?.start ?? -1) >= replyEnd);
+    const end = firstSentenceEnd ?? (separated ? replyEnd : undefined);
+    if (end === undefined && transcripts.length > 0 && replyStart !== undefined) return;
+    const following =
+      end === undefined
+        ? -1
+        : transcripts.findIndex(
+            (fragment) => fragment.start !== undefined && fragment.start >= end,
+          );
+    // A later handoff can arrive long before its transcript. Never let the
+    // settle timer dispatch a question that Live already answered instead.
+    if (following < 0 && handoff && (end === undefined || event.offset_ms <= end)) return;
+    const count = following < 0 ? transcripts.length : following;
+    const boundary = transcripts[count]?.start ?? (handoff ? end : event.start_ms);
+    const last = transcripts[count - 1];
+    // Live can omit punctuation and start answering over the last word.
+    // Counting words alone split "Do not" from "delete" on "Yes, go on."
+    // For ambiguous input require sustained speech and a pause before resuming.
+    const resumedAt = transcripts[count]?.start ?? next;
+    if (
+      last?.end !== undefined &&
+      replyStart !== undefined &&
+      end !== undefined &&
+      end > last.end &&
+      boundary !== undefined &&
+      boundary >= end &&
+      awaitingTranscript.every((pending) => pending.offset >= boundary) &&
+      ((replyStart >= last.end && /[.!?。！？]\s*$/u.test(last.text)) ||
+        (substantive &&
+          end - last.end >= MIN_UNPUNCTUATED_REPLY_MS &&
+          resumedAt !== undefined &&
+          resumedAt - end >= TRANSCRIPT_SETTLE_DELAY_MS))
     ) {
-      if (voiceHistory.length <= 1) {
-        voiceHistory[0] = {
-          ...voiceHistory[0]!,
-          text: keepLastCodePoints(voiceHistory[0]!.text, MAX_VOICE_CONTEXT_CHARS),
-        };
-        break;
-      }
-      voiceHistory.shift();
+      const text = consumeSpeech(count);
+      earliestUnroutedSpeech = boundary;
+      addVoiceHistory({
+        role: "user",
+        text,
+        handoff: { from: last.start ?? last.end, until: boundary },
+      });
     }
+    addVoiceHistory({ role: "assistant", text: assistantTranscript });
+    assistantTranscript = "";
   };
 
   const blockState = () => {
@@ -425,7 +499,11 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         const progressAlreadySpoken =
           lastSpokenProgress !== null && lastSpokenProgress.turnId === requestTurnId();
         if (!progressAlreadySpoken) {
-          append("commentary", "Okay, I’ll get started.", next.delegationId);
+          append(
+            "thinking",
+            "The thread accepted this request. Wait for a finding before commenting. No spoken confirmation needed.",
+            next.delegationId,
+          );
         }
         reportStatus("Agent is working · you can keep talking");
       }
@@ -448,6 +526,13 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       settle();
       if (!active) void pump();
     }
+  };
+
+  const reportUnmatchedSpeech = (delegationId: string) => {
+    const message =
+      "I could not match an earlier request to its full transcript. Please repeat it.";
+    options.onError(message);
+    append("commentary", message, delegationId);
   };
 
   const collectRequests = () => {
@@ -475,7 +560,14 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
           break;
         }
       }
-      if (end === 0) break;
+      if (end === 0) {
+        clearTranscriptTimer(delegation);
+        awaitingTranscript.shift();
+        // Live occasionally hands off again during its own answer, without
+        // any new user speech. Do not speak over the next question.
+        append("thinking", "No new user speech for this handoff.", delegation.id);
+        continue;
+      }
       if (!reachedOffset) {
         clearTranscriptTimer(delegation);
         delegation.settleTimer = schedule(() => {
@@ -494,19 +586,26 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
   const flushTranscript = (delegation: (typeof awaitingTranscript)[number], end: number) => {
     if (closed || awaitingTranscript[0] !== delegation || end <= 0) return;
     clearTranscriptTimer(delegation);
-    const consumed = transcripts.splice(0, end);
-    bufferedInputBytes -= consumed.reduce((total, fragment) => total + fragment.bytes, 0);
-    const userText = consumed
-      .map((item) => item.text)
-      .join("")
-      .trim();
+    const userText = consumeSpeech(end);
     awaitingTranscript.shift();
     // Consume empty speech too. Leaving it pending made collectRequests loop forever.
     if (!userText) {
       options.onError("The voice request was empty. Please repeat it.");
       return;
     }
+    enqueueSpeech(delegation, userText);
+  };
+
+  const enqueueSpeech = (
+    delegation: { id: string; offset: number },
+    userText: string,
+    historyIndex?: number,
+  ) => {
     const inputBytes = inputEncoder.encode(userText).byteLength;
+    if (bufferedInputBytes + inputBytes > MAX_BUFFERED_INPUT_BYTES) {
+      blockNewRequests(delegation.id);
+      return;
+    }
     bufferedInputBytes += inputBytes;
     const request: PendingRequest = {
       delegationId: delegation.id,
@@ -522,14 +621,22 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         mode: options.mode,
         ...(options.handsFree === undefined ? {} : { handsFree: options.handsFree }),
         ...(options.learningSpace === undefined ? {} : { learningSpace: options.learningSpace }),
-        transcript: boundedVoiceTranscriptContext(voiceHistory, assistantTranscript),
+        transcript:
+          historyIndex === undefined
+            ? boundedVoiceTranscriptContext(voiceHistory, assistantTranscript)
+            : boundedVoiceTranscriptContext(voiceHistory.slice(0, historyIndex), ""),
       },
     };
-    if (assistantTranscript) {
-      addVoiceHistory({ role: "assistant", text: assistantTranscript });
-      assistantTranscript = "";
+    const entry = { role: "user", text: userText, delegationId: delegation.id } as const;
+    if (historyIndex === undefined) {
+      if (assistantTranscript) {
+        addVoiceHistory({ role: "assistant", text: assistantTranscript });
+        assistantTranscript = "";
+      }
+      addVoiceHistory(entry);
+    } else {
+      voiceHistory[historyIndex] = entry;
     }
-    addVoiceHistory({ role: "user", text: userText, delegationId: delegation.id });
     queue.push(request);
     reportQueue();
     if (isInteractionBlocked()) {
@@ -682,10 +789,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
           }
           if (event.start_ms <= discardedThroughOffset) return;
         }
-        if (assistantTranscript) {
-          addVoiceHistory({ role: "assistant", text: assistantTranscript });
-          assistantTranscript = "";
-        }
+        finishReply(event);
         const bytes = inputEncoder.encode(event.delta).byteLength;
         if (
           bufferedInputBytes + bytes > MAX_BUFFERED_INPUT_BYTES ||
@@ -703,10 +807,18 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         });
         collectRequests();
       } else if (event.type === "session.output_transcript.delta") {
+        if (!assistantTranscript) {
+          replyStart = event.start_ms;
+          firstSentenceEnd = undefined;
+        }
+        replyEnd = event.end_ms;
         assistantTranscript = keepLastCodePoints(
           assistantTranscript + event.delta,
           MAX_ASSISTANT_TRANSCRIPT_CHARS,
         );
+        if (firstSentenceEnd === undefined && completeSpokenSentence(assistantTranscript)) {
+          firstSentenceEnd = event.end_ms;
+        }
       } else if (
         event.type === "session.delegation.created" &&
         event.delegation.target === "client"
@@ -728,6 +840,26 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
           return;
         }
         seenDelegations.add(event.delegation.id);
+        finishReply(event);
+        if (event.offset_ms < earliestUnroutedSpeech) {
+          // A one-exchange slot dropped the first request when two replies
+          // preceded its handoff. Reuse the bounded history without rerouting newer speech.
+          const index = voiceHistory.findIndex(
+            ({ handoff }) =>
+              handoff && event.offset_ms >= handoff.from && event.offset_ms < handoff.until,
+          );
+          if (index === -1) {
+            reportUnmatchedSpeech(event.delegation.id);
+            return;
+          }
+          enqueueSpeech(
+            { id: event.delegation.id, offset: event.offset_ms },
+            voiceHistory[index]!.text,
+            index,
+          );
+          void pump();
+          return;
+        }
         awaitingTranscript.push({
           id: event.delegation.id,
           offset: event.offset_ms,
