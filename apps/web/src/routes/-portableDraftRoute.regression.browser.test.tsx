@@ -20,7 +20,10 @@ import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { DEFAULT_CLIENT_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
 
 import * as Option from "effect/Option";
-import { EMPTY_THREAD_HISTORY_META } from "@t3tools/client-runtime/state/threads";
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  EMPTY_THREAD_HISTORY_META,
+} from "@t3tools/client-runtime/state/threads";
 
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 
@@ -60,7 +63,6 @@ vi.mock("@tanstack/react-router", async (original) => ({
     return lazy(() => pending);
   },
   useNavigate: () => fixture.command,
-  useRouter: () => ({ navigate: fixture.command }),
   useLocation: (options?: { select?: (location: unknown) => unknown }) => {
     const location = { href: `/draft/${fixture.draftId}`, state: { __TSR_key: "draft" } };
     return options?.select ? options.select(location) : location;
@@ -148,7 +150,7 @@ vi.mock("../state/query", async (original) => ({
 }));
 vi.mock("../state/threads", async (original) => ({
   ...(await original<typeof import("../state/threads")>()),
-  useEnvironmentThread: () => ({ data: { _tag: "None" }, status: "idle" }),
+  useEnvironmentThread: () => EMPTY_ENVIRONMENT_THREAD_STATE,
 }));
 vi.mock("../state/server", async (importOriginal) => {
   const original = await importOriginal<typeof import("../state/server")>();
@@ -390,7 +392,7 @@ async function setupBrowserFixture0() {
   useComposerDraftStore.getState().setPrompt(draftId, "Keep this prompt while changing projects");
   container = document.createElement("div");
   document.body.append(container);
-  root = await renderBrowser(null, { container: container, router: false });
+  root = await renderBrowser(null, { container, router: `/draft/${draftId}`, locale: false });
 
   return {
     async [Symbol.asyncDispose]() {

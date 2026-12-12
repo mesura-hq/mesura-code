@@ -94,6 +94,10 @@ function nightlyUpdate(releaseNotes: DesktopUpdateState["releaseNotes"]): Deskto
   };
 }
 
+function upToDateDesktop(): DesktopUpdateState {
+  return { ...nightlyUpdate([]), status: "up-to-date", availableVersion: null };
+}
+
 function setup(
   update: DesktopUpdateState | null,
   {
@@ -117,11 +121,7 @@ function setup(
 
 describe("SidebarUpdatePill update everything", () => {
   it("checks this app too when it has no update on offer", async () => {
-    const upToDate: DesktopUpdateState = {
-      ...nightlyUpdate([]),
-      status: "up-to-date",
-      availableVersion: null,
-    };
+    const upToDate = upToDateDesktop();
     const checkForUpdate = vi.fn(async () => ({ checked: true, state: upToDate }));
     using _bridge = stubGlobal("desktopBridge", { checkForUpdate });
     setup(upToDate, { hasUpdates: true });
@@ -179,7 +179,7 @@ describe("SidebarUpdatePill update everything", () => {
 
 describe("SidebarUpdatePill update everything", () => {
   it("does not offer provider updates while the button setting is off", async () => {
-    setup(null, { hasUpdates: true, updateEverythingButton: false });
+    setup(upToDateDesktop(), { hasUpdates: true, updateEverythingButton: false });
     await using screen = await render(<SidebarUpdatePill />);
     await expect.element(screen.getByRole("button", { name: /Check for updates/ })).toBeVisible();
     expect(document.querySelector('[aria-label="Update everything"]')).toBeNull();

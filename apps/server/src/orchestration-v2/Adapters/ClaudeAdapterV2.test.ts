@@ -1803,6 +1803,11 @@ describe("ClaudeAdapterV2 resumeThread", () => {
   );
 });
 
+const resumeCompactionSettings = ServerSettings.layerTest({
+  idleCompaction: "onReturn",
+  idleCompactionEnabled: true,
+});
+
 describe("ClaudeAdapterV2 resume compaction", () => {
   it.effect("resolves and cancels the SDK resume dialog through structured runtime input", () =>
     Effect.gen(function* () {
@@ -2079,7 +2084,7 @@ describe("ClaudeAdapterV2 resume compaction", () => {
         ),
         { behavior: "cancelled" },
       );
-    }).pipe(Effect.provide(layerAdapterTest)),
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, resumeCompactionSettings))),
   );
 });
 
@@ -2209,10 +2214,7 @@ describe("ClaudeAdapterV2 resume compaction switch", () => {
 
   it.effect("asks once the switch is on, unless the instance turns resume offers off", () =>
     Effect.gen(function* () {
-      const enabled = ServerSettings.layerTest({
-        idleCompaction: "onReturn",
-        idleCompactionEnabled: true,
-      });
+      const enabled = resumeCompactionSettings;
       assert.equal(yield* answerResumeDialog(enabled), "asked the user");
       assert.deepEqual(
         yield* answerResumeDialog(enabled, {
@@ -8017,7 +8019,7 @@ describe("ClaudeAdapterV2 background wake turns", () => {
         ),
         [],
       );
-    }).pipe(Effect.provide(layerAdapterTest)),
+    }).pipe(Effect.provide(Layer.merge(layerAdapterTest, resumeCompactionSettings))),
   );
 
   it.effect.each(

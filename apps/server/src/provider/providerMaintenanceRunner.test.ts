@@ -786,6 +786,7 @@ describe("providerMaintenanceRunner", () => {
         Layer.mergeAll(
           layerNonWindowsPlatform,
           layerLatestVersionHttpClient("1.0.0"),
+          Layer.succeed(HostProcess.Environment, {}),
           layerMockSpawner((_command, _args, options) => {
             seen.push(options.env);
             return { stdout: "updated" };
@@ -854,7 +855,8 @@ describe("providerMaintenanceRunner", () => {
       });
 
       yield* updater.updateProvider(CODEX_DRIVER);
-      assert.deepStrictEqual(fresh, [false, true, true]);
+      // Check ownership before the drain, after the drain, and after the update.
+      assert.deepStrictEqual(fresh, [false, true, true, true]);
       assert.deepStrictEqual(calls, [
         { command: "/opt/homebrew/bin/brew", args: ["upgrade", "--cask", "codex"] },
       ]);

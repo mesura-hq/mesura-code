@@ -4,6 +4,7 @@
 // `element.focus()` as a click or a chord would move it.
 import { describe, expect, it } from "vite-plus/test";
 
+import { mountKeyCommandPalette } from "~/test/keyCommandPalette";
 import { mountKeyDom } from "~/test/keyBrowserFixtures";
 
 import { resolveKeyScope } from "./focusScope";
@@ -104,9 +105,9 @@ describe("resolveKeyScope by focused element", () => {
     expect(scopeAfterFocusing("panel-button")).toBe("panel");
   });
 
-  it("reads the passthrough scope while the command palette is open, even from the composer", () => {
-    using fixture = mountKeyDom(LAYOUT);
-    fixture.container.insertAdjacentHTML("beforeend", "<div data-command-palette></div>");
+  it("reads the passthrough scope while the command palette is open, even from the composer", async () => {
+    using _fixture = mountKeyDom(LAYOUT);
+    await using _palette = await mountKeyCommandPalette();
     expect(scopeAfterFocusing("composer-editor")).toBe("passthrough");
     expect(scopeAfterFocusing("chat-focus")).toBe("passthrough");
   });

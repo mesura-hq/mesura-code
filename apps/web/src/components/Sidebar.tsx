@@ -1227,7 +1227,9 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settings: projectGroupingSettings,
     canClearMissingScope: allProjectSnapshotsReady && allProjectConfigsReady,
   });
-  const isSearchingThreads = threadSearchQuery.trim().length > 0;
+  // Keep the raw input in the field. Trailing whitespace must not redraw every result row.
+  const trimmedThreadSearchQuery = threadSearchQuery.trim();
+  const isSearchingThreads = trimmedThreadSearchQuery.length > 0;
   const threads = withoutSearchThreads(useQuietThreadShells(isSearchingThreads));
   const promotingDraftThreadKeys = usePromotingDraftThreadKeys();
   const listedThreads =
@@ -3812,7 +3814,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                               }),
                             ) ?? null
                           }
-                          searchQuery={threadSearchQuery}
+                          searchQuery={trimmedThreadSearchQuery}
                           searchMatchQuery={threadSearch.query}
                           onHighlight={highlightThreadSearchResult}
                           onSelect={selectThreadSearchResult}

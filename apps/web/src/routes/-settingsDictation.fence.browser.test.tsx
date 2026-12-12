@@ -77,6 +77,7 @@ vi.mock("~/state/environments", async (importOriginal) => ({
 vi.mock("~/components/settings/useAvailableSettingsSearchItems", () => ({
   useAvailableSettingsSearchItems: () => [],
   useHasSecretProvidersEnvironment: () => false,
+  useHasMcpGatewayEnvironment: () => false,
 }));
 vi.mock("~/components/sidebar/SidebarChrome", async (importOriginal) => ({
   ...(await importOriginal<typeof import("~/components/sidebar/SidebarChrome")>()),

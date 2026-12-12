@@ -103,7 +103,7 @@ it("keeps draft previews current through edits, promotion and removal", async ()
   await expect.element(row).not.toBeInTheDocument();
 });
 
-it("lays a right-to-left project name out right to left above the draft preview", async () => {
+it("keeps the project in the accessible label and follows the draft preview direction", async () => {
   const initial = useComposerDraftStore.getState();
   using _store = {
     [Symbol.dispose]: () => useComposerDraftStore.setState(initial, true),
@@ -132,5 +132,10 @@ it("lays a right-to-left project name out right to left above the draft preview"
     initial.setPrompt(draftId, "Plan the launch");
   });
 
-  await expect.element(screen.getByText(projectName)).toHaveAttribute("dir", "rtl");
+  const row = screen.getByTestId("sidebar-draft-row");
+  await expect.element(row).toHaveAccessibleName(`Plan the launch, Unsent draft, ${projectName}`);
+  await expect.element(screen.getByText("Plan the launch")).toHaveAttribute("dir", "ltr");
+  const arabicPreview = "خطط للإطلاق";
+  await act(() => initial.setPrompt(draftId, arabicPreview));
+  await expect.element(screen.getByText(arabicPreview)).toHaveAttribute("dir", "rtl");
 });

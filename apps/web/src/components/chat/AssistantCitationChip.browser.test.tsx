@@ -279,6 +279,7 @@ describe("citation comment voice persistence across thread switches", () => {
   }
 
   async function startDictation() {
+    await vi.waitFor(() => expect(document.activeElement).toBe(textarea()));
     const mod = isMacPlatform(navigator.platform) ? "Meta" : "Control";
     await userEvent.keyboard(`{${mod}>}{Alt>}{Shift>}d{/Shift}{/Alt}{/${mod}}`);
     await vi.waitFor(() =>
@@ -459,7 +460,7 @@ describe("citation comment voice persistence across thread switches", () => {
     const editTrigger = document.querySelector<HTMLButtonElement>(
       'button[data-citation-comment-trigger="true"]',
     )!;
-    await act(async () => editTrigger.click());
+    await userEvent.click(editTrigger);
     expect(textarea()?.value).toBe("Prefix saved in background");
     await startDictation();
     await stopDictation();
@@ -470,7 +471,7 @@ describe("citation comment voice persistence across thread switches", () => {
 
     // Pressing Escape on the popover after focus leaves the textarea also cancels dictation.
     const finishEscaped = deferTranscript();
-    await act(async () => editTrigger.click());
+    await userEvent.click(editTrigger);
     await startDictation();
     const outsideButton = [...document.querySelectorAll("button")].find(
       (element) => element.textContent?.trim() === "Outside",

@@ -162,21 +162,30 @@ describe("LinkEnvironmentDialog", () => {
     }
   });
 
-  it("links a new link through another machine at that machine's addresses for it", async () => {
-    await using _screen = await renderDialog({ through });
-    await userEvent.click(page.getByRole("button", { name: "Link", exact: true }));
-    await vi.waitFor(() => expect(mocks.link).toHaveBeenCalledOnce());
-    expect(mocks.pairThrough).toHaveBeenCalledWith({
-      environmentId: through.viaEnvironmentId,
-      input: { environmentId: vmId, access: "approval-required" },
-    });
-    expect(linkInput()).toMatchObject({
-      url: "https://vm.other.example",
-      expectedEnvironmentId: vmId,
-      pairingCode: "MINTED",
-    });
-    expect(linkInput()).not.toHaveProperty("alternateUrls");
-  });
+  it.each(["full-access", "approval-required"] as const)(
+    "links through another machine at that machine's addresses with %s access",
+    async (access) => {
+      await using _screen = await renderDialog({ through });
+      if (access === "approval-required") {
+        await userEvent.click(
+          page.getByRole("combobox", { name: "What agents here may do there" }),
+        );
+        await userEvent.click(page.getByRole("option", { name: /Supervised/ }));
+      }
+      await userEvent.click(page.getByRole("button", { name: "Link", exact: true }));
+      await vi.waitFor(() => expect(mocks.link).toHaveBeenCalledOnce());
+      expect(mocks.pairThrough).toHaveBeenCalledWith({
+        environmentId: through.viaEnvironmentId,
+        input: { environmentId: vmId, access },
+      });
+      expect(linkInput()).toMatchObject({
+        url: "https://vm.other.example",
+        expectedEnvironmentId: vmId,
+        pairingCode: "MINTED",
+      });
+      expect(linkInput()).not.toHaveProperty("alternateUrls");
+    },
+  );
 
   it("links a typed address alone", async () => {
     await using _screen = await renderDialog();

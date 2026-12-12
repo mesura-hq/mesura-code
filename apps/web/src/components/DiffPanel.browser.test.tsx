@@ -290,10 +290,10 @@ function setup(failedBaseRef: string | null) {
   };
 }
 
-// The file panel reads below the thread's folder; anything else goes to the editor.
+// Mesura opens host files in the panel, including repositories outside the thread folder.
 it.each([
   { repository: `${cwd}/api`, surface: "file:api/notes.txt" },
-  { repository: "/elsewhere/api", surface: null },
+  { repository: "/elsewhere/api", surface: "file:/elsewhere/api/notes.txt" },
 ])("opens a selected repository's changed file at $repository", async ({ repository, surface }) => {
   using context = setup(null);
   const path = "notes.txt";
@@ -328,8 +328,8 @@ it.each([
     useRightPanelStore.getState().byThreadKey,
     context.threadRef,
   );
-  expect(activeSurfaceId?.startsWith("file:") ? activeSurfaceId : null).toBe(surface);
-  expect(state.editorOpens).toEqual(surface === null ? [`${repository}/${path}`] : []);
+  expect(activeSurfaceId).toBe(surface);
+  expect(state.editorOpens).toEqual([]);
 });
 
 // A repository the picker selects in a plain task folder has a status of its own.

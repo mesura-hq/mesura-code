@@ -37,8 +37,6 @@ vi.mock(import("~/state/server"), async (original) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
   const keybindings = compileResolvedKeybindingsConfig([
-    // Mesura: the fork's sidebar lists these two threads as b, a, so step backwards from a.
-    { key: "mod+shift+]", command: "thread.previous", when: "!previewFocus && !previewOpen" },
     { key: "mod+1", command: "thread.jump.1", when: "!previewFocus" },
     { key: "ctrl+e", command: "thread.next", when: "!terminalFocus" },
     { key: "ctrl+q", command: "thread.previous", when: "!terminalFocus" },
@@ -47,10 +45,11 @@ vi.mock(import("~/state/server"), async (original) => {
 });
 
 it("keeps custom thread shortcuts working after the composer takes focus", async () => {
-  const first = threadWithHistory("thread-a", 1);
+  // Mesura breaks equal timestamps by descending thread ID.
+  const first = threadWithHistory("thread-c", 1);
   const second = threadWithHistory("thread-b", 1);
-  const third = threadWithHistory("thread-c", 1);
-  const threads = [first, second, third];
+  const third = threadWithHistory("thread-a", 1);
+  const threads = [third, second, first];
   using _environment = installFakeEnvironment(threads);
   using _platform = vi.spyOn(navigator, "platform", "get").mockReturnValue("MacIntel");
   __setClientSettingsForTests({

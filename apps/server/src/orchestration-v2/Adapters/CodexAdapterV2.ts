@@ -185,7 +185,9 @@ import {
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import {
+  CODEX_CAPACITY_FAILURE_CODE,
   CODEX_CAPACITY_MAX_RETRIES,
+  CODEX_CAPACITY_RETRY_DELAYS_MS,
   codexCapacityRetryDelayMs,
 } from "@t3tools/shared/codexCapacityRetrySchedule";
 import { buildWorkspaceInstructions } from "@t3tools/provider-core/server/runtimeInstructions";
@@ -1621,13 +1623,15 @@ interface ActiveCodexProviderRetry {
   readonly id: TurnItemId | undefined;
 }
 
+// Mesura's capacity backoff alone exceeds the SDK stall budget. Allow the scheduled
+// delays once per episode, keeping the original deadline for ordinary SDK retries.
+const capacityBackoffMs = CODEX_CAPACITY_RETRY_DELAYS_MS.reduce((sum, delay) => sum + delay, 0);
+
 function retryRemainingMs(state: ActiveCodexProviderRetry, now: DateTime.Utc) {
-  return Math.max(
-    0,
-    DateTime.toEpochMillis(state.startedAt) +
-      PROVIDER_RETRY_BUDGET_MS -
-      DateTime.toEpochMillis(now),
-  );
+  const elapsed = DateTime.toEpochMillis(now) - DateTime.toEpochMillis(state.startedAt);
+  const backoff =
+    state.context && state.nativeCode === CODEX_CAPACITY_FAILURE_CODE ? capacityBackoffMs : 0;
+  return Math.max(0, PROVIDER_RETRY_BUDGET_MS + backoff - elapsed);
 }
 
 // Each retry episode after a recovery gets its own row, placed after the turn's progress so far.
@@ -8322,7 +8326,7 @@ export const makeCodexAdapterV2 = Effect.fn("makeCodexAdapterV2")(function* (
             code === "other" &&
             context.promptPending === false &&
             Option.isSome(decodeLateInterrupt(message));
-          if (code !== "serverOverloaded" && !lateInterrupt) return false;
+          if (code !== CODEX_CAPACITY_FAILURE_CODE && !lateInterrupt) return false;
           const reason = lateInterrupt ? "lateInterrupt" : "capacity";
           const maxAttempts = lateInterrupt ? 1 : CODEX_CAPACITY_MAX_RETRIES;
 

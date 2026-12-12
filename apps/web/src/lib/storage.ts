@@ -85,14 +85,14 @@ export function createDeferredStorage<TValue>(
   // A forced draft save must report a quota failure even if the debounce already fired.
   // The general storage fallback would turn that failure into a memory-only success.
   const resolvedStorage = isStateStorage(baseStorage) ? baseStorage : createMemoryStorage();
-  let writeFailure: { cause: unknown } | undefined;
+  let failedWrite: { name: string; value: TValue; cause: unknown } | undefined;
   const debouncedSetItem = new Debouncer(
     (name: string, value: TValue) => {
       try {
         resolvedStorage.setItem(name, serialize(value));
-        writeFailure = undefined;
+        failedWrite = undefined;
       } catch (cause) {
-        writeFailure = { cause };
+        failedWrite = { name, value, cause };
       }
     },
     { wait: debounceMs },
@@ -107,12 +107,16 @@ export function createDeferredStorage<TValue>(
       debouncedSetItem.cancel();
       // cancel() leaves the captured value in Pacer's lastArgs.
       debouncedSetItem.reset();
+      failedWrite = undefined;
       resolvedStorage.removeItem(name);
-      writeFailure = undefined;
     },
     flush: () => {
+      // Pacer discards its arguments after an attempt. Retry only if no edit superseded it.
+      if (failedWrite && !debouncedSetItem.store.state.isPending) {
+        debouncedSetItem.maybeExecute(failedWrite.name, failedWrite.value);
+      }
       debouncedSetItem.flush();
-      if (writeFailure) throw writeFailure.cause;
+      if (failedWrite) throw failedWrite.cause;
     },
   };
 }
