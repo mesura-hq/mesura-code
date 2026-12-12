@@ -139,22 +139,21 @@ export const layerWithOptions = (
         Effect.catchCause(() => Effect.logWarning("Could not inspect agent image references")),
       );
 
-      const recover = Effect.fn("AgentImageSnapshots.recover")(
-        function* (since: DateTime.Utc | undefined) {
-          yield* store.collect(undefined);
-          const cutoff = DateTime.formatIso(
-            since ?? DateTime.subtract(yield* DateTime.now, { days: 14 }),
-          );
-          const pageSize = 128;
-          const threads = yield* sql<{ threadId: string }>`
+      const recover = Effect.fn("AgentImageSnapshots.recover")(function* () {
+        yield* store.collect(undefined);
+        // Always the full window: projection timestamps come from providers and can predate
+        // the event that delivered them, so a gap's own time is not a safe lower bound.
+        const cutoff = DateTime.formatIso(DateTime.subtract(yield* DateTime.now, { days: 14 }));
+        const pageSize = 128;
+        const threads = yield* sql<{ threadId: string }>`
             SELECT thread_id AS threadId FROM orchestration_v2_projection_threads
             WHERE updated_at >= ${cutoff} AND deleted_at IS NULL
           `;
-          for (const { threadId } of threads) {
-            // A message can start before the window and finish inside it.
-            let afterMessage = sql``;
-            while (true) {
-              const messages = yield* sql<Source & { createdAt: string }>`
+        for (const { threadId } of threads) {
+          // A message can start before the window and finish inside it.
+          let afterMessage = sql``;
+          while (true) {
+            const messages = yield* sql<Source & { createdAt: string }>`
                 SELECT created_at AS createdAt, thread_id AS threadId, message_id AS id,
                        json_extract(payload_json,'$.text') AS markdown, NULL AS viewedImagePath
                 FROM orchestration_v2_projection_messages
@@ -163,17 +162,17 @@ export const layerWithOptions = (
                   AND (instr(payload_json,'![')>0 OR payload_json LIKE '%<img%')
                 ORDER BY created_at,message_id LIMIT ${pageSize}
               `;
-              yield* Effect.forEach(messages, capture, { discard: true });
-              if (messages.length < pageSize) break;
-              const last = messages[messages.length - 1]!;
-              afterMessage = sql`AND (created_at,message_id) > (${last.createdAt},${last.id})`;
-            }
+            yield* Effect.forEach(messages, capture, { discard: true });
+            if (messages.length < pageSize) break;
+            const last = messages[messages.length - 1]!;
+            afterMessage = sql`AND (created_at,message_id) > (${last.createdAt},${last.id})`;
+          }
 
-            // SQLite can seek by rowid only when all preceding index columns have equality constraints.
-            for (const itemType of ["assistant_message", "dynamic_tool"]) {
-              let rowId = 0;
-              while (true) {
-                const items = yield* sql<Source & { rowId: number }>`
+          // SQLite can seek by rowid only when all preceding index columns have equality constraints.
+          for (const itemType of ["assistant_message", "dynamic_tool"]) {
+            let rowId = 0;
+            while (true) {
+              const items = yield* sql<Source & { rowId: number }>`
                   SELECT rowid AS rowId, thread_id AS threadId,
                          CASE WHEN type='dynamic_tool' THEN turn_item_id ELSE json_extract(payload_json,'$.messageId') END AS id,
                          CASE WHEN type='assistant_message' THEN json_extract(payload_json,'$.text') END AS markdown,
@@ -187,54 +186,47 @@ export const layerWithOptions = (
                           AND json_extract(payload_json,'$.streaming')=0))
                   ORDER BY rowid LIMIT ${pageSize}
                 `;
-                yield* Effect.forEach(items, capture, { discard: true });
-                if (items.length < pageSize) break;
-                rowId = items[items.length - 1]!.rowId;
-              }
+              yield* Effect.forEach(items, capture, { discard: true });
+              if (items.length < pageSize) break;
+              rowId = items[items.length - 1]!.rowId;
             }
-            yield* Effect.yieldNow;
           }
-        },
-        Effect.catchCause(() => Effect.logWarning("Agent image snapshot recovery failed")),
-      );
+          yield* Effect.yieldNow;
+        }
+      });
 
-      const recoveries = yield* Queue.bounded<DateTime.Utc | undefined>(1);
+      // A pending request already covers the whole window, so later requests coalesce into it.
+      const recoveries = yield* Queue.sliding<void>(1);
       yield* forkParked(
         Effect.gen(function* () {
           let phase = "startup";
           while (true) {
-            yield* recover(yield* Queue.take(recoveries));
+            yield* Queue.take(recoveries);
+            yield* recover().pipe(
+              Effect.tapCause(() =>
+                Effect.logWarning("Agent image snapshot recovery failed; retrying"),
+              ),
+              Effect.retry(Schedule.spaced("30 seconds")),
+            );
             yield* options.onProcessed?.(phase) ?? Effect.void;
             phase = "recovery";
           }
         }),
       );
 
-      let lastProcessed: { sequence: number; occurredAt: DateTime.Utc } | undefined;
       const follow = Effect.gen(function* () {
         // Replay enforces the same byte limit as live delivery. Recover the gap from projections.
         const afterSequence = yield* sink.latestSequence();
-        yield* Queue.offer(recoveries, lastProcessed?.occurredAt);
+        yield* Queue.offer(recoveries, undefined);
         yield* Stream.runForEach(sink.stream({ afterSequence, bounded: true }), (stored) => {
           const event = stored.event;
           const source = sourceOf(event);
-          const markProcessed = () => {
-            lastProcessed = { sequence: stored.sequence, occurredAt: event.occurredAt };
-          };
-          if (!source && event.type !== "thread.deleted") {
-            markProcessed();
-            return Effect.void;
-          }
+          if (!source && event.type !== "thread.deleted") return Effect.void;
           const processEvent = source ? capture(source) : store.collect(event.threadId);
-          return processEvent.pipe(
-            Effect.andThen(Effect.sync(markProcessed)),
-            Effect.andThen(options.onProcessed?.(event.id) ?? Effect.void),
-          );
+          return processEvent.pipe(Effect.andThen(options.onProcessed?.(event.id) ?? Effect.void));
         });
       }).pipe(
-        Effect.tapError(() =>
-          Effect.logWarning("Agent image stream interrupted", { lastProcessed }),
-        ),
+        Effect.tapError(() => Effect.logWarning("Agent image stream interrupted")),
         Effect.retry(Schedule.spaced("2 seconds")),
       );
       yield* forkParked(follow);

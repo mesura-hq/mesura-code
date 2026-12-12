@@ -512,13 +512,43 @@ it.effect("recovers after a bounded stream overflows during a blocked copy", () 
       yield* h.wait("held");
       yield* waitForRetry;
       yield* h.wait("recovery");
-      expect(yield* h.sourceIds).toEqual([{ source_id: "held" }, { source_id: "tail" }]);
+      // `before-held` is older than the last processed event: a gap recovery must not trust it.
+      expect(yield* h.sourceIds).toEqual([
+        { source_id: "before-held" },
+        { source_id: "held" },
+        { source_id: "tail" },
+      ]);
     }).pipe(
       Effect.provide(h.service()),
       Effect.provideService(EventSink.EventSinkV2, observed),
       Effect.provide(Logger.layer([logger])),
       Effect.provideService(FileSystem.FileSystem, slow),
     );
+  }).pipe(Effect.provide(base)),
+);
+
+it.effect("retries a recovery whose query fails instead of dropping its window", () =>
+  Effect.gen(function* () {
+    const h = yield* setup();
+    const sql = yield* SqlClient.SqlClient;
+    yield* h.message("missed", "![](shot.png)");
+    const failed = Latch.makeUnsafe();
+    const logger = Logger.make(({ message }) => {
+      if (
+        Array.isArray(message) &&
+        message.includes("Agent image snapshot recovery failed; retrying")
+      )
+        failed.openUnsafe();
+    });
+    yield* sql`ALTER TABLE orchestration_v2_projection_threads RENAME TO hidden_threads`;
+    yield* Effect.gen(function* () {
+      yield* failed.await;
+      yield* sql`ALTER TABLE hidden_threads RENAME TO orchestration_v2_projection_threads`;
+      expect(yield* h.rows).toHaveLength(0);
+      yield* TestClock.adjust("30 seconds");
+      yield* h.wait("startup");
+      expect(yield* h.sourceIds).toEqual([{ source_id: "missed" }]);
+    }).pipe(Effect.provide(Layer.provideMerge(h.service(), Logger.layer([logger]))));
   }).pipe(Effect.provide(base)),
 );
 
