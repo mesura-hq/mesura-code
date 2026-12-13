@@ -94,10 +94,11 @@ export interface ThreadVoiceDraft {
   /** Why this draft cannot call yet; the phone stays visible and says so. */
   readonly unavailableReason: string | null;
   /**
-   * Launches the server thread after checking the draft again. The draft turns into the thread
-   * once it arrives, whatever the call does meanwhile. Throws an Error whose message the call shows.
+   * Launches the server thread after checking the draft again, including that it is still in
+   * `expectedProjectId`. The draft turns into the thread once it arrives, whatever the call does
+   * meanwhile. Throws an Error whose message the call shows.
    */
-  readonly launchThread: () => Promise<void>;
+  readonly launchThread: (expectedProjectId: ProjectId | null) => Promise<void>;
 }
 
 /** Sends the call the thread as the voice controller sees it, following its request in flight. */
@@ -373,11 +374,8 @@ export function ThreadVoicePanel({
       setStatus(m(msg("Starting the thread…")));
       try {
         // A typed send that started during the history check already launches the thread.
-        const liveDraft = draftRef.current;
         // The call's learning space and history belong to the project read at the press.
-        if (liveDraft && liveDraft.projectId !== startDraft.projectId)
-          throw new Error(m(msg("This draft moved to another project. Call again.")));
-        await liveDraft?.launchThread();
+        await draftRef.current?.launchThread(startDraft.projectId);
         await waitForThreadReady();
       } catch (cause) {
         if (startingRef.current === starting) {

@@ -6,7 +6,7 @@ import {
   type RuntimeMode,
   type ScopedThreadRef,
 } from "@t3tools/contracts";
-import { useMessages } from "gt-react";
+import { msg, useMessages } from "gt-react";
 
 import {
   countPreparingComposerImages,
@@ -143,7 +143,10 @@ export function useThreadVoiceDraft(input: {
       },
       resolve,
     ),
-    launchThread: async () => {
+    launchThread: async (expectedProjectId) => {
+      // React Compiler cannot compile a throw inside the panel's try, so the check lives here.
+      if (projectId !== expectedProjectId)
+        throw new Error(m(msg("This draft moved to another project. Call again.")));
       const reason = draftCallUnavailableReason(readLiveReadiness(), m);
       // A draft without a project always has a reason, so the second test only narrows the type.
       if (reason !== null || projectId === null) throw new Error(reason ?? "");
