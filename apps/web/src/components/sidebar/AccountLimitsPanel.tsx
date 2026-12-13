@@ -294,12 +294,12 @@ export function AccountLimitsPanelContent(props: {
         ) : null}
       </header>
 
-      {/* Two caps, the smaller wins: 55dvh clears four subscriptions of three windows each, and
-          `100dvh-20rem` keeps the header, footer rows and a few threads on a short window. `dvh`
-          because mobile browser chrome makes `vh` overstate the space. `scrollFade` masks only
-          the edge that overflows. */}
+      {/* As tall as every subscription needs while peeking: the thread list yields the space, and
+          `12rem` keeps the sidebar header, this header and the footer row. `dvh` because mobile
+          browser chrome makes `vh` overstate the space. `scrollFade` masks only an edge that
+          still overflows on a short window. */}
       <div className="border-border/40 border-t">
-        <ScrollArea className="max-h-[min(55dvh,calc(100dvh-20rem))]" scrollFade>
+        <ScrollArea className="max-h-[calc(100dvh-12rem)]" scrollFade>
           {view.isPending ? (
             <div className="px-3 py-4 text-center text-search-label text-muted-foreground">
               Checking limits…

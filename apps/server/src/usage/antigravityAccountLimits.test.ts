@@ -1,3 +1,4 @@
+import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   ProviderDriverKind,
@@ -5,9 +6,12 @@ import {
   type ServerProviderUsageLimits,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
+  antigravityAccountEmailWithCliFallback,
   makeAntigravityAccountLimitsReader,
   normalizeAntigravityAccountLimits,
 } from "./antigravityAccountLimits.ts";
@@ -203,4 +207,36 @@ it("names probe windows by model family and the dock's short lengths", () => {
     ],
   );
   assert.equal(normalizeAntigravityAccountLimits({ windows: "nope" }), null);
+});
+
+it.layer(NodeServices.layer)("Antigravity account address", (it) => {
+  it.effect("names a CLI-only sign-in by the agy CLI's address, so machines fold", () =>
+    Effect.gen(function* () {
+      const fileSystem = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "agy-home-" });
+      const profileTokenPath = path.join(home, "profile", "antigravity-oauth-token");
+      const cliDir = path.join(home, ".gemini", "antigravity-cli");
+      yield* fileSystem.makeDirectory(cliDir, { recursive: true });
+      yield* fileSystem.writeFileString(
+        path.join(cliDir, "antigravity-oauth-token"),
+        JSON.stringify({ token: "t", auth_method: "consumer", id_token_email: "dev@example.com" }),
+      );
+      const email = (accountEmail: string | undefined) =>
+        antigravityAccountEmailWithCliFallback({
+          accountEmail: Effect.succeed(accountEmail),
+          fileSystem,
+          profileTokenPath,
+          home,
+        });
+
+      assert.equal(yield* email(undefined), "dev@example.com");
+      assert.equal(yield* email("own@example.com"), "own@example.com");
+
+      // An instance token of its own is what the probe reads; the CLI's account is not it.
+      yield* fileSystem.makeDirectory(path.dirname(profileTokenPath), { recursive: true });
+      yield* fileSystem.writeFileString(profileTokenPath, JSON.stringify({ token: "t" }));
+      assert.equal(yield* email(undefined), undefined);
+    }).pipe(Effect.scoped),
+  );
 });

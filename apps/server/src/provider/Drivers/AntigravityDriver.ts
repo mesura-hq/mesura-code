@@ -94,7 +94,10 @@ import {
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
 import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
-import { makeAntigravityAccountLimitsReader } from "../../usage/antigravityAccountLimits.ts";
+import {
+  antigravityAccountEmailWithCliFallback,
+  makeAntigravityAccountLimitsReader,
+} from "../../usage/antigravityAccountLimits.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import {
@@ -1308,7 +1311,16 @@ export const AntigravityDriver: ProviderDriver<
       readAccountLimits: makeAntigravityAccountLimitsReader({
         probe: usage.probe,
         usageAccess,
-        accountEmail: usage.accountEmail,
+        accountEmail: antigravityAccountEmailWithCliFallback({
+          accountEmail: usage.accountEmail,
+          fileSystem,
+          profileTokenPath: path.join(
+            profileDirectory,
+            "antigravity-acp",
+            "antigravity-oauth-token",
+          ),
+          home: processEnvironment.HOME,
+        }),
         driver: DRIVER,
         instanceId,
       }),
