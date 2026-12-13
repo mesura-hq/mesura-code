@@ -1,6 +1,7 @@
 import type { VoiceAgentRequest } from "@t3tools/client-runtime/voice-conversation/controller";
 import type { VoiceCallLayout } from "../voice/VoiceCallTranscript";
 import { ThreadVoicePanel } from "../voice/ThreadVoicePanel";
+import { useThreadVoiceDraft } from "../voice/useThreadVoiceDraft";
 import { VoiceHistoryPanel } from "../voice/VoiceHistoryPanel";
 import { closeVoiceHistory, useVoiceHistoryOpen } from "../voice/voiceHistoryNavigation";
 import { dispatchVoiceTurn } from "../voice/voiceTurnInput";
@@ -3728,6 +3729,25 @@ export default function ChatView(props: ChatViewProps) {
   const onWorktreeSetupWorkLocallyStable = useStableCallback(onWorktreeSetupWorkLocally);
   // What a send that leaves without the composer (dictation) needs to know from it.
   /** Mesura: one voice request, sent through the plain dispatch in `voice/voiceTurnInput`. */
+  // Mesura: a draft can call too; the phone creates its thread first.
+  const voiceDraft = useThreadVoiceDraft({
+    threadRef: activeThreadRef,
+    isLocalDraft: isLocalDraftThread,
+    routeDraftId: draftId,
+    projectId: activeProject?.id ?? null,
+    canOperate: canOperateThread,
+    multipleModels: multipleModelSelections !== null,
+    needsNewWorktree: sendEnvMode === "worktree" && !activeThread?.worktreePath,
+    isSendBusy,
+    needsLoadBalancing,
+    sendInFlight: sendInFlightRef,
+    readPendingEnvironmentChange,
+    runtimeMode,
+    branch: activeThreadBranch,
+    worktreePath: activeThread?.worktreePath ?? null,
+    readSelection: () => composerRef.current?.getSendContext(),
+    linkCheckoutPullRequest,
+  });
   const dispatchVoiceRequest = (request: VoiceAgentRequest, isCallActive: () => boolean) =>
     dispatchVoiceTurn(request, isCallActive, {
       threadReady:
@@ -4290,7 +4310,7 @@ export default function ChatView(props: ChatViewProps) {
         )}
 
         {/* Mesura: voice stays below the header, where the fixed window controls cannot cover it. */}
-        {isServerThread && activeThreadRef ? (
+        {(isServerThread || voiceDraft) && activeThreadRef ? (
           <ThreadVoicePanel
             key={`${activeThreadRef.environmentId}:${activeThreadRef.threadId}`}
             threadRef={activeThreadRef}
@@ -4300,6 +4320,7 @@ export default function ChatView(props: ChatViewProps) {
             bottomInset={composerTimelineInset}
             layout={voiceLayout}
             onLayoutChange={reportVoiceLayout}
+            draft={voiceDraft}
           />
         ) : null}
 
@@ -4614,7 +4635,7 @@ export default function ChatView(props: ChatViewProps) {
                                   !!draftProjectSettings.modelDefaultWarning
                                 }
                                 voiceConversationControl={
-                                  isServerThread ? (
+                                  isServerThread || voiceDraft ? (
                                     <span ref={setVoiceComposerControlsHost} className="contents" />
                                   ) : undefined
                                 }

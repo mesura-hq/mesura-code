@@ -69,6 +69,21 @@ describe("voice turn input", () => {
     });
     expect(input.dispatchMode).toBe("queue");
   });
+
+  it("voice turn names only a thread a call launched empty", () => {
+    const base = {
+      threadId: "thread-1" as never,
+      request,
+      selection,
+      runtimeMode: "full-access" as const,
+      createdAt: "2026-11-08T12:00:00.000Z",
+    };
+    expect(buildVoiceTurnInput({ ...base, seedsTitle: true }).titleSeed).toBe(
+      "Explain the failing test.",
+    );
+    // An empty fork or side chat keeps its title: only the call's own thread is seeded.
+    expect(buildVoiceTurnInput(base).titleSeed).toBeUndefined();
+  });
 });
 
 const success = { _tag: "Success", value: undefined } as never;

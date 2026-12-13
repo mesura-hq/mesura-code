@@ -4,6 +4,7 @@ import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import type { useRouter } from "@tanstack/react-router";
 import { create } from "zustand";
 
+import type { DraftId } from "../composerDraftStore";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "../state/server";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -20,11 +21,14 @@ interface VoiceNavigationState {
   readonly historyThreadKey: string | null;
   /** The thread to return to from voice settings. */
   readonly settingsReturn: ScopedThreadRef | null;
+  /** Set when that thread was still a draft, which lives on its draft route. */
+  readonly settingsReturnDraftId: DraftId | null;
 }
 
 const useVoiceNavigationStore = create<VoiceNavigationState>(() => ({
   historyThreadKey: null,
   settingsReturn: null,
+  settingsReturnDraftId: null,
 }));
 
 /** Environments from before saved voice history never get the entry or its requests. */
@@ -60,10 +64,19 @@ export function useVoiceHistoryOpen(threadRef: ScopedThreadRef | null): boolean 
 }
 
 /** Opens the environment's voice settings and remembers the thread to come back to. */
-export function openVoiceSettings(router: Router, returnTo: ScopedThreadRef): void {
-  useVoiceNavigationStore.setState({ settingsReturn: returnTo });
+export function openVoiceSettings(
+  router: Router,
+  returnTo: ScopedThreadRef,
+  returnDraftId: DraftId | null = null,
+): void {
+  useVoiceNavigationStore.setState({
+    settingsReturn: returnTo,
+    settingsReturnDraftId: returnDraftId,
+  });
   void router.navigate({
-    to: "/settings/integrations",
+    // Voice calls sit with Devices since upstream split Settings; "/settings/integrations" now
+    // redirects to Browser, which has no voice section and no way back to the thread.
+    to: "/settings/devices",
     search: { machine: returnTo.environmentId },
     hash: "voice",
   });
@@ -75,9 +88,12 @@ export function useVoiceSettingsReturn(): ScopedThreadRef | null {
 
 /** Returns to the thread that opened voice settings. The call is not started again. */
 export function returnFromVoiceSettings(router: Router): void {
-  const returnTo = useVoiceNavigationStore.getState().settingsReturn;
-  useVoiceNavigationStore.setState({ settingsReturn: null });
-  if (returnTo)
+  const { settingsReturn: returnTo, settingsReturnDraftId: draftId } =
+    useVoiceNavigationStore.getState();
+  useVoiceNavigationStore.setState({ settingsReturn: null, settingsReturnDraftId: null });
+  // The draft route also follows a draft that became its thread meanwhile.
+  if (draftId) void router.navigate({ to: "/draft/$draftId", params: { draftId } });
+  else if (returnTo)
     void router.navigate({
       to: "/$environmentId/$threadId",
       params: buildThreadRouteParams(returnTo),

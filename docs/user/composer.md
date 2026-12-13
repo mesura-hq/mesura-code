@@ -78,15 +78,17 @@ Sending and uploading attachments require a connection to the environment.
 
 ## Talk to an agent
 
-On web and desktop, open an existing thread and select the phone between the
-attachment and dictation controls. On a phone browser, tap the composer first: the
+On web and desktop, open a thread, or start a new one, and select the phone between
+the attachment and dictation controls. On a phone browser, tap the composer first: the
 collapsed composer shows the microphone for dictation instead. While a call runs, one bar above the thread switches between
 **Call**, **Split**, and **Work**, mutes the microphone, and hangs up. Without a call
 the thread shows no voice bar.
 **Call** shows your words and the voice's spoken captions. **Split** shows the
 captions and the working agent together, and **Work** shows the normal thread.
 Hanging up returns to **Work**. The voice can rephrase the working agent's written
-answer. For a new thread, send its first message before starting a call.
+answer. On a new thread the phone starts the thread first, then the call. A new thread
+that needs a project, a single model, or a new worktree keeps the phone off, and
+selecting it says what to do first.
 Choose the agent, effort, and access mode in the composer. Voice requests use
 those selections and leave any unsent text or attachments in the composer.
 Dictation and a call cannot use the microphone at the same time; the control that
@@ -95,7 +97,7 @@ cannot start explains why.
 To read an earlier call, open the thread menu and select **Voice conversations**.
 Opening a saved call only reads it: it starts no audio and sends nothing to the agent.
 
-Choose the voice, language, and conversation mode in **Settings > Integrations >
+Choose the voice, language, and conversation mode in **Settings > Devices >
 Voice calls**. A change applies to your next call.
 
 - **Discuss this repository** answers questions about your work.

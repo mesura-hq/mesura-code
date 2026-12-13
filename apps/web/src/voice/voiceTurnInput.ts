@@ -2,7 +2,10 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
+import {
+  deriveThreadTitleSeed,
+  type StartThreadTurnInput,
+} from "@t3tools/client-runtime/operations";
 import type { VoiceAgentRequest } from "@t3tools/client-runtime/voice-conversation/controller";
 import {
   CommandId,
@@ -16,6 +19,7 @@ import {
 } from "@t3tools/contracts";
 import { resolvePromptInjectedEffort } from "@t3tools/shared/model";
 import { getProviderModelCapabilities } from "../providerModels";
+import { callThreadAwaitsTitle, callThreadTitled } from "./draftCall";
 
 /** The composer selections a voice request uses, read when the request is sent. */
 export interface VoiceTurnComposerSelection {
@@ -40,6 +44,8 @@ export function buildVoiceTurnInput(input: {
   readonly selection: VoiceTurnComposerSelection;
   readonly runtimeMode: RuntimeMode;
   readonly createdAt: string;
+  /** The thread is one a call launched empty, so this request names it. */
+  readonly seedsTitle?: boolean;
 }): StartThreadTurnInput {
   const { request, selection } = input;
   return {
@@ -67,6 +73,9 @@ export function buildVoiceTurnInput(input: {
       attachments: [],
     },
     modelSelection: selection.selectedModelSelection,
+    ...(input.seedsTitle
+      ? { titleSeed: deriveThreadTitleSeed({ text: request.text, attachments: [] }) }
+      : {}),
     runtimeMode: input.runtimeMode,
     interactionMode: selection.interactionMode,
     dispatchMode: "queue",
@@ -131,9 +140,11 @@ export async function dispatchVoiceTurn(
         selection,
         runtimeMode: host.runtimeMode,
         createdAt,
+        seedsTitle: callThreadAwaitsTitle(threadId),
       }),
     );
     if (result._tag === "Failure") throw squashAtomCommandFailure(result);
+    callThreadTitled(threadId);
     host.onAccepted();
   } catch (error) {
     host.resetLocalDispatch();
