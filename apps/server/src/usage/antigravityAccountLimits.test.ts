@@ -5,10 +5,11 @@ import {
   type ServerProviderUsageLimits,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
+import * as TestClock from "effect/testing/TestClock";
 
 import {
+  makeAntigravityAccountLimitsReader,
   normalizeAntigravityAccountLimits,
-  readAntigravityAccountLimits,
 } from "./antigravityAccountLimits.ts";
 
 // The shape `agy usage --json` produces through `antigravityUsageLimits.ts`.
@@ -46,13 +47,13 @@ function read(
   limits: ServerProviderUsageLimits,
   options: { readonly allowed?: boolean; readonly email?: string } = {},
 ) {
-  return readAntigravityAccountLimits({
+  return makeAntigravityAccountLimitsReader({
     probe: Effect.succeed(limits),
     usageAccess: Effect.succeed(options.allowed ?? true),
     accountEmail: Effect.succeed(options.email),
     driver: ProviderDriverKind.make("antigravity"),
     instanceId: ProviderInstanceId.make("antigravity"),
-  });
+  })();
 }
 
 it.effect("keys a signed-in reading by its Google address so machines fold into one row", () =>
@@ -71,13 +72,13 @@ it.effect("keys a signed-in reading by its Google address so machines fold into 
 it.effect("discards a reading when the Google account changes during the probe", () =>
   Effect.gen(function* () {
     const emails = ["first@example.com", "second@example.com"];
-    const error = yield* readAntigravityAccountLimits({
+    const error = yield* makeAntigravityAccountLimitsReader({
       probe: Effect.succeed(signedInLimits),
       usageAccess: Effect.succeed(true),
       accountEmail: Effect.sync(() => emails.shift()),
       driver: ProviderDriverKind.make("antigravity"),
       instanceId: ProviderInstanceId.make("antigravity"),
-    }).pipe(Effect.flip);
+    })().pipe(Effect.flip);
     assert.equal(error._tag, "ProviderDriverError");
   }),
 );
@@ -93,7 +94,7 @@ it.effect("falls back to the instance row when the address would overflow the ke
 it.effect("reports no subscription until the user grants usage access", () =>
   Effect.gen(function* () {
     const probed = { ran: false };
-    const reads = yield* readAntigravityAccountLimits({
+    const reads = yield* makeAntigravityAccountLimitsReader({
       probe: Effect.sync(() => {
         probed.ran = true;
         return signedInLimits;
@@ -102,7 +103,7 @@ it.effect("reports no subscription until the user grants usage access", () =>
       accountEmail: Effect.succeed("dev@example.com"),
       driver: ProviderDriverKind.make("antigravity"),
       instanceId: ProviderInstanceId.make("antigravity"),
-    });
+    })();
     assert.deepEqual(reads, []);
     assert.isFalse(probed.ran);
   }),
@@ -128,6 +129,50 @@ it.effect("fails a read when the probe could not reach the quota", () =>
     }).pipe(Effect.flip);
     assert.equal(error._tag, "ProviderDriverError");
     assert.equal(error.detail, "Could not read Antigravity limits.");
+  }),
+);
+
+it.effect("probes a signed-out instance once per quiet window, sooner after a change", () =>
+  Effect.gen(function* () {
+    const state = { probes: 0, allowed: true, email: undefined as string | undefined };
+    const readLimits = makeAntigravityAccountLimitsReader({
+      probe: Effect.sync(() => {
+        state.probes += 1;
+        return state.email === undefined
+          ? {
+              checkedAt: "2026-12-12T22:11:00.000Z",
+              windows: [],
+              unavailable: { reason: "unsupported" as const, message: "Sign in with Google." },
+            }
+          : signedInLimits;
+      }),
+      usageAccess: Effect.sync(() => state.allowed),
+      accountEmail: Effect.sync(() => state.email),
+      driver: ProviderDriverKind.make("antigravity"),
+      instanceId: ProviderInstanceId.make("antigravity"),
+    });
+
+    assert.deepEqual(yield* readLimits(), []);
+    yield* TestClock.adjust("1 minute");
+    assert.deepEqual(yield* readLimits(), []);
+    assert.equal(state.probes, 1);
+
+    yield* TestClock.adjust("5 minutes");
+    yield* readLimits();
+    assert.equal(state.probes, 2);
+
+    // Revoking and granting access again reads at once.
+    state.allowed = false;
+    yield* readLimits();
+    state.allowed = true;
+    yield* readLimits();
+    assert.equal(state.probes, 3);
+
+    // So does a Google sign-in.
+    state.email = "dev@example.com";
+    const reads = yield* readLimits();
+    assert.equal(state.probes, 4);
+    assert.equal(reads[0]?.account?.key, "antigravity:dev@example.com");
   }),
 );
 

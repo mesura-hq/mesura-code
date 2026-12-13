@@ -57,6 +57,11 @@ const DEFAULT_FRESHNESS_TTL = Duration.minutes(5);
  */
 const DEFAULT_SUBSCRIPTION_READ_TIMEOUT = Duration.seconds(30);
 const ACCOUNT_LIMITS_CACHE_VERSION = 2 as const;
+/** How long a rejected credential must have gone without a good reading before it is retired. */
+const ROTATED_CREDENTIAL_SILENCE_MS = Duration.toMillis(Duration.days(7));
+
+/** What one subscription read in one refresh pass produced. */
+type PassOutcome = "succeeded" | AccountLimitsFailureReason;
 
 const LimitsCacheFile = Schema.Struct({
   version: Schema.Literal(ACCOUNT_LIMITS_CACHE_VERSION),
@@ -235,12 +240,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
   const path = yield* Path.Path;
   const snapshots = new Map<string, AccountLimitsSnapshot>();
   const inFlight = new Set<ProviderInstance>();
-  /**
-   * When an instance last read successfully and reported no subscription. Without it a reader
-   * with nothing to report (Antigravity before a Google sign-in) has no claim to age, so it
-   * would be read on every tick instead of once per freshness window.
-   */
-  const emptyReadAt = new Map<string, number>();
+
   const knownInstances = new Map<string, ProviderInstance>();
   /**
    * Subscriptions each instance last reported; a set, because one OpenCode instance reads every
@@ -321,9 +321,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
         for (const key of claimedSubscriptions.keys()) {
           if (!activeIds.has(key)) claimedSubscriptions.delete(key);
         }
-        for (const key of emptyReadAt.keys()) {
-          if (!activeIds.has(key)) emptyReadAt.delete(key);
-        }
+
         for (const instance of eligible) {
           const key = String(instance.instanceId);
           const previousInstance = knownInstances.get(key);
@@ -331,7 +329,6 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
           // account, so its old claim is not evidence about the new one.
           if (previousInstance !== undefined && previousInstance !== instance) {
             claimedSubscriptions.delete(key);
-            emptyReadAt.delete(key);
             changed = true;
           }
           knownInstances.set(key, instance);
@@ -452,8 +449,6 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
         // Only a successful read moves the claims. A failed one leaves them
         // standing, which is what stops one blip pruning a subscription.
         if (readings !== null) {
-          if (readings.length === 0) emptyReadAt.set(instanceId, Date.parse(attemptedAt));
-          else emptyReadAt.delete(instanceId);
           const nextClaims = new Set(readings.map((reading) => reading.subscription.key));
           claimedSubscriptions.set(instanceId, nextClaims);
           // Drop a subscription this instance stopped reporting, but only
@@ -587,58 +582,67 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
     // A second bound over the readers' own timeout, not a duplicate: a reader that ignores its
     // timeout holds `refreshLock` forever and stops every later tick, so one subscription wedges
     // the whole loop. That happened in practice.
-    yield* subscription.read(nowMs).pipe(
+    return yield* subscription.read(nowMs).pipe(
       Effect.timeout(subscriptionReadTimeout),
       Effect.matchEffect({
-        onFailure: (error) =>
-          commitSubscription(
-            subscription,
-            attemptedAt,
-            // Narrow on the tag, not on a field that TimeoutException happens
-            // to lack: a later member of this union would otherwise be
-            // misclassified silently instead of failing to compile.
-            error._tag === "SubscriptionReadError" ? error : { reason: "unreachable" as const },
+        onFailure: (error) => {
+          // Narrow on the tag, not on a field that TimeoutException happens
+          // to lack: a later member of this union would otherwise be
+          // misclassified silently instead of failing to compile.
+          const failure =
+            error._tag === "SubscriptionReadError" ? error : { reason: "unreachable" as const };
+          return commitSubscription(subscription, attemptedAt, failure).pipe(
+            Effect.as<PassOutcome>(failure.reason),
+          );
+        },
+        onSuccess: (normalized) =>
+          commitSubscription(subscription, attemptedAt, normalized).pipe(
+            Effect.as<PassOutcome>("succeeded"),
           ),
-        onSuccess: (normalized) => commitSubscription(subscription, attemptedAt, normalized),
       }),
     );
   });
 
   /**
-   * A vendor that rejects one credential while another of its credentials reads is a rotation:
-   * OpenCode logged in again and the registry kept the old key. Retiring it removes the row a
-   * failed refresh would otherwise show forever.
+   * Retires a key the vendor rejects while a sibling key reads: OpenCode rotated it. The registry
+   * keeps unused keys on purpose, so the key must also have gone a week without a good reading;
+   * a 403 on a key that read recently is an outage, not a revocation.
    */
   const retireRotatedSubscriptions = Effect.fn("AccountLimitsService.retireRotatedSubscriptions")(
     function* (
       subscriptions: ReadonlyArray<PolledSubscription>,
-      readThisPass: ReadonlySet<string>,
+      passOutcomes: ReadonlyMap<string, PassOutcome>,
       nowMs: number,
     ) {
       const retired = yield* stateLock.withPermits(1)(
         Effect.sync(() => {
-          const snapshotOf = (subscription: PolledSubscription) => snapshots.get(subscription.key);
+          const readsNow = (subscription: PolledSubscription) => {
+            const outcome = passOutcomes.get(subscription.key);
+            if (outcome !== undefined) return outcome === "succeeded";
+            const snapshot = snapshots.get(subscription.key);
+            const attemptedAtMs = snapshot ? lastAttemptMillis(snapshot) : null;
+            return (
+              snapshot?.lastAttempt.status === "succeeded" &&
+              attemptedAtMs !== null &&
+              nowMs - attemptedAtMs >= 0 &&
+              nowMs - attemptedAtMs < freshnessTtlMs
+            );
+          };
           const readingNamespaces = new Set(
             subscriptions
-              .filter((subscription) => {
-                const snapshot = snapshotOf(subscription);
-                const attemptedAtMs = snapshot ? lastAttemptMillis(snapshot) : null;
-                return (
-                  snapshot?.lastAttempt.status === "succeeded" &&
-                  attemptedAtMs !== null &&
-                  nowMs - attemptedAtMs < freshnessTtlMs
-                );
-              })
+              .filter(readsNow)
               .map((subscription) => accountLimitsNamespaceOf(subscription.key)),
           );
           return subscriptions.filter((subscription) => {
-            const attempt = snapshotOf(subscription)?.lastAttempt;
             const namespace = accountLimitsNamespaceOf(subscription.key);
+            const lastGoodMs = Date.parse(
+              snapshots.get(subscription.key)?.observation?.observedAt ?? "",
+            );
             return (
-              attempt?.status === "failed" &&
-              attempt.reason === "unauthorized" &&
-              // A cached rejection may predate a recovery; only one read in this pass counts.
-              readThisPass.has(subscription.key) &&
+              // This pass's own read, not the cached attempt, which a clock step can shadow.
+              passOutcomes.get(subscription.key) === "unauthorized" &&
+              Number.isFinite(lastGoodMs) &&
+              nowMs - lastGoodMs >= ROTATED_CREDENTIAL_SILENCE_MS &&
               namespace !== null &&
               readingNamespaces.has(namespace)
             );
@@ -667,15 +671,6 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
           // subscription and not another would leave half a reader stale.
           const claims = claimedSubscriptions.get(String(instance.instanceId));
           let oldestAttemptMs: number | null = null;
-          const emptyAt = emptyReadAt.get(String(instance.instanceId));
-          if (
-            (claims === undefined || claims.size === 0) &&
-            emptyAt !== undefined &&
-            nowMs - emptyAt >= 0 &&
-            nowMs - emptyAt < freshnessTtlMs
-          ) {
-            return Effect.void;
-          }
           let anyUndated = claims === undefined || claims.size === 0;
           for (const key of claims ?? []) {
             const attemptedAtMs = lastAttemptMillis(snapshots.get(key)!);
@@ -699,7 +694,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
         { concurrency: 2 },
       );
 
-      const readThisPass = new Set<string>();
+      const passOutcomes = new Map<string, PassOutcome>();
       const subscriptionPass = Effect.forEach(
         subscriptions,
         (subscription) => {
@@ -707,8 +702,9 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
           const attemptedAtMs = previous ? lastAttemptMillis(previous) : null;
           const elapsed = attemptedAtMs === null ? Number.POSITIVE_INFINITY : nowMs - attemptedAtMs;
           if (elapsed >= 0 && elapsed < freshnessTtlMs) return Effect.void;
-          readThisPass.add(subscription.key);
-          return refreshSubscription(subscription, nowMs);
+          return refreshSubscription(subscription, nowMs).pipe(
+            Effect.tap((outcome) => Effect.sync(() => passOutcomes.set(subscription.key, outcome))),
+          );
         },
         { concurrency: 2 },
       );
@@ -716,7 +712,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
       // Run both passes together. A network reader must not sit in front of a
       // local one: they answer on completely different timescales.
       yield* Effect.all([instancePass, subscriptionPass], { concurrency: 2 }).pipe(Effect.asVoid);
-      yield* retireRotatedSubscriptions(subscriptions, readThisPass, nowMs);
+      yield* retireRotatedSubscriptions(subscriptions, passOutcomes, nowMs);
     }),
   );
 

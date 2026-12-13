@@ -15,6 +15,7 @@ import {
 } from "@t3tools/contracts";
 import type { AccountLimitsRead } from "@t3tools/provider-core/server/driver";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -23,24 +24,39 @@ import { type NormalizedAccountLimits, windowIdAndLabel } from "./accountLimitsN
 
 const decodeUsageLimits = Schema.decodeUnknownOption(ServerProviderUsageLimits);
 
+/** How long a probe that found nothing to read (no sign-in, old agy) is not repeated. */
+const UNSUPPORTED_QUIET_MS = 5 * 60_000;
+
 /**
- * One reading per instance, keyed by its Google address so one account folds across machines.
- *
- * No usage access, no Google sign-in and an `agy` too old for `usage` all report no
- * subscription: only the user can clear them, so a failed row would only repeat itself.
+ * One instance's dock reader, keyed by Google address so an account folds across machines.
+ * No access, no sign-in or an old `agy` report no subscription. Such a probe is not repeated
+ * for a quiet window, unless the access or the signed-in address changes.
  */
-export const readAntigravityAccountLimits = Effect.fn("AntigravityAccountLimits.read")(
-  function* (input: {
-    readonly probe: Effect.Effect<ServerProviderUsageLimits>;
-    readonly usageAccess: Effect.Effect<boolean>;
-    readonly accountEmail: Effect.Effect<string | undefined>;
-    readonly driver: ProviderDriverKind;
-    readonly instanceId: ProviderInstanceId;
-  }): Effect.fn.Return<ReadonlyArray<AccountLimitsRead>, ProviderDriverError> {
-    if (!(yield* input.usageAccess)) return [];
+export function makeAntigravityAccountLimitsReader(input: {
+  readonly probe: Effect.Effect<ServerProviderUsageLimits>;
+  readonly usageAccess: Effect.Effect<boolean>;
+  readonly accountEmail: Effect.Effect<string | undefined>;
+  readonly driver: ProviderDriverKind;
+  readonly instanceId: ProviderInstanceId;
+}): () => Effect.Effect<ReadonlyArray<AccountLimitsRead>, ProviderDriverError> {
+  let quiet: { readonly untilMs: number; readonly email: string | undefined } | undefined;
+  return Effect.fn("AntigravityAccountLimits.read")(function* (): Effect.fn.Return<
+    ReadonlyArray<AccountLimitsRead>,
+    ProviderDriverError
+  > {
+    if (!(yield* input.usageAccess)) {
+      quiet = undefined;
+      return [];
+    }
     const emailBefore = yield* input.accountEmail;
+    const nowMs = yield* Clock.currentTimeMillis;
+    if (quiet !== undefined && quiet.email === emailBefore && nowMs < quiet.untilMs) return [];
+    quiet = undefined;
     const limits = yield* input.probe;
-    if (limits.unavailable?.reason === "unsupported") return [];
+    if (limits.unavailable?.reason === "unsupported") {
+      quiet = { untilMs: nowMs + UNSUPPORTED_QUIET_MS, email: emailBefore };
+      return [];
+    }
     // The probe copies the token when it starts; a sign-in that changed since would key one
     // account's quota under another's address.
     if ((yield* input.accountEmail) !== emailBefore) {
@@ -74,8 +90,8 @@ export const readAntigravityAccountLimits = Effect.fn("AntigravityAccountLimits.
           : { account }),
       },
     ];
-  },
-);
+  });
+}
 
 /** "Gemini" from "Gemini Models · Weekly": the group before the separator, without "Models". */
 function windowFamily(label: string): string | null {
