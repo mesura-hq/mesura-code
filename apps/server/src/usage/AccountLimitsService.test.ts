@@ -1294,6 +1294,64 @@ it.layer(NodeServices.layer)("AccountLimitsService retiring rotated credentials"
     }).pipe(Effect.scoped),
   );
 
+  it.effect("does not retire on cached readings alone", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "limits-rotated-cached-" });
+      const cachePath = path.join(dir, "cache.json");
+      const at = "1970-01-01T00:00:00.000Z";
+      // Both readings are fresh, so this pass reads neither; the rejection may predate a recovery.
+      yield* fs.writeFileString(
+        cachePath,
+        JSON.stringify({
+          version: 2,
+          snapshots: [
+            {
+              subscription: { key: "opencode-go:old", label: "old" },
+              observation: null,
+              lastAttempt: {
+                attemptedAt: at,
+                status: "failed",
+                error: "x",
+                reason: "unauthorized",
+              },
+            },
+            {
+              subscription: { key: "opencode-go:new", label: "new" },
+              observation: null,
+              lastAttempt: { attemptedAt: at, status: "succeeded", error: null },
+            },
+          ],
+        }),
+      );
+      const retired = yield* Ref.make<ReadonlyArray<string>>([]);
+      const reads = yield* Ref.make(0);
+      const counted =
+        (read: PolledSubscription["read"]): PolledSubscription["read"] =>
+        (nowMs) =>
+          Ref.update(reads, (count) => count + 1).pipe(Effect.andThen(read(nowMs)));
+      const service = yield* makeAccountLimitsService({
+        cachePath,
+        listInstances: Effect.succeed([]),
+        listSubscriptions: Effect.succeed([
+          subscription("opencode-go:old", counted(rejected), retired),
+          subscription(
+            "opencode-go:new",
+            counted(() => Effect.succeed(reading)),
+            retired,
+          ),
+        ]),
+        refreshInterval: "1 minute",
+        freshnessTtl: "5 minutes",
+      });
+      yield* service.refreshStale;
+
+      assert.equal(yield* Ref.get(reads), 0);
+      assert.deepEqual(yield* Ref.get(retired), []);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("keeps a rejected credential when it is its vendor's only one", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
@@ -1313,6 +1371,39 @@ it.layer(NodeServices.layer)("AccountLimitsService retiring rotated credentials"
       // The row stays and says why, so the user can log in again.
       const snapshot = (yield* service.readSummary()).snapshots[0];
       assert.equal(snapshot?.lastAttempt.reason, "unauthorized");
+    }).pipe(Effect.scoped),
+  );
+});
+
+it.layer(NodeServices.layer)("AccountLimitsService readers with nothing to report", (it) => {
+  it.effect("reads an instance that reports no subscription once per freshness window", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "limits-empty-reader-" });
+      const reads = yield* Ref.make(0);
+      const instance = {
+        instanceId: ProviderInstanceId.make("antigravity"),
+        driverKind: ProviderDriverKind.make("antigravity"),
+        enabled: true,
+        readAccountLimits: () => Ref.update(reads, (count) => count + 1).pipe(Effect.as([])),
+      } as unknown as ProviderInstance;
+      const service = yield* makeAccountLimitsService({
+        cachePath: path.join(dir, "cache.json"),
+        listInstances: Effect.succeed([instance]),
+        refreshInterval: "1 minute",
+        freshnessTtl: "5 minutes",
+      });
+
+      yield* service.refreshStale;
+      yield* TestClock.adjust("1 minute");
+      yield* service.refreshStale;
+      assert.equal(yield* Ref.get(reads), 1);
+
+      yield* TestClock.adjust("5 minutes");
+      yield* service.refreshStale;
+      assert.equal(yield* Ref.get(reads), 2);
+      assert.deepEqual((yield* service.readSummary()).snapshots, []);
     }).pipe(Effect.scoped),
   );
 });

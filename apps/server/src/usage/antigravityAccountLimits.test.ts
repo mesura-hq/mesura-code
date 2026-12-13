@@ -68,6 +68,28 @@ it.effect("keys a signed-in reading by its Google address so machines fold into 
   }),
 );
 
+it.effect("discards a reading when the Google account changes during the probe", () =>
+  Effect.gen(function* () {
+    const emails = ["first@example.com", "second@example.com"];
+    const error = yield* readAntigravityAccountLimits({
+      probe: Effect.succeed(signedInLimits),
+      usageAccess: Effect.succeed(true),
+      accountEmail: Effect.sync(() => emails.shift()),
+      driver: ProviderDriverKind.make("antigravity"),
+      instanceId: ProviderInstanceId.make("antigravity"),
+    }).pipe(Effect.flip);
+    assert.equal(error._tag, "ProviderDriverError");
+  }),
+);
+
+it.effect("falls back to the instance row when the address would overflow the key", () =>
+  Effect.gen(function* () {
+    const reads = yield* read(signedInLimits, { email: `${"a".repeat(240)}@example.com` });
+    assert.equal(reads.length, 1);
+    assert.equal(reads[0]?.account, undefined);
+  }),
+);
+
 it.effect("reports no subscription until the user grants usage access", () =>
   Effect.gen(function* () {
     const probed = { ran: false };

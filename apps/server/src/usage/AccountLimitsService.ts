@@ -235,6 +235,12 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
   const path = yield* Path.Path;
   const snapshots = new Map<string, AccountLimitsSnapshot>();
   const inFlight = new Set<ProviderInstance>();
+  /**
+   * When an instance last read successfully and reported no subscription. Without it a reader
+   * with nothing to report (Antigravity before a Google sign-in) has no claim to age, so it
+   * would be read on every tick instead of once per freshness window.
+   */
+  const emptyReadAt = new Map<string, number>();
   const knownInstances = new Map<string, ProviderInstance>();
   /**
    * Subscriptions each instance last reported; a set, because one OpenCode instance reads every
@@ -315,6 +321,9 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
         for (const key of claimedSubscriptions.keys()) {
           if (!activeIds.has(key)) claimedSubscriptions.delete(key);
         }
+        for (const key of emptyReadAt.keys()) {
+          if (!activeIds.has(key)) emptyReadAt.delete(key);
+        }
         for (const instance of eligible) {
           const key = String(instance.instanceId);
           const previousInstance = knownInstances.get(key);
@@ -322,6 +331,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
           // account, so its old claim is not evidence about the new one.
           if (previousInstance !== undefined && previousInstance !== instance) {
             claimedSubscriptions.delete(key);
+            emptyReadAt.delete(key);
             changed = true;
           }
           knownInstances.set(key, instance);
@@ -442,6 +452,8 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
         // Only a successful read moves the claims. A failed one leaves them
         // standing, which is what stops one blip pruning a subscription.
         if (readings !== null) {
+          if (readings.length === 0) emptyReadAt.set(instanceId, Date.parse(attemptedAt));
+          else emptyReadAt.delete(instanceId);
           const nextClaims = new Set(readings.map((reading) => reading.subscription.key));
           claimedSubscriptions.set(instanceId, nextClaims);
           // Drop a subscription this instance stopped reporting, but only
@@ -598,22 +610,35 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
    * failed refresh would otherwise show forever.
    */
   const retireRotatedSubscriptions = Effect.fn("AccountLimitsService.retireRotatedSubscriptions")(
-    function* (subscriptions: ReadonlyArray<PolledSubscription>) {
+    function* (
+      subscriptions: ReadonlyArray<PolledSubscription>,
+      readThisPass: ReadonlySet<string>,
+      nowMs: number,
+    ) {
       const retired = yield* stateLock.withPermits(1)(
         Effect.sync(() => {
-          const lastAttempt = (subscription: PolledSubscription) =>
-            snapshots.get(subscription.key)?.lastAttempt;
+          const snapshotOf = (subscription: PolledSubscription) => snapshots.get(subscription.key);
           const readingNamespaces = new Set(
             subscriptions
-              .filter((subscription) => lastAttempt(subscription)?.status === "succeeded")
+              .filter((subscription) => {
+                const snapshot = snapshotOf(subscription);
+                const attemptedAtMs = snapshot ? lastAttemptMillis(snapshot) : null;
+                return (
+                  snapshot?.lastAttempt.status === "succeeded" &&
+                  attemptedAtMs !== null &&
+                  nowMs - attemptedAtMs < freshnessTtlMs
+                );
+              })
               .map((subscription) => accountLimitsNamespaceOf(subscription.key)),
           );
           return subscriptions.filter((subscription) => {
-            const attempt = lastAttempt(subscription);
+            const attempt = snapshotOf(subscription)?.lastAttempt;
             const namespace = accountLimitsNamespaceOf(subscription.key);
             return (
               attempt?.status === "failed" &&
               attempt.reason === "unauthorized" &&
+              // A cached rejection may predate a recovery; only one read in this pass counts.
+              readThisPass.has(subscription.key) &&
               namespace !== null &&
               readingNamespaces.has(namespace)
             );
@@ -642,6 +667,15 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
           // subscription and not another would leave half a reader stale.
           const claims = claimedSubscriptions.get(String(instance.instanceId));
           let oldestAttemptMs: number | null = null;
+          const emptyAt = emptyReadAt.get(String(instance.instanceId));
+          if (
+            (claims === undefined || claims.size === 0) &&
+            emptyAt !== undefined &&
+            nowMs - emptyAt >= 0 &&
+            nowMs - emptyAt < freshnessTtlMs
+          ) {
+            return Effect.void;
+          }
           let anyUndated = claims === undefined || claims.size === 0;
           for (const key of claims ?? []) {
             const attemptedAtMs = lastAttemptMillis(snapshots.get(key)!);
@@ -665,6 +699,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
         { concurrency: 2 },
       );
 
+      const readThisPass = new Set<string>();
       const subscriptionPass = Effect.forEach(
         subscriptions,
         (subscription) => {
@@ -672,6 +707,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
           const attemptedAtMs = previous ? lastAttemptMillis(previous) : null;
           const elapsed = attemptedAtMs === null ? Number.POSITIVE_INFINITY : nowMs - attemptedAtMs;
           if (elapsed >= 0 && elapsed < freshnessTtlMs) return Effect.void;
+          readThisPass.add(subscription.key);
           return refreshSubscription(subscription, nowMs);
         },
         { concurrency: 2 },
@@ -680,7 +716,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
       // Run both passes together. A network reader must not sit in front of a
       // local one: they answer on completely different timescales.
       yield* Effect.all([instancePass, subscriptionPass], { concurrency: 2 }).pipe(Effect.asVoid);
-      yield* retireRotatedSubscriptions(subscriptions);
+      yield* retireRotatedSubscriptions(subscriptions, readThisPass, nowMs);
     }),
   );
 

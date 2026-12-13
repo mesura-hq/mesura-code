@@ -10,7 +10,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 export const ACCOUNT_LIMITS_CONTRACT_VERSION = 2 as const;
 
 const AccountLimitsErrorDetail = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
-const ACCOUNT_LIMITS_IDENTIFIER_MAX_LENGTH = 256;
+export const ACCOUNT_LIMITS_IDENTIFIER_MAX_LENGTH = 256;
 /** Provider-supplied and forwarded verbatim, so it is bounded like the rest. */
 const AccountLimitsIdentifier = TrimmedNonEmptyString.check(
   Schema.isMaxLength(ACCOUNT_LIMITS_IDENTIFIER_MAX_LENGTH),

@@ -5,6 +5,7 @@
  * @module usage/antigravityAccountLimits
  */
 import {
+  ACCOUNT_LIMITS_IDENTIFIER_MAX_LENGTH,
   accountLimitsSubscriptionKey,
   boundedAccountLimitsLabel,
   ServerProviderUsageLimits,
@@ -37,8 +38,18 @@ export const readAntigravityAccountLimits = Effect.fn("AntigravityAccountLimits.
     readonly instanceId: ProviderInstanceId;
   }): Effect.fn.Return<ReadonlyArray<AccountLimitsRead>, ProviderDriverError> {
     if (!(yield* input.usageAccess)) return [];
+    const emailBefore = yield* input.accountEmail;
     const limits = yield* input.probe;
     if (limits.unavailable?.reason === "unsupported") return [];
+    // The probe copies the token when it starts; a sign-in that changed since would key one
+    // account's quota under another's address.
+    if ((yield* input.accountEmail) !== emailBefore) {
+      return yield* new ProviderDriverError({
+        driver: input.driver,
+        instanceId: input.instanceId,
+        detail: "The Antigravity account changed during the limits read.",
+      });
+    }
     if (limits.unavailable !== undefined || limits.windows.length === 0) {
       return yield* new ProviderDriverError({
         driver: input.driver,
@@ -46,18 +57,21 @@ export const readAntigravityAccountLimits = Effect.fn("AntigravityAccountLimits.
         detail: limits.unavailable?.message ?? "Failed to read Antigravity account limits.",
       });
     }
-    const email = boundedAccountLimitsLabel((yield* input.accountEmail) ?? "");
+    const email = boundedAccountLimitsLabel(emailBefore ?? "");
+    const account =
+      email === null
+        ? null
+        : {
+            key: accountLimitsSubscriptionKey({ namespace: "antigravity", identifier: email }),
+            label: email,
+          };
     return [
       {
         payload: limits,
-        ...(email === null
+        // A key past the contract's bound would fail the whole summary; the instance row is safe.
+        ...(account === null || account.key.length > ACCOUNT_LIMITS_IDENTIFIER_MAX_LENGTH
           ? {}
-          : {
-              account: {
-                key: accountLimitsSubscriptionKey({ namespace: "antigravity", identifier: email }),
-                label: email,
-              },
-            }),
+          : { account }),
       },
     ];
   },
