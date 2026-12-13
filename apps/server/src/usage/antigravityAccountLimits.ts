@@ -114,9 +114,12 @@ export const antigravityAccountEmailWithCliFallback = Effect.fn(
   readonly fileSystem: FileSystem.FileSystem;
   readonly profileTokenPath: string;
   readonly home: string | undefined;
+  readonly platform: NodeJS.Platform;
 }) {
   const email = yield* input.accountEmail;
-  if (email !== undefined || !input.home) return email;
+  // Only Linux pins the CLI to this file: macOS may read the Keychain and Windows another home,
+  // so elsewhere the file could name an account other than the one the probe read.
+  if (email !== undefined || !input.home || input.platform !== "linux") return email;
   if (yield* input.fileSystem.exists(input.profileTokenPath).pipe(Effect.orElseSucceed(() => true)))
     return undefined;
   const text = yield* input.fileSystem

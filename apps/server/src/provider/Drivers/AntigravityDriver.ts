@@ -1320,6 +1320,7 @@ export const AntigravityDriver: ProviderDriver<
             "antigravity-oauth-token",
           ),
           home: processEnvironment.HOME,
+          platform: hostPlatform,
         }),
         driver: DRIVER,
         instanceId,

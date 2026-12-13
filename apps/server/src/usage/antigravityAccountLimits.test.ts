@@ -222,16 +222,20 @@ it.layer(NodeServices.layer)("Antigravity account address", (it) => {
         path.join(cliDir, "antigravity-oauth-token"),
         JSON.stringify({ token: "t", auth_method: "consumer", id_token_email: "dev@example.com" }),
       );
-      const email = (accountEmail: string | undefined) =>
+      const email = (accountEmail: string | undefined, platform: NodeJS.Platform = "linux") =>
         antigravityAccountEmailWithCliFallback({
           accountEmail: Effect.succeed(accountEmail),
           fileSystem,
           profileTokenPath,
           home,
+          platform,
         });
 
       assert.equal(yield* email(undefined), "dev@example.com");
       assert.equal(yield* email("own@example.com"), "own@example.com");
+      // Elsewhere the CLI may read the Keychain or another home, so the file proves nothing.
+      assert.equal(yield* email(undefined, "darwin"), undefined);
+      assert.equal(yield* email(undefined, "win32"), undefined);
 
       // An instance token of its own is what the probe reads; the CLI's account is not it.
       yield* fileSystem.makeDirectory(path.dirname(profileTokenPath), { recursive: true });
