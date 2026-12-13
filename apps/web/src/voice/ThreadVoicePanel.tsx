@@ -2,7 +2,7 @@ import { useEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
 import { Phone, PhoneOff } from "lucide-react";
 import * as Option from "effect/Option";
-import type { ScopedThreadRef, VoiceConversationSettings } from "@t3tools/contracts";
+import type { ProjectId, ScopedThreadRef, VoiceConversationSettings } from "@t3tools/contracts";
 import {
   createVoiceConversation,
   heartbeatVoiceConversation,
@@ -16,7 +16,7 @@ import { getClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { runtime } from "~/lib/runtime";
 import { randomUUID } from "~/lib/utils";
-import { useThreadProjection, useThreadShell } from "~/state/entities";
+import { resolveThreadDetailRef, useThreadProjection, useThreadShell } from "~/state/entities";
 import { readPreparedConnection, usePreparedConnection } from "~/state/session";
 import { connectLiveVoice } from "@t3tools/client-runtime/voice-conversation/browser";
 import {
@@ -52,6 +52,8 @@ type CallPhase = "idle" | "connecting" | "connected" | "ending";
 
 const CALL_ENDED_STATUS = "Call ended. The agent’s work stays in this thread.";
 const VOICE_UNAVAILABLE = "Voice calls are unavailable on this environment";
+/** How long a thread a call created may take to reach this client before the call gives up. */
+const NEW_THREAD_LOAD_TIMEOUT_MS = 20_000;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "The voice request failed. Try again.";
@@ -76,6 +78,20 @@ interface VoiceThreadSource {
     | null;
   readonly hasPendingApprovals: boolean;
   readonly hasPendingUserInput: boolean;
+  /** Read after awaits: a call started from a draft learns its project only once the thread exists. */
+  readonly projectId: ProjectId | null;
+}
+
+/** A draft the call can turn into a thread: the phone creates the thread, then calls in it. */
+export interface ThreadVoiceDraft {
+  /** Null while the draft has no project; its unavailable reason says so. */
+  readonly projectId: ProjectId | null;
+  /** Why this draft cannot call yet; the phone stays visible and says so. */
+  readonly unavailableReason: string | null;
+  /** Creates the server thread. Throws an Error whose message the call shows. */
+  readonly createThread: () => Promise<void>;
+  /** The created thread reached this client: the draft becomes it, whatever the call does next. */
+  readonly onThreadReady: () => void;
 }
 
 /** Sends the call the thread as the voice controller sees it, following its request in flight. */
@@ -119,6 +135,7 @@ export function ThreadVoicePanel({
   bottomInset,
   layout,
   onLayoutChange,
+  draft,
 }: {
   composerControlsHost: HTMLElement | null;
   transcriptHost: HTMLElement | null;
@@ -127,11 +144,21 @@ export function ThreadVoicePanel({
   onLayoutChange: (layout: VoiceCallLayout) => void;
   threadRef: ScopedThreadRef;
   dispatchRequest: (request: VoiceAgentRequest, isCallActive: () => boolean) => Promise<void>;
+  /** Set while the thread is still a draft that has never reached the server. */
+  draft: ThreadVoiceDraft | null;
 }) {
-  // The live projection, not the quiet one: spoken progress needs streamed assistant text.
-  const projection = useThreadProjection(threadRef)?.projection ?? null;
   // The shell carries the pending approval and input flags the call must not act through.
   const shell = useThreadShell(threadRef);
+  // The live projection, not the quiet one: spoken progress needs streamed assistant text.
+  // A draft's thread is not asked for before its shell exists, as ChatView does.
+  const projection =
+    useThreadProjection(
+      resolveThreadDetailRef(threadRef, {
+        shellExists: shell !== null,
+        waitForShell: draft !== null,
+      }),
+    )?.projection ?? null;
+  const projectId = shell?.projectId ?? null;
   const hasPendingApprovals = shell?.hasPendingApprovals ?? false;
   const hasPendingUserInput = shell?.hasPendingUserInput ?? false;
   const router = useRouter();
@@ -150,7 +177,10 @@ export function ThreadVoicePanel({
     projection,
     hasPendingApprovals,
     hasPendingUserInput,
+    projectId,
   });
+  // Resolves the wait of a call that created its thread, once the thread has loaded here.
+  const threadReadyRef = useRef<(() => void) | null>(null);
   const [phase, setPhase] = useState<CallPhase>("idle");
   const [status, setStatus] = useState("Connecting…");
   const [settings, setSettings] = useState<VoiceConversationSettings | null>(null);
@@ -162,10 +192,11 @@ export function ThreadVoicePanel({
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes thread changes into the live call, which runs outside React
   useEffect(() => {
-    threadSourceRef.current = { projection, hasPendingApprovals, hasPendingUserInput };
+    threadSourceRef.current = { projection, hasPendingApprovals, hasPendingUserInput, projectId };
+    if (projection && projectId) threadReadyRef.current?.();
     const call = callRef.current;
     if (call) updateCallSnapshot(call, threadSourceRef.current);
-  }, [projection, hasPendingApprovals, hasPendingUserInput]);
+  }, [projection, hasPendingApprovals, hasPendingUserInput, projectId]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads this connection's voice settings from the environment
   useEffect(() => {
@@ -238,14 +269,33 @@ export function ThreadVoicePanel({
     void callRef.current?.hangup();
   }
 
+  /** Waits until the thread this call created has loaded here, or fails after a bound. */
+  function waitForThreadReady(): Promise<void> {
+    const source = threadSourceRef.current;
+    if (source.projection && source.projectId) return Promise.resolve();
+    return new Promise((resolve, reject) => {
+      const timeout = setTimeout(() => {
+        threadReadyRef.current = null;
+        reject(new Error("The new thread did not load. Try the call again."));
+      }, NEW_THREAD_LOAD_TIMEOUT_MS);
+      threadReadyRef.current = () => {
+        clearTimeout(timeout);
+        threadReadyRef.current = null;
+        resolve();
+      };
+    });
+  }
+
   async function startCall() {
     if (callRef.current || startingRef.current || phase !== "idle" || !audioRef.current) return;
     const audio = audioRef.current;
     const environmentId = threadRef.environmentId;
     const prepared = readPreparedConnection(environmentId);
+    // The draft this press started from: its thread is created only after the checks below.
+    const startDraft = draft;
     const currentThread = threadSourceRef.current.projection?.thread;
-    const projectId = shell?.projectId;
-    if (!prepared || !currentThread || !projectId) {
+    const projectId = threadSourceRef.current.projectId ?? startDraft?.projectId;
+    if (!prepared || (!currentThread && !startDraft) || !projectId) {
       reportVoiceError("Connect to this environment and wait for the thread to load.");
       return;
     }
@@ -291,17 +341,38 @@ export function ThreadVoicePanel({
       return;
     }
     if (startingRef.current !== starting || starting.cancelled) return;
-    startingRef.current = null;
     setSettings(history.settings);
     // Another client can remove the key after the cached settings load. The fresh preflight
     // must decide before capture starts, including when the cached request is still pending.
+    // It runs before a draft's thread is created, so a call that cannot start creates nothing.
     if (!history.settings.configured) {
+      startingRef.current = null;
       releaseMicrophone();
       setPhase("idle");
       changeLayout("work");
       openVoiceSettings(router, threadRef);
       return;
     }
+    if (startDraft) {
+      setStatus("Starting the thread…");
+      try {
+        await startDraft.createThread();
+        await waitForThreadReady();
+      } catch (cause) {
+        if (startingRef.current === starting) {
+          startingRef.current = null;
+          releaseMicrophone();
+          setPhase("idle");
+          changeLayout("work");
+        }
+        if (mountedRef.current) reportVoiceError(errorMessage(cause));
+        return;
+      }
+      // The thread exists: the draft becomes it even when this call was cancelled meanwhile.
+      startDraft.onThreadReady();
+      if (startingRef.current !== starting || starting.cancelled) return;
+    }
+    startingRef.current = null;
 
     const sessionId = randomUUID();
     const sessionPrepared = history.prepared;
@@ -467,7 +538,11 @@ export function ThreadVoicePanel({
   }
 
   const active = phase !== "idle";
-  const unavailableReason = !supported ? VOICE_UNAVAILABLE : active ? null : microphoneBlocked;
+  const unavailableReason = !supported
+    ? VOICE_UNAVAILABLE
+    : active
+      ? null
+      : (draft?.unavailableReason ?? microphoneBlocked);
   const callControlLabel =
     unavailableReason ??
     (phase === "ending"
@@ -504,7 +579,8 @@ export function ThreadVoicePanel({
                   aria-label={callControlLabel}
                   aria-pressed={active}
                   aria-disabled={unavailableReason !== null || undefined}
-                  disabled={!projection || phase === "ending"}
+                  // A starting call stays cancellable while its new thread loads.
+                  disabled={phase === "ending" || (phase === "idle" && !projection && !draft)}
                   className="max-sm:size-11"
                   onPointerDown={(event) => event.preventDefault()}
                   onClick={() => {

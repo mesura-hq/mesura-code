@@ -2,7 +2,10 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
-import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
+import {
+  deriveThreadTitleSeed,
+  type StartThreadTurnInput,
+} from "@t3tools/client-runtime/operations";
 import type { VoiceAgentRequest } from "@t3tools/client-runtime/voice-conversation/controller";
 import {
   CommandId,
@@ -67,6 +70,8 @@ export function buildVoiceTurnInput(input: {
       attachments: [],
     },
     modelSelection: selection.selectedModelSelection,
+    // Names a thread a call started empty; the server ignores it once the thread has messages.
+    titleSeed: deriveThreadTitleSeed({ text: request.text, attachments: [] }),
     runtimeMode: input.runtimeMode,
     interactionMode: selection.interactionMode,
     dispatchMode: "queue",

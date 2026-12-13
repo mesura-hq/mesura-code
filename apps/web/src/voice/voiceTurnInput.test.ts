@@ -69,6 +69,18 @@ describe("voice turn input", () => {
     });
     expect(input.dispatchMode).toBe("queue");
   });
+
+  it("voice turn seeds the title of a thread the call started empty", () => {
+    const input = buildVoiceTurnInput({
+      threadId: "thread-1" as never,
+      request,
+      selection,
+      runtimeMode: "full-access",
+      createdAt: "2026-11-08T12:00:00.000Z",
+    });
+    // The server applies a seed only to a thread without messages, so other threads keep theirs.
+    expect(input.titleSeed).toBe("Explain the failing test.");
+  });
 });
 
 const success = { _tag: "Success", value: undefined } as never;
