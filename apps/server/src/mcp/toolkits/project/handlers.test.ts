@@ -445,19 +445,64 @@ it.effect("a worker launched by a thread starts with that thread's tool override
 );
 
 // Mesura: Kosmos Agent launches for the user, so its own model does not reach the new thread.
-it.effect("a thread launched by Kosmos Agent starts with the project's default model", () =>
+it.effect("a thread launched by Kosmos Agent starts from the project's defaults", () =>
   Effect.gen(function* () {
     const sol = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-sol" };
-    const launchFrom = Effect.fn("test.launchFrom")(function* (callerId: string) {
+    const agentMode = { id: "_t3/session-mode", value: "yolo" };
+    const effort = { id: "effort", value: "high" };
+    const savedDefault = {
+      instanceId: ProviderInstanceId.make("claudeAgent"),
+      model: "claude-default",
+      options: [agentMode, effort],
+    };
+    const claude: ServerProvider = {
+      instanceId: savedDefault.instanceId,
+      driver: ProviderDriverKind.make("claudeAgent"),
+      enabled: true,
+      installed: true,
+      status: "ready",
+      version: null,
+      auth: { status: "authenticated" },
+      checkedAt: "2026-01-01T00:00:00Z",
+      models: [
+        {
+          slug: savedDefault.model,
+          name: "Default",
+          isCustom: false,
+          capabilities: {
+            optionDescriptors: [
+              {
+                id: agentMode.id,
+                label: "Mode",
+                type: "select",
+                role: "mode",
+                options: [{ id: "yolo", label: "YOLO" }],
+              },
+            ],
+          },
+        },
+      ],
+      slashCommands: [],
+      skills: [],
+    };
+    const launchFrom = Effect.fn("test.launchFrom")(function* (
+      callerId: string,
+      project: {
+        readonly model?: "none" | typeof savedDefault;
+        readonly callerRuntimeMode?: RuntimeMode;
+      } = {},
+    ) {
       const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
-      const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+      const { projectId, modelSelection, projectDefaults, dependencies } = clientLaunchHarness({
         runtimeModeCeiling: "full-access",
         launched,
+        providers: [claude],
+        ...(typeof project.model === "object" ? { overrideModel: project.model } : {}),
         callerThread: {
           id: ThreadId.make(callerId),
           projectId: ProjectId.make("project:kosmos"),
           modelSelection: sol,
-          runtimeMode: "full-access",
+          runtimeMode: project.callerRuntimeMode ?? "full-access",
           interactionMode: "default",
           providerInstanceId: sol.instanceId,
           activeRunId: "run:caller",
@@ -465,6 +510,7 @@ it.effect("a thread launched by Kosmos Agent starts with the project's default m
           deletedAt: null,
         } as unknown as OrchestrationV2ThreadShell,
       });
+      if (project.model === "none") projectDefaults.model = null;
       const toolkit = yield* ProjectToolkit.pipe(
         Effect.provide(
           McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
@@ -475,15 +521,29 @@ it.effect("a thread launched by Kosmos Agent starts with the project's default m
       yield* toolkit
         .handle("t3_thread_launch", { projectId, title: "Fix", message: "Fix the bug" })
         .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
-      return { launched, projectDefault: modelSelection };
+      return { started: launched[0], projectDefault: modelSelection };
     });
+    const kosmos = `${KOSMOS_THREAD_PREFIX}1`;
 
-    const fromKosmos = yield* launchFrom(`${KOSMOS_THREAD_PREFIX}1`);
-    expect(fromKosmos.launched[0]?.modelSelection).toEqual(fromKosmos.projectDefault);
-    expect(fromKosmos.launched[0]?.initialMessage?.senderThreadId).toBe(`${KOSMOS_THREAD_PREFIX}1`);
+    const fromKosmos = yield* launchFrom(kosmos);
+    expect(fromKosmos.started?.modelSelection).toEqual(fromKosmos.projectDefault);
+    expect(fromKosmos.started?.initialMessage?.senderThreadId).toBe(kosmos);
 
     const fromThread = yield* launchFrom("thread:ordinary");
-    expect(fromThread.launched[0]?.modelSelection).toEqual(sol);
+    expect(fromThread.started?.modelSelection).toEqual(sol);
+
+    // A project with no default model does not refuse the launch.
+    const withoutDefault = yield* launchFrom(kosmos, { model: "none" });
+    expect(withoutDefault.started?.modelSelection).toEqual(sol);
+
+    // The project's saved agent mode reaches the thread only when Kosmos Agent has full access.
+    const fullAccess = yield* launchFrom(kosmos, { model: savedDefault });
+    expect(fullAccess.started?.modelSelection).toEqual(savedDefault);
+    const supervised = yield* launchFrom(kosmos, {
+      model: savedDefault,
+      callerRuntimeMode: "approval-required",
+    });
+    expect(supervised.started?.modelSelection).toEqual({ ...savedDefault, options: [effort] });
   }),
 );
 

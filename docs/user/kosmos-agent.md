@@ -21,7 +21,8 @@ message there, and answers with a link to each destination.
 - Several requests in one message go to several threads.
 - When no thread fits, Kosmos Agent starts a new one in the project that fits best. The new
   thread takes that project's default model, access mode and worktree setting, like a thread you
-  start yourself. Name a model or a project to override the choice.
+  start yourself. Name a model or a project to override the choice. A project with no default
+  model gets Kosmos Agent's own model.
 - When several threads fit equally, it asks which one you mean.
 - A message waits in the queue of a busy thread. Say "steer" or "interrupt" to change that.
 

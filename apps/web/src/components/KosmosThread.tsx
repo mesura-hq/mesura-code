@@ -24,6 +24,7 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import { startDictationWhenComposerMounts } from "~/dictation/dictationController";
 import { cn } from "~/lib/utils";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
+import { onLeavingCurrentPath } from "~/lib/historyVisit";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
 import {
   readEnvironment,
@@ -34,6 +35,7 @@ import { useAtomValue } from "@effect/atom-react";
 import { environmentThreadShells } from "~/state/threads";
 import { useUiStateStore } from "../uiStateStore";
 import { useAtomCommand } from "~/state/use-atom-command";
+import { isThreadPoppedOut } from "~/threadPopoutStore";
 import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
@@ -138,18 +140,30 @@ export function useOpenKosmosThread(onOpened?: () => void) {
       if (router.state.location.href !== origin) return null;
       onOpened?.();
       const { threadId } = result.value;
-      const withdrawDictation = launch.dictate
-        ? startDictationWhenComposerMounts({ kind: "thread", environmentId, threadId })
-        : null;
+      const threadRef = scopeThreadRef(environmentId, threadId);
+      const destination = {
+        to: "/$environmentId/$threadId",
+        params: buildThreadRouteParams(threadRef),
+      } as const;
+      // A thread shown in its own window has no composer here to dictate into.
+      const withdrawDictation =
+        launch.dictate && !isThreadPoppedOut(threadRef)
+          ? startDictationWhenComposerMounts({ kind: "thread", environmentId, threadId })
+          : null;
       try {
-        await router.navigate({
-          to: "/$environmentId/$threadId",
-          params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
-          replace: launch.replace === true,
-        });
+        await router.navigate({ ...destination, replace: launch.replace === true });
       } catch (cause) {
         withdrawDictation?.();
         throw cause;
+      }
+      if (withdrawDictation) {
+        // The request belongs to this visit: a redirect, or leaving before the composer mounts,
+        // withdraws it, so the microphone never opens on a later visit.
+        if (router.state.location.pathname !== router.buildLocation(destination).pathname) {
+          withdrawDictation();
+        } else {
+          onLeavingCurrentPath(router.history, withdrawDictation);
+        }
       }
       return null;
     } finally {

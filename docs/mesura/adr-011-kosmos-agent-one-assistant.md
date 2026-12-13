@@ -27,6 +27,18 @@ A Kosmos Agent caller is therefore treated like a caller outside a thread: the n
 the project's default model, runtime mode and new-threads-in-a-worktree setting, as a thread
 the user starts in the composer does. The caller's runtime mode stays the ceiling.
 
+Two limits keep that safe:
+
+- A project's saved options can pick an agent's own mode, which T3 cannot rank against a runtime
+  mode. The new thread keeps that option only when Kosmos Agent runs with full access
+  (`projectDefaultWithinCallerMode`), the rule for a selection a caller passes itself.
+- A project with no usable default model does not refuse the launch: the new thread keeps Kosmos
+  Agent's own model.
+
+The launch reads the project's settings on the server, which does not resolve the portable model
+of `.mesura.json` or the composer's automatic model. That gap is older than this change and also
+applies to a caller outside a thread.
+
 The alternative was to tell Kosmos Agent, in its instructions, to pass a model and a workspace
 strategy on every launch. That needs the model to read each project's settings first, and one
 missed call puts work in the wrong checkout.
@@ -55,14 +67,17 @@ microphone on a later visit.
 Measured with `git log --oneline --since="3 months ago" upstream/main -- <path>` on 2026-12-13.
 Every other file of the change is this fork's own.
 
-| File                                                    | Upstream commits | Fork edit                              |
-| ------------------------------------------------------- | ---------------: | -------------------------------------- |
-| `apps/server/src/mcp/toolkits/project/handlers.ts`      |               69 | 1 import, 3 conditions, 1 new constant |
-| `apps/server/src/mcp/toolkits/project/handlers.test.ts` |               59 | 1 import, 1 test in the middle         |
-| `apps/server/src/mcp/toolkits/thread/tools.ts`          |               25 | 1 description string, already forked   |
-| `apps/web/public/manifest.webmanifest`                  |                2 | 1 appended `shortcuts` array           |
+| File                                                    | Upstream commits | Fork edit                            |
+| ------------------------------------------------------- | ---------------: | ------------------------------------ |
+| `apps/server/src/mcp/toolkits/project/handlers.ts`      |               69 | 2 imports, 1 constant, 5 expressions |
+| `apps/server/src/mcp/toolkits/project/handlers.test.ts` |               59 | 1 import, 1 test in the middle       |
+| `apps/server/src/mcp/toolkits/thread/tools.ts`          |               25 | 1 description string, already forked |
+| `apps/web/public/manifest.webmanifest`                  |                2 | 1 appended `shortcuts` array         |
 
 `project/handlers.ts` had no fork edit before this change. The three conditions sit in the block
 that resolves the launch's model and workspace, which upstream edits often, so a sync can
-conflict there. Resolve it by keeping upstream's block and replacing its `caller === undefined`
-tests and its `caller?.modelSelection` with the `inheritsCaller` forms again.
+conflict there. Resolve it by keeping upstream's block, then replacing its `caller === undefined`
+tests and its `caller?.modelSelection` with the `inheritsCaller` forms, adding the
+`caller?.modelSelection` fallback after the project default, and passing the launch's
+`modelSelection` through `projectDefaultWithinCallerMode` again. The Kosmos Agent test in
+`handlers.test.ts` fails when one of them is missing.
