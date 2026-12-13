@@ -17,6 +17,7 @@ import type { AccountLimitsRead } from "@t3tools/provider-core/server/driver";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -96,6 +97,39 @@ export function makeAntigravityAccountLimitsReader(input: {
     ];
   });
 }
+
+const decodeTokenEmail = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ id_token_email: Schema.optional(Schema.String) })),
+);
+
+/**
+ * The instance's address, else the `agy` CLI's own sign-in, which the probe reads when the
+ * instance has no token of its own. Without it that machine's row names no account and the same
+ * account shows twice.
+ */
+export const antigravityAccountEmailWithCliFallback = Effect.fn(
+  "AntigravityAccountLimits.accountEmail",
+)(function* (input: {
+  readonly accountEmail: Effect.Effect<string | undefined>;
+  readonly fileSystem: FileSystem.FileSystem;
+  readonly profileTokenPath: string;
+  readonly home: string | undefined;
+  readonly platform: NodeJS.Platform;
+  /** A custom executable may run `agy` under another HOME than the one read here. */
+  readonly customExecutable: boolean;
+}) {
+  const email = yield* input.accountEmail;
+  // Only stock `agy` on Linux pins the CLI to this file: macOS may read the Keychain and Windows
+  // another home, so elsewhere the file could name an account other than the one the probe read.
+  if (email !== undefined || !input.home || input.platform !== "linux" || input.customExecutable)
+    return email;
+  if (yield* input.fileSystem.exists(input.profileTokenPath).pipe(Effect.orElseSucceed(() => true)))
+    return undefined;
+  const text = yield* input.fileSystem
+    .readFileString(`${input.home}/.gemini/antigravity-cli/antigravity-oauth-token`)
+    .pipe(Effect.orElseSucceed(() => ""));
+  return Option.getOrUndefined(decodeTokenEmail(text))?.id_token_email?.trim() || undefined;
+});
 
 /** "Gemini" from "Gemini Models · Weekly": the group before the separator, without "Models". */
 function windowFamily(label: string): string | null {
