@@ -11,6 +11,8 @@ export const RENAMED_KEYBINDING_COMMANDS: Readonly<Record<string, KeybindingComm
   "fileTree.overview": "fileTree.miller",
   // Upstream's command already settles and unsets settlement; keep saved custom chords working.
   "thread.toggleSettled": "thread.settle",
+  // Kosmos Agent took over General's dispatch, and its chord.
+  "thread.openGeneral": "thread.openKosmos",
 };
 
 /** A raw config entry with its command id brought up to date; anything else is returned as is. */

@@ -6676,7 +6676,6 @@
   "9f8126ae246984b2": "Agent session will restart",
   "d9bbb9ad8b910a4f": "Your next message restarts the agent. This conversation is kept.",
   "8253bf01dd74b3f5": "Go to file",
-  "236a3358c0e50ed0": "General",
   "8b479a8cc85ec5d8": "Search threads",
   "a98430e73239726f": "Add project",
   "5e80a98bcdfca4b7": "Open WSL folder",
@@ -7008,7 +7007,6 @@
   "de15a761c845d969": "Previous match",
   "0a64b8e3c2f85eed": "Next match",
   "a5c773ea160bd33a": "Close find",
-  "2fbd421139ce3c29": "Go back",
   "02f954df6654aca8": "Pulling latest changes...",
   "d200c02e56cb9211": "Starting source control action...",
   "ee305820609daa52": [
@@ -7383,6 +7381,11 @@
     }
   ],
   "e7f16bdbdf14c95c": "Invalid keybindings configuration",
+  "b9b1e7405063c577": "The thread could not be shown.",
+  "d63d1257bddb3150": "This app has no environment of its own. Open Kosmos Agent from a thread of the environment you want.",
+  "165b1e80e7911320": "Opening…",
+  "369252f123f1a5d7": "Kosmos Agent could not be opened.",
+  "2fbd421139ce3c29": "Go back",
   "5f1cce2a6ac695db": "Restoring your threads…",
   "a1c67239ce1621a9": [
     [
@@ -10333,7 +10336,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "be8f34b3eb795bd9": "Couldn't load work. Click to retry.",
   "af6bc7ae73374c91": "Loading work history",
-  "71c869f25588fd84": "Describe the thread and what you want it to do. General will find it and send your request.",
+  "1ee286d7f6b1d9ca": "Ask a question, or describe a thread and what you want it to do. Kosmos Agent finds it, or starts a new one, and sends your request.",
   "015a485547489ae6": "No messages yet",
   "70267e0b78c1df51": "Send a message to start the conversation.",
   "8c2d81e40e6a8454": [
@@ -21465,6 +21468,7 @@
   "5145e5f0cbd6a98b": "This checkout is no longer available in the selected project and environment.",
   "a1b1741582304d10": "This project has no checkout on this environment.",
   "0ece23c84a555473": "This checkout's environment is no longer available.",
+  "236a3358c0e50ed0": "General",
   "009cca2f3dd7fb4d": "Chat",
   "057b5e3a90013be0": "Diffs & pull requests",
   "6cc80e231e32f6d3": "Keybindings",

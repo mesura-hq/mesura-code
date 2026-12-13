@@ -1,7 +1,7 @@
 import {
   CommandId,
   ProviderDriverKind,
-  isAssistantThread,
+  isKosmosThread,
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
@@ -4110,7 +4110,7 @@ const make = Effect.gen(function* () {
       yield* assertTargetWithinLimits(limits, target.thread, scope.client);
       yield* assertSendableThread(target.thread, parent?.thread.id);
 
-      const mode = input.mode ?? (isAssistantThread(parent?.thread.id ?? "") ? "queue" : "auto");
+      const mode = input.mode ?? (isKosmosThread(parent?.thread.id ?? "") ? "queue" : "auto");
       const key = yield* requestKey(input.clientRequestId);
       const messageId = stableOperationMessageId({
         scope,

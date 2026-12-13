@@ -162,7 +162,7 @@ import {
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { AgentSearchFieldAccessory } from "./searches/AgentSearchFieldAccessory";
-import { useActiveSidebarRows } from "./GeneralThread";
+import { useActiveSidebarRows } from "./KosmosThread";
 import { withoutSearchThreads } from "./searches/searchThreadExclusion";
 import { useAgentSearchFieldKeyDown } from "./searches/useStartSearchChat";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";

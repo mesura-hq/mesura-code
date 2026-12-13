@@ -6813,7 +6813,6 @@
   "9f8126ae246984b2": "La sesión del agente se reiniciará",
   "d9bbb9ad8b910a4f": "Tu próximo mensaje reinicia el agente. Esta conversación se conserva.",
   "8253bf01dd74b3f5": "Ir al archivo",
-  "236a3358c0e50ed0": "General",
   "8b479a8cc85ec5d8": "Buscar hilos",
   "a98430e73239726f": "Añadir proyecto",
   "5e80a98bcdfca4b7": "Abrir carpeta de WSL",
@@ -7150,7 +7149,6 @@
   "de15a761c845d969": "Coincidencia anterior",
   "0a64b8e3c2f85eed": "Coincidencia siguiente",
   "a5c773ea160bd33a": "Cerrar búsqueda",
-  "2fbd421139ce3c29": "Atrás",
   "02f954df6654aca8": "Obteniendo los últimos cambios...",
   "d200c02e56cb9211": "Iniciando la acción de control de versiones...",
   "ee305820609daa52": [
@@ -7525,6 +7523,11 @@
     }
   ],
   "e7f16bdbdf14c95c": "Configuración de atajos de teclado no válida",
+  "b9b1e7405063c577": "No se pudo mostrar el hilo.",
+  "d63d1257bddb3150": "Esta app no tiene un entorno propio. Abrí Kosmos Agent desde un hilo del entorno que quieras.",
+  "165b1e80e7911320": "Abriendo…",
+  "369252f123f1a5d7": "No se pudo abrir Kosmos Agent.",
+  "2fbd421139ce3c29": "Atrás",
   "5f1cce2a6ac695db": "Restaurando tus hilos…",
   "a1c67239ce1621a9": [
     [
@@ -10493,7 +10496,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "be8f34b3eb795bd9": "No se pudo cargar el trabajo. Haz clic para reintentarlo.",
   "af6bc7ae73374c91": "Cargando el historial de trabajo",
-  "71c869f25588fd84": "Describí el hilo y qué querés que haga. General lo buscará y le enviará tu pedido.",
+  "1ee286d7f6b1d9ca": "Hacé una pregunta, o describí un hilo y qué querés que haga. Kosmos Agent lo busca, o crea uno nuevo, y le envía tu pedido.",
   "015a485547489ae6": "Aún no hay mensajes",
   "70267e0b78c1df51": "Envía un mensaje para empezar la conversación.",
   "8c2d81e40e6a8454": [
@@ -21728,6 +21731,7 @@
   "5145e5f0cbd6a98b": "Este checkout ya no está disponible en el proyecto y entorno seleccionados.",
   "a1b1741582304d10": "Este proyecto no tiene checkout en este entorno.",
   "0ece23c84a555473": "El entorno de este checkout ya no está disponible.",
+  "236a3358c0e50ed0": "General",
   "009cca2f3dd7fb4d": "Chat",
   "057b5e3a90013be0": "Diffs y pull requests",
   "6cc80e231e32f6d3": "Atajos de teclado",

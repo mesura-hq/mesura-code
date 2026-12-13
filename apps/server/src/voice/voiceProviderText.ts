@@ -1,4 +1,4 @@
-import { generalPrompt } from "../orchestration-v2/generalPrompt.ts";
+import { kosmosPrompt } from "../orchestration-v2/kosmosPrompt.ts";
 import type { ThreadId, OrchestrationMessageContext } from "@t3tools/contracts";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { voiceAgentPrompt } from "@t3tools/shared/voice-conversation-prompts";
@@ -20,7 +20,7 @@ export const projectUserMessageForProvider = (message: {
   const text = message.context?.voice
     ? voiceAgentPrompt(projectedText, message.context.voice)
     : projectedText;
-  return generalPrompt(message.threadId, text);
+  return kosmosPrompt(message.threadId, text);
 };
 
 /** Spoken slash commands stay conversation data; only typed commands reach native shortcuts. */

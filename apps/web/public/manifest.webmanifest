@@ -28,5 +28,20 @@
       "sizes": "512x512",
       "type": "image/png"
     }
+  ],
+  "shortcuts": [
+    {
+      "name": "Kosmos Agent",
+      "short_name": "Kosmos",
+      "description": "Open Kosmos Agent and start dictating",
+      "url": "/kosmos?dictate=1",
+      "icons": [
+        {
+          "src": "/kosmos-shortcut-192.png",
+          "sizes": "192x192",
+          "type": "image/png"
+        }
+      ]
+    }
   ]
 }

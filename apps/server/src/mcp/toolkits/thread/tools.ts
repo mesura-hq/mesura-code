@@ -279,7 +279,7 @@ const ThreadTransferTool = Tool.make("t3_thread_transfer", {
 const ThreadSearchTool = Tool.make("t3_thread_search", {
   ...commandTool,
   description:
-    "Search active threads by title, branch, PR, project, then text. Skips subagents. Defaults to your project, or all in General, Kosmos Agent, or outside a thread. Not exhaustive.",
+    "Search active threads by title, branch, PR, project, then text. Skips subagents. Defaults to your project, or all in Kosmos Agent or outside a thread. Not exhaustive.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...OrchestrationSearchThreadsInput.fields,

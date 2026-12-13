@@ -1,7 +1,6 @@
 import {
   CommandId,
   type ModelSelection,
-  GENERAL_THREAD_PREFIX,
   KOSMOS_THREAD_PREFIX,
   KOSMOS_AGENT_TITLE,
   isProviderAvailable,
@@ -10,7 +9,7 @@ import {
   type ServerProvider,
   type ServerSettings,
   type ProjectId,
-  OpenGeneralThreadError,
+  OpenKosmosThreadError,
   ThreadId,
 } from "@t3tools/contracts";
 import { defaultModelForProvider } from "@t3tools/shared/model";
@@ -27,12 +26,6 @@ import { ManagedProjectFolders } from "../project/ManagedProjectFolders.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { ThreadLaunchService, type ThreadLaunchInput } from "./ThreadLaunchService.ts";
 import { ThreadManagementService } from "./ThreadManagementService.ts";
-
-const assistants = {
-  general: { prefix: GENERAL_THREAD_PREFIX, title: "General" },
-  kosmos: { prefix: KOSMOS_THREAD_PREFIX, title: KOSMOS_AGENT_TITLE },
-};
-type Assistant = keyof typeof assistants;
 
 function selectKosmosModel(
   providers: ReadonlyArray<ServerProvider>,
@@ -79,17 +72,16 @@ function selectKosmosModel(
   );
 }
 
-export class GeneralThread extends Context.Service<
-  GeneralThread,
+export class KosmosThread extends Context.Service<
+  KosmosThread,
   {
     readonly open: (
       suggestedModel: ModelSelection | null,
-      assistant: Assistant,
-    ) => Effect.Effect<{ readonly threadId: ThreadId }, OpenGeneralThreadError>;
+    ) => Effect.Effect<{ readonly threadId: ThreadId }, OpenKosmosThreadError>;
   }
->()("t3/orchestration-v2/GeneralThread") {}
+>()("t3/orchestration-v2/KosmosThread") {}
 
-export const make = Effect.fn("GeneralThread.make")(function* (
+export const make = Effect.fn("KosmosThread.make")(function* (
   folders: Pick<ManagedProjectFolders["Service"], "ensureScratchProject">,
   threads: Pick<ThreadManagementService["Service"], "listProjectThreads">,
   launch: (input: ThreadLaunchInput) => Effect.Effect<unknown, { readonly message: string }>,
@@ -103,43 +95,39 @@ export const make = Effect.fn("GeneralThread.make")(function* (
   const random = yield* SecureRandom.SecureRandom;
   // Share the lock across connections so first opens on two devices agree.
   const lock = yield* Semaphore.make(1);
-  const open = Effect.fn("GeneralThread.open")(
-    function* (suggestedModel: ModelSelection | null, assistant: Assistant) {
-      const { prefix, title } = assistants[assistant];
-      const kosmos = assistant === "kosmos";
-      // Both shortcuts must follow a conversation moved to a different project.
+  const open = Effect.fn("KosmosThread.open")(
+    function* (suggestedModel: ModelSelection | null) {
+      // The shortcut must follow a conversation moved to a different project.
       const active = yield* threads.listProjectThreads({ includeSubagents: false });
-      const existing = active.find((thread) => thread.id.startsWith(prefix));
+      const existing = active.find((thread) => thread.id.startsWith(KOSMOS_THREAD_PREFIX));
       if (existing) return { threadId: existing.id };
 
-      const candidates = kosmos
-        ? (yield* projects).filter(
-            (project) => !project.archivedAt && project.title.toLowerCase() === "kosmos",
-          )
-        : [];
+      const candidates = (yield* projects).filter(
+        (project) => !project.archivedAt && project.title.toLowerCase() === "kosmos",
+      );
       const target = candidates.length === 1 ? candidates[0] : undefined;
       const projectId = target?.id ?? (yield* folders.ensureScratchProject).projectId;
       const current = yield* settings.getSettings;
       const defaults = resolveProjectSettings(current, projectId).settings;
-      const modelSelection = kosmos
-        ? selectKosmosModel(
-            yield* providers,
-            current,
-            projectId,
-            defaults.defaultModelSelection,
-            suggestedModel,
-          )
-        : (defaults.defaultModelSelection ?? suggestedModel);
+      const modelSelection = selectKosmosModel(
+        yield* providers,
+        current,
+        projectId,
+        defaults.defaultModelSelection,
+        suggestedModel,
+      );
       if (!modelSelection)
-        return yield* new OpenGeneralThreadError({
-          message: `Select a default model in Settings before opening ${title}.`,
+        return yield* new OpenKosmosThreadError({
+          message: `Select a default model in Settings before opening ${KOSMOS_AGENT_TITLE}.`,
         });
-      const threadId = ThreadId.make(prefix + (yield* random.uuidV4().pipe(Effect.orDie)));
+      const threadId = ThreadId.make(
+        KOSMOS_THREAD_PREFIX + (yield* random.uuidV4().pipe(Effect.orDie)),
+      );
       yield* launch({
         commandId: CommandId.make(`open:${threadId}`),
         threadId,
         projectId,
-        title,
+        title: KOSMOS_AGENT_TITLE,
         titleRenamed: true,
         modelSelection,
         interactionMode: "default",
@@ -151,13 +139,13 @@ export const make = Effect.fn("GeneralThread.make")(function* (
       return { threadId };
     },
     lock.withPermits(1),
-    Effect.mapError((cause) => new OpenGeneralThreadError({ message: cause.message })),
+    Effect.mapError((cause) => new OpenKosmosThreadError({ message: cause.message })),
   );
-  return GeneralThread.of({ open });
+  return KosmosThread.of({ open });
 });
 
 export const layer = Layer.effect(
-  GeneralThread,
+  KosmosThread,
   Effect.gen(function* () {
     const folders = yield* ManagedProjectFolders;
     const threads = yield* ThreadManagementService;

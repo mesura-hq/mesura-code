@@ -267,8 +267,28 @@ function recordingComposer(): DictationComposer | null {
   );
 }
 
+/**
+ * A thread whose composer starts a recording as it mounts, for a launch that opens a thread to
+ * dictate into. The next thread composer to mount spends it, so a launch the user walked away
+ * from never opens the microphone in a later visit.
+ */
+let recordingOnMount: DictationThreadTarget | null = null;
+
+/** Returns the way to withdraw the request, for a launch that never reaches the thread. */
+export function startDictationWhenComposerMounts(thread: DictationThreadTarget): () => void {
+  recordingOnMount = thread;
+  return () => {
+    if (recordingOnMount === thread) recordingOnMount = null;
+  };
+}
+
 export function registerDictationComposer(composer: DictationComposer): () => void {
   takeComposerFocus(composerFocus, composer);
+  if (recordingOnMount && !composer.question) {
+    const requested = isComposerOfThread(composer, recordingOnMount);
+    recordingOnMount = null;
+    if (requested) void startDictation();
+  }
   if (recordingThread && isComposerOfThread(composer, recordingThread.thread)) {
     takeComposerFocus(recordingThread.focus, composer);
   }

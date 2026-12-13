@@ -71,6 +71,7 @@ import {
   restartDictation,
   selectDictationMode,
   startDictation,
+  startDictationWhenComposerMounts,
   stopDictation,
   toggleDictationPause,
 } from "./dictationController";
@@ -225,6 +226,38 @@ describe("dictation after a reload", () => {
     selectDictationMode("inject");
     expect(callsNamed("setMode")).toEqual([{ environmentId, input: { jobId, mode: "inject" } }]);
     expect(callsNamed("start")).toEqual([]);
+  });
+});
+
+describe("a launch that opens a thread to dictate into", () => {
+  const launched = { kind: "thread", environmentId, threadId: otherThreadId } as const;
+  const recordingThread = () => useDictationSessionStore.getState().session?.thread ?? null;
+
+  it("starts recording in the launched thread when its composer mounts, once", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+
+    startDictationWhenComposerMounts(launched);
+    expect(isDictationLive()).toBe(false);
+    const release = showThreadComposer(otherThreadId);
+    await vi.waitFor(() => expect(recordingThread()).toEqual(launched));
+
+    cancelDictation();
+    release();
+    showThreadComposer(otherThreadId);
+    await settle();
+    expect(isDictationLive()).toBe(false);
+  });
+
+  it("stays silent when another thread's composer mounts first, or the launch is withdrawn", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+
+    startDictationWhenComposerMounts(launched);
+    showThreadComposer(threadId);
+    showThreadComposer(otherThreadId)();
+    startDictationWhenComposerMounts(launched)();
+    showThreadComposer(otherThreadId);
+    await settle();
+    expect(isDictationLive()).toBe(false);
   });
 });
 

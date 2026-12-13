@@ -1,4 +1,4 @@
-import { KosmosDot, useAssistantTarget } from "./GeneralThread";
+import { KosmosDot, useKosmosTarget } from "./KosmosThread";
 import {
   openProjectIconDiscoveryDialog,
   ProjectIconDiscoveryDialogHost,
@@ -628,7 +628,7 @@ function OpenCommandPaletteDialog(props: {
     label: "project unarchive",
   });
   const { scratchEnvironmentId, scratchWorkspaceRootFor, startScratchThread } = useScratchProject();
-  const assistant = useAssistantTarget();
+  const kosmos = useKosmosTarget();
   const startTriage = useStartTriage();
   const lookupRepository = useAtomQueryRunner(sourceControlEnvironment.repository, {
     reportFailure: false,
@@ -2086,30 +2086,16 @@ function OpenCommandPaletteDialog(props: {
     },
   });
 
-  if (assistant.canOpenKosmos) {
+  if (kosmos.canOpenKosmos) {
     actionItems.push({
       kind: "action",
       value: "action:open-kosmos",
-      searchTerms: ["kosmos", "cosmos", "assistant", "agent"],
+      searchTerms: ["kosmos", "cosmos", "assistant", "agent", "general", "dispatch", "send"],
       title: KOSMOS_AGENT_TITLE,
       icon: <KosmosDot />,
       shortcutCommand: "thread.openKosmos",
       run: async () => {
         runRegisteredCommand("thread.openKosmos");
-      },
-    });
-  }
-
-  if (assistant.canOpenGeneral) {
-    actionItems.push({
-      kind: "action",
-      value: "action:open-general",
-      searchTerms: ["general", "dispatch", "agent", "send"],
-      title: gt`General`,
-      icon: <MessagesSquareIcon className={ITEM_ICON_CLASS} />,
-      shortcutCommand: "thread.openGeneral",
-      run: async () => {
-        runRegisteredCommand("thread.openGeneral");
       },
     });
   }

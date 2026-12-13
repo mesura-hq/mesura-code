@@ -78,17 +78,20 @@ async function openSearchApp(
 
 const menuItem = (name: string) => page.getByRole("menuitem", { name, exact: true });
 
-it("keeps subthreads reachable when an idle assistant has a shortcut", async () => {
+it("keeps subthreads reachable when idle Kosmos Agent has a shortcut", async () => {
   const kosmos = threadWithHistory("mesura-kosmos-parent", 0);
+  const idleKosmos = threadWithHistory("mesura-kosmos-idle", 0);
+  // The retired General assistant's thread is an ordinary row now.
   const general = threadWithHistory("mesura-general-idle", 0);
   const child = threadWithHistory("nested-discussion", 1);
   const { app, router } = await openSearchApp(
     [],
-    [kosmos, general, { ...child, sideChatOf: kosmos.id, subthread: true }],
+    [kosmos, idleKosmos, general, { ...child, sideChatOf: kosmos.id, subthread: true }],
   );
   await using _app = app;
   await expect.element(page.getByText(first.title, { exact: true })).toBeVisible();
-  await expect.element(page.getByText(general.title, { exact: true })).toHaveLength(0);
+  await expect.element(page.getByText(general.title, { exact: true })).toBeVisible();
+  await expect.element(page.getByText(idleKosmos.title, { exact: true })).toHaveLength(0);
   await page.getByRole("button", { name: "Subthreads", exact: true }).click();
   await page.getByRole("button", { name: new RegExp(child.title) }).click();
   await vi.waitFor(() => {

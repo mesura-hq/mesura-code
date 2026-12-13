@@ -7540,7 +7540,6 @@
   "9f8126ae246984b2": "Sesja agenta zostanie uruchomiona ponownie",
   "d9bbb9ad8b910a4f": "Twoja następna wiadomość zrestartuje agenta. Ta rozmowa zostanie zachowana.",
   "8253bf01dd74b3f5": "Przejdź do pliku",
-  "236a3358c0e50ed0": "Ogólne",
   "8b479a8cc85ec5d8": "Szukaj w wątkach",
   "a98430e73239726f": "Dodaj projekt",
   "5e80a98bcdfca4b7": "Otwórz folder WSL",
@@ -7891,7 +7890,6 @@
   "de15a761c845d969": "Poprzednie dopasowanie",
   "0a64b8e3c2f85eed": "Następne dopasowanie",
   "a5c773ea160bd33a": "Zamknij wyszukiwanie",
-  "2fbd421139ce3c29": "Wstecz",
   "02f954df6654aca8": "Pobieranie najnowszych zmian...",
   "d200c02e56cb9211": "Rozpoczynanie działania kontroli wersji...",
   "ee305820609daa52": [
@@ -8266,6 +8264,11 @@
     }
   ],
   "e7f16bdbdf14c95c": "Nieprawidłowa konfiguracja skrótów klawiszowych",
+  "b9b1e7405063c577": "Nie udało się wyświetlić wątku.",
+  "d63d1257bddb3150": "Ta aplikacja nie ma własnego środowiska. Otwórz Kosmos Agent z wątku wybranego środowiska.",
+  "165b1e80e7911320": "Otwieranie…",
+  "369252f123f1a5d7": "Nie udało się otworzyć Kosmos Agent.",
+  "2fbd421139ce3c29": "Wstecz",
   "5f1cce2a6ac695db": "Przywracanie Twoich wątków…",
   "a1c67239ce1621a9": [
     [
@@ -11470,7 +11473,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokenów"],
   "be8f34b3eb795bd9": "Nie udało się wczytać pracy. Kliknij, aby ponowić.",
   "af6bc7ae73374c91": "Wczytywanie historii pracy",
-  "71c869f25588fd84": "Opisz wątek i zadanie. General znajdzie wątek i wyśle do niego Twoją prośbę.",
+  "1ee286d7f6b1d9ca": "Zadaj pytanie albo opisz wątek i to, co ma zrobić. Kosmos Agent znajdzie go lub utworzy nowy i wyśle Twoją prośbę.",
   "015a485547489ae6": "Nie ma jeszcze wiadomości",
   "70267e0b78c1df51": "Wyślij wiadomość, aby rozpocząć rozmowę.",
   "8c2d81e40e6a8454": [
@@ -23213,6 +23216,7 @@
   "5145e5f0cbd6a98b": "Ten checkout nie jest już dostępny w wybranym projekcie i środowisku.",
   "a1b1741582304d10": "Ten projekt nie ma checkoutu w tym środowisku.",
   "0ece23c84a555473": "Środowisko tego checkoutu nie jest już dostępne.",
+  "236a3358c0e50ed0": "Ogólne",
   "009cca2f3dd7fb4d": "Czat",
   "057b5e3a90013be0": "Diffy i pull requesty",
   "6cc80e231e32f6d3": "Skróty klawiszowe",

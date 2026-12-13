@@ -1,4 +1,4 @@
-import { KosmosDot } from "../GeneralThread";
+import { KosmosDot } from "../KosmosThread";
 import { PendingDraftReviewCard, DraftReviewHistoryCard } from "./DraftReviewRequestCard";
 import { useHoldFactoryPlanCardSession } from "../../factory/factoryPlanCardSession";
 import { factoryPlanRoutesKey } from "../../factory/useFactoryPlanApproval";
@@ -51,8 +51,7 @@ import {
   type RunAttemptId,
   type ServerProviderSkill,
   type RunId,
-  GENERAL_THREAD_PREFIX,
-  KOSMOS_THREAD_PREFIX,
+  isKosmosThread,
   KOSMOS_AGENT_TITLE,
   ThreadId,
 } from "@t3tools/contracts";
@@ -1799,24 +1798,22 @@ const ConversationTimeline = memo(function ConversationTimeline({
               {footerStatus}
             </div>
           )}
-          {hideEmptyPlaceholder ? null : citationThreadRef?.threadId.startsWith(
-              KOSMOS_THREAD_PREFIX,
-            ) ? (
+          {hideEmptyPlaceholder ? null : citationThreadRef &&
+            isKosmosThread(citationThreadRef.threadId) ? (
             <Empty size="compact">
               <EmptyMedia variant="icon">
                 <KosmosDot />
               </EmptyMedia>
               <EmptyHeader>
                 <EmptyTitle>{KOSMOS_AGENT_TITLE}</EmptyTitle>
+                <EmptyDescription>
+                  <T>
+                    Ask a question, or describe a thread and what you want it to do. Kosmos Agent
+                    finds it, or starts a new one, and sends your request.
+                  </T>
+                </EmptyDescription>
               </EmptyHeader>
             </Empty>
-          ) : citationThreadRef?.threadId.startsWith(GENERAL_THREAD_PREFIX) ? (
-            <p className="max-w-xs px-4 text-center text-sm text-balance text-muted-foreground">
-              <T>
-                Describe the thread and what you want it to do. General will find it and send your
-                request.
-              </T>
-            </p>
           ) : (
             <Empty size="compact">
               <EmptyMedia variant="icon">

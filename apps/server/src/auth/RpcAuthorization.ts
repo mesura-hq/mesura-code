@@ -27,7 +27,6 @@ import {
   AuthRelayWriteScope,
   AuthTerminalOperateScope,
   ORCHESTRATION_V2_WS_METHODS,
-  OPEN_GENERAL_THREAD,
   OPEN_KOSMOS_THREAD,
   THREAD_SEARCH_WS_METHODS,
   type OrchestrationV2Command,
@@ -63,7 +62,6 @@ export const RPC_REQUIRED_SCOPES = {
   [THREAD_SEARCH_WS_METHODS.searchThreadEvidence]: AuthOrchestrationReadScope,
   // Runs the environment's text model, like the other model-driven operations.
   [THREAD_SEARCH_WS_METHODS.reasonThreadSearch]: AuthOrchestrationOperateScope,
-  [OPEN_GENERAL_THREAD]: AuthOrchestrationOperateScope,
   [OPEN_KOSMOS_THREAD]: AuthOrchestrationOperateScope,
   // Search conversations: starting one creates a thread, and a client that
   // answers `find_threads` runs searches on the agent's behalf.
