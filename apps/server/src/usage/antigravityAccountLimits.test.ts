@@ -222,13 +222,18 @@ it.layer(NodeServices.layer)("Antigravity account address", (it) => {
         path.join(cliDir, "antigravity-oauth-token"),
         JSON.stringify({ token: "t", auth_method: "consumer", id_token_email: "dev@example.com" }),
       );
-      const email = (accountEmail: string | undefined, platform: NodeJS.Platform = "linux") =>
+      const email = (
+        accountEmail: string | undefined,
+        platform: NodeJS.Platform = "linux",
+        customExecutable = false,
+      ) =>
         antigravityAccountEmailWithCliFallback({
           accountEmail: Effect.succeed(accountEmail),
           fileSystem,
           profileTokenPath,
           home,
           platform,
+          customExecutable,
         });
 
       assert.equal(yield* email(undefined), "dev@example.com");
@@ -236,6 +241,8 @@ it.layer(NodeServices.layer)("Antigravity account address", (it) => {
       // Elsewhere the CLI may read the Keychain or another home, so the file proves nothing.
       assert.equal(yield* email(undefined, "darwin"), undefined);
       assert.equal(yield* email(undefined, "win32"), undefined);
+      // A custom launcher may run agy under another HOME.
+      assert.equal(yield* email(undefined, "linux", true), undefined);
 
       // An instance token of its own is what the probe reads; the CLI's account is not it.
       yield* fileSystem.makeDirectory(path.dirname(profileTokenPath), { recursive: true });

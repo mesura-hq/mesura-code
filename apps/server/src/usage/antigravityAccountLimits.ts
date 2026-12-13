@@ -115,11 +115,14 @@ export const antigravityAccountEmailWithCliFallback = Effect.fn(
   readonly profileTokenPath: string;
   readonly home: string | undefined;
   readonly platform: NodeJS.Platform;
+  /** A custom executable may run `agy` under another HOME than the one read here. */
+  readonly customExecutable: boolean;
 }) {
   const email = yield* input.accountEmail;
-  // Only Linux pins the CLI to this file: macOS may read the Keychain and Windows another home,
-  // so elsewhere the file could name an account other than the one the probe read.
-  if (email !== undefined || !input.home || input.platform !== "linux") return email;
+  // Only stock `agy` on Linux pins the CLI to this file: macOS may read the Keychain and Windows
+  // another home, so elsewhere the file could name an account other than the one the probe read.
+  if (email !== undefined || !input.home || input.platform !== "linux" || input.customExecutable)
+    return email;
   if (yield* input.fileSystem.exists(input.profileTokenPath).pipe(Effect.orElseSucceed(() => true)))
     return undefined;
   const text = yield* input.fileSystem

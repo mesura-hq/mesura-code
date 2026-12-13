@@ -1321,6 +1321,7 @@ export const AntigravityDriver: ProviderDriver<
           ),
           home: processEnvironment.HOME,
           platform: hostPlatform,
+          customExecutable: settings.binaryPath.trim() !== "",
         }),
         driver: DRIVER,
         instanceId,
