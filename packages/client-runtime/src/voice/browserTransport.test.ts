@@ -82,8 +82,8 @@ class FakePeerConnection extends EventTarget {
     this.connectionState = "closed";
   }
 
-  disconnect(): void {
-    this.connectionState = "disconnected";
+  setConnectionState(state: RTCPeerConnectionState): void {
+    this.connectionState = state;
     this.dispatchEvent(new Event("connectionstatechange"));
   }
 }
@@ -105,6 +105,7 @@ const makeHarness = (options: { readonly playbackBlocked?: boolean } = {}) => {
   const onEvent = vi.fn();
   const onDisconnect = vi.fn();
   const onPlaybackBlocked = vi.fn();
+  const onConnectionInterrupted = vi.fn();
   if (options.playbackBlocked) {
     audio.play.mockRejectedValue(new Error("autoplay blocked"));
   }
@@ -125,10 +126,12 @@ const makeHarness = (options: { readonly playbackBlocked?: boolean } = {}) => {
     onEvent,
     onDisconnect,
     onPlaybackBlocked,
+    onConnectionInterrupted,
   };
   return {
     audio,
     input,
+    onConnectionInterrupted,
     onDisconnect,
     onEvent,
     onPlaybackBlocked,
@@ -253,9 +256,47 @@ describe("live voice transport", () => {
     await vi.advanceTimersByTimeAsync(0);
     expect(harness.onPlaybackBlocked).toHaveBeenCalledOnce();
 
-    harness.peer.disconnect();
+    harness.peer.setConnectionState("failed");
     expect(harness.onDisconnect).toHaveBeenCalledWith("The audio connection dropped.");
     await expect(connection.close()).resolves.toBeUndefined();
+  });
+
+  it("keeps the call through a dropped connection that recovers", async () => {
+    // A screen lock or a cell handover drops packets; WebRTC reports "disconnected" and recovers.
+    const harness = makeHarness();
+    const connectionPromise = connectLiveVoiceWithPlatform(harness.input, harness.platform);
+    await vi.advanceTimersByTimeAsync(0);
+    const connection = await connectionPromise;
+    harness.peer.setConnectionState("connected");
+
+    harness.peer.setConnectionState("disconnected");
+    expect(harness.onConnectionInterrupted).toHaveBeenLastCalledWith(true);
+    await vi.advanceTimersByTimeAsync(20_000);
+    harness.peer.setConnectionState("connected");
+    expect(harness.onConnectionInterrupted).toHaveBeenLastCalledWith(false);
+    await vi.advanceTimersByTimeAsync(120_000);
+
+    expect(harness.onDisconnect).not.toHaveBeenCalled();
+    expect(harness.peer.closed).toBe(false);
+    const closing = connection.close();
+    harness.peer.channel.receive({ type: "session.closed" });
+    await expect(closing).resolves.toBeUndefined();
+  });
+
+  it("ends the call when the connection stays dropped past the grace period", async () => {
+    const harness = makeHarness();
+    const connectionPromise = connectLiveVoiceWithPlatform(harness.input, harness.platform);
+    await vi.advanceTimersByTimeAsync(0);
+    await connectionPromise;
+    harness.peer.setConnectionState("connected");
+
+    harness.peer.setConnectionState("disconnected");
+    await vi.advanceTimersByTimeAsync(29_000);
+    expect(harness.onDisconnect).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1_000);
+
+    expect(harness.onDisconnect).toHaveBeenCalledWith("The audio connection dropped.");
+    expect(harness.peer.closed).toBe(true);
   });
 
   it("ignores an autoplay rejection that arrives after the transport closes", async () => {
