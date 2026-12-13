@@ -9386,6 +9386,7 @@
   "c0ddf3d7c5c08ac1": "Could not open a thread",
   "11b82e8668b1195a": "The new thread did not load. Try the call again.",
   "92be104537cb5f65": "Starting the thread…",
+  "73bb5ae4bb9a4e35": "This draft moved to another project. Call again.",
   "673dbd42ed5be021": "This connection cannot start threads on this environment.",
   "99500971caeab345": "The thread is starting. Call once it opens.",
   "57cf319358873441": "This draft is still getting ready. Call again in a moment.",

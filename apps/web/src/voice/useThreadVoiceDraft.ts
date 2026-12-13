@@ -1,3 +1,4 @@
+import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
 import {
   ORCHESTRATION_V2_WS_METHODS,
@@ -39,37 +40,37 @@ const launchThread = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: ORCHESTRATION_V2_WS_METHODS.launchThread,
 });
 
-/** How long a launched thread may take to reach this client before its draft stops waiting. */
-const LAUNCHED_THREAD_ARRIVAL_TIMEOUT_MS = 5 * 60_000;
-
 /**
- * Turns the draft into its launched thread once the thread's shell reaches this client, whatever
- * the call does meanwhile: the route swap needs the shell, and an empty thread never meets the
- * promotion subscriber's message-or-run condition. It runs outside React, so a panel that
- * unmounts or gives up waiting still leaves no draft promoting forever.
+ * Turns the draft into its thread when the shell arrives, outside React so an unmounted panel
+ * still finalizes: the store's own promotion waits for a message or run an empty thread lacks.
+ * No deadline, since the launch committed. Releases typed send's claim, which the launch kept.
  */
 function finalizeWhenThreadArrives(
   threadRef: ScopedThreadRef,
   draftId: DraftId,
+  sendInFlight: { current: boolean },
   linkCheckoutPullRequest: (threadRef: ScopedThreadRef, url: string) => void,
 ): void {
   const shellAtom = environmentThreadShells.quietThreadShellAtom(threadRef);
   const finalize = () => {
     const session = useComposerDraftStore.getState().getDraftSession(draftId);
-    const pullRequestUrl = checkoutPullRequestUrlToLink(session);
-    if (pullRequestUrl) linkCheckoutPullRequest(threadRef, pullRequestUrl);
-    // Images still compressing follow the text, which finalization moves to the thread.
-    movePreparingComposerImagesToThread(composerTargetKey(draftId), threadRef);
-    finalizePromotedDraftThreadByRef(threadRef);
+    // Only the promotion this call started; otherwise another flow owns the draft's state.
+    const promotedTo = session?.promotedTo;
+    if (promotedTo && scopedThreadKey(promotedTo) === scopedThreadKey(threadRef)) {
+      const pullRequestUrl = checkoutPullRequestUrlToLink(session);
+      if (pullRequestUrl) linkCheckoutPullRequest(threadRef, pullRequestUrl);
+      // Images still compressing follow the text, which finalization moves to the thread.
+      movePreparingComposerImagesToThread(composerTargetKey(draftId), threadRef);
+      finalizePromotedDraftThreadByRef(threadRef);
+    }
+    sendInFlight.current = false;
   };
   if (appAtomRegistry.get(shellAtom) !== null) {
     finalize();
     return;
   }
-  const timeout = setTimeout(() => unsubscribe(), LAUNCHED_THREAD_ARRIVAL_TIMEOUT_MS);
   const unsubscribe = appAtomRegistry.subscribe(shellAtom, (shell) => {
     if (shell === null) return;
-    clearTimeout(timeout);
     unsubscribe();
     finalize();
   });
@@ -161,7 +162,12 @@ export function useThreadVoiceDraft(input: {
         launchThread: (launchInput) =>
           launch({ environmentId: threadRef.environmentId, input: launchInput }),
       });
-      finalizeWhenThreadArrives(threadRef, draftId, input.linkCheckoutPullRequest);
+      finalizeWhenThreadArrives(
+        threadRef,
+        draftId,
+        input.sendInFlight,
+        input.linkCheckoutPullRequest,
+      );
     },
   };
 }

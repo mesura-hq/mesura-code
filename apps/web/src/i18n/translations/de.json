@@ -9616,6 +9616,7 @@
   "c0ddf3d7c5c08ac1": "Thread konnte nicht geöffnet werden",
   "11b82e8668b1195a": "Der neue Thread wurde nicht geladen. Versuche den Anruf erneut.",
   "92be104537cb5f65": "Thread wird gestartet…",
+  "73bb5ae4bb9a4e35": "Dieser Entwurf wurde in ein anderes Projekt verschoben. Ruf erneut an.",
   "673dbd42ed5be021": "Diese Verbindung kann in dieser Umgebung keine Threads starten.",
   "99500971caeab345": "Der Thread wird gestartet. Ruf an, sobald er geöffnet ist.",
   "57cf319358873441": "Dieser Entwurf wird noch vorbereitet. Ruf gleich noch einmal an.",

@@ -9536,6 +9536,7 @@
   "c0ddf3d7c5c08ac1": "No se pudo abrir un hilo",
   "11b82e8668b1195a": "El nuevo hilo no se cargó. Vuelve a intentar la llamada.",
   "92be104537cb5f65": "Iniciando el hilo…",
+  "73bb5ae4bb9a4e35": "Este borrador pasó a otro proyecto. Vuelve a llamar.",
   "673dbd42ed5be021": "Esta conexión no puede iniciar hilos en este entorno.",
   "99500971caeab345": "El hilo se está iniciando. Llama cuando se abra.",
   "57cf319358873441": "Este borrador todavía se está preparando. Vuelve a llamar en un momento.",

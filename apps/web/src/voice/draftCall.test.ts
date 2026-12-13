@@ -116,7 +116,7 @@ describe("creating a draft's thread for a call", () => {
     expect(callThreadAwaitsTitle(threadId)).toBe(true);
   });
 
-  it("holds typed send's claim while it launches, and refuses while a send holds it", async () => {
+  it("keeps typed send's claim after a launch, and refuses while a send holds it", async () => {
     setup();
     const sendInFlight = { current: false };
     let claimedDuringLaunch = false;
@@ -129,7 +129,8 @@ describe("creating a draft's thread for a call", () => {
     });
     await launchThreadForDraftCall(call);
     expect(claimedDuringLaunch).toBe(true);
-    expect(sendInFlight.current).toBe(false);
+    // Held until the draft turns into its thread, so a typed send cannot create it again.
+    expect(sendInFlight.current).toBe(true);
 
     setup();
     const busy = draftCall({ sendInFlight: { current: true } });
@@ -166,9 +167,24 @@ describe("creating a draft's thread for a call", () => {
     });
     // The call shows the server's reason.
     await expect(launchThreadForDraftCall(call)).rejects.toThrow("Project was deleted.");
+    // One retry with the same command, then the claim is free again.
+    expect(call.launchThread).toHaveBeenCalledTimes(2);
+    const [first, second] = vi.mocked(call.launchThread).mock.calls;
+    expect(second?.[0].commandId).toBe(first?.[0].commandId);
+    expect(call.sendInFlight.current).toBe(false);
     // The draft is usable again: a later send or call may start it.
     expect(promotedTo()).toBeNull();
     expect(useComposerDraftStore.getState().getDraftSession(draftId)?.threadId).toBe(threadId);
+  });
+
+  it("treats a retried launch the server already committed as launched", async () => {
+    setup();
+    const launchThread = vi
+      .fn()
+      .mockResolvedValueOnce({ _tag: "Failure", cause: Cause.fail(new Error("Socket closed.")) })
+      .mockResolvedValueOnce({ _tag: "Success", value: undefined });
+    await launchThreadForDraftCall(draftCall({ launchThread }));
+    expect(promotedTo()).toEqual(threadRef);
   });
 
   it("creates nothing without an available agent", async () => {

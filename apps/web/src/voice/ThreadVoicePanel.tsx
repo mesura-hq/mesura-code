@@ -373,7 +373,11 @@ export function ThreadVoicePanel({
       setStatus(m(msg("Starting the thread…")));
       try {
         // A typed send that started during the history check already launches the thread.
-        await draftRef.current?.launchThread();
+        const liveDraft = draftRef.current;
+        // The call's learning space and history belong to the project read at the press.
+        if (liveDraft && liveDraft.projectId !== startDraft.projectId)
+          throw new Error(m(msg("This draft moved to another project. Call again.")));
+        await liveDraft?.launchThread();
         await waitForThreadReady();
       } catch (cause) {
         if (startingRef.current === starting) {
@@ -547,9 +551,8 @@ export function ThreadVoicePanel({
 
   function pressPhone() {
     if (phase !== "idle") stopCall();
-    // A missing key is the environment's setting: open it, and return here without calling.
-    else if (settings?.configured === false)
-      openVoiceSettings(router, threadRef, draft?.draftId ?? null);
+    // The call's fresh preflight decides a missing key on every press: a key saved since the
+    // cached settings loaded, here or on another client, must not keep sending the press away.
     else void startCall();
   }
 

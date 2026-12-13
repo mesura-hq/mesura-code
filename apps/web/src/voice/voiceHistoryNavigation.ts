@@ -74,7 +74,9 @@ export function openVoiceSettings(
     settingsReturnDraftId: returnDraftId,
   });
   void router.navigate({
-    to: "/settings/integrations",
+    // Voice calls sit with Devices since upstream split Settings; "/settings/integrations" now
+    // redirects to Browser, which has no voice section and no way back to the thread.
+    to: "/settings/devices",
     search: { machine: returnTo.environmentId },
     hash: "voice",
   });

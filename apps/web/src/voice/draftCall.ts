@@ -88,7 +88,10 @@ export interface DraftCallThread {
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly group: ThreadGroup | undefined;
-  /** Typed send's claim on the draft. The launch holds it, so neither starts the thread twice. */
+  /**
+   * Typed send's claim on the draft. A launch takes it and keeps it on success: the caller
+   * releases it once the draft has turned into its thread, so no typed send creates it again.
+   */
   readonly sendInFlight: { current: boolean };
   readonly readSelection: () => DraftCallSelection | undefined;
   readonly launchThread: (
@@ -97,10 +100,10 @@ export interface DraftCallThread {
 }
 
 /**
- * Launches the server thread a draft stands for, without a message, through the same server
- * launch a typed first send uses, so Scratch folders and groups come out the same. The draft is
- * marked as promoting first, as a typed send does, so no other flow reuses it; a failure restores
- * it. Throws an Error whose message the call shows. Outside React: the claim is a ref it mutates.
+ * Launches the draft's thread with no message through typed send's server launch (Scratch folder,
+ * group). Retries a failure once with the same command, which the server's receipt answers if only
+ * the reply was lost; a final failure restores the draft and releases the claim. Outside React,
+ * because it mutates the claim ref. Throws an Error whose message the call shows.
  */
 export async function launchThreadForDraftCall(draft: DraftCallThread): Promise<void> {
   const selection = draft.readSelection();
@@ -111,23 +114,22 @@ export async function launchThreadForDraftCall(draft: DraftCallThread): Promise<
   const threadId = draft.threadRef.threadId;
   markPromotedDraftThreadByRef(draft.threadRef);
   draft.sendInFlight.current = true;
-  const result = await draft
-    .launchThread({
-      commandId: newCommandId(),
-      creationSource: "web",
-      threadId,
-      projectId: draft.projectId,
-      title: UNTITLED_THREAD_TITLE,
-      modelSelection: selection.selectedModelSelection,
-      runtimeMode: draft.runtimeMode,
-      interactionMode: DEFAULT_INTERACTION_MODE,
-      workspaceStrategy: draftCallWorkspaceStrategy(draft.branch, draft.worktreePath),
-      ...(draft.group ? { group: draft.group } : {}),
-    })
-    .finally(() => {
-      draft.sendInFlight.current = false;
-    });
+  const launch: OrchestrationV2ThreadLaunchInput = {
+    commandId: newCommandId(),
+    creationSource: "web",
+    threadId,
+    projectId: draft.projectId,
+    title: UNTITLED_THREAD_TITLE,
+    modelSelection: selection.selectedModelSelection,
+    runtimeMode: draft.runtimeMode,
+    interactionMode: DEFAULT_INTERACTION_MODE,
+    workspaceStrategy: draftCallWorkspaceStrategy(draft.branch, draft.worktreePath),
+    ...(draft.group ? { group: draft.group } : {}),
+  };
+  let result = await draft.launchThread(launch);
+  if (result._tag === "Failure") result = await draft.launchThread(launch);
   if (result._tag === "Failure") {
+    draft.sendInFlight.current = false;
     if (draft.draftId !== null && draft.draftSession !== null) {
       restoreFailedDraftThread(draft.draftId, draft.draftSession, threadId);
     }
