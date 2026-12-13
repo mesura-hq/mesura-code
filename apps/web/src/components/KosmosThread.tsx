@@ -122,56 +122,60 @@ export function useOpenKosmosThread(onOpened?: () => void) {
   const { environmentId, canOpenKosmos } = useKosmosTarget();
   const open = useAtomCommand(openKosmos);
   const pending = useRef(false);
-  return async (launch: KosmosLaunchOptions = {}): Promise<string | null> => {
-    if (!environmentId || pending.current || !canOpenKosmos) return null;
+  const openAndNavigate = async (
+    environmentId: EnvironmentId,
+    launch: KosmosLaunchOptions,
+  ): Promise<string | null> => {
     const origin = router.state.location.href;
-    pending.current = true;
-    try {
-      const result = await open({
-        environmentId,
-        input: { suggestedModel: suggestedKosmosModel(environmentId) },
-      });
-      if (result._tag === "Failure") {
-        return (
-          thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
-          messages(msg("Kosmos Agent could not be opened."))
-        );
-      }
-      if (router.state.location.href !== origin) return null;
-      onOpened?.();
-      const { threadId } = result.value;
-      const threadRef = scopeThreadRef(environmentId, threadId);
-      const destination = {
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(threadRef),
-      } as const;
-      // A thread shown in its own window has no composer here to dictate into.
-      const withdrawDictation =
-        launch.dictate && !isThreadPoppedOut(threadRef)
-          ? startDictationWhenComposerMounts({ kind: "thread", environmentId, threadId })
-          : null;
-      const path = router.buildLocation(destination).pathname;
-      // The request belongs to this visit: leaving the thread before its composer mounts
-      // withdraws it, so the microphone never opens on a later visit. The watch starts before
-      // the navigation, which can settle after the user already left and came back.
-      const stopWatching = withdrawDictation
-        ? onLeavingPath(router.history, path, withdrawDictation)
-        : null;
-      let landed = false;
-      try {
-        await router.navigate({ ...destination, replace: launch.replace === true });
-        landed = router.state.location.pathname === path;
-      } finally {
-        // A failed navigation or a redirect never shows the composer the request waits for.
-        if (!landed) {
-          stopWatching?.();
-          withdrawDictation?.();
-        }
-      }
-      return null;
-    } finally {
-      pending.current = false;
+    const result = await open({
+      environmentId,
+      input: { suggestedModel: suggestedKosmosModel(environmentId) },
+    });
+    if (result._tag === "Failure") {
+      return (
+        thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+        messages(msg("Kosmos Agent could not be opened."))
+      );
     }
+    if (router.state.location.href !== origin) return null;
+    onOpened?.();
+    const { threadId } = result.value;
+    const threadRef = scopeThreadRef(environmentId, threadId);
+    const destination = {
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(threadRef),
+    } as const;
+    // A thread shown in its own window has no composer here to dictate into.
+    const withdrawDictation =
+      launch.dictate && !isThreadPoppedOut(threadRef)
+        ? startDictationWhenComposerMounts({ kind: "thread", environmentId, threadId })
+        : null;
+    const path = router.buildLocation(destination).pathname;
+    // The request belongs to this visit: leaving the thread before its composer mounts
+    // withdraws it, so the microphone never opens on a later visit. The watch starts before
+    // the navigation, which can settle after the user already left and came back.
+    const stopWatching = withdrawDictation ? onLeavingPath(router, path, withdrawDictation) : null;
+    // A failed navigation or a redirect never shows the composer the request waits for.
+    const abandon = () => {
+      stopWatching?.();
+      withdrawDictation?.();
+    };
+    try {
+      await router.navigate({ ...destination, replace: launch.replace === true });
+    } catch (cause) {
+      abandon();
+      throw cause;
+    }
+    if (router.state.location.pathname !== path) abandon();
+    return null;
+  };
+  // `.finally`, not a `finally` block: React Compiler does not compile `try`/`finally`.
+  return (launch: KosmosLaunchOptions = {}): Promise<string | null> => {
+    if (!environmentId || pending.current || !canOpenKosmos) return Promise.resolve(null);
+    pending.current = true;
+    return openAndNavigate(environmentId, launch).finally(() => {
+      pending.current = false;
+    });
   };
 }
 
