@@ -1,6 +1,5 @@
 import {
   OPEN_KOSMOS_THREAD,
-  OPEN_GENERAL_THREAD,
   type AuthEnvironmentScope,
   AuthEnvironmentMaintainScope,
   AuthDiagnosticsReadScope,
@@ -76,10 +75,8 @@ describe("RPC authorization scopes", () => {
     expect(new Set(Object.keys(RPC_REQUIRED_SCOPES))).toEqual(new Set(WsRpcGroup.requests.keys()));
   });
 
-  it("requires operation permission to open either assistant", () => {
-    for (const method of [OPEN_GENERAL_THREAD, OPEN_KOSMOS_THREAD]) {
-      expect(requiredScopeForRpcMethod(method)).toBe(AuthOrchestrationOperateScope);
-    }
+  it("requires operation permission to open Kosmos Agent", () => {
+    expect(requiredScopeForRpcMethod(OPEN_KOSMOS_THREAD)).toBe(AuthOrchestrationOperateScope);
   });
 
   it("keeps webhook delivery logs, which hold request bodies, behind operate scope", () => {

@@ -21,7 +21,7 @@ import { HostStatsService } from "./hostStats/HostStatsService.ts";
 import * as ThreadSearchBroker from "./mcp/ThreadSearchBroker.ts";
 import { ManagedProjectFolders } from "./project/ManagedProjectFolders.ts";
 import { ThreadLaunchService } from "./orchestration-v2/ThreadLaunchService.ts";
-import { GeneralThread } from "./orchestration-v2/GeneralThread.ts";
+import { KosmosThread } from "./orchestration-v2/KosmosThread.ts";
 import * as ProjectStore from "./orchestration-v2/ProjectStore.ts";
 import * as ProviderRetryNow from "./orchestration-v2/ProviderRetryNow.ts";
 import * as ProviderSessionManager from "./orchestration-v2/ProviderSessionManager.ts";
@@ -58,7 +58,7 @@ export const layerUnusedMesuraRpcServices = Layer.mergeAll(
   Layer.mock(FactorySnapshotStore.FactorySnapshotStore)({}),
   Layer.mock(FileManagerHost.FileManagerHost)({}),
   Layer.mock(HostStatsService)({}),
-  Layer.mock(GeneralThread)({}),
+  Layer.mock(KosmosThread)({}),
   Layer.mock(ProviderRetryNow.ProviderRetryNow)({}),
   Layer.mock(PushSubscriptions)({}),
   Layer.mock(StartThreadSearchChat.StartThreadSearchChat)({}),

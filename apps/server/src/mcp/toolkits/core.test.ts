@@ -5,7 +5,6 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  GENERAL_THREAD_PREFIX,
   KOSMOS_THREAD_PREFIX,
   ScheduledTaskError,
   ProjectId,
@@ -646,15 +645,13 @@ it.effect("search names the calling thread, so an agent can tell its own match a
     });
 
     if (!scope.thread) throw new Error("Missing thread fixture");
-    for (const prefix of [GENERAL_THREAD_PREFIX, KOSMOS_THREAD_PREFIX]) {
-      const fromAssistant = yield* search({
-        ...scope,
-        thread: { ...scope.thread, threadId: ThreadId.make(prefix + "test") },
-      });
-      expect(fromAssistant.structuredContent).toMatchObject({
-        matches: [{ threadId }, { threadId: "earlier-thread" }, { threadId: "other-project" }],
-      });
-    }
+    const fromKosmos = yield* search({
+      ...scope,
+      thread: { ...scope.thread, threadId: ThreadId.make(KOSMOS_THREAD_PREFIX + "test") },
+    });
+    expect(fromKosmos.structuredContent).toMatchObject({
+      matches: [{ threadId }, { threadId: "earlier-thread" }, { threadId: "other-project" }],
+    });
 
     const fromClient = yield* search(clientScope("auto"));
     expect(fromClient.isError, JSON.stringify(fromClient.content)).toBe(false);

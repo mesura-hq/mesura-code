@@ -6749,7 +6749,6 @@
   "9f8126ae246984b2": "Agentsessionen startas om",
   "d9bbb9ad8b910a4f": "Ditt nästa meddelande startar om agenten. Den här konversationen behålls.",
   "8253bf01dd74b3f5": "Gå till fil",
-  "236a3358c0e50ed0": "Allmänt",
   "8b479a8cc85ec5d8": "Sök trådar",
   "a98430e73239726f": "Lägg till projekt",
   "5e80a98bcdfca4b7": "Öppna WSL-mapp",
@@ -7081,7 +7080,6 @@
   "de15a761c845d969": "Föregående träff",
   "0a64b8e3c2f85eed": "Nästa träff",
   "a5c773ea160bd33a": "Stäng sökningen",
-  "2fbd421139ce3c29": "Gå tillbaka",
   "02f954df6654aca8": "Pullar de senaste ändringarna...",
   "d200c02e56cb9211": "Startar versionshanteringsåtgärd...",
   "ee305820609daa52": [
@@ -7456,6 +7454,10 @@
     }
   ],
   "e7f16bdbdf14c95c": "Ogiltig konfiguration av kortkommandon",
+  "b9b1e7405063c577": "Tråden kunde inte visas.",
+  "165b1e80e7911320": "Öppnar…",
+  "369252f123f1a5d7": "Kosmos Agent kunde inte öppnas.",
+  "2fbd421139ce3c29": "Gå tillbaka",
   "5f1cce2a6ac695db": "Återställer dina trådar…",
   "a1c67239ce1621a9": [
     [
@@ -10446,7 +10448,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " token"],
   "be8f34b3eb795bd9": "Kunde inte läsa in arbetet. Klicka för att försöka igen.",
   "af6bc7ae73374c91": "Läser in arbetshistorik",
-  "71c869f25588fd84": "Beskriv tråden och uppgiften. General hittar tråden och skickar din förfrågan.",
+  "1ee286d7f6b1d9ca": "Ställ en fråga, eller beskriv en tråd och vad du vill att den ska göra. Kosmos Agent hittar den, eller startar en ny, och skickar din begäran.",
   "015a485547489ae6": "Inga meddelanden än",
   "70267e0b78c1df51": "Skicka ett meddelande för att starta konversationen.",
   "8c2d81e40e6a8454": [
@@ -21617,6 +21619,7 @@
   "5145e5f0cbd6a98b": "Utcheckningen är inte längre tillgänglig i det valda projektet och den valda miljön.",
   "a1b1741582304d10": "Projektet har ingen utcheckning i den här miljön.",
   "0ece23c84a555473": "Utcheckningens miljö är inte längre tillgänglig.",
+  "236a3358c0e50ed0": "Allmänt",
   "009cca2f3dd7fb4d": "Chatt",
   "057b5e3a90013be0": "Diffar och pull requests",
   "6cc80e231e32f6d3": "Kortkommandon",

@@ -6812,7 +6812,6 @@
   "9f8126ae246984b2": "A sessão do agente será reiniciada",
   "d9bbb9ad8b910a4f": "Sua próxima mensagem reinicia o agente. Esta conversa é mantida.",
   "8253bf01dd74b3f5": "Ir para arquivo",
-  "236a3358c0e50ed0": "Geral",
   "8b479a8cc85ec5d8": "Pesquisar threads",
   "a98430e73239726f": "Adicionar projeto",
   "5e80a98bcdfca4b7": "Abrir pasta do WSL",
@@ -7144,7 +7143,6 @@
   "de15a761c845d969": "Resultado anterior",
   "0a64b8e3c2f85eed": "Próximo resultado",
   "a5c773ea160bd33a": "Fechar a localização",
-  "2fbd421139ce3c29": "Voltar",
   "02f954df6654aca8": "Fazendo pull das alterações mais recentes...",
   "d200c02e56cb9211": "Iniciando ação de controle de versão...",
   "ee305820609daa52": [
@@ -7517,6 +7515,10 @@
     }
   ],
   "e7f16bdbdf14c95c": "Configuração de atalhos de teclado inválida",
+  "b9b1e7405063c577": "Não foi possível mostrar o thread.",
+  "165b1e80e7911320": "Abrindo…",
+  "369252f123f1a5d7": "Não foi possível abrir o Kosmos Agent.",
+  "2fbd421139ce3c29": "Voltar",
   "5f1cce2a6ac695db": "Restaurando suas threads…",
   "a1c67239ce1621a9": [
     [
@@ -10526,7 +10528,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " tokens"],
   "be8f34b3eb795bd9": "Não foi possível carregar o trabalho. Clique para tentar novamente.",
   "af6bc7ae73374c91": "Carregando o histórico de trabalho",
-  "71c869f25588fd84": "Descreva a conversa e a tarefa. General vai encontrar a conversa e enviar seu pedido.",
+  "1ee286d7f6b1d9ca": "Faça uma pergunta ou descreva um thread e o que você quer que ele faça. O Kosmos Agent o encontra, ou cria um novo, e envia seu pedido.",
   "015a485547489ae6": "Nenhuma mensagem ainda",
   "70267e0b78c1df51": "Envie uma mensagem para iniciar a conversa.",
   "8c2d81e40e6a8454": [
@@ -21746,6 +21748,7 @@
   "5145e5f0cbd6a98b": "Este checkout não está mais disponível no projeto e no ambiente selecionados.",
   "a1b1741582304d10": "Este projeto não tem checkout neste ambiente.",
   "0ece23c84a555473": "O ambiente deste checkout não está mais disponível.",
+  "236a3358c0e50ed0": "Geral",
   "009cca2f3dd7fb4d": "Chat",
   "057b5e3a90013be0": "Diffs e pull requests",
   "6cc80e231e32f6d3": "Atalhos de teclado",

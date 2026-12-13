@@ -1,23 +1,27 @@
 import { useRouter, useCanGoBack } from "@tanstack/react-router";
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
+import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import {
+  createEnvironmentRpcCommand,
+  squashAtomCommandFailure,
+} from "@t3tools/client-runtime/state/runtime";
+import {
+  type EnvironmentId,
   KOSMOS_AGENT_TITLE,
-  KOSMOS_THREAD_PREFIX,
   OPEN_KOSMOS_THREAD,
-  GENERAL_THREAD_PREFIX,
-  OPEN_GENERAL_THREAD,
+  isKosmosThread,
 } from "@t3tools/contracts";
 import { assistantRowNeedsAttention } from "./sidebarThreadAttention";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { Atom } from "effect/reactivity";
-import { useGT } from "gt-react";
-import { ArrowLeftIcon, SendIcon } from "lucide-react";
+import { msg, useGT, useMessages } from "gt-react";
+import { ArrowLeftIcon } from "lucide-react";
 import { useRef } from "react";
 
 import { runRegisteredCommand } from "~/commands/commandRegistry";
 import { useComposerDraftStore } from "~/composerDraftStore";
 import { connectionAtomRuntime } from "~/connection/runtime";
+import { startDictationWhenComposerMounts } from "~/dictation/dictationController";
 import { cn } from "~/lib/utils";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
@@ -34,7 +38,7 @@ import { buildThreadRouteParams } from "~/threadRoutes";
 import { Button } from "./ui/button";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 
-export function useAssistantTarget() {
+export function useKosmosTarget() {
   const route = useThreadRouteTarget();
   const primary = usePrimaryEnvironmentId();
   const draftId = route?.kind === "draft" ? route.draftId : null;
@@ -43,20 +47,17 @@ export function useAssistantTarget() {
   );
   const thread = route?.kind === "server" ? route.threadRef : null;
   const environmentId = thread?.environmentId ?? draftEnvironment ?? primary;
-  const canOpenGeneral = useAtomValue(openGeneral.permissionAtom(environmentId));
   const canOpenKosmos = useAtomValue(openKosmos.permissionAtom(environmentId));
   return {
     environmentId,
-    canOpenGeneral,
     canOpenKosmos,
-    inKosmos: thread?.threadId.startsWith(KOSMOS_THREAD_PREFIX) === true,
-    inGeneral: thread?.threadId.startsWith(GENERAL_THREAD_PREFIX) === true,
+    inKosmos: thread !== null && isKosmosThread(thread.threadId),
   };
 }
 
-// Hiding every idle assistant also hid the only sidebar control for its subthreads.
+// Hiding the idle Kosmos Agent row also hid the only sidebar control for its subthreads.
 // Read the same visible children as the row, even while that row is unmounted.
-const hiddenAssistantRows = Atom.family((idle: readonly EnvironmentThreadShell[]) =>
+const hiddenKosmosRows = Atom.family((idle: readonly EnvironmentThreadShell[]) =>
   Atom.make((get) =>
     idle.filter((thread) => {
       const ref = scopeThreadRef(thread.environmentId, thread.id);
@@ -65,17 +66,15 @@ const hiddenAssistantRows = Atom.family((idle: readonly EnvironmentThreadShell[]
   ),
 );
 
-// The shortcuts replace idle rows only in their own environment. Search still includes both.
+// The shortcut replaces the idle row only in its own environment. Search still includes it.
 export function useActiveSidebarRows(rows: readonly EnvironmentThreadShell[], now: string) {
-  const { environmentId, canOpenGeneral, canOpenKosmos } = useAssistantTarget();
+  const { environmentId, canOpenKosmos } = useKosmosTarget();
   const visits = useUiStateStore((state) => state.threadLastVisitedAtById);
   const idle = rows.filter((thread) => {
     if (thread.environmentId !== environmentId) return false;
-    const hasShortcut =
-      (canOpenKosmos && thread.id.startsWith(KOSMOS_THREAD_PREFIX)) ||
-      (canOpenGeneral && thread.id.startsWith(GENERAL_THREAD_PREFIX));
     return (
-      hasShortcut &&
+      canOpenKosmos &&
+      isKosmosThread(thread.id) &&
       !assistantRowNeedsAttention(
         thread,
         now,
@@ -83,56 +82,79 @@ export function useActiveSidebarRows(rows: readonly EnvironmentThreadShell[], no
       )
     );
   });
-  const hidden = useAtomValue(hiddenAssistantRows(idle));
+  const hidden = useAtomValue(hiddenKosmosRows(idle));
   return hidden.length === 0 ? rows : rows.filter((row) => !hidden.includes(row));
 }
-
-const openGeneral = createEnvironmentRpcCommand(connectionAtomRuntime, {
-  label: "general:open",
-  tag: OPEN_GENERAL_THREAD,
-});
 
 const openKosmos = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "kosmos:open",
   tag: OPEN_KOSMOS_THREAD,
 });
 
-export function useOpenAssistantThread(onOpened: () => void) {
+/** The model the server falls back to when its own choice for Kosmos Agent is unavailable. */
+function suggestedKosmosModel(environmentId: EnvironmentId) {
+  const settings = readEnvironment(environmentId)?.serverConfig?.settings;
+  return settings
+    ? resolveProjectDefaultProviderModelSelection(
+        readEnvironmentProviders(environmentId) ?? [],
+        settings,
+        null,
+      )
+    : null;
+}
+
+export interface KosmosLaunchOptions {
+  /** Start a dictation in Kosmos Agent's composer as it mounts. */
+  readonly dictate?: boolean;
+  /** Take the current history entry, for a launch page nobody should return to. */
+  readonly replace?: boolean;
+}
+
+/**
+ * Opens Kosmos Agent and navigates to it. Resolves to the reason when the server refuses, and to
+ * null when it opened, when the user left meanwhile, or when this connection may not open it.
+ */
+export function useOpenKosmosThread(onOpened?: () => void) {
   const router = useRouter();
-  const { environmentId, canOpenGeneral, canOpenKosmos } = useAssistantTarget();
-  const general = useAtomCommand(openGeneral);
-  const kosmos = useAtomCommand(openKosmos);
+  const messages = useMessages();
+  const { environmentId, canOpenKosmos } = useKosmosTarget();
+  const open = useAtomCommand(openKosmos);
   const pending = useRef(false);
-  return async (assistant: "general" | "kosmos") => {
-    if (
-      !environmentId ||
-      pending.current ||
-      !(assistant === "kosmos" ? canOpenKosmos : canOpenGeneral)
-    )
-      return;
-    const open = assistant === "kosmos" ? kosmos : general;
+  return async (launch: KosmosLaunchOptions = {}): Promise<string | null> => {
+    if (!environmentId || pending.current || !canOpenKosmos) return null;
     const origin = router.state.location.href;
-    const openAndNavigate = async () => {
-      const settings = readEnvironment(environmentId)?.serverConfig?.settings;
-      const suggestedModel = settings
-        ? resolveProjectDefaultProviderModelSelection(
-            readEnvironmentProviders(environmentId) ?? [],
-            settings,
-            null,
-          )
-        : null;
-      const result = await open({ environmentId, input: { suggestedModel } });
-      if (result._tag !== "Success" || router.state.location.href !== origin) return;
-      onOpened();
-      await router.navigate({
-        to: "/$environmentId/$threadId",
-        params: buildThreadRouteParams(scopeThreadRef(environmentId, result.value.threadId)),
-      });
-    };
     pending.current = true;
-    return openAndNavigate().finally(() => {
+    try {
+      const result = await open({
+        environmentId,
+        input: { suggestedModel: suggestedKosmosModel(environmentId) },
+      });
+      if (result._tag === "Failure") {
+        return (
+          thrownErrorMessage(squashAtomCommandFailure(result), messages) ??
+          messages(msg("Kosmos Agent could not be opened."))
+        );
+      }
+      if (router.state.location.href !== origin) return null;
+      onOpened?.();
+      const { threadId } = result.value;
+      const withdrawDictation = launch.dictate
+        ? startDictationWhenComposerMounts({ kind: "thread", environmentId, threadId })
+        : null;
+      try {
+        await router.navigate({
+          to: "/$environmentId/$threadId",
+          params: buildThreadRouteParams(scopeThreadRef(environmentId, threadId)),
+          replace: launch.replace === true,
+        });
+      } catch (cause) {
+        withdrawDictation?.();
+        throw cause;
+      }
+      return null;
+    } finally {
       pending.current = false;
-    });
+    }
   };
 }
 
@@ -148,22 +170,14 @@ export function KosmosDot({ active = false }: { active?: boolean }) {
   );
 }
 
-export function AssistantThreadButton({
-  header = false,
-  kosmos = false,
-}: {
-  header?: boolean;
-  kosmos?: boolean;
-}) {
-  const { environmentId, canOpenGeneral, canOpenKosmos, inGeneral, inKosmos } =
-    useAssistantTarget();
+export function KosmosThreadButton({ header = false }: { header?: boolean }) {
+  const { environmentId, canOpenKosmos, inKosmos } = useKosmosTarget();
   const router = useRouter();
   const canGoBack = useCanGoBack();
   const gt = useGT();
-  const back = header && (inGeneral || inKosmos);
-  if (!(kosmos ? canOpenKosmos : canOpenGeneral)) return null;
-  if (!environmentId || (back && !canGoBack)) return null;
-  const label = back ? gt`Go back` : kosmos ? KOSMOS_AGENT_TITLE : gt`General`;
+  const back = header && inKosmos;
+  if (!canOpenKosmos || !environmentId || (back && !canGoBack)) return null;
+  const label = back ? gt`Go back` : KOSMOS_AGENT_TITLE;
   return (
     <SharedTooltipTrigger
       label={label}
@@ -172,16 +186,16 @@ export function AssistantThreadButton({
           variant="ghost-muted"
           size="icon"
           aria-label={label}
-          aria-current={!header && (kosmos ? inKosmos : inGeneral) ? "page" : undefined}
+          aria-current={!header && inKosmos ? "page" : undefined}
           className={header ? "size-10 shrink-0 md:hidden" : "size-7 shrink-0"}
           onClick={() => {
             if (back) router.history.back();
-            else runRegisteredCommand(kosmos ? "thread.openKosmos" : "thread.openGeneral");
+            else runRegisteredCommand("thread.openKosmos");
           }}
         />
       }
     >
-      {back ? <ArrowLeftIcon /> : kosmos ? <KosmosDot active={inKosmos} /> : <SendIcon />}
+      {back ? <ArrowLeftIcon /> : <KosmosDot active={inKosmos} />}
     </SharedTooltipTrigger>
   );
 }

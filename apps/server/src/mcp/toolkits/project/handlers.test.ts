@@ -4,6 +4,7 @@ import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import { expect, it } from "@effect/vitest";
 import {
   EnvironmentId,
+  KOSMOS_THREAD_PREFIX,
   ProjectId,
   ProviderInstanceId,
   ProviderDriverKind,
@@ -440,6 +441,49 @@ it.effect("a worker launched by a thread starts with that thread's tool override
       .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
 
     expect(launched[0]?.toolOverrides).toEqual(toolOverrides);
+  }),
+);
+
+// Mesura: Kosmos Agent launches for the user, so its own model does not reach the new thread.
+it.effect("a thread launched by Kosmos Agent starts with the project's default model", () =>
+  Effect.gen(function* () {
+    const sol = { instanceId: ProviderInstanceId.make("codex"), model: "gpt-sol" };
+    const launchFrom = Effect.fn("test.launchFrom")(function* (callerId: string) {
+      const launched: Array<ThreadLaunch.ThreadLaunchInput> = [];
+      const { projectId, modelSelection, dependencies } = clientLaunchHarness({
+        runtimeModeCeiling: "full-access",
+        launched,
+        callerThread: {
+          id: ThreadId.make(callerId),
+          projectId: ProjectId.make("project:kosmos"),
+          modelSelection: sol,
+          runtimeMode: "full-access",
+          interactionMode: "default",
+          providerInstanceId: sol.instanceId,
+          activeRunId: "run:caller",
+          archivedAt: null,
+          deletedAt: null,
+        } as unknown as OrchestrationV2ThreadShell,
+      });
+      const toolkit = yield* ProjectToolkit.pipe(
+        Effect.provide(
+          McpToolAccess.HandlersLayer.layer(ProjectHandlers.layer).pipe(
+            Layer.provide(dependencies),
+          ),
+        ),
+      );
+      yield* toolkit
+        .handle("t3_thread_launch", { projectId, title: "Fix", message: "Fix the bug" })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.provide(dependencies));
+      return { launched, projectDefault: modelSelection };
+    });
+
+    const fromKosmos = yield* launchFrom(`${KOSMOS_THREAD_PREFIX}1`);
+    expect(fromKosmos.launched[0]?.modelSelection).toEqual(fromKosmos.projectDefault);
+    expect(fromKosmos.launched[0]?.initialMessage?.senderThreadId).toBe(`${KOSMOS_THREAD_PREFIX}1`);
+
+    const fromThread = yield* launchFrom("thread:ordinary");
+    expect(fromThread.launched[0]?.modelSelection).toEqual(sol);
   }),
 );
 

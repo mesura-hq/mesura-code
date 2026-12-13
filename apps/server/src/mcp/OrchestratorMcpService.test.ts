@@ -4265,17 +4265,17 @@ describe("OrchestratorMcpService thread lookup", () => {
       ),
     );
   it.effect(
-    "General queues by default, while explicit steering and ordinary sends keep their modes",
+    "Kosmos Agent queues by default, while explicit steering and ordinary sends keep their modes",
     () =>
       Effect.gen(function* () {
         const launched = liveThreadShell(ThreadId.make("target"));
-        const general = liveThreadShell(ThreadId.make("mesura-general-test"));
+        const kosmos = liveThreadShell(ThreadId.make("mesura-kosmos-test"));
         const ordinary = liveThreadShell(ThreadId.make("ordinary"));
         const modes: string[] = [];
         const sent = yield* Ref.make(0);
         yield* Effect.gen(function* () {
           const mcp = yield* OrchestratorMcpService.OrchestratorMcpService;
-          for (const caller of [general, ordinary]) {
+          for (const caller of [kosmos, ordinary]) {
             const scope = {
               ...client,
               client: undefined,
@@ -4294,9 +4294,9 @@ describe("OrchestratorMcpService thread lookup", () => {
           }
         }).pipe(
           Effect.provide(
-            service([general, ordinary, launched], sent, {
+            service([kosmos, ordinary, launched], sent, {
               getThreadRecords: (id) =>
-                Effect.succeed(idleThreadProjection(id === general.id ? general : ordinary)),
+                Effect.succeed(idleThreadProjection(id === kosmos.id ? kosmos : ordinary)),
               getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(launched)),
               sendToThread: (input) => {
                 modes.push(input.mode);

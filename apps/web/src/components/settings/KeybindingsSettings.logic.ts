@@ -614,7 +614,6 @@ const MESURA_COMMAND_LABELS: Partial<Record<KeybindingCommand, string>> = {
   "rightPanel.previousTab": msg("Right Panel: Previous Tab"),
   "projectScope.toggle": msg("Project Scope: Toggle"),
   "projectScope.toggleAll": msg("Project Scope: Toggle All"),
-  "thread.openGeneral": msg("General"),
   "thread.openKosmos": KOSMOS_AGENT_TITLE,
   "threadSearch.toggle": msg("Thread Search: Toggle"),
   "composer.attachFiles": msg("Composer: Attach Files"),

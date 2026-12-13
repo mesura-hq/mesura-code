@@ -7,7 +7,6 @@
 import {
   OrchestrationSearchThreadsError,
   ProjectReadFileError,
-  OPEN_GENERAL_THREAD,
   OPEN_KOSMOS_THREAD,
   THREAD_SEARCH_WS_METHODS,
   VOICE_WS_METHODS,
@@ -30,7 +29,7 @@ import * as FileManagerHost from "./fileManager/FileManagerHost.ts";
 import { HostStatsService } from "./hostStats/HostStatsService.ts";
 import * as GitHubIssueCli from "./issues/GitHubIssueCli.ts";
 import { resolveIssueReference } from "./issues/readIssues.ts";
-import * as GeneralThread from "./orchestration-v2/GeneralThread.ts";
+import * as KosmosThread from "./orchestration-v2/KosmosThread.ts";
 import * as ThreadSearchBroker from "./mcp/ThreadSearchBroker.ts";
 import { RpcInstrumentation } from "./observability/RpcInstrumentation.ts";
 import * as ProviderRetryNow from "./orchestration-v2/ProviderRetryNow.ts";
@@ -64,7 +63,7 @@ export class MesuraRpcSession extends Context.Reference<
 export const layerMesuraServerScope = Layer.mergeAll(
   ClientTimeZone.layer,
   ThreadSearchBroker.layer,
-  GeneralThread.layer,
+  KosmosThread.layer,
   StartThreadSearchChat.layer,
   ProviderRetryNow.layer,
   ClientFailureLog.layer,
@@ -74,7 +73,7 @@ export const layerMesuraServerScope = Layer.mergeAll(
 export const captureMesuraServerScope = Effect.gen(function* () {
   const clientTimeZone = yield* ClientTimeZone.ClientTimeZone;
   const broker = yield* ThreadSearchBroker.ThreadSearchBroker;
-  const general = yield* GeneralThread.GeneralThread;
+  const kosmos = yield* KosmosThread.KosmosThread;
   const starter = yield* StartThreadSearchChat.StartThreadSearchChat;
   const providerRetryNow = yield* ProviderRetryNow.ProviderRetryNow;
   const clientFailureLog = yield* ClientFailureLog.ClientFailureLog;
@@ -83,7 +82,7 @@ export const captureMesuraServerScope = Effect.gen(function* () {
   return Layer.mergeAll(
     Layer.succeed(ClientTimeZone.ClientTimeZone, clientTimeZone),
     Layer.succeed(ThreadSearchBroker.ThreadSearchBroker, broker),
-    Layer.succeed(GeneralThread.GeneralThread, general),
+    Layer.succeed(KosmosThread.KosmosThread, kosmos),
     Layer.succeed(StartThreadSearchChat.StartThreadSearchChat, starter),
     Layer.succeed(ProviderRetryNow.ProviderRetryNow, providerRetryNow),
     Layer.succeed(VoiceHistoryNotices, voiceHistoryNotices),
@@ -99,7 +98,7 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
     const clientTimeZone = yield* ClientTimeZone.ClientTimeZone;
     const threadSearchEvidence = yield* ThreadSearchEvidence.ThreadSearchEvidence;
     const reasonThreadSearch = yield* makeReasonThreadSearch;
-    const general = yield* GeneralThread.GeneralThread;
+    const kosmos = yield* KosmosThread.KosmosThread;
     const startThreadSearchChat = yield* StartThreadSearchChat.StartThreadSearchChat;
     const threadSearchBroker = yield* ThreadSearchBroker.ThreadSearchBroker;
     // This layer is built once per WebSocket. Every connection's RPC protocol
@@ -159,8 +158,7 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
         ),
       [THREAD_SEARCH_WS_METHODS.reasonThreadSearch]: (input) => reasonThreadSearch(input),
 
-      [OPEN_GENERAL_THREAD]: ({ suggestedModel }) => general.open(suggestedModel, "general"),
-      [OPEN_KOSMOS_THREAD]: ({ suggestedModel }) => general.open(suggestedModel, "kosmos"),
+      [OPEN_KOSMOS_THREAD]: ({ suggestedModel }) => kosmos.open(suggestedModel),
 
       // Search conversations (ADR-010). A client keeps the tool connection open
       // to answer the `find_threads` calls the broker forwards; a response is

@@ -6883,7 +6883,6 @@
   "9f8126ae246984b2": "Die Agentensitzung wird neu gestartet",
   "d9bbb9ad8b910a4f": "Deine nächste Nachricht startet den Agenten neu. Diese Unterhaltung bleibt erhalten.",
   "8253bf01dd74b3f5": "Gehe zu Datei",
-  "236a3358c0e50ed0": "Allgemein",
   "8b479a8cc85ec5d8": "Threads durchsuchen",
   "a98430e73239726f": "Projekt hinzufügen",
   "5e80a98bcdfca4b7": "WSL-Ordner öffnen",
@@ -7221,7 +7220,6 @@
   "de15a761c845d969": "Vorheriger Treffer",
   "0a64b8e3c2f85eed": "Nächster Treffer",
   "a5c773ea160bd33a": "Suche schließen",
-  "2fbd421139ce3c29": "Zurück",
   "02f954df6654aca8": "Neueste Änderungen werden gepullt...",
   "d200c02e56cb9211": "Versionskontrollaktion wird gestartet...",
   "ee305820609daa52": [
@@ -7590,6 +7588,10 @@
     " öffnen"
   ],
   "e7f16bdbdf14c95c": "Ungültige Tastenkürzel-Konfiguration",
+  "b9b1e7405063c577": "Der Thread konnte nicht angezeigt werden.",
+  "165b1e80e7911320": "Wird geöffnet…",
+  "369252f123f1a5d7": "Kosmos Agent konnte nicht geöffnet werden.",
+  "2fbd421139ce3c29": "Zurück",
   "5f1cce2a6ac695db": "Deine Threads werden wiederhergestellt…",
   "a1c67239ce1621a9": [
     [
@@ -10580,7 +10582,7 @@
   "c8b554791f39f200": [["title"], " ", ["before"], " → ", ["after"], " Tokens"],
   "be8f34b3eb795bd9": "Arbeit konnte nicht geladen werden. Klicke zum Wiederholen.",
   "af6bc7ae73374c91": "Arbeitsverlauf wird geladen",
-  "71c869f25588fd84": "Beschreibe den Thread und die Aufgabe. General findet den Thread und sendet ihm deine Anfrage.",
+  "1ee286d7f6b1d9ca": "Stell eine Frage oder beschreibe einen Thread und was er tun soll. Kosmos Agent findet ihn oder startet einen neuen und sendet deine Anfrage.",
   "015a485547489ae6": "Noch keine Nachrichten",
   "70267e0b78c1df51": "Sende eine Nachricht, um die Unterhaltung zu beginnen.",
   "8c2d81e40e6a8454": [
@@ -21800,6 +21802,7 @@
   "5145e5f0cbd6a98b": "Dieser Checkout ist im ausgewählten Projekt und in der ausgewählten Umgebung nicht mehr verfügbar.",
   "a1b1741582304d10": "Dieses Projekt hat keinen Checkout in dieser Umgebung.",
   "0ece23c84a555473": "Die Umgebung dieses Checkouts ist nicht mehr verfügbar.",
+  "236a3358c0e50ed0": "Allgemein",
   "009cca2f3dd7fb4d": "Chat",
   "057b5e3a90013be0": "Diffs & Pull Requests",
   "6cc80e231e32f6d3": "Tastenkürzel",

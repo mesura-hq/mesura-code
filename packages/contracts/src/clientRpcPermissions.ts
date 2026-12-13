@@ -16,7 +16,7 @@ import {
 import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
-import { OPEN_KOSMOS_THREAD, OPEN_GENERAL_THREAD } from "./generalThread.ts";
+import { OPEN_KOSMOS_THREAD } from "./kosmosThread.ts";
 import { THREAD_SEARCH_WS_METHODS } from "./threadSearchEvidence.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
@@ -114,7 +114,6 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.previewAnswerTakeoverRequest]: AuthOrchestrationOperateScope,
   [WS_METHODS.providerRetryNow]: AuthOrchestrationOperateScope,
   // Mesura: starting an agent search creates a thread that runs a model (ADR-010).
-  [OPEN_GENERAL_THREAD]: AuthOrchestrationOperateScope,
   [OPEN_KOSMOS_THREAD]: AuthOrchestrationOperateScope,
   [THREAD_SEARCH_WS_METHODS.startThreadSearchChat]: AuthOrchestrationOperateScope,
   // Mesura: Web Push. Subscribing is a device setting, so it takes the bar the

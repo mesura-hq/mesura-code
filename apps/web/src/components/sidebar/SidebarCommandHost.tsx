@@ -1,4 +1,4 @@
-import { useOpenAssistantThread } from "../GeneralThread";
+import { useOpenKosmosThread } from "../KosmosThread";
 import { m } from "../../i18n/messages";
 import { msg } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
@@ -176,7 +176,7 @@ export function SidebarCommandHost(props: { readonly surface: "threads" | "setti
   const { isMobile, open, openMobile, setOpen, setOpenMobile } = useSidebar();
   const closeAppModal = useCloseAppModal();
 
-  const openAssistant = useOpenAssistantThread(() => {
+  const openKosmos = useOpenKosmosThread(() => {
     if (isMobile) setOpenMobile(false);
   });
   const sidebarHidden = isMobile ? !openMobile : !open;
@@ -240,11 +240,10 @@ export function SidebarCommandHost(props: { readonly surface: "threads" | "setti
   };
 
   useCommandHandlers({
-    "thread.openGeneral": () => {
-      void openAssistant("general");
-    },
     "thread.openKosmos": () => {
-      void openAssistant("kosmos");
+      void openKosmos().then((refusal) => {
+        if (refusal !== null) toastManager.add({ type: "error", title: refusal });
+      });
     },
     "threadSearch.toggle": () => run("threadSearch.toggle"),
     "projectScope.toggle": () => run("projectScope.toggle"),
@@ -274,7 +273,6 @@ export function SidebarCommandHost(props: { readonly surface: "threads" | "setti
         context: { terminalFocus: isTerminalFocused(), previewFocus: isPreviewFocused() },
       });
       if (
-        command === "thread.openGeneral" ||
         command === "thread.openKosmos" ||
         command === "thread.snooze" ||
         command === "thread.unsnooze"

@@ -1,6 +1,7 @@
 import {
   CommandId,
   type EnvironmentId,
+  isKosmosThread,
   linkOriginIsFenced,
   MessageId,
   type ModelSelection,
@@ -507,11 +508,14 @@ const launchesThread = McpToolAccess.startsThreads(
                 (settings) => resolveProjectSettings(settings, projectId, project).settings,
               ),
             );
+      // Mesura: Kosmos Agent launches for the user, so its threads start from the project's
+      // defaults, like an outside caller's, not from Kosmos Agent's own model and checkout.
+      const inheritsCaller = caller !== undefined && !isKosmosThread(caller.id);
       // An outside caller that names no workspace follows the new-threads-in-a-worktree
       // default, as the composer does.
       const requestedStrategy =
         workspaceStrategy === undefined &&
-        caller === undefined &&
+        !inheritsCaller &&
         project !== undefined &&
         projectSettings !== undefined &&
         (projectSettings.defaultThreadEnvMode ??
@@ -546,11 +550,11 @@ const launchesThread = McpToolAccess.startsThreads(
       // A caller outside a thread has nothing to inherit, so it starts with the
       // project's effective defaults, as the composer does. Its mode stays
       // within the ceiling it was approved with.
-      const projectDefaults = caller === undefined ? projectSettings : undefined;
+      const projectDefaults = inheritsCaller ? undefined : projectSettings;
       const modelSelection =
         launchedModel ??
         validatedModelSelection ??
-        caller?.modelSelection ??
+        (inheritsCaller ? caller.modelSelection : undefined) ??
         (projectDefaults
           ? resolveNewThreadModelSelection({
               defaultSelection: projectDefaults.defaultModelSelection,

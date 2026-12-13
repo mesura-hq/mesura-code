@@ -1,5 +1,5 @@
 import {
-  isAssistantThread,
+  isKosmosThread,
   draftReviewRequestId,
   type CommandId,
   type ProviderUserInputAnswers,
@@ -254,7 +254,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       const { caller } = yield* readCaller();
       const scope = yield* McpInvocationContext.McpInvocationContext;
       const threadSearch = yield* ThreadSearch.ThreadSearch;
-      const defaultProject = isAssistantThread(caller?.id ?? "") ? undefined : caller?.projectId;
+      const defaultProject = isKosmosThread(caller?.id ?? "") ? undefined : caller?.projectId;
       const { matches } = yield* threadSearch
         .searchThreads({ ...input, projectId: input.projectId ?? defaultProject })
         .pipe(Effect.mapError(unavailable));
