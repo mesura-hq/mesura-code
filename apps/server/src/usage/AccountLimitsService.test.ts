@@ -7,6 +7,8 @@ import {
   type AccountLimitsAccount,
   type AccountLimitsNamespace,
 } from "@t3tools/contracts";
+import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -115,11 +117,11 @@ it.layer(NodeServices.layer)("AccountLimitsService", (it) => {
     }).pipe(Effect.scoped),
   );
 
-  it.effect("polls immediately when an instance replaces a retired Antigravity reader", () =>
+  it.effect("polls immediately when an instance replaces another driver's cached reading", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;
       const path = yield* Path.Path;
-      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "limits-retired-" });
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "limits-replaced-reader-" });
       const cachePath = path.join(dir, "cache.json");
       yield* fs.writeFileString(
         cachePath,
@@ -1243,6 +1245,178 @@ it.layer(NodeServices.layer)("AccountLimitsService polling subscriptions", (it) 
   );
 });
 
+it.layer(NodeServices.layer)("AccountLimitsService retiring rotated credentials", (it) => {
+  const reading = {
+    plan: "Go",
+    windows: [{ id: "five_hour", label: "5h", usedPercent: 1, resetsAt: null, windowMinutes: 300 }],
+  };
+  const rejected = () =>
+    Effect.fail(new SubscriptionReadError({ reason: "unauthorized", detail: "rejected" }));
+  const DAY_MS = 24 * 60 * 60_000;
+  /** An ISO time relative to the test clock, which every test in this block shares. */
+  const at = (offsetMs: number) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.map((now) => DateTime.formatIso(DateTime.makeUnsafe(now + offsetMs))),
+    );
+
+  function subscription(
+    key: string,
+    read: PolledSubscription["read"],
+    retired: Ref.Ref<ReadonlyArray<string>>,
+  ): PolledSubscription {
+    return {
+      key,
+      subscription: { key, label: key },
+      read,
+      retire: Ref.update(retired, (keys) => [...keys, key]),
+    };
+  }
+
+  /** A cached snapshot whose last good reading and last attempt are given. */
+  function cached(
+    key: string,
+    lastGoodAt: string | null,
+    attempt: { readonly at: string; readonly failed: boolean },
+  ) {
+    return {
+      subscription: { key, label: key },
+      observation:
+        lastGoodAt === null
+          ? null
+          : { plan: "Go", windows: [], observedAt: lastGoodAt, source: "poll" },
+      lastAttempt: attempt.failed
+        ? { attemptedAt: attempt.at, status: "failed", error: "x", reason: "unauthorized" }
+        : { attemptedAt: attempt.at, status: "succeeded", error: null },
+    };
+  }
+
+  const makeService = Effect.fn(function* (
+    snapshots: ReadonlyArray<unknown>,
+    subscriptions: ReadonlyArray<PolledSubscription>,
+  ) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const dir = yield* fs.makeTempDirectoryScoped({ prefix: "limits-rotated-" });
+    const cachePath = path.join(dir, "cache.json");
+    yield* fs.writeFileString(cachePath, JSON.stringify({ version: 2, snapshots }));
+    return yield* makeAccountLimitsService({
+      cachePath,
+      listInstances: Effect.succeed([]),
+      listSubscriptions: Effect.succeed(subscriptions),
+      refreshInterval: "1 minute",
+      freshnessTtl: "5 minutes",
+    });
+  });
+
+  it.effect("retires a key rejected for an hour, silent for a week, while a sibling reads", () =>
+    Effect.gen(function* () {
+      const retired = yield* Ref.make<ReadonlyArray<string>>([]);
+      const longAgo = yield* at(-8 * DAY_MS);
+      const anHourAgo = yield* at(-60 * 60_000);
+      const service = yield* makeService(
+        [
+          // No good reading for more than a week.
+          cached("opencode-go:old", longAgo, { at: longAgo, failed: true }),
+          // Read well an hour ago: a rejection now is an outage, not a revocation.
+          cached("opencode-go:recent", anHourAgo, { at: anHourAgo, failed: false }),
+          cached("zai:only", longAgo, { at: longAgo, failed: true }),
+          cached("opencode-go:down", longAgo, { at: longAgo, failed: true }),
+        ],
+        [
+          subscription("opencode-go:old", rejected, retired),
+          subscription("opencode-go:recent", rejected, retired),
+          subscription("opencode-go:new", () => Effect.succeed(reading), retired),
+          // Another vendor's rejection is not explained by an OpenCode Go rotation.
+          subscription("zai:only", rejected, retired),
+          // An outage is not a rejection.
+          subscription(
+            "opencode-go:down",
+            () => Effect.fail(new SubscriptionReadError({ reason: "unreachable", detail: "down" })),
+            retired,
+          ),
+        ],
+      );
+      // One rejection can be an outage, even after a long absence.
+      yield* service.refreshStale;
+      assert.deepEqual(yield* Ref.get(retired), []);
+
+      // Still rejected an hour later, under the same process: a revocation.
+      yield* TestClock.adjust("1 hour");
+      yield* service.refreshStale;
+      assert.deepEqual(yield* Ref.get(retired), ["opencode-go:old"]);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("does not retire on cached readings alone", () =>
+    Effect.gen(function* () {
+      const now = yield* at(0);
+      const longAgo = yield* at(-8 * DAY_MS);
+      const retired = yield* Ref.make<ReadonlyArray<string>>([]);
+      const reads = yield* Ref.make(0);
+      const counted =
+        (read: PolledSubscription["read"]): PolledSubscription["read"] =>
+        (nowMs) =>
+          Ref.update(reads, (count) => count + 1).pipe(Effect.andThen(read(nowMs)));
+      // Both readings are fresh, so this pass reads neither; the rejection may predate a recovery.
+      const service = yield* makeService(
+        [
+          cached("opencode-go:old", longAgo, { at: now, failed: true }),
+          cached("opencode-go:new", now, { at: now, failed: false }),
+        ],
+        [
+          subscription("opencode-go:old", counted(rejected), retired),
+          subscription(
+            "opencode-go:new",
+            counted(() => Effect.succeed(reading)),
+            retired,
+          ),
+        ],
+      );
+      yield* service.refreshStale;
+
+      assert.equal(yield* Ref.get(reads), 0);
+      assert.deepEqual(yield* Ref.get(retired), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("judges a key by this pass's read even when a clock step shadows it", () =>
+    Effect.gen(function* () {
+      const retired = yield* Ref.make<ReadonlyArray<string>>([]);
+      const longAgo = yield* at(-8 * DAY_MS);
+      const later = yield* at(DAY_MS);
+      // The cached rejection is dated after this pass, as after the clock moved back: the
+      // pass reads the key, succeeds, and the commit keeps the newer-looking failure.
+      const service = yield* makeService(
+        [cached("opencode-go:old", longAgo, { at: later, failed: true })],
+        [
+          subscription("opencode-go:old", () => Effect.succeed(reading), retired),
+          subscription("opencode-go:new", () => Effect.succeed(reading), retired),
+        ],
+      );
+      yield* service.refreshStale;
+
+      assert.deepEqual(yield* Ref.get(retired), []);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("keeps a rejected credential when it is its vendor's only one", () =>
+    Effect.gen(function* () {
+      const retired = yield* Ref.make<ReadonlyArray<string>>([]);
+      const longAgo = yield* at(-8 * DAY_MS);
+      const service = yield* makeService(
+        [cached("opencode-go:old", longAgo, { at: longAgo, failed: true })],
+        [subscription("opencode-go:old", rejected, retired)],
+      );
+      yield* service.refreshStale;
+
+      assert.deepEqual(yield* Ref.get(retired), []);
+      // The row stays and says why, so the user can log in again.
+      const snapshot = (yield* service.readSummary()).snapshots[0];
+      assert.equal(snapshot?.lastAttempt.reason, "unauthorized");
+    }).pipe(Effect.scoped),
+  );
+});
+
 it.layer(NodeServices.layer)("AccountLimitsService bounding a hung subscription", (it) => {
   it.effect("does not let one unbounded subscription wedge the loop", () =>
     Effect.gen(function* () {
@@ -1391,6 +1565,14 @@ it.layer(NodeServices.layer)("paused subscription vendors", (it) => {
       );
       assert.equal((yield* registry.list).length, 2);
       assert.equal((yield* Ref.get(store)).size, 2);
+
+      // Retiring a polled subscription forgets its record and its credential.
+      yield* shipped[0]!.retire!;
+      assert.deepEqual(
+        (yield* registry.list).map((record) => record.namespace),
+        ["zai"],
+      );
+      assert.equal((yield* Ref.get(store)).size, 1);
     }).pipe(Effect.scoped),
   );
 });

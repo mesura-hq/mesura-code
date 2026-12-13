@@ -10,7 +10,7 @@ import { ProviderDriverKind, ProviderInstanceId } from "./providerInstance.ts";
 export const ACCOUNT_LIMITS_CONTRACT_VERSION = 2 as const;
 
 const AccountLimitsErrorDetail = TrimmedNonEmptyString.check(Schema.isMaxLength(256));
-const ACCOUNT_LIMITS_IDENTIFIER_MAX_LENGTH = 256;
+export const ACCOUNT_LIMITS_IDENTIFIER_MAX_LENGTH = 256;
 /** Provider-supplied and forwarded verbatim, so it is bounded like the rest. */
 const AccountLimitsIdentifier = TrimmedNonEmptyString.check(
   Schema.isMaxLength(ACCOUNT_LIMITS_IDENTIFIER_MAX_LENGTH),
@@ -63,6 +63,7 @@ export type AccountLimitsWindow = typeof AccountLimitsWindow.Type;
 export const AccountLimitsNamespace = Schema.Literals([
   "anthropic",
   "openai",
+  "antigravity",
   "opencode-go",
   "zai",
 ]);
@@ -143,6 +144,7 @@ export function unfoldableInstanceSubscription(input: {
 export const ACCOUNT_LIMITS_VENDOR_NAME: Readonly<Record<AccountLimitsNamespace, string>> = {
   anthropic: "Claude",
   openai: "ChatGPT",
+  antigravity: "Antigravity",
   "opencode-go": "OpenCode Go",
   zai: "GLM Coding Plan",
 };
@@ -151,6 +153,7 @@ export const ACCOUNT_LIMITS_VENDOR_NAME: Readonly<Record<AccountLimitsNamespace,
 export const ACCOUNT_LIMITS_NAMESPACE_ORDER: ReadonlyArray<AccountLimitsNamespace> = [
   "anthropic",
   "openai",
+  "antigravity",
   "zai",
   "opencode-go",
 ];
@@ -234,14 +237,6 @@ export const AccountLimitsSnapshot = Schema.Struct({
   lastAttempt: AccountLimitsAttempt,
 });
 export type AccountLimitsSnapshot = typeof AccountLimitsSnapshot.Type;
-
-/** Old caches and older environments can still supply readings from the retired quota probe. */
-export function isRetiredAccountLimitsSnapshot(snapshot: AccountLimitsSnapshot): boolean {
-  return (
-    snapshot.reader?.driver === "antigravity" ||
-    snapshot.subscription.key.startsWith("antigravity:")
-  );
-}
 
 export const AccountLimitsSummary = Schema.Struct({
   contractVersion: Schema.Number,

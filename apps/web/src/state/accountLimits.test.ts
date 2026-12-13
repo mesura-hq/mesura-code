@@ -1108,7 +1108,7 @@ describe("projectAccountLimits, one row per subscription", () => {
     expect(view.rows.map((row) => row.providerLabel)).toEqual(["ChatGPT", "OpenCode Go"]);
   });
 
-  it("orders visible vendors before unnamed rows and omits retired Antigravity readings", () => {
+  it("orders visible vendors, Antigravity after ChatGPT, before unnamed rows", () => {
     const view = projectAccountLimits(
       [
         environment({
@@ -1119,12 +1119,7 @@ describe("projectAccountLimits, one row per subscription", () => {
           summary: summary([
             subscriptionSnapshot({ key: "#instance:mystery", label: "Mystery" }),
             subscriptionSnapshot({ key: "zai:b", label: "GLM Coding Plan" }),
-            subscriptionSnapshot({ key: "antigravity:f00d", label: "Antigravity" }),
-            subscriptionSnapshot({
-              key: "#instance:old-profile",
-              label: "Old profile",
-              reader: { instanceId: "old-profile", driver: "antigravity" },
-            }),
+            subscriptionSnapshot({ key: "antigravity:dev@example.com", label: "dev@example.com" }),
             subscriptionSnapshot({ key: "openai:dev@example.com", label: "dev@example.com" }),
           ]),
         }),
@@ -1136,6 +1131,7 @@ describe("projectAccountLimits, one row per subscription", () => {
     expect(view.rows.map((row) => row.providerLabel)).toEqual([
       "Claude",
       "ChatGPT",
+      "Antigravity",
       "GLM Coding Plan",
       "Mystery",
     ]);

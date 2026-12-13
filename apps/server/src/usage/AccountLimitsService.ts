@@ -2,8 +2,8 @@
 import {
   ACCOUNT_LIMITS_CONTRACT_VERSION,
   ACCOUNT_LIMITS_PAUSED_NAMESPACES,
+  accountLimitsNamespaceOf,
   accountLimitsWindowKey,
-  isRetiredAccountLimitsSnapshot,
   AccountLimitsSnapshot,
   type AccountLimitsFailureReason,
   type AccountLimitsNamespace,
@@ -45,6 +45,7 @@ import {
   normalizeCodexAccountLimits,
   type NormalizedAccountLimits,
 } from "./accountLimitsNormalize.ts";
+import { normalizeAntigravityAccountLimits } from "./antigravityAccountLimits.ts";
 
 const DEFAULT_REFRESH_INTERVAL = Duration.minutes(1);
 const DEFAULT_FRESHNESS_TTL = Duration.minutes(5);
@@ -56,6 +57,13 @@ const DEFAULT_FRESHNESS_TTL = Duration.minutes(5);
  */
 const DEFAULT_SUBSCRIPTION_READ_TIMEOUT = Duration.seconds(30);
 const ACCOUNT_LIMITS_CACHE_VERSION = 2 as const;
+/** How long a rejected credential must have gone without a good reading before it is retired. */
+const ROTATED_CREDENTIAL_SILENCE_MS = Duration.toMillis(Duration.days(7));
+/** How long this process must have seen the rejection without a break before it is retired. */
+const ROTATED_CREDENTIAL_REJECTED_MS = Duration.toMillis(Duration.hours(1));
+
+/** What one subscription read in one refresh pass produced. */
+type PassOutcome = "succeeded" | AccountLimitsFailureReason;
 
 const LimitsCacheFile = Schema.Struct({
   version: Schema.Literal(ACCOUNT_LIMITS_CACHE_VERSION),
@@ -90,6 +98,8 @@ export interface PolledSubscription {
   readonly key: string;
   readonly subscription: AccountLimitsAccount;
   readonly read: (nowMs: number) => Effect.Effect<NormalizedAccountLimits, SubscriptionReadError>;
+  /** Forgets the subscription and its credential once a rotated credential has replaced it. */
+  readonly retire?: Effect.Effect<void>;
 }
 
 export interface AccountLimitsServiceShape {
@@ -154,6 +164,7 @@ function normalizePoll(
 ): NormalizedAccountLimits | null {
   if (driver === "claudeAgent") return normalizeClaudeAccountLimits(payload);
   if (driver === "codex") return normalizeCodexAccountLimits(payload);
+  if (driver === "antigravity") return normalizeAntigravityAccountLimits(payload);
   return null;
 }
 
@@ -231,6 +242,9 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
   const path = yield* Path.Path;
   const snapshots = new Map<string, AccountLimitsSnapshot>();
   const inFlight = new Set<ProviderInstance>();
+  /** When this process first saw each key's current unbroken run of rejections. */
+  const rejectedSince = new Map<string, number>();
+
   const knownInstances = new Map<string, ProviderInstance>();
   /**
    * Subscriptions each instance last reported; a set, because one OpenCode instance reads every
@@ -265,7 +279,6 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
       Effect.tap((stored) =>
         Effect.sync(() => {
           for (const snapshot of stored.snapshots) {
-            if (isRetiredAccountLimitsSnapshot(snapshot)) continue;
             snapshots.set(snapshot.subscription.key, snapshot);
             const reader = snapshot.reader;
             if (reader !== undefined) {
@@ -312,6 +325,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
         for (const key of claimedSubscriptions.keys()) {
           if (!activeIds.has(key)) claimedSubscriptions.delete(key);
         }
+
         for (const instance of eligible) {
           const key = String(instance.instanceId);
           const previousInstance = knownInstances.get(key);
@@ -572,22 +586,87 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
     // A second bound over the readers' own timeout, not a duplicate: a reader that ignores its
     // timeout holds `refreshLock` forever and stops every later tick, so one subscription wedges
     // the whole loop. That happened in practice.
-    yield* subscription.read(nowMs).pipe(
+    return yield* subscription.read(nowMs).pipe(
       Effect.timeout(subscriptionReadTimeout),
       Effect.matchEffect({
-        onFailure: (error) =>
-          commitSubscription(
-            subscription,
-            attemptedAt,
-            // Narrow on the tag, not on a field that TimeoutException happens
-            // to lack: a later member of this union would otherwise be
-            // misclassified silently instead of failing to compile.
-            error._tag === "SubscriptionReadError" ? error : { reason: "unreachable" as const },
+        onFailure: (error) => {
+          // Narrow on the tag, not on a field that TimeoutException happens
+          // to lack: a later member of this union would otherwise be
+          // misclassified silently instead of failing to compile.
+          const failure =
+            error._tag === "SubscriptionReadError" ? error : { reason: "unreachable" as const };
+          return commitSubscription(subscription, attemptedAt, failure).pipe(
+            Effect.as<PassOutcome>(failure.reason),
+          );
+        },
+        onSuccess: (normalized) =>
+          commitSubscription(subscription, attemptedAt, normalized).pipe(
+            Effect.as<PassOutcome>("succeeded"),
           ),
-        onSuccess: (normalized) => commitSubscription(subscription, attemptedAt, normalized),
       }),
     );
   });
+
+  /**
+   * Retires a key the vendor rejects while a sibling key reads: OpenCode rotated it. The registry
+   * keeps unused keys on purpose, so the key must also have gone a week without a good reading;
+   * a 403 on a key that read recently is an outage, not a revocation.
+   */
+  const retireRotatedSubscriptions = Effect.fn("AccountLimitsService.retireRotatedSubscriptions")(
+    function* (
+      subscriptions: ReadonlyArray<PolledSubscription>,
+      passOutcomes: ReadonlyMap<string, PassOutcome>,
+      nowMs: number,
+    ) {
+      const retired = yield* stateLock.withPermits(1)(
+        Effect.sync(() => {
+          for (const [key, outcome] of passOutcomes) {
+            if (outcome !== "unauthorized") rejectedSince.delete(key);
+            else if (!rejectedSince.has(key)) rejectedSince.set(key, nowMs);
+          }
+          const readsNow = (subscription: PolledSubscription) => {
+            const outcome = passOutcomes.get(subscription.key);
+            if (outcome !== undefined) return outcome === "succeeded";
+            const snapshot = snapshots.get(subscription.key);
+            const attemptedAtMs = snapshot ? lastAttemptMillis(snapshot) : null;
+            return (
+              snapshot?.lastAttempt.status === "succeeded" &&
+              attemptedAtMs !== null &&
+              nowMs - attemptedAtMs >= 0 &&
+              nowMs - attemptedAtMs < freshnessTtlMs
+            );
+          };
+          const readingNamespaces = new Set(
+            subscriptions
+              .filter(readsNow)
+              .map((subscription) => accountLimitsNamespaceOf(subscription.key)),
+          );
+          return subscriptions.filter((subscription) => {
+            const namespace = accountLimitsNamespaceOf(subscription.key);
+            const lastGoodMs = Date.parse(
+              snapshots.get(subscription.key)?.observation?.observedAt ?? "",
+            );
+            return (
+              // This pass's own read, not the cached attempt, which a clock step can shadow.
+              passOutcomes.get(subscription.key) === "unauthorized" &&
+              // One 403 can be an outage even after a long absence; a rejection that held
+              // for an hour under this process is a revocation.
+              nowMs - (rejectedSince.get(subscription.key) ?? nowMs) >=
+                ROTATED_CREDENTIAL_REJECTED_MS &&
+              Number.isFinite(lastGoodMs) &&
+              nowMs - lastGoodMs >= ROTATED_CREDENTIAL_SILENCE_MS &&
+              namespace !== null &&
+              readingNamespaces.has(namespace)
+            );
+          });
+        }),
+      );
+      for (const subscription of retired) {
+        if (subscription.retire) yield* subscription.retire;
+        rejectedSince.delete(subscription.key);
+      }
+    },
+  );
 
   const refreshStale = refreshLock.withPermits(1)(
     Effect.gen(function* () {
@@ -628,6 +707,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
         { concurrency: 2 },
       );
 
+      const passOutcomes = new Map<string, PassOutcome>();
       const subscriptionPass = Effect.forEach(
         subscriptions,
         (subscription) => {
@@ -635,7 +715,9 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
           const attemptedAtMs = previous ? lastAttemptMillis(previous) : null;
           const elapsed = attemptedAtMs === null ? Number.POSITIVE_INFINITY : nowMs - attemptedAtMs;
           if (elapsed >= 0 && elapsed < freshnessTtlMs) return Effect.void;
-          return refreshSubscription(subscription, nowMs);
+          return refreshSubscription(subscription, nowMs).pipe(
+            Effect.tap((outcome) => Effect.sync(() => passOutcomes.set(subscription.key, outcome))),
+          );
         },
         { concurrency: 2 },
       );
@@ -643,6 +725,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
       // Run both passes together. A network reader must not sit in front of a
       // local one: they answer on completely different timescales.
       yield* Effect.all([instancePass, subscriptionPass], { concurrency: 2 }).pipe(Effect.asVoid);
+      yield* retireRotatedSubscriptions(subscriptions, passOutcomes, nowMs);
     }),
   );
 
@@ -786,6 +869,7 @@ export const listSubscriptionsFrom = Effect.fn(function* (
       key: record.key,
       subscription: { key: record.key, label: record.label },
       read,
+      retire: subscriptions.remove(record.key),
     });
   }
   return polled as ReadonlyArray<PolledSubscription>;

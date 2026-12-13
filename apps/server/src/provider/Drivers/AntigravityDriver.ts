@@ -94,6 +94,7 @@ import {
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
 import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
+import { makeAntigravityAccountLimitsReader } from "../../usage/antigravityAccountLimits.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import {
@@ -1303,6 +1304,14 @@ export const AntigravityDriver: ProviderDriver<
       auth: authFlow.controller,
       invalidateCaches: installation.invalidateUpdateCheck,
       refreshModels,
+      // Mesura: the usage dock reads the quota probe the composer already shows.
+      readAccountLimits: makeAntigravityAccountLimitsReader({
+        probe: usage.probe,
+        usageAccess,
+        accountEmail: usage.accountEmail,
+        driver: DRIVER,
+        instanceId,
+      }),
     } satisfies ProviderInstance;
   }),
 };
