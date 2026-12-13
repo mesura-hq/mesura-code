@@ -42,12 +42,8 @@ import {
 import { VoiceCallTranscript, type VoiceCallLayout } from "./VoiceCallTranscript";
 import { VoiceCallToolbar } from "./VoiceCallToolbar";
 import { claimMicrophone, useMicrophoneBlocker } from "./microphoneClaim";
-import { heartbeatFailureEndsCall } from "./callHeartbeat";
-import {
-  formatHiddenDuration,
-  guardRecordingScreen,
-  type RecordingScreenGuard,
-} from "~/dictation/recordingScreen";
+import { startCallHeartbeat } from "./callHeartbeat";
+import { guardRecordingScreen, type RecordingScreenGuard } from "~/dictation/recordingScreen";
 import { resolveVoiceCallPreferences } from "./voicePreferences";
 import { openVoiceSettings, useEnvironmentSupportsVoiceHistory } from "./voiceHistoryNavigation";
 import {
@@ -63,19 +59,8 @@ const VOICE_UNAVAILABLE = "Voice calls are unavailable on this environment";
 /** How long a thread a call created may take to reach this client before the call gives up. */
 const NEW_THREAD_LOAD_TIMEOUT_MS = 20_000;
 
-/** A long hide on a phone silences the microphone; the call goes on, so the user should know. */
-function warnCallMayHaveMissedAudio(callId: string, hiddenMs: number) {
-  toastManager.add({
-    // One warning per call: base-ui updates an open toast with this id.
-    id: `voice-call-silence-${callId}`,
-    type: "warning",
-    title: m(msg("The call may have missed what you said")),
-    description: m(
-      msg`The screen was off or Mesura Code was in the background for ${{ duration: formatHiddenDuration(hiddenMs) }}. Android mutes the microphone about a minute after that, so the agent may not have heard you. The call kept going.`,
-    ),
-    timeout: 0,
-  });
-}
+/** How long the call bar shows a notice, such as a long hide, before its status returns. */
+const CALL_NOTICE_MS = 10_000;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "The voice request failed. Try again.";
@@ -217,6 +202,9 @@ export function ThreadVoicePanel({
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
   // The audio path dropped and WebRTC is still trying to recover it.
   const [reconnecting, setReconnecting] = useState(false);
+  // A short notice in the call bar; a toast on a phone would cover the bar's Hang up.
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [captions, setCaptions] = useState<ReadonlyArray<VoiceCaption>>([]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes thread changes into the live call, which runs outside React
@@ -399,7 +387,7 @@ export function ThreadVoicePanel({
     let endingToast: ReturnType<typeof toastManager.add> | null = null;
     // The controller can report a blocked thread before the audio connects; connecting must not hide it.
     let controllerStatus: string | null = null;
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let heartbeat: { readonly stop: () => void } | null = null;
     let deadline: ReturnType<typeof setTimeout> | undefined;
     // Holds the phone's screen on during the call, as dictation does, and reports a long hide.
     let screenGuard: RecordingScreenGuard | null = null;
@@ -461,6 +449,19 @@ export function ThreadVoicePanel({
             );
             await handlers.onSessionCreated();
             if (handlers.signal.aborted) throw new DOMException("Cancelled", "AbortError");
+            // The server's lease runs from the session's creation, not from audio readiness.
+            heartbeat = startCallHeartbeat({
+              beat: () =>
+                runtime.runPromise(heartbeatVoiceConversation(sessionPrepared, sessionId)),
+              onLost: (cause) => {
+                endStatus = "The voice connection ended.";
+                void call.hangup(
+                  cause === null
+                    ? m(msg("The connection to Mesura Code was lost."))
+                    : errorMessage(cause),
+                );
+              },
+            });
             return result;
           },
           onSession: () => {},
@@ -484,7 +485,8 @@ export function ThreadVoicePanel({
       },
       onState: (state) => {
         if (state.phase === "ending" || state.phase === "ended") {
-          clearInterval(heartbeat);
+          heartbeat?.stop();
+          heartbeat = null;
           clearTimeout(deadline);
           screenGuard?.release();
           screenGuard = null;
@@ -519,6 +521,8 @@ export function ThreadVoicePanel({
           setMuted(false);
           setPlaybackBlocked(false);
           setReconnecting(false);
+          clearTimeout(noticeTimerRef.current);
+          setNotice(null);
         }
       },
     });
@@ -541,23 +545,13 @@ export function ThreadVoicePanel({
     });
     screenGuard = guardRecordingScreen({
       isCapturing: () => callRef.current === call,
-      onMicrophoneMayHaveStopped: (hiddenMs) => warnCallMayHaveMissedAudio(sessionId, hiddenMs),
+      onMicrophoneMayHaveStopped: () => {
+        if (!isCurrentCall()) return;
+        setNotice(m(msg("The agent may not have heard you while the screen was off")));
+        clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = setTimeout(() => setNotice(null), CALL_NOTICE_MS);
+      },
     });
-    let lastHeartbeatAt = Date.now();
-    heartbeat = setInterval(() => {
-      void runtime.runPromise(heartbeatVoiceConversation(sessionPrepared, sessionId)).then(
-        () => {
-          lastHeartbeatAt = Date.now();
-        },
-        (cause: unknown) => {
-          // A locked phone or a dead zone loses beats; the next one may get through.
-          if (!heartbeatFailureEndsCall({ cause, lastSuccessAt: lastHeartbeatAt, now: Date.now() }))
-            return;
-          endStatus = "The voice connection ended.";
-          void call.hangup(errorMessage(cause));
-        },
-      );
-    }, 15_000);
     deadline = setTimeout(() => {
       endStatus = "The 15-minute call ended. You can start another call in this thread.";
       void call.hangup();
@@ -635,7 +629,7 @@ export function ThreadVoicePanel({
       {phase === "connecting" || phase === "connected" ? (
         <VoiceCallToolbar
           connecting={phase === "connecting"}
-          status={reconnecting ? m(msg("Reconnecting…")) : status}
+          status={reconnecting ? m(msg("Reconnecting…")) : (notice ?? status)}
           layout={layout}
           onLayoutChange={onLayoutChange}
           muted={muted}

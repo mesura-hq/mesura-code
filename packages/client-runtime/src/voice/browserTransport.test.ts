@@ -283,6 +283,26 @@ describe("live voice transport", () => {
     await expect(closing).resolves.toBeUndefined();
   });
 
+  it("leaves no grace timer when the caller closes during an interruption", async () => {
+    const harness = makeHarness();
+    const connectionPromise = connectLiveVoiceWithPlatform(harness.input, harness.platform);
+    await vi.advanceTimersByTimeAsync(0);
+    const connection = await connectionPromise;
+    harness.peer.setConnectionState("connected");
+    // The caller hangs up as soon as it hears of the interruption.
+    harness.onConnectionInterrupted.mockImplementationOnce(() => void connection.close());
+    harness.peer.setConnectionState("disconnected");
+    harness.peer.channel.receive({ type: "session.closed" });
+    await vi.advanceTimersByTimeAsync(0);
+    // No grace timer outlives the closed transport.
+    expect(vi.getTimerCount()).toBe(0);
+    await vi.advanceTimersByTimeAsync(60_000);
+
+    expect(harness.onDisconnect).not.toHaveBeenCalled();
+    // Closing is not a recovery, so no "false" follows the "true".
+    expect(harness.onConnectionInterrupted.mock.calls).toEqual([[true]]);
+  });
+
   it("ends the call when the connection stays dropped past the grace period", async () => {
     const harness = makeHarness();
     const connectionPromise = connectLiveVoiceWithPlatform(harness.input, harness.platform);

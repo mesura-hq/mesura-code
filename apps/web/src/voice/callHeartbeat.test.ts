@@ -1,45 +1,78 @@
-// Entry point: heartbeatFailureEndsCall, which the call's heartbeat consults on each failed beat.
+// Entry point: startCallHeartbeat, which keeps a call's server session alive and decides when it
+// is lost.
 import { VoiceConversationError } from "@t3tools/contracts";
-import { describe, expect, it } from "vite-plus/test";
+import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import { HEARTBEAT_GIVE_UP_MS, heartbeatFailureEndsCall } from "./callHeartbeat";
+import { HEARTBEAT_GIVE_UP_MS, startCallHeartbeat } from "./callHeartbeat";
 
-const lastSuccessAt = 1_000_000;
 const networkError = new Error("Failed to fetch");
+const sessionGone = new VoiceConversationError({
+  message: "That voice session is unavailable.",
+  status: 404,
+});
 
 describe("call heartbeat", () => {
-  it("rides out a network failure while the server still holds the session", () => {
-    // A locked phone or a dead zone loses requests; the server keeps the call for 60 s.
-    expect(
-      heartbeatFailureEndsCall({ cause: networkError, lastSuccessAt, now: lastSuccessAt + 30_000 }),
-    ).toBe(false);
+  beforeEach(() => vi.useFakeTimers());
+  afterEach(() => vi.useRealTimers());
+
+  it("beats as soon as the session exists, then every 10 s", async () => {
+    const beat = vi.fn(async () => undefined);
+    const heartbeat = startCallHeartbeat({ beat, onLost: vi.fn() });
+    // The server's lease starts at session creation, so the first beat cannot wait.
+    expect(beat).toHaveBeenCalledTimes(1);
+    await vi.advanceTimersByTimeAsync(20_000);
+    expect(beat).toHaveBeenCalledTimes(3);
+    heartbeat.stop();
   });
 
-  it("ends the call before the server's lease would end it anyway", () => {
-    expect(
-      heartbeatFailureEndsCall({
-        cause: networkError,
-        lastSuccessAt,
-        now: lastSuccessAt + HEARTBEAT_GIVE_UP_MS,
-      }),
-    ).toBe(true);
+  it("rides out about 40 s of failed beats when a later one gets through", async () => {
+    const onLost = vi.fn();
+    const beat = vi
+      .fn<() => Promise<unknown>>()
+      .mockResolvedValueOnce(undefined)
+      .mockRejectedValueOnce(networkError)
+      .mockRejectedValueOnce(networkError)
+      .mockRejectedValueOnce(networkError)
+      .mockResolvedValue(undefined);
+    const heartbeat = startCallHeartbeat({ beat, onLost });
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(onLost).not.toHaveBeenCalled();
+    heartbeat.stop();
+  });
+
+  it("gives up 45 s after the last acknowledged beat, even when a beat never settles", async () => {
+    const onLost = vi.fn();
+    // A dead zone can leave a request hanging; the deadline must not wait for it.
+    const beat = vi
+      .fn<() => Promise<unknown>>()
+      .mockResolvedValueOnce(undefined)
+      .mockReturnValue(new Promise(() => undefined));
+    startCallHeartbeat({ beat, onLost });
+    await vi.advanceTimersByTimeAsync(HEARTBEAT_GIVE_UP_MS - 1);
+    expect(onLost).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    expect(onLost).toHaveBeenCalledWith(null);
+    // Below the server's 60 s lease, so the client says why the call ended.
     expect(HEARTBEAT_GIVE_UP_MS).toBeLessThan(60_000);
   });
 
-  it("ends the call at once when the server no longer has the session", () => {
-    const gone = new VoiceConversationError({
-      message: "That voice session is unavailable.",
-      status: 404,
-    });
-    expect(heartbeatFailureEndsCall({ cause: gone, lastSuccessAt, now: lastSuccessAt + 1 })).toBe(
-      true,
-    );
+  it("ends at once when the server no longer has the session", async () => {
+    const onLost = vi.fn();
+    startCallHeartbeat({ beat: vi.fn(async () => Promise.reject(sessionGone)), onLost });
+    await vi.advanceTimersByTimeAsync(0);
+    expect(onLost).toHaveBeenCalledWith(sessionGone);
   });
 
-  it("treats a server error as transient", () => {
-    const busy = new VoiceConversationError({ message: "Try again.", status: 503 });
-    expect(heartbeatFailureEndsCall({ cause: busy, lastSuccessAt, now: lastSuccessAt + 1 })).toBe(
-      false,
-    );
+  it("ignores results after the call stopped it", async () => {
+    const onLost = vi.fn();
+    let rejectBeat!: (cause: unknown) => void;
+    const heartbeat = startCallHeartbeat({
+      beat: () => new Promise((_resolve, reject) => (rejectBeat = reject)),
+      onLost,
+    });
+    heartbeat.stop();
+    rejectBeat(sessionGone);
+    await vi.advanceTimersByTimeAsync(120_000);
+    expect(onLost).not.toHaveBeenCalled();
   });
 });
