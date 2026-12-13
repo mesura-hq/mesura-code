@@ -53,7 +53,7 @@ import {
   resolveRuntimeMode,
 } from "../../delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
-import { projectDefaultWithinCallerMode } from "../../kosmosLaunch.ts";
+import { callerModelAllowedInProject, projectDefaultWithinCallerMode } from "../../kosmosLaunch.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
 import * as OrchestrationMcp from "../../OrchestratorMcpService.ts";
 import { firstLineTitle } from "../../firstLineTitle.ts";
@@ -569,7 +569,7 @@ const launchesThread = McpToolAccess.startsThreads(
             }).selection
           : null) ??
         // Mesura: in a project with no default model, a Kosmos Agent launch keeps its own model.
-        caller?.modelSelection ??
+        (yield* callerModelAllowedInProject(caller, projectId)) ??
         undefined;
       if (modelSelection === undefined)
         return yield* new OrchestratorMcpFailure({

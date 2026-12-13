@@ -7382,6 +7382,7 @@
   ],
   "e7f16bdbdf14c95c": "Invalid keybindings configuration",
   "b9b1e7405063c577": "The thread could not be shown.",
+  "d63d1257bddb3150": "This app has no environment of its own. Open Kosmos Agent from a thread of the environment you want.",
   "165b1e80e7911320": "Opening…",
   "369252f123f1a5d7": "Kosmos Agent could not be opened.",
   "2fbd421139ce3c29": "Go back",

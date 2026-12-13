@@ -478,6 +478,12 @@ it.effect("a thread launched by Kosmos Agent starts from the project's defaults"
                 role: "mode",
                 options: [{ id: "yolo", label: "YOLO" }],
               },
+              {
+                id: effort.id,
+                label: "Reasoning",
+                type: "select",
+                options: [{ id: "high", label: "High" }],
+              },
             ],
           },
         },

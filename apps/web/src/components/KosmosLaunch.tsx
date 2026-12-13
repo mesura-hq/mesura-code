@@ -3,6 +3,7 @@ import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { workspaceAreaProps } from "../lib/workspaceFocus";
+import { expectsPrimaryEnvironment } from "../state/shell";
 import { KosmosDot, useKosmosTarget, useOpenKosmosThread } from "./KosmosThread";
 import { Button } from "./ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyMedia, EmptyTitle } from "./ui/empty";
@@ -31,6 +32,13 @@ export function KosmosLaunch({ dictate }: { readonly dictate: boolean }) {
     ),
   );
   const ready = environmentId !== null && canOpenKosmos;
+  // A hosted client, or a desktop with its local environment off, has no environment of its own
+  // for this page to pick, and never will.
+  const refusal =
+    launch.refusal ??
+    (environmentId === null && !expectsPrimaryEnvironment()
+      ? gt`This app has no environment of its own. Open Kosmos Agent from a thread of the environment you want.`
+      : null);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- opens Kosmos Agent on the server once the connection allows it, then leaves this page
   useEffect(() => {
@@ -52,7 +60,7 @@ export function KosmosLaunch({ dictate }: { readonly dictate: boolean }) {
         </EmptyMedia>
         <EmptyHeader className="max-w-md">
           <EmptyTitle>{KOSMOS_AGENT_TITLE}</EmptyTitle>
-          <EmptyDescription>{launch.refusal ?? <T>Opening…</T>}</EmptyDescription>
+          <EmptyDescription>{refusal ?? <T>Opening…</T>}</EmptyDescription>
           {launch.refusal === null ? null : (
             <div className="mt-5 flex justify-center">
               <Button

@@ -30,10 +30,11 @@ the user starts in the composer does. The caller's runtime mode stays the ceilin
 Two limits keep that safe:
 
 - A project's saved options can pick an agent's own mode, which T3 cannot rank against a runtime
-  mode. The new thread keeps that option only when Kosmos Agent runs with full access
-  (`projectDefaultWithinCallerMode`), the rule for a selection a caller passes itself.
+  mode. Below full access the new thread keeps only the options the provider's catalog shows not
+  to be a mode (`projectDefaultWithinCallerMode`). An option the catalog does not list is dropped
+  too, because the adapter can still apply it as a mode.
 - A project with no usable default model does not refuse the launch: the new thread keeps Kosmos
-  Agent's own model.
+  Agent's own model, unless the project disables that provider (`callerModelAllowedInProject`).
 
 The launch reads the project's settings on the server, which does not resolve the portable model
 of `.mesura.json` or the composer's automatic model. That gap is older than this change and also
@@ -59,8 +60,10 @@ the home screen, or maps the side button's double press to the installed app.
 
 The dictation start crosses a navigation, so the route leaves a one-shot request with the
 dictation controller (`startDictationWhenComposerMounts`). The next thread composer to mount
-spends it, whether or not it is Kosmos Agent's, so an abandoned launch cannot open the
-microphone on a later visit.
+spends it, whether or not it is Kosmos Agent's. The request also belongs to one visit: the launch
+watches the history from before the navigation (`onLeavingPath`) and withdraws the request on the
+first move off the thread, on a redirect, and for a thread shown in its own window. An abandoned
+launch therefore cannot open the microphone on a later visit.
 
 ## Accepted upstream merge cost
 
@@ -78,6 +81,6 @@ Every other file of the change is this fork's own.
 that resolves the launch's model and workspace, which upstream edits often, so a sync can
 conflict there. Resolve it by keeping upstream's block, then replacing its `caller === undefined`
 tests and its `caller?.modelSelection` with the `inheritsCaller` forms, adding the
-`caller?.modelSelection` fallback after the project default, and passing the launch's
+`callerModelAllowedInProject` fallback after the project default, and passing the launch's
 `modelSelection` through `projectDefaultWithinCallerMode` again. The Kosmos Agent test in
 `handlers.test.ts` fails when one of them is missing.

@@ -7455,6 +7455,7 @@
   ],
   "e7f16bdbdf14c95c": "Ogiltig konfiguration av kortkommandon",
   "b9b1e7405063c577": "Tråden kunde inte visas.",
+  "d63d1257bddb3150": "Den här appen har ingen egen miljö. Öppna Kosmos Agent från en tråd i den miljö du vill använda.",
   "165b1e80e7911320": "Öppnar…",
   "369252f123f1a5d7": "Kosmos Agent kunde inte öppnas.",
   "2fbd421139ce3c29": "Gå tillbaka",

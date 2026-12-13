@@ -24,7 +24,7 @@ import { connectionAtomRuntime } from "~/connection/runtime";
 import { startDictationWhenComposerMounts } from "~/dictation/dictationController";
 import { cn } from "~/lib/utils";
 import { useThreadRouteTarget } from "~/hooks/useThreadRouteTarget";
-import { onLeavingCurrentPath } from "~/lib/historyVisit";
+import { onLeavingPath } from "~/lib/historyVisit";
 import { resolveProjectDefaultProviderModelSelection } from "~/providerInstances";
 import {
   readEnvironment,
@@ -150,19 +150,22 @@ export function useOpenKosmosThread(onOpened?: () => void) {
         launch.dictate && !isThreadPoppedOut(threadRef)
           ? startDictationWhenComposerMounts({ kind: "thread", environmentId, threadId })
           : null;
+      const path = router.buildLocation(destination).pathname;
+      // The request belongs to this visit: leaving the thread before its composer mounts
+      // withdraws it, so the microphone never opens on a later visit. The watch starts before
+      // the navigation, which can settle after the user already left and came back.
+      const stopWatching = withdrawDictation
+        ? onLeavingPath(router.history, path, withdrawDictation)
+        : null;
+      let landed = false;
       try {
         await router.navigate({ ...destination, replace: launch.replace === true });
-      } catch (cause) {
-        withdrawDictation?.();
-        throw cause;
-      }
-      if (withdrawDictation) {
-        // The request belongs to this visit: a redirect, or leaving before the composer mounts,
-        // withdraws it, so the microphone never opens on a later visit.
-        if (router.state.location.pathname !== router.buildLocation(destination).pathname) {
-          withdrawDictation();
-        } else {
-          onLeavingCurrentPath(router.history, withdrawDictation);
+        landed = router.state.location.pathname === path;
+      } finally {
+        // A failed navigation or a redirect never shows the composer the request waits for.
+        if (!landed) {
+          stopWatching?.();
+          withdrawDictation?.();
         }
       }
       return null;
