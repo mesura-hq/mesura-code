@@ -18,6 +18,7 @@ export function heartbeatSessionGone(cause: unknown): boolean {
 }
 
 export interface CallHeartbeatTimers {
+  readonly now: () => number;
   readonly setInterval: (run: () => void, ms: number) => unknown;
   readonly clearInterval: (handle: unknown) => void;
   readonly setTimeout: (run: () => void, ms: number) => unknown;
@@ -25,6 +26,7 @@ export interface CallHeartbeatTimers {
 }
 
 const browserTimers: CallHeartbeatTimers = {
+  now: () => Date.now(),
   setInterval: (run, ms) => globalThis.setInterval(run, ms),
   clearInterval: (handle) => globalThis.clearInterval(handle as ReturnType<typeof setInterval>),
   setTimeout: (run, ms) => globalThis.setTimeout(run, ms),
@@ -32,10 +34,9 @@ const browserTimers: CallHeartbeatTimers = {
 };
 
 /**
- * Keeps a call's server session alive from the moment the server confirms it. It beats at once
- * and every 10 s. A lost or stalled beat, which a locked phone or a dead zone produces, is ridden
- * out: a separate deadline, reset by each acknowledged beat, decides, so a request that never
- * settles cannot push the decision past the server's lease. Only the server's 404 is final at once.
+ * Keeps a call's session alive from the server's confirmation, beating at once and every 10 s.
+ * Lost or stalled beats are ridden out; a deadline counted from the newest acknowledged beat's
+ * send time (when the server renewed its lease) decides instead of any reply. A 404 is final.
  */
 export function startCallHeartbeat(input: {
   readonly beat: () => Promise<unknown>;
@@ -46,6 +47,8 @@ export function startCallHeartbeat(input: {
   const timers = input.timers ?? browserTimers;
   let stopped = false;
   let deadline: unknown;
+  // Send time of the newest acknowledged beat: the moment the server last renewed the lease.
+  let renewedAt = timers.now();
   const stop = () => {
     if (stopped) return;
     stopped = true;
@@ -59,12 +62,17 @@ export function startCallHeartbeat(input: {
   };
   const armDeadline = () => {
     timers.clearTimeout(deadline);
-    deadline = timers.setTimeout(() => lose(null), HEARTBEAT_GIVE_UP_MS);
+    const remaining = renewedAt + HEARTBEAT_GIVE_UP_MS - timers.now();
+    if (remaining <= 0) lose(null);
+    else deadline = timers.setTimeout(() => lose(null), remaining);
   };
   const beat = () => {
+    const sentAt = timers.now();
     input.beat().then(
       () => {
-        if (!stopped) armDeadline();
+        if (stopped || sentAt < renewedAt) return;
+        renewedAt = sentAt;
+        armDeadline();
       },
       (cause: unknown) => {
         if (heartbeatSessionGone(cause)) lose(cause);

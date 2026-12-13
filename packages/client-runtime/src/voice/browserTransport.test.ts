@@ -289,10 +289,14 @@ describe("live voice transport", () => {
     await vi.advanceTimersByTimeAsync(0);
     const connection = await connectionPromise;
     harness.peer.setConnectionState("connected");
+    // The provider confirms inside close(), so the transport closes before the callback returns.
+    harness.peer.channel.onSend = (data) => {
+      if (JSON.parse(data).type === "session.close")
+        harness.peer.channel.receive({ type: "session.closed" });
+    };
     // The caller hangs up as soon as it hears of the interruption.
     harness.onConnectionInterrupted.mockImplementationOnce(() => void connection.close());
     harness.peer.setConnectionState("disconnected");
-    harness.peer.channel.receive({ type: "session.closed" });
     await vi.advanceTimersByTimeAsync(0);
     // No grace timer outlives the closed transport.
     expect(vi.getTimerCount()).toBe(0);

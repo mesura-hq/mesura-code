@@ -490,6 +490,8 @@ export function ThreadVoicePanel({
           clearTimeout(deadline);
           screenGuard?.release();
           screenGuard = null;
+          // Before the mounted check below: an unmount ends the call without reaching it.
+          clearTimeout(noticeTimerRef.current);
         }
         if (state.phase === "ended") {
           releaseHistory();
@@ -547,7 +549,8 @@ export function ThreadVoicePanel({
       isCapturing: () => callRef.current === call,
       onMicrophoneMayHaveStopped: () => {
         if (!isCurrentCall()) return;
-        setNotice(m(msg("The agent may not have heard you while the screen was off")));
+        // The guard sees a hidden page, which a locked screen and another app both produce.
+        setNotice(m(msg("While you were away, Android may have muted the microphone.")));
         clearTimeout(noticeTimerRef.current);
         noticeTimerRef.current = setTimeout(() => setNotice(null), CALL_NOTICE_MS);
       },
@@ -629,7 +632,7 @@ export function ThreadVoicePanel({
       {phase === "connecting" || phase === "connected" ? (
         <VoiceCallToolbar
           connecting={phase === "connecting"}
-          status={reconnecting ? m(msg("Reconnecting…")) : (notice ?? status)}
+          status={reconnecting ? m(msg("Reconnecting…")) : status}
           layout={layout}
           onLayoutChange={onLayoutChange}
           muted={muted}
@@ -650,6 +653,15 @@ export function ThreadVoicePanel({
           onClearFollowUps={() => callRef.current?.discardQueuedRequests()}
           agentRequestWaiting={hasPendingApprovals || hasPendingUserInput}
         />
+      ) : null}
+      {notice && (phase === "connecting" || phase === "connected") ? (
+        // Its own wrapping row: on a phone the bar leaves the status only a few words.
+        <p
+          role="status"
+          className="shrink-0 border-b border-border px-2 py-1.5 text-xs text-warning sm:px-3"
+        >
+          {notice}
+        </p>
       ) : null}
     </>
   );

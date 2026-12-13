@@ -9387,7 +9387,7 @@
   "11b82e8668b1195a": "The new thread did not load. Try the call again.",
   "92be104537cb5f65": "Starting the thread…",
   "34538b4db7da11d0": "The connection to Mesura Code was lost.",
-  "861469303901ea2e": "The agent may not have heard you while the screen was off",
+  "b023286d2417c134": "While you were away, Android may have muted the microphone.",
   "54749e4dbf685fcb": "Reconnecting…",
   "673dbd42ed5be021": "This connection cannot start threads on this environment.",
   "99500971caeab345": "The thread is starting. Call once it opens.",

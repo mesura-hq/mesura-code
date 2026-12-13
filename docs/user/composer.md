@@ -95,10 +95,10 @@ Dictation and a call cannot use the microphone at the same time; the control tha
 cannot start explains why.
 
 On a phone, keep Mesura Code on screen during a call. While a call runs, Mesura Code asks the
-browser to keep the screen on. A call rides out a brief signal drop, for example in a car: the
-call bar shows **Reconnecting…** while the audio comes back. If you lock the screen or switch
-apps, Android may silence a browser's microphone while the page is hidden. When you come back
-after a long time away, the call bar says the agent may not have heard you.
+browser to keep the screen on. A call can ride out a brief signal drop, for example in a car:
+the call bar shows **Reconnecting…** while it tries to recover. If you lock the screen or switch
+apps, Android may silence a browser's microphone while the page is hidden. If the call is still
+on when you come back after a long time away, the call bar says the microphone may have been muted.
 
 To read an earlier call, open the thread menu and select **Voice conversations**.
 Opening a saved call only reads it: it starts no audio and sends nothing to the agent.

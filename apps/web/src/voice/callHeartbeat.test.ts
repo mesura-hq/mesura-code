@@ -56,6 +56,25 @@ describe("call heartbeat", () => {
     expect(HEARTBEAT_GIVE_UP_MS).toBeLessThan(60_000);
   });
 
+  it("counts the deadline from when an acknowledged beat was sent, not when its reply came", async () => {
+    const onLost = vi.fn();
+    let acknowledge!: () => void;
+    // The beat at 10 s renews the lease on the server, but its reply arrives at 30 s.
+    const beat = vi
+      .fn<() => Promise<unknown>>()
+      .mockResolvedValueOnce(undefined)
+      .mockImplementationOnce(() => new Promise<void>((resolve) => (acknowledge = resolve)))
+      .mockReturnValue(new Promise(() => undefined));
+    startCallHeartbeat({ beat, onLost });
+    await vi.advanceTimersByTimeAsync(30_000);
+    acknowledge();
+    await vi.advanceTimersByTimeAsync(24_999);
+    expect(onLost).not.toHaveBeenCalled();
+    await vi.advanceTimersByTimeAsync(1);
+    // 55 s: 45 s after that beat was sent, before the server's lease from it ends at 70 s.
+    expect(onLost).toHaveBeenCalledWith(null);
+  });
+
   it("ends at once when the server no longer has the session", async () => {
     const onLost = vi.fn();
     startCallHeartbeat({ beat: vi.fn(async () => Promise.reject(sessionGone)), onLost });

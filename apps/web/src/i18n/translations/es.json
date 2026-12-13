@@ -9537,7 +9537,7 @@
   "11b82e8668b1195a": "El nuevo hilo no se cargó. Vuelve a intentar la llamada.",
   "92be104537cb5f65": "Iniciando el hilo…",
   "34538b4db7da11d0": "Se perdió la conexión con Mesura Code.",
-  "861469303901ea2e": "Puede que el agente no te haya oído mientras la pantalla estaba apagada",
+  "b023286d2417c134": "Mientras no estabas, Android pudo haber silenciado el micrófono.",
   "54749e4dbf685fcb": "Reconectando…",
   "673dbd42ed5be021": "Esta conexión no puede iniciar hilos en este entorno.",
   "99500971caeab345": "El hilo se está iniciando. Llama cuando se abra.",
