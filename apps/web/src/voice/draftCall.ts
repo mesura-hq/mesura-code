@@ -1,4 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { msg } from "gt-react";
 import type { CreateThreadInput, SetThreadGroupInput } from "@t3tools/client-runtime/operations";
 import {
   squashAtomCommandFailure,
@@ -18,6 +19,7 @@ import {
   type DraftId,
   type DraftSessionState,
 } from "../composerDraftStore";
+import { m, type MessageResolver } from "../i18n/messages";
 import { DEFAULT_INTERACTION_MODE } from "../types";
 
 /**
@@ -38,13 +40,18 @@ export interface DraftCallReadiness {
 }
 
 /** Why a draft cannot start a call yet, or null when the call can create the thread itself. */
-export function draftCallUnavailableReason(readiness: DraftCallReadiness): string | null {
-  if (!readiness.canOperate) return "This connection cannot start threads on this environment.";
-  if (readiness.sending) return "The thread is starting. Call once it opens.";
-  if (!readiness.hasProject) return "Choose a project before you call.";
-  if (readiness.multipleModels) return "A call talks to one agent. Choose a single model first.";
+export function draftCallUnavailableReason(
+  readiness: DraftCallReadiness,
+  resolve: MessageResolver = m,
+): string | null {
+  if (!readiness.canOperate)
+    return resolve(msg("This connection cannot start threads on this environment."));
+  if (readiness.sending) return resolve(msg("The thread is starting. Call once it opens."));
+  if (!readiness.hasProject) return resolve(msg("Choose a project before you call."));
+  if (readiness.multipleModels)
+    return resolve(msg("A call talks to one agent. Choose a single model first."));
   if (readiness.needsNewWorktree)
-    return "Send a first message to set up the new worktree, then call.";
+    return resolve(msg("Send a first message to set up the new worktree, then call."));
   return null;
 }
 

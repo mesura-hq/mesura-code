@@ -1,4 +1,5 @@
 import type { ProjectId, RuntimeMode, ScopedThreadRef } from "@t3tools/contracts";
+import { useMessages } from "gt-react";
 
 import {
   finalizePromotedDraftThreadByRef,
@@ -34,15 +35,19 @@ export function useThreadVoiceDraft(input: {
 }): ThreadVoiceDraft | null {
   const createThread = useOrchestrationCommand(threadEnvironment.create, { reportFailure: false });
   const setGroup = useOrchestrationCommand(threadEnvironment.setGroup, { reportFailure: false });
+  const resolve = useMessages();
   const { threadRef, projectId, draftSession } = input;
   if (!input.isLocalDraft || threadRef === null) return null;
   return {
     projectId,
-    unavailableReason: draftCallUnavailableReason({
-      ...input.readiness,
-      hasProject: projectId !== null,
-      sending: draftSession?.promotedTo != null,
-    }),
+    unavailableReason: draftCallUnavailableReason(
+      {
+        ...input.readiness,
+        hasProject: projectId !== null,
+        sending: draftSession?.promotedTo != null,
+      },
+      resolve,
+    ),
     createThread: async () => {
       if (projectId === null) throw new Error("Choose a project before you call.");
       await createThreadForDraftCall({

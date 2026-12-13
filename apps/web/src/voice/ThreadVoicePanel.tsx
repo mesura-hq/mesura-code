@@ -1,4 +1,5 @@
 import { useEffect, useRef, useState } from "react";
+import { msg } from "gt-react";
 import { createPortal } from "react-dom";
 import { Phone, PhoneOff } from "lucide-react";
 import * as Option from "effect/Option";
@@ -14,6 +15,7 @@ import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { getClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
+import { m } from "~/i18n/messages";
 import { runtime } from "~/lib/runtime";
 import { randomUUID } from "~/lib/utils";
 import { resolveThreadDetailRef, useThreadProjection, useThreadShell } from "~/state/entities";
@@ -354,7 +356,7 @@ export function ThreadVoicePanel({
       return;
     }
     if (startDraft) {
-      setStatus("Starting the thread…");
+      setStatus(m(msg("Starting the thread…")));
       try {
         await startDraft.createThread();
         await waitForThreadReady();
