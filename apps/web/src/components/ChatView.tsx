@@ -3733,18 +3733,20 @@ export default function ChatView(props: ChatViewProps) {
   const voiceDraft = useThreadVoiceDraft({
     threadRef: activeThreadRef,
     isLocalDraft: isLocalDraftThread,
-    draftId,
-    draftSession: draftThread,
+    routeDraftId: draftId,
     projectId: activeProject?.id ?? null,
-    readiness: {
-      canOperate: canOperateThread,
-      multipleModels: multipleModelSelections !== null,
-      needsNewWorktree: sendEnvMode === "worktree" && !activeThread?.worktreePath,
-    },
+    canOperate: canOperateThread,
+    multipleModels: multipleModelSelections !== null,
+    needsNewWorktree: sendEnvMode === "worktree" && !activeThread?.worktreePath,
+    isSendBusy,
+    needsLoadBalancing,
+    sendInFlight: sendInFlightRef,
+    readPendingEnvironmentChange,
     runtimeMode,
     branch: activeThreadBranch,
     worktreePath: activeThread?.worktreePath ?? null,
     readSelection: () => composerRef.current?.getSendContext(),
+    linkCheckoutPullRequest,
   });
   const dispatchVoiceRequest = (request: VoiceAgentRequest, isCallActive: () => boolean) =>
     dispatchVoiceTurn(request, isCallActive, {

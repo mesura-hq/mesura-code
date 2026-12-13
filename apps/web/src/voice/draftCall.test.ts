@@ -1,5 +1,5 @@
 // Entry points: draftCallUnavailableReason, which decides whether a draft's phone can call, and
-// createThreadForDraftCall, which the phone runs on a draft before the call starts.
+// launchThreadForDraftCall, which the phone runs on a draft before the call starts.
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
@@ -7,8 +7,10 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import {
-  createThreadForDraftCall,
+  callThreadAwaitsTitle,
   draftCallUnavailableReason,
+  draftCallWorkspaceStrategy,
+  launchThreadForDraftCall,
   type DraftCallReadiness,
   type DraftCallThread,
 } from "./draftCall";
@@ -22,6 +24,7 @@ const modelSelection = { instanceId: ProviderInstanceId.make("codex"), model: "g
 
 const ready: DraftCallReadiness = {
   canOperate: true,
+  preparing: false,
   hasProject: true,
   multipleModels: false,
   needsNewWorktree: false,
@@ -52,9 +55,9 @@ function draftCall(overrides: Partial<DraftCallThread> = {}): DraftCallThread {
     branch: "main",
     worktreePath: null,
     group: undefined,
+    sendInFlight: { current: false },
     readSelection: () => ({ providerAvailable: true, selectedModelSelection: modelSelection }),
-    createThread: vi.fn(async () => ({ _tag: "Success", value: undefined }) as never),
-    setGroup: vi.fn(async () => ({ _tag: "Success", value: undefined }) as never),
+    launchThread: vi.fn(async () => ({ _tag: "Success", value: undefined }) as never),
     ...overrides,
   };
 }
@@ -71,6 +74,7 @@ describe("draft call availability", () => {
     for (const blocked of [
       { canOperate: false },
       { sending: true },
+      { preparing: true },
       { hasProject: false },
       { multipleModels: true },
       { needsNewWorktree: true },
@@ -82,44 +86,86 @@ describe("draft call availability", () => {
 });
 
 describe("creating a draft's thread for a call", () => {
-  it("creates the thread the draft reserved, untitled, and keeps the draft promoting", async () => {
+  it("launches the thread the draft reserved, untitled, and keeps the draft promoting", async () => {
     setup();
     const call = draftCall();
-    await createThreadForDraftCall(call);
-    expect(call.createThread).toHaveBeenCalledWith({
-      threadId,
-      projectId,
-      // The literal the server treats as untitled, so the first voice request names the thread.
-      title: "New thread",
-      modelSelection,
-      runtimeMode: "full-access",
-      interactionMode: "default",
-      branch: "main",
-      worktreePath: null,
-    });
+    await launchThreadForDraftCall(call);
+    expect(call.launchThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        threadId,
+        projectId,
+        creationSource: "web",
+        // The literal the server treats as untitled, so the first voice request names the thread.
+        title: "New thread",
+        modelSelection,
+        runtimeMode: "full-access",
+        interactionMode: "default",
+        // A root launch: the server gives a Scratch project's thread its own folder from here.
+        workspaceStrategy: { type: "root", branch: "main" },
+      }),
+    );
+    expect(call.launchThread).toHaveBeenCalledWith(
+      expect.not.objectContaining({ group: expect.anything() }),
+    );
+    // No initial message: the call's first request is the thread's first message.
+    expect(call.launchThread).toHaveBeenCalledWith(
+      expect.not.objectContaining({ initialMessage: expect.anything() }),
+    );
     // Promoting keeps New thread from reusing this draft while the shell arrives.
     expect(promotedTo()).toEqual(threadRef);
-    expect(call.setGroup).not.toHaveBeenCalled();
+    expect(callThreadAwaitsTitle(threadId)).toBe(true);
   });
 
-  it("puts the thread in the draft's group", async () => {
+  it("holds typed send's claim while it launches, and refuses while a send holds it", async () => {
+    setup();
+    const sendInFlight = { current: false };
+    let claimedDuringLaunch = false;
+    const call = draftCall({
+      sendInFlight,
+      launchThread: vi.fn(async () => {
+        claimedDuringLaunch = sendInFlight.current;
+        return { _tag: "Success", value: undefined } as never;
+      }),
+    });
+    await launchThreadForDraftCall(call);
+    expect(claimedDuringLaunch).toBe(true);
+    expect(sendInFlight.current).toBe(false);
+
+    setup();
+    const busy = draftCall({ sendInFlight: { current: true } });
+    await expect(launchThreadForDraftCall(busy)).rejects.toThrow(/starting/);
+    expect(busy.launchThread).not.toHaveBeenCalled();
+    expect(promotedTo()).toBeFalsy();
+  });
+
+  it("launches the thread in the draft's group and existing worktree", async () => {
     setup();
     const group = { id: "group-1", name: "Study" };
-    const call = draftCall({ group });
-    await createThreadForDraftCall(call);
-    expect(call.setGroup).toHaveBeenCalledWith({ threadId, group });
+    const call = draftCall({ group, worktreePath: "/repo/.worktrees/a" });
+    await launchThreadForDraftCall(call);
+    expect(call.launchThread).toHaveBeenCalledWith(
+      expect.objectContaining({
+        group,
+        workspaceStrategy: draftCallWorkspaceStrategy("main", "/repo/.worktrees/a"),
+      }),
+    );
+    expect(draftCallWorkspaceStrategy("main", "/repo/.worktrees/a")).toEqual({
+      type: "existing_worktree",
+      worktreePath: "/repo/.worktrees/a",
+      branch: "main",
+    });
   });
 
   it("restores the draft when the server refuses the thread", async () => {
     setup();
     const call = draftCall({
-      createThread: vi.fn(
+      launchThread: vi.fn(
         async () =>
           ({ _tag: "Failure", cause: Cause.fail(new Error("Project was deleted.")) }) as never,
       ),
     });
     // The call shows the server's reason.
-    await expect(createThreadForDraftCall(call)).rejects.toThrow("Project was deleted.");
+    await expect(launchThreadForDraftCall(call)).rejects.toThrow("Project was deleted.");
     // The draft is usable again: a later send or call may start it.
     expect(promotedTo()).toBeNull();
     expect(useComposerDraftStore.getState().getDraftSession(draftId)?.threadId).toBe(threadId);
@@ -130,8 +176,8 @@ describe("creating a draft's thread for a call", () => {
     const call = draftCall({
       readSelection: () => ({ providerAvailable: false, selectedModelSelection: modelSelection }),
     });
-    await expect(createThreadForDraftCall(call)).rejects.toThrow(/available agent/);
-    expect(call.createThread).not.toHaveBeenCalled();
+    await expect(launchThreadForDraftCall(call)).rejects.toThrow(/available agent/);
+    expect(call.launchThread).not.toHaveBeenCalled();
     expect(promotedTo()).toBeFalsy();
   });
 });

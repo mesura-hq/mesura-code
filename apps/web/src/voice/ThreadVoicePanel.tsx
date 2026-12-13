@@ -4,6 +4,7 @@ import { createPortal } from "react-dom";
 import { Phone, PhoneOff } from "lucide-react";
 import * as Option from "effect/Option";
 import type { ProjectId, ScopedThreadRef, VoiceConversationSettings } from "@t3tools/contracts";
+import type { DraftId } from "~/composerDraftStore";
 import {
   createVoiceConversation,
   heartbeatVoiceConversation,
@@ -86,14 +87,17 @@ interface VoiceThreadSource {
 
 /** A draft the call can turn into a thread: the phone creates the thread, then calls in it. */
 export interface ThreadVoiceDraft {
+  /** Voice settings opened from the draft return to it. */
+  readonly draftId: DraftId;
   /** Null while the draft has no project; its unavailable reason says so. */
   readonly projectId: ProjectId | null;
   /** Why this draft cannot call yet; the phone stays visible and says so. */
   readonly unavailableReason: string | null;
-  /** Creates the server thread. Throws an Error whose message the call shows. */
-  readonly createThread: () => Promise<void>;
-  /** The created thread reached this client: the draft becomes it, whatever the call does next. */
-  readonly onThreadReady: () => void;
+  /**
+   * Launches the server thread after checking the draft again. The draft turns into the thread
+   * once it arrives, whatever the call does meanwhile. Throws an Error whose message the call shows.
+   */
+  readonly launchThread: () => Promise<void>;
 }
 
 /** Sends the call the thread as the voice controller sees it, following its request in flight. */
@@ -183,6 +187,8 @@ export function ThreadVoicePanel({
   });
   // Resolves the wait of a call that created its thread, once the thread has loaded here.
   const threadReadyRef = useRef<(() => void) | null>(null);
+  // The current draft, read after the call's history check: a typed send can start meanwhile.
+  const draftRef = useRef(draft);
   const [phase, setPhase] = useState<CallPhase>("idle");
   const [status, setStatus] = useState("Connecting…");
   const [settings, setSettings] = useState<VoiceConversationSettings | null>(null);
@@ -200,10 +206,18 @@ export function ThreadVoicePanel({
     if (call) updateCallSnapshot(call, threadSourceRef.current);
   }, [projection, hasPendingApprovals, hasPendingUserInput, projectId]);
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- a starting call reads the draft after awaits, outside render
+  useEffect(() => {
+    draftRef.current = draft;
+  }, [draft]);
+
+  // A draft asks the environment nothing until its phone is pressed; the press checks fresh.
+  const isDraft = draft !== null;
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads this connection's voice settings from the environment
   useEffect(() => {
     // Environments without voice support have no voice routes; never ask them.
-    if (!preparedConnection || !supported) return;
+    if (!preparedConnection || !supported || isDraft) return;
     let alive = true;
     void runtime.runPromise(voiceConversationSettings(preparedConnection)).then(
       (result) => {
@@ -216,13 +230,13 @@ export function ThreadVoicePanel({
     return () => {
       alive = false;
     };
-  }, [preparedConnection, supported]);
+  }, [preparedConnection, supported, isDraft]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends stored history to the environment on mount and reconnect
   useEffect(() => {
     // On mount and on every reconnect, send the history this browser kept for earlier calls.
     // The environment's fresh owner decides; a call still recording is skipped.
-    if (!preparedConnection || !supported) return;
+    if (!preparedConnection || !supported || isDraft) return;
     let alive = true;
     const environmentId = threadRef.environmentId;
     void resumePendingVoiceHistory({
@@ -240,7 +254,7 @@ export function ThreadVoicePanel({
     return () => {
       alive = false;
     };
-  }, [preparedConnection, supported, threadRef.environmentId]);
+  }, [preparedConnection, supported, threadRef.environmentId, isDraft]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- ends the live call and its microphone claim on unmount
   useEffect(() => {
@@ -278,7 +292,7 @@ export function ThreadVoicePanel({
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         threadReadyRef.current = null;
-        reject(new Error("The new thread did not load. Try the call again."));
+        reject(new Error(m(msg("The new thread did not load. Try the call again."))));
       }, NEW_THREAD_LOAD_TIMEOUT_MS);
       threadReadyRef.current = () => {
         clearTimeout(timeout);
@@ -352,13 +366,14 @@ export function ThreadVoicePanel({
       releaseMicrophone();
       setPhase("idle");
       changeLayout("work");
-      openVoiceSettings(router, threadRef);
+      openVoiceSettings(router, threadRef, startDraft?.draftId ?? null);
       return;
     }
     if (startDraft) {
       setStatus(m(msg("Starting the thread…")));
       try {
-        await startDraft.createThread();
+        // A typed send that started during the history check already launches the thread.
+        await draftRef.current?.launchThread();
         await waitForThreadReady();
       } catch (cause) {
         if (startingRef.current === starting) {
@@ -370,8 +385,6 @@ export function ThreadVoicePanel({
         if (mountedRef.current) reportVoiceError(errorMessage(cause));
         return;
       }
-      // The thread exists: the draft becomes it even when this call was cancelled meanwhile.
-      startDraft.onThreadReady();
       if (startingRef.current !== starting || starting.cancelled) return;
     }
     startingRef.current = null;
@@ -535,7 +548,8 @@ export function ThreadVoicePanel({
   function pressPhone() {
     if (phase !== "idle") stopCall();
     // A missing key is the environment's setting: open it, and return here without calling.
-    else if (settings?.configured === false) openVoiceSettings(router, threadRef);
+    else if (settings?.configured === false)
+      openVoiceSettings(router, threadRef, draft?.draftId ?? null);
     else void startCall();
   }
 
@@ -587,6 +601,8 @@ export function ThreadVoicePanel({
                   onPointerDown={(event) => event.preventDefault()}
                   onClick={() => {
                     if (unavailableReason === null) pressPhone();
+                    // A touch screen shows no tooltip, so a press says why nothing happens.
+                    else toastManager.add({ type: "info", title: unavailableReason });
                   }}
                 />
               }

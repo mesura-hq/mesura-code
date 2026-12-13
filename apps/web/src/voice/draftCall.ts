@@ -1,17 +1,19 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { msg } from "gt-react";
-import type { CreateThreadInput, SetThreadGroupInput } from "@t3tools/client-runtime/operations";
 import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import type {
   ModelSelection,
+  OrchestrationV2ThreadLaunchInput,
+  OrchestrationV2ThreadLaunchWorkspaceStrategy,
   ProjectId,
   RuntimeMode,
   ScopedThreadRef,
   ThreadGroup,
+  ThreadId,
 } from "@t3tools/contracts";
+import { msg } from "gt-react";
 
 import {
   markPromotedDraftThreadByRef,
@@ -20,6 +22,7 @@ import {
   type DraftSessionState,
 } from "../composerDraftStore";
 import { m, type MessageResolver } from "../i18n/messages";
+import { newCommandId } from "../lib/utils";
 import { DEFAULT_INTERACTION_MODE } from "../types";
 
 /**
@@ -28,18 +31,20 @@ import { DEFAULT_INTERACTION_MODE } from "../types";
  */
 const UNTITLED_THREAD_TITLE = "New thread";
 
-/** What a draft decides a call by: everything a typed first send would also check. */
+/** What a draft decides a call by: everything a typed first send would also wait for or refuse. */
 export interface DraftCallReadiness {
   readonly canOperate: boolean;
+  /** A typed send holds this draft, or already turns it into a thread. */
+  readonly sending: boolean;
+  /** Images, the workspace default or the machine choice are still settling. */
+  readonly preparing: boolean;
   readonly hasProject: boolean;
   readonly multipleModels: boolean;
-  /** The first send would create a new worktree, which only a turn can prepare. */
+  /** The first send would create a new worktree, which needs the send's base and approval flow. */
   readonly needsNewWorktree: boolean;
-  /** A send already turns this draft into a thread. */
-  readonly sending: boolean;
 }
 
-/** Why a draft cannot start a call yet, or null when the call can create the thread itself. */
+/** Why a draft cannot start a call now, or null when the call can create the thread itself. */
 export function draftCallUnavailableReason(
   readiness: DraftCallReadiness,
   resolve: MessageResolver = m,
@@ -47,6 +52,8 @@ export function draftCallUnavailableReason(
   if (!readiness.canOperate)
     return resolve(msg("This connection cannot start threads on this environment."));
   if (readiness.sending) return resolve(msg("The thread is starting. Call once it opens."));
+  if (readiness.preparing)
+    return resolve(msg("This draft is still getting ready. Call again in a moment."));
   if (!readiness.hasProject) return resolve(msg("Choose a project before you call."));
   if (readiness.multipleModels)
     return resolve(msg("A call talks to one agent. Choose a single model first."));
@@ -55,12 +62,23 @@ export function draftCallUnavailableReason(
   return null;
 }
 
+/** The workspace a typed first send would launch a draft into, when it needs no new worktree. */
+export function draftCallWorkspaceStrategy(
+  branch: string | null,
+  worktreePath: string | null,
+): OrchestrationV2ThreadLaunchWorkspaceStrategy {
+  const branchField = branch === null ? {} : { branch };
+  return worktreePath
+    ? { type: "existing_worktree", worktreePath, ...branchField }
+    : { type: "root", ...branchField };
+}
+
 export interface DraftCallSelection {
   readonly providerAvailable: boolean;
   readonly selectedModelSelection: ModelSelection;
 }
 
-/** The draft a call turns into a thread, with the fields a typed first send would create it with. */
+/** The draft a call turns into a thread, with the fields a typed first send would launch it with. */
 export interface DraftCallThread {
   readonly threadRef: ScopedThreadRef;
   readonly draftId: DraftId | null;
@@ -70,38 +88,66 @@ export interface DraftCallThread {
   readonly branch: string | null;
   readonly worktreePath: string | null;
   readonly group: ThreadGroup | undefined;
+  /** Typed send's claim on the draft. The launch holds it, so neither starts the thread twice. */
+  readonly sendInFlight: { current: boolean };
   readonly readSelection: () => DraftCallSelection | undefined;
-  readonly createThread: (input: CreateThreadInput) => Promise<AtomCommandResult<unknown, unknown>>;
-  readonly setGroup: (input: SetThreadGroupInput) => Promise<AtomCommandResult<unknown, unknown>>;
+  readonly launchThread: (
+    input: OrchestrationV2ThreadLaunchInput,
+  ) => Promise<AtomCommandResult<unknown, unknown>>;
 }
 
 /**
- * Creates the server thread a draft stands for, without a message, so a call can start in it.
- * The draft is marked as promoting first, as a typed send does, so no other flow reuses it; a
- * failure restores it. Throws an Error whose message the call shows.
+ * Launches the server thread a draft stands for, without a message, through the same server
+ * launch a typed first send uses, so Scratch folders and groups come out the same. The draft is
+ * marked as promoting first, as a typed send does, so no other flow reuses it; a failure restores
+ * it. Throws an Error whose message the call shows. Outside React: the claim is a ref it mutates.
  */
-export async function createThreadForDraftCall(draft: DraftCallThread): Promise<void> {
+export async function launchThreadForDraftCall(draft: DraftCallThread): Promise<void> {
   const selection = draft.readSelection();
-  if (!selection?.providerAvailable) throw new Error("Select an available agent in the composer.");
+  if (!selection?.providerAvailable)
+    throw new Error(m(msg("Select an available agent in the composer.")));
+  if (draft.sendInFlight.current)
+    throw new Error(m(msg("The thread is starting. Call once it opens.")));
   const threadId = draft.threadRef.threadId;
   markPromotedDraftThreadByRef(draft.threadRef);
-  const result = await draft.createThread({
-    threadId,
-    projectId: draft.projectId,
-    title: UNTITLED_THREAD_TITLE,
-    modelSelection: selection.selectedModelSelection,
-    runtimeMode: draft.runtimeMode,
-    interactionMode: DEFAULT_INTERACTION_MODE,
-    branch: draft.branch,
-    worktreePath: draft.worktreePath,
-  });
+  draft.sendInFlight.current = true;
+  const result = await draft
+    .launchThread({
+      commandId: newCommandId(),
+      creationSource: "web",
+      threadId,
+      projectId: draft.projectId,
+      title: UNTITLED_THREAD_TITLE,
+      modelSelection: selection.selectedModelSelection,
+      runtimeMode: draft.runtimeMode,
+      interactionMode: DEFAULT_INTERACTION_MODE,
+      workspaceStrategy: draftCallWorkspaceStrategy(draft.branch, draft.worktreePath),
+      ...(draft.group ? { group: draft.group } : {}),
+    })
+    .finally(() => {
+      draft.sendInFlight.current = false;
+    });
   if (result._tag === "Failure") {
     if (draft.draftId !== null && draft.draftSession !== null) {
       restoreFailedDraftThread(draft.draftId, draft.draftSession, threadId);
     }
-    const error = squashAtomCommandFailure(result);
-    throw new Error(thrownErrorMessage(error) ?? "Could not create the thread for this call.");
+    throw new Error(
+      thrownErrorMessage(squashAtomCommandFailure(result), m) ??
+        m(msg("Could not start the thread for this call.")),
+    );
   }
-  // The group is a placement, not the call's subject: a rejected group leaves the call running.
-  if (draft.group) void draft.setGroup({ threadId, group: draft.group });
+  untitledCallThreads.add(threadId);
+}
+
+/** Threads a call launched empty: their first voice request names them. */
+const untitledCallThreads = new Set<ThreadId>();
+
+/** Whether the next voice request in this thread should seed its title. */
+export function callThreadAwaitsTitle(threadId: ThreadId): boolean {
+  return untitledCallThreads.has(threadId);
+}
+
+/** The thread's first voice request was accepted, and with it the title seed. */
+export function callThreadTitled(threadId: ThreadId): void {
+  untitledCallThreads.delete(threadId);
 }
