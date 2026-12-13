@@ -3,12 +3,11 @@ import { msg } from "gt-react";
 import { createPortal } from "react-dom";
 import { Phone, PhoneOff } from "lucide-react";
 import * as Option from "effect/Option";
-import type { ProjectId, ScopedThreadRef, VoiceConversationSettings } from "@t3tools/contracts";
+import type { ProjectId, ScopedThreadRef } from "@t3tools/contracts";
 import type { DraftId } from "~/composerDraftStore";
 import {
   createVoiceConversation,
   heartbeatVoiceConversation,
-  voiceConversationSettings,
 } from "@t3tools/client-runtime/voice-conversation";
 import { useRouter } from "@tanstack/react-router";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";
@@ -43,6 +42,8 @@ import {
 import { VoiceCallTranscript, type VoiceCallLayout } from "./VoiceCallTranscript";
 import { VoiceCallToolbar } from "./VoiceCallToolbar";
 import { claimMicrophone, useMicrophoneBlocker } from "./microphoneClaim";
+import { startCallHeartbeat } from "./callHeartbeat";
+import { guardRecordingScreen, type RecordingScreenGuard } from "~/dictation/recordingScreen";
 import { resolveVoiceCallPreferences } from "./voicePreferences";
 import { openVoiceSettings, useEnvironmentSupportsVoiceHistory } from "./voiceHistoryNavigation";
 import {
@@ -57,6 +58,9 @@ const CALL_ENDED_STATUS = "Call ended. The agent’s work stays in this thread."
 const VOICE_UNAVAILABLE = "Voice calls are unavailable on this environment";
 /** How long a thread a call created may take to reach this client before the call gives up. */
 const NEW_THREAD_LOAD_TIMEOUT_MS = 20_000;
+
+/** How long the call bar shows a notice, such as a long hide, before its status returns. */
+const CALL_NOTICE_MS = 10_000;
 
 function errorMessage(error: unknown): string {
   return error instanceof Error ? error.message : "The voice request failed. Try again.";
@@ -192,11 +196,15 @@ export function ThreadVoicePanel({
   const draftRef = useRef(draft);
   const [phase, setPhase] = useState<CallPhase>("idle");
   const [status, setStatus] = useState("Connecting…");
-  const [settings, setSettings] = useState<VoiceConversationSettings | null>(null);
   const [captionSessionId, setCaptionSessionId] = useState("idle");
   const [queuedRequests, setQueuedRequests] = useState<ReadonlyArray<VoiceQueuedRequest>>([]);
   const [muted, setMuted] = useState(false);
   const [playbackBlocked, setPlaybackBlocked] = useState(false);
+  // The audio path dropped and WebRTC is still trying to recover it.
+  const [reconnecting, setReconnecting] = useState(false);
+  // A short notice in the call bar; a toast on a phone would cover the bar's Hang up.
+  const [notice, setNotice] = useState<string | null>(null);
+  const noticeTimerRef = useRef<ReturnType<typeof setTimeout> | undefined>(undefined);
   const [captions, setCaptions] = useState<ReadonlyArray<VoiceCaption>>([]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- pushes thread changes into the live call, which runs outside React
@@ -214,24 +222,6 @@ export function ThreadVoicePanel({
 
   // A draft asks the environment nothing until its phone is pressed; the press checks fresh.
   const isDraft = draft !== null;
-
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- loads this connection's voice settings from the environment
-  useEffect(() => {
-    // Environments without voice support have no voice routes; never ask them.
-    if (!preparedConnection || !supported || isDraft) return;
-    let alive = true;
-    void runtime.runPromise(voiceConversationSettings(preparedConnection)).then(
-      (result) => {
-        if (alive) setSettings(result);
-      },
-      (cause: unknown) => {
-        if (alive) reportVoiceError(errorMessage(cause));
-      },
-    );
-    return () => {
-      alive = false;
-    };
-  }, [preparedConnection, supported, isDraft]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- sends stored history to the environment on mount and reconnect
   useEffect(() => {
@@ -358,7 +348,6 @@ export function ThreadVoicePanel({
       return;
     }
     if (startingRef.current !== starting || starting.cancelled) return;
-    setSettings(history.settings);
     // Another client can remove the key after the cached settings load. The fresh preflight
     // must decide before capture starts, including when the cached request is still pending.
     // It runs before a draft's thread is created, so a call that cannot start creates nothing.
@@ -398,8 +387,10 @@ export function ThreadVoicePanel({
     let endingToast: ReturnType<typeof toastManager.add> | null = null;
     // The controller can report a blocked thread before the audio connects; connecting must not hide it.
     let controllerStatus: string | null = null;
-    let heartbeat: ReturnType<typeof setInterval> | undefined;
+    let heartbeat: { readonly stop: () => void } | null = null;
     let deadline: ReturnType<typeof setTimeout> | undefined;
+    // Holds the phone's screen on during the call, as dictation does, and reports a long hide.
+    let screenGuard: RecordingScreenGuard | null = null;
     const releaseHistory = claimVoiceHistoryCall(sessionId);
     const isCurrentCall = () => mountedRef.current && callRef.current === call;
     const call: VoiceCall = createVoiceCall({
@@ -458,6 +449,19 @@ export function ThreadVoicePanel({
             );
             await handlers.onSessionCreated();
             if (handlers.signal.aborted) throw new DOMException("Cancelled", "AbortError");
+            // The server's lease runs from the session's creation, not from audio readiness.
+            heartbeat = startCallHeartbeat({
+              beat: () =>
+                runtime.runPromise(heartbeatVoiceConversation(sessionPrepared, sessionId)),
+              onLost: (cause) => {
+                endStatus = "The voice connection ended.";
+                void call.hangup(
+                  cause === null
+                    ? m(msg("The connection to Mesura Code was lost."))
+                    : errorMessage(cause),
+                );
+              },
+            });
             return result;
           },
           onSession: () => {},
@@ -465,6 +469,9 @@ export function ThreadVoicePanel({
           onDisconnect: handlers.onDisconnect,
           onPlaybackBlocked: () => {
             if (isCurrentCall()) setPlaybackBlocked(true);
+          },
+          onConnectionInterrupted: (interrupted) => {
+            if (isCurrentCall()) setReconnecting(interrupted);
           },
         }),
       // The end declares the final transcript boundary, so it is a history request: it is sent
@@ -478,8 +485,13 @@ export function ThreadVoicePanel({
       },
       onState: (state) => {
         if (state.phase === "ending" || state.phase === "ended") {
-          clearInterval(heartbeat);
+          heartbeat?.stop();
+          heartbeat = null;
           clearTimeout(deadline);
+          screenGuard?.release();
+          screenGuard = null;
+          // Before the mounted check below: an unmount ends the call without reaching it.
+          clearTimeout(noticeTimerRef.current);
         }
         if (state.phase === "ended") {
           releaseHistory();
@@ -510,6 +522,9 @@ export function ThreadVoicePanel({
           callRef.current = null;
           setMuted(false);
           setPlaybackBlocked(false);
+          setReconnecting(false);
+          clearTimeout(noticeTimerRef.current);
+          setNotice(null);
         }
       },
     });
@@ -520,6 +535,7 @@ export function ThreadVoicePanel({
     setQueuedRequests([]);
     setMuted(false);
     setPlaybackBlocked(false);
+    setReconnecting(false);
     setStatus("Connecting microphone…");
     await call.start();
     if (call.state.phase !== "active") return;
@@ -529,21 +545,20 @@ export function ThreadVoicePanel({
       delegation_id: null,
       content: preferences.language === "en" ? "Hi. I’m listening." : "Hola. Te escucho.",
     });
-    heartbeat = setInterval(() => {
-      void runtime
-        .runPromise(heartbeatVoiceConversation(sessionPrepared, sessionId))
-        .catch((cause: unknown) => {
-          endStatus = "The voice connection ended.";
-          void call.hangup(errorMessage(cause));
-        });
-    }, 15_000);
-    deadline = setTimeout(
-      () => {
-        endStatus = "The 15-minute call ended. You can start another call in this thread.";
-        void call.hangup();
+    screenGuard = guardRecordingScreen({
+      isCapturing: () => callRef.current === call,
+      onMicrophoneMayHaveStopped: () => {
+        if (!isCurrentCall()) return;
+        // The guard sees a hidden page, which a locked screen and another app both produce.
+        setNotice(m(msg("While you were away, Android may have muted the microphone.")));
+        clearTimeout(noticeTimerRef.current);
+        noticeTimerRef.current = setTimeout(() => setNotice(null), CALL_NOTICE_MS);
       },
-      (settings?.maxDurationSeconds ?? 900) * 1000,
-    );
+    });
+    deadline = setTimeout(() => {
+      endStatus = "The 15-minute call ended. You can start another call in this thread.";
+      void call.hangup();
+    }, history.settings.maxDurationSeconds * 1000);
     if (isCurrentCall()) setStatus(controllerStatus ?? "Listening");
   }
 
@@ -617,7 +632,7 @@ export function ThreadVoicePanel({
       {phase === "connecting" || phase === "connected" ? (
         <VoiceCallToolbar
           connecting={phase === "connecting"}
-          status={status}
+          status={reconnecting ? m(msg("Reconnecting…")) : status}
           layout={layout}
           onLayoutChange={onLayoutChange}
           muted={muted}
@@ -638,6 +653,15 @@ export function ThreadVoicePanel({
           onClearFollowUps={() => callRef.current?.discardQueuedRequests()}
           agentRequestWaiting={hasPendingApprovals || hasPendingUserInput}
         />
+      ) : null}
+      {notice && (phase === "connecting" || phase === "connected") ? (
+        // Its own wrapping row: on a phone the bar leaves the status only a few words.
+        <p
+          role="status"
+          className="shrink-0 border-b border-border px-2 py-1.5 text-xs text-warning sm:px-3"
+        >
+          {notice}
+        </p>
       ) : null}
     </>
   );

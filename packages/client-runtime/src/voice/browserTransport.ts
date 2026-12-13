@@ -13,6 +13,8 @@ export interface LiveVoiceTransportInput {
   readonly onEvent: (event: LiveVoiceEvent) => void;
   readonly onDisconnect: (message: string) => void;
   readonly onPlaybackBlocked: () => void;
+  /** The audio path dropped (true) and may still recover, or it recovered (false). */
+  readonly onConnectionInterrupted?: (interrupted: boolean) => void;
 }
 
 export interface LiveVoiceTransport {
@@ -32,6 +34,12 @@ export interface LiveVoicePlatform {
 const ICE_GATHERING_TIMEOUT_MS = 10_000;
 const SESSION_READY_TIMEOUT_MS = 30_000;
 const SESSION_CLOSE_TIMEOUT_MS = 15_000;
+/**
+ * WebRTC's "disconnected" is transient: a locked screen or a cell handover drops packets and the
+ * path recovers by itself, while "failed" is final. Chrome can reach "failed" sooner by itself;
+ * this is the app's own bound for a peer that stays "disconnected".
+ */
+const DISCONNECTED_GRACE_MS = 30_000;
 
 const browserPlatform = (): LiveVoicePlatform => ({
   getUserMedia: () =>
@@ -190,8 +198,18 @@ export function connectLiveVoiceWithPlatform(
   // Attach a handler now because a disconnect can reject readiness while SDP setup is pending.
   void readyPromise.catch(() => undefined);
 
+  let interruption: ReturnType<typeof globalThis.setTimeout> | undefined;
+  /** Clears the grace timer; `recovered` reports it, which only a return to "connected" is. */
+  const endInterruption = (recovered: boolean) => {
+    if (interruption === undefined) return;
+    platform.clearTimeout(interruption);
+    interruption = undefined;
+    if (recovered) input.onConnectionInterrupted?.(false);
+  };
+
   const closeResources = () => {
     if (closed) return;
+    endInterruption(false);
     closed = true;
     signal.removeEventListener("abort", onAbort);
     media?.getTracks().forEach((track) => track.stop());
@@ -229,8 +247,19 @@ export function connectLiveVoiceWithPlatform(
   };
 
   const onPeerStateChange = () => {
-    if (["failed", "disconnected", "closed"].includes(peer.connectionState)) {
+    const state = peer.connectionState;
+    if (state === "failed" || state === "closed") {
       failConnection("The audio connection dropped.");
+    } else if (state === "disconnected") {
+      if (interruption !== undefined || closed || closing) return;
+      // Stored before the caller hears of it: a caller that closes at once must clear it.
+      interruption = platform.setTimeout(() => {
+        interruption = undefined;
+        failConnection("The audio connection dropped.");
+      }, DISCONNECTED_GRACE_MS);
+      input.onConnectionInterrupted?.(true);
+    } else if (state === "connected") {
+      endInterruption(true);
     }
   };
   const onChannelClose = () => {
