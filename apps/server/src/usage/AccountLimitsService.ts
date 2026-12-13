@@ -59,6 +59,8 @@ const DEFAULT_SUBSCRIPTION_READ_TIMEOUT = Duration.seconds(30);
 const ACCOUNT_LIMITS_CACHE_VERSION = 2 as const;
 /** How long a rejected credential must have gone without a good reading before it is retired. */
 const ROTATED_CREDENTIAL_SILENCE_MS = Duration.toMillis(Duration.days(7));
+/** How long this process must have seen the rejection without a break before it is retired. */
+const ROTATED_CREDENTIAL_REJECTED_MS = Duration.toMillis(Duration.hours(1));
 
 /** What one subscription read in one refresh pass produced. */
 type PassOutcome = "succeeded" | AccountLimitsFailureReason;
@@ -240,6 +242,8 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
   const path = yield* Path.Path;
   const snapshots = new Map<string, AccountLimitsSnapshot>();
   const inFlight = new Set<ProviderInstance>();
+  /** When this process first saw each key's current unbroken run of rejections. */
+  const rejectedSince = new Map<string, number>();
 
   const knownInstances = new Map<string, ProviderInstance>();
   /**
@@ -616,6 +620,10 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
     ) {
       const retired = yield* stateLock.withPermits(1)(
         Effect.sync(() => {
+          for (const [key, outcome] of passOutcomes) {
+            if (outcome !== "unauthorized") rejectedSince.delete(key);
+            else if (!rejectedSince.has(key)) rejectedSince.set(key, nowMs);
+          }
           const readsNow = (subscription: PolledSubscription) => {
             const outcome = passOutcomes.get(subscription.key);
             if (outcome !== undefined) return outcome === "succeeded";
@@ -641,6 +649,10 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
             return (
               // This pass's own read, not the cached attempt, which a clock step can shadow.
               passOutcomes.get(subscription.key) === "unauthorized" &&
+              // One 403 can be an outage even after a long absence; a rejection that held
+              // for an hour under this process is a revocation.
+              nowMs - (rejectedSince.get(subscription.key) ?? nowMs) >=
+                ROTATED_CREDENTIAL_REJECTED_MS &&
               Number.isFinite(lastGoodMs) &&
               nowMs - lastGoodMs >= ROTATED_CREDENTIAL_SILENCE_MS &&
               namespace !== null &&
@@ -651,6 +663,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
       );
       for (const subscription of retired) {
         if (subscription.retire) yield* subscription.retire;
+        rejectedSince.delete(subscription.key);
       }
     },
   );

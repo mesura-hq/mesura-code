@@ -161,17 +161,25 @@ it.effect("probes a signed-out instance once per quiet window, sooner after a ch
     yield* readLimits();
     assert.equal(state.probes, 2);
 
+    // A clock moved back before the quiet window began releases it.
+    yield* TestClock.adjust("1 minute");
+    yield* readLimits();
+    assert.equal(state.probes, 2);
+    yield* TestClock.setTime(0);
+    yield* readLimits();
+    assert.equal(state.probes, 3);
+
     // Revoking and granting access again reads at once.
     state.allowed = false;
     yield* readLimits();
     state.allowed = true;
     yield* readLimits();
-    assert.equal(state.probes, 3);
+    assert.equal(state.probes, 4);
 
     // So does a Google sign-in.
     state.email = "dev@example.com";
     const reads = yield* readLimits();
-    assert.equal(state.probes, 4);
+    assert.equal(state.probes, 5);
     assert.equal(reads[0]?.account?.key, "antigravity:dev@example.com");
   }),
 );

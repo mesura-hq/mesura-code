@@ -39,7 +39,7 @@ export function makeAntigravityAccountLimitsReader(input: {
   readonly driver: ProviderDriverKind;
   readonly instanceId: ProviderInstanceId;
 }): () => Effect.Effect<ReadonlyArray<AccountLimitsRead>, ProviderDriverError> {
-  let quiet: { readonly untilMs: number; readonly email: string | undefined } | undefined;
+  let quiet: { readonly sinceMs: number; readonly email: string | undefined } | undefined;
   return Effect.fn("AntigravityAccountLimits.read")(function* (): Effect.fn.Return<
     ReadonlyArray<AccountLimitsRead>,
     ProviderDriverError
@@ -50,11 +50,15 @@ export function makeAntigravityAccountLimitsReader(input: {
     }
     const emailBefore = yield* input.accountEmail;
     const nowMs = yield* Clock.currentTimeMillis;
-    if (quiet !== undefined && quiet.email === emailBefore && nowMs < quiet.untilMs) return [];
+    // A clock that moved back before the quiet window began releases it, not extends it.
+    const quietAgeMs = quiet === undefined ? -1 : nowMs - quiet.sinceMs;
+    if (quiet?.email === emailBefore && quietAgeMs >= 0 && quietAgeMs < UNSUPPORTED_QUIET_MS) {
+      return [];
+    }
     quiet = undefined;
     const limits = yield* input.probe;
     if (limits.unavailable?.reason === "unsupported") {
-      quiet = { untilMs: nowMs + UNSUPPORTED_QUIET_MS, email: emailBefore };
+      quiet = { sinceMs: nowMs, email: emailBefore };
       return [];
     }
     // The probe copies the token when it starts; a sign-in that changed since would key one

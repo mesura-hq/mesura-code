@@ -1308,7 +1308,7 @@ it.layer(NodeServices.layer)("AccountLimitsService retiring rotated credentials"
     });
   });
 
-  it.effect("retires a long-rejected credential once another of its vendor's keys reads", () =>
+  it.effect("retires a key rejected for an hour, silent for a week, while a sibling reads", () =>
     Effect.gen(function* () {
       const retired = yield* Ref.make<ReadonlyArray<string>>([]);
       const longAgo = yield* at(-8 * DAY_MS);
@@ -1336,8 +1336,13 @@ it.layer(NodeServices.layer)("AccountLimitsService retiring rotated credentials"
           ),
         ],
       );
+      // One rejection can be an outage, even after a long absence.
       yield* service.refreshStale;
+      assert.deepEqual(yield* Ref.get(retired), []);
 
+      // Still rejected an hour later, under the same process: a revocation.
+      yield* TestClock.adjust("1 hour");
+      yield* service.refreshStale;
       assert.deepEqual(yield* Ref.get(retired), ["opencode-go:old"]);
     }).pipe(Effect.scoped),
   );
