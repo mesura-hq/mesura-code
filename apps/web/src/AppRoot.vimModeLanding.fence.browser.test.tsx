@@ -1,4 +1,4 @@
-import { page } from "vite-plus/test/browser";
+import { page, userEvent } from "vite-plus/test/browser";
 import { flushBrowserTasks } from "./test/browserTasks";
 import { act, type Screen } from "../test/render";
 // Vim mode landing in NORMAL (modal keys phase 4) through AppRoot, the chat route's global
@@ -705,5 +705,53 @@ describe("vim landing fence: deferred focus guards", () => {
     } finally {
       nextOwner.remove();
     }
+  });
+});
+
+describe("vim landing fence: colon opens command palette in normal mode", () => {
+  it("opens the command palette on ':' in chat NORMAL without leaking ':' into the search input", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+
+    await mountApp({ vimMode: true });
+    expect(readKeyEngineSnapshot()).toMatchObject({ scope: "chat", mode: "NORMAL" });
+
+    await userEvent.keyboard(":");
+    await expect.element(page.getByTestId("command-palette")).toBeVisible();
+    const input = palette()!.querySelector<HTMLInputElement>("input");
+    expect(input?.value).toBe("");
+
+    await closePalette();
+    expect(readKeyEngineSnapshot()).toMatchObject({ scope: "chat", mode: "NORMAL" });
+  });
+
+  it("opens the command palette on ':' in composer NORMAL and returns to composer NORMAL on Escape", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+
+    await mountApp({ vimMode: true });
+    await focusComposer();
+    await press(ESCAPE);
+    expect(readKeyEngineSnapshot()).toMatchObject({ scope: "composer", mode: "NORMAL" });
+
+    await userEvent.keyboard(":");
+    await expect.element(page.getByTestId("command-palette")).toBeVisible();
+    const input = palette()!.querySelector<HTMLInputElement>("input");
+    expect(input?.value).toBe("");
+
+    await closePalette();
+    expect(readKeyEngineSnapshot()).toMatchObject({ scope: "composer", mode: "NORMAL" });
+    expect(composerEditorElement()?.textContent).toBe("");
+  });
+
+  it("types ':' into the composer in INSERT mode instead of opening the command palette", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+
+    await mountApp({ vimMode: true });
+    await focusComposer();
+    expect(readKeyEngineSnapshot()).toMatchObject({ scope: "composer", mode: "INSERT" });
+
+    await userEvent.keyboard(":");
+    await settle();
+    expect(palette()).toBeNull();
+    expect(composerEditorElement()?.textContent).toContain(":");
   });
 });

@@ -89,3 +89,67 @@ describe("composer Vim ring", () => {
     expect(composerSurface.mode()).toBe("insert");
   });
 });
+
+describe("composer colon keymap handoff", () => {
+  it("yields ':' to the keymap in normal mode without leaving normal mode", () => {
+    using fixture = mountComposer();
+    press("<Esc>");
+    expect(composerSurface.label()).toBe("NORMAL");
+
+    expect(press(":")).toBe(false);
+    expect(composerSurface.label()).toBe("NORMAL");
+    expect(fixture.editor.textContent).toBe("hello world");
+  });
+
+  it("keeps ':' inside pending char motions and edits such as r:", () => {
+    using fixture = mountComposer();
+    press("<Esc>");
+    expect(press("r")).toBe(true);
+    expect(composerSurface.isPending()).toBe(true);
+    expect(press(":")).toBe(true);
+    expect(composerSurface.label()).toBe("NORMAL");
+    // Leaving insert mode at offset 5 lands the block cursor on index 4 ("o").
+    expect(fixture.editor.textContent).toBe("hell: world");
+  });
+
+  it("consumes ':' in visual mode so it never types into the editor", () => {
+    using fixture = mountComposer();
+    press("<Esc>");
+    press("v");
+    expect(composerSurface.label()).toBe("VISUAL");
+
+    expect(press(":")).toBe(true);
+    expect(composerSurface.label()).toBe("VISUAL");
+    expect(fixture.editor.textContent).toBe("hello world");
+  });
+
+  it("keeps ':' inside a '/' search instead of yielding it to the keymap", () => {
+    using _fixture = mountComposer();
+    press("<Esc>");
+    expect(press("/")).toBe(true);
+    expect(press(":")).toBe(true);
+    expect(press("<CR>")).toBe(true);
+    expect(composerSurface.label()).toBe("NORMAL");
+    // Once search ends, normal mode yields ':' to the keymap again.
+    expect(press(":")).toBe(false);
+  });
+
+  it("clears a pending count on ':' without wedging normal mode", () => {
+    using fixture = mountComposer();
+    press("<Esc>");
+    expect(press("2")).toBe(true);
+    expect(composerSurface.isPending()).toBe(true);
+    expect(press(":")).toBe(true);
+    expect(composerSurface.isPending()).toBe(false);
+    expect(composerSurface.label()).toBe("NORMAL");
+    // Normal mode edits still work after the cancelled count.
+    expect(press("x")).toBe(true);
+    expect(fixture.editor.textContent).toBe("hell world");
+  });
+
+  it("leaves ':' to insert mode typing", () => {
+    using _fixture = mountComposer();
+    expect(composerSurface.mode()).toBe("insert");
+    expect(press(":")).toBe(false);
+  });
+});

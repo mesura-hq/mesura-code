@@ -74,6 +74,7 @@ export interface ComposerVimAdapter {
 }
 
 const OWNED_BY_KEYMAP = new Set(["s", "[", "]"]);
+const NORMAL_OWNED_BY_KEYMAP = new Set([":"]);
 /** Keys that, with no operator pending, delete whole lines in visual-line mode. */
 const LINE_DELETE_KEYS = new Set(["d", "x", "X", "D"]);
 
@@ -506,9 +507,21 @@ function handleNormalKey(token: string): boolean {
     leaveForChat();
     return true;
   }
-  // Keys the keymap owns in the composer's normal mode: flash and the
-  // `[` / `]` groups. Vim's own `s` and bracket motions give way to them.
-  if (context.phase === "idle" && context.count === 0 && OWNED_BY_KEYMAP.has(token)) return false;
+  // Keys the keymap owns in the composer: flash and `[` / `]` in normal and visual,
+  // and `:` in normal only (not visual or vimee's `/` search command-line).
+  if (context.phase === "idle") {
+    if (
+      context.count === 0 &&
+      (OWNED_BY_KEYMAP.has(token) ||
+        (context.mode === "normal" && NORMAL_OWNED_BY_KEYMAP.has(token)))
+    ) {
+      return false;
+    }
+    if (context.count > 0 && context.mode === "normal" && NORMAL_OWNED_BY_KEYMAP.has(token)) {
+      context = { ...context, count: 0 };
+      return true;
+    }
+  }
   if (context.phase === "idle" && !isVisual() && (token === "u" || token === "<C-r>")) {
     stepUndoHistory(current, token === "u" ? undoComposerChange : redoComposerChange);
     return true;

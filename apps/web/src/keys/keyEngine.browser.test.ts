@@ -4,6 +4,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
 import type { KeyMode } from "@mesura/keys/keymap";
 
+import { registerCommandHandlers } from "~/commands/commandRegistry";
 import { mountKeyCommandPalette } from "~/test/keyCommandPalette";
 import { fakeTimers } from "../../test/render";
 import { createWindowListenerFixture, mountKeyDom } from "~/test/keyBrowserFixtures";
@@ -21,7 +22,10 @@ import { chatSurface, setChatThreadKey } from "./chat/chatSurface";
 
 const LAYOUT = `
   <div data-slot="sidebar" data-state="expanded">
-    <div data-app-sidebar><button data-testid="sidebar-row">row</button></div>
+    <div data-app-sidebar>
+      <button data-testid="sidebar-row">row</button>
+      <input data-testid="sidebar-search" type="search" />
+    </div>
   </div>
   <div data-chat-column-maximized-away="false">
     <div data-testid="chat-focus" tabindex="0">chat</div>
@@ -29,6 +33,7 @@ const LAYOUT = `
     <div data-terminal-owner="drawer"><textarea data-testid="terminal-input"></textarea></div>
   </div>
   <div data-preview-panel-mode="inline">
+    <button data-testid="panel-button">refresh</button>
     <div class="monaco-editor"><textarea data-testid="monaco-input"></textarea></div>
     <div role="tree" tabindex="0" data-testid="file-tree"></div>
   </div>`;
@@ -74,9 +79,20 @@ function setup() {
   const laterWindowListener = (event: KeyboardEvent) => reachedLaterListener.push(event);
 
   /** Dispatches a keydown from the focused element, as the browser does. */
-  function press(key: string, code = key.length === 1 ? `Key${key.toUpperCase()}` : key) {
+  function press(
+    key: string,
+    code = key.length === 1 ? `Key${key.toUpperCase()}` : key,
+    modifiers: { readonly shiftKey?: boolean; readonly repeat?: boolean } = {},
+  ) {
     const target = document.activeElement ?? document.body;
-    const event = new KeyboardEvent("keydown", { key, code, bubbles: true, cancelable: true });
+    const event = new KeyboardEvent("keydown", {
+      key,
+      code,
+      shiftKey: modifiers.shiftKey ?? false,
+      repeat: modifiers.repeat ?? false,
+      bubbles: true,
+      cancelable: true,
+    });
     const before = reachedLaterListener.length;
     target.dispatchEvent(event);
     return {
@@ -499,5 +515,114 @@ describe("flash ownership", () => {
     fixture.press(" ", "Space");
     byTestId("composer-editor").focus();
     expect(readKeyEngineSnapshot().pending).toEqual([]);
+  });
+});
+
+describe("colon opens the command palette in normal mode", () => {
+  it.each([
+    { name: "US Shift+Semicolon", code: "Semicolon", shiftKey: true },
+    { name: "Spanish/LatAm Shift+Period", code: "Period", shiftKey: true },
+    { name: "bare colon", code: "Period", shiftKey: false },
+  ])("runs commandPalette.toggle on ':' in chat normal mode ($name)", ({ code, shiftKey }) => {
+    using fixture = setup();
+    using _surface = fakeSurface("chat", "normal");
+    const toggle = vi.fn();
+    using _command = {
+      [Symbol.dispose]: registerCommandHandlers({ "commandPalette.toggle": toggle }),
+    };
+    byTestId("chat-focus").focus();
+
+    expect(fixture.press(":", code, { shiftKey })).toEqual({
+      prevented: true,
+      reachedLater: false,
+    });
+    expect(toggle).toHaveBeenCalledTimes(1);
+  });
+
+  it.each(["sidebar-row", "panel-button"] as const)(
+    "runs commandPalette.toggle on ':' in normal mode from %s",
+    (targetId) => {
+      using fixture = setup();
+      const toggle = vi.fn();
+      using _command = {
+        [Symbol.dispose]: registerCommandHandlers({ "commandPalette.toggle": toggle }),
+      };
+      byTestId(targetId).focus();
+
+      expect(fixture.press(":", "Semicolon", { shiftKey: true })).toEqual({
+        prevented: true,
+        reachedLater: false,
+      });
+      expect(toggle).toHaveBeenCalledTimes(1);
+    },
+  );
+
+  it("does not open the command palette on ':' in chat visual mode", () => {
+    using fixture = setup();
+    using _surface = fakeSurface("chat", "visual");
+    const toggle = vi.fn();
+    using _command = {
+      [Symbol.dispose]: registerCommandHandlers({ "commandPalette.toggle": toggle }),
+    };
+    byTestId("chat-focus").focus();
+
+    expect(fixture.press(":", "Semicolon", { shiftKey: true })).toEqual({
+      prevented: true,
+      reachedLater: false,
+    });
+    expect(toggle).not.toHaveBeenCalled();
+  });
+
+  it.each(["sidebar-search", "terminal-input", "monaco-input", "file-tree"] as const)(
+    "passes ':' through unconsumed in %s",
+    (targetId) => {
+      using fixture = setup();
+      const toggle = vi.fn();
+      using _command = {
+        [Symbol.dispose]: registerCommandHandlers({ "commandPalette.toggle": toggle }),
+      };
+      byTestId(targetId).focus();
+
+      expect(fixture.press(":", "Semicolon", { shiftKey: true })).toEqual({
+        prevented: false,
+        reachedLater: true,
+      });
+      expect(toggle).not.toHaveBeenCalled();
+    },
+  );
+
+  it("keeps ':' inside flash instead of opening the command palette", () => {
+    using fixture = setup();
+    using _surface = fakeSurface("chat", "normal");
+    const toggle = vi.fn();
+    using _command = {
+      [Symbol.dispose]: registerCommandHandlers({ "commandPalette.toggle": toggle }),
+    };
+    byTestId("chat-focus").focus();
+    startTestFlash();
+
+    expect(fixture.press(":", "Semicolon", { shiftKey: true })).toEqual({
+      prevented: true,
+      reachedLater: false,
+    });
+    expect(toggle).not.toHaveBeenCalled();
+    expect(isFlashActive("chat")).toBe(true);
+    fixture.press("Escape");
+  });
+
+  it("consumes repeated ':' without opening the command palette", () => {
+    using fixture = setup();
+    using _surface = fakeSurface("chat", "normal");
+    const toggle = vi.fn();
+    using _command = {
+      [Symbol.dispose]: registerCommandHandlers({ "commandPalette.toggle": toggle }),
+    };
+    byTestId("chat-focus").focus();
+
+    expect(fixture.press(":", "Semicolon", { shiftKey: true, repeat: true })).toEqual({
+      prevented: true,
+      reachedLater: false,
+    });
+    expect(toggle).not.toHaveBeenCalled();
   });
 });
