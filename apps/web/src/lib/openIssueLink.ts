@@ -20,7 +20,7 @@ import {
   shouldOpenPullRequestExternally,
 } from "./openPullRequestLink";
 import { ISSUES_PANEL_REF, PULL_REQUESTS_PANEL_REF, useRightPanelStore } from "../rightPanelStore";
-import { sameRepositoryReferenceAutolinker } from "../components/pullRequest/pullRequestMarkdown.logic";
+import { agentReplyReferenceExtensions } from "../components/pullRequest/pullRequestMarkdown.logic";
 import type { MarkdownExtensions } from "../markdown/wordsHast";
 import { useProjects, useServerConfigs, useThreadShell } from "../state/entities";
 import { useEnvironment } from "../state/environments";
@@ -346,12 +346,7 @@ export function useIssueReferenceAutolinks(
   if (repositoryUrl === null || !enabled) return undefined;
   let extensions = issueReferenceExtensions.get(repositoryUrl);
   if (extensions === undefined) {
-    extensions = {
-      changeRequest: {
-        repositoryUrl,
-        autolinks: sameRepositoryReferenceAutolinker(repositoryUrl),
-      },
-    };
+    extensions = agentReplyReferenceExtensions(repositoryUrl);
     issueReferenceExtensions.set(repositoryUrl, extensions);
   }
   return extensions;

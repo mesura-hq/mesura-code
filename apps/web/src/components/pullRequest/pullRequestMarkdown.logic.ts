@@ -115,6 +115,11 @@ export function sameRepositoryReferenceAutolinker(
     );
 }
 
+/** Mesura: an agent reply links `#123` but keeps its media; its absolute paths name host files. */
+export function agentReplyReferenceExtensions(repositoryUrl: string): MarkdownExtensions {
+  return { referenceAutolinks: sameRepositoryReferenceAutolinker(repositoryUrl) };
+}
+
 const NO_EXTENSIONS: MarkdownExtensions = {};
 const footnoteExtensions = new WeakMap<MarkdownExtensions, Map<FootnoteMode, MarkdownExtensions>>();
 
