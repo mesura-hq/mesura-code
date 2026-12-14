@@ -229,6 +229,33 @@ describe("voice history outbox resume", () => {
     expect(backing.size).toBe(1);
   });
 
+  it("voice history resume sends a call whose recorder finished while the outbox was read", async () => {
+    const { store, backing } = makeStore([pendingBatch("owner-digest-a")]);
+    const environment = makeEnvironment(() => settings("owner-digest-a"));
+    const release = claimVoiceHistoryCall("call-aaaaaaaaaaaaaaaa");
+    const list = store.list;
+    const slowStore: VoiceHistoryPendingStore = {
+      ...store,
+      list: async () => {
+        const batches = await list();
+        release();
+        return batches;
+      },
+    };
+
+    const result = await resumePendingVoiceHistory({
+      environmentId: environmentOne,
+      readPrepared: () => connection(environmentOne, "token"),
+      isCurrent: () => true,
+      openStore: async () => slowStore,
+      environment: environment.environment,
+    });
+
+    expect(environment.append).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ sent: 1, retained: 0 });
+    expect(backing.size).toBe(0);
+  });
+
   it("voice history resume sends nothing after the host moves to another environment", async () => {
     const { store, backing } = makeStore([pendingBatch("owner-digest-a")]);
     const environment = makeEnvironment(() => settings("owner-digest-a"));

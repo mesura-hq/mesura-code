@@ -219,8 +219,9 @@ export async function resumePendingVoiceHistory(
   if (!input.isCurrent()) return null;
   // Every thread view and reconnect runs this; with nothing kept for this environment there is
   // nothing to send, so the environment is not asked and no failure can be reported.
+  const kept = await store.list();
   const recording = recordingCallIds(input.excludeCallIds);
-  const resumable = (await store.list()).some(
+  const resumable = kept.some(
     (batch) => batch.owner.environmentId === input.environmentId && !recording.has(batch.callId),
   );
   if (!resumable || !input.isCurrent()) return null;
