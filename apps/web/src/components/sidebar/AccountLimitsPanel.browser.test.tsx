@@ -106,32 +106,71 @@ describe("AccountLimitsPanel reset credits", () => {
 });
 
 describe("AccountLimitsPanel pace caret", () => {
-  it("marks even pace under a window that reports its length, and not under one that does not", async () => {
-    const base = view(null);
-    const resetsAt = new Date(NOW + 2 * 60 * 60 * 1000).toISOString();
-    const timed = { id: "five-hour", label: "5h", usedPercent: 72, resetsAt, windowMinutes: 300 };
-    const untimed = { ...timed, id: "weekly", label: "7d", windowMinutes: null };
-    await using screen = await render(
-      <AccountLimitsPanelContent
-        open
-        shortcutLabel={null}
-        view={{
-          ...base,
-          rows: [
-            {
-              ...base.rows[0]!,
-              windows: [timed, untimed].map((window) => ({
-                window,
-                environmentNowMs: NOW,
-                ageMs: 0,
-              })),
-            },
-          ],
-        }}
-      />,
-    );
+  const minutesFromNow = (minutes: number) => new Date(NOW + minutes * 60_000).toISOString();
+  const fiveHour = (id: string, resetsAt: string, windowMinutes: number | null = 300) => ({
+    id,
+    label: id,
+    usedPercent: 40,
+    resetsAt,
+    windowMinutes,
+  });
 
-    // Three of five hours elapsed: an even pace has used 60% by now.
+  async function renderWindows(windows: ReadonlyArray<ReturnType<typeof fiveHour>>) {
+    const base = view(null);
+    return render(
+      <div style={{ width: 300 }}>
+        <AccountLimitsPanelContent
+          open
+          shortcutLabel={null}
+          view={{
+            ...base,
+            rows: [
+              {
+                ...base.rows[0]!,
+                windows: windows.map((window) => ({ window, environmentNowMs: NOW, ageMs: 0 })),
+              },
+            ],
+          }}
+        />
+      </div>,
+    );
+  }
+
+  /** The caret's center and edges as shares of its bar's track. */
+  function caretPlacement(caret: Element) {
+    const track = caret.parentElement!.firstElementChild!.getBoundingClientRect();
+    const box = caret.getBoundingClientRect();
+    return {
+      center: (box.left + box.width / 2 - track.left) / track.width,
+      insideTrack: box.left >= track.left && box.right <= track.right,
+    };
+  }
+
+  it("places the caret at the elapsed share of each window, inside the bar at both ends", async () => {
+    await using screen = await renderWindows([
+      // Three of five hours elapsed: an even pace has used 60% by now.
+      fiveHour("midway", minutesFromNow(120)),
+      fiveHour("due", minutesFromNow(-1)),
+      fiveHour("not started", minutesFromNow(360)),
+    ]);
+
+    await expect.element(screen.getByText("Even pace: 60% used by now")).toBeInTheDocument();
+    const [midway, due, notStarted] = [
+      ...screen.container.querySelectorAll("[data-pace-caret]"),
+    ].map(caretPlacement);
+    expect(midway!.center).toBeCloseTo(0.6, 2);
+    expect(due).toMatchObject({ insideTrack: true });
+    expect(due!.center).toBeGreaterThan(0.98);
+    expect(notStarted).toMatchObject({ insideTrack: true });
+    expect(notStarted!.center).toBeLessThan(0.02);
+  });
+
+  it("draws no caret for a window that does not report its length", async () => {
+    await using screen = await renderWindows([
+      fiveHour("timed", minutesFromNow(120)),
+      fiveHour("untimed", minutesFromNow(120), null),
+    ]);
+
     await expect.element(screen.getByText("Even pace: 60% used by now")).toBeInTheDocument();
     expect(screen.container.querySelectorAll("[data-pace-caret]")).toHaveLength(1);
   });
