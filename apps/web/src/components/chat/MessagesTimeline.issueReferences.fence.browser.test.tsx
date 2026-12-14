@@ -988,6 +988,25 @@ describe("Issue references in agent messages: boundaries the phase learned (regr
     expect(fixture.runs).toEqual([]);
   });
 
+  // The reference linker once reused the change-request extension, which resolves root-relative
+  // media on the repository host: a settled reply showed `/tmp/shot.png` as a GitHub 404.
+  it("issues phase 3 regression: a settled message links its references and keeps its host image path", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+
+    const id = "image-message";
+    const text = "Fixed in #8.\n\n![Dark comparison](/tmp/claude-1000/session/scratchpad/shot.png)";
+    await mountTimeline([assistantEntry(text, { streaming: true, id })]);
+    await updateTimeline([assistantEntry(text, { id })]);
+
+    expect(anchors().map((anchor) => anchor.getAttribute("href"))).toEqual([
+      "https://github.com/acme/alpha/issues/8",
+    ]);
+    const mediaSources = [...container!.querySelectorAll("img, video, audio, source")].map(
+      (element) => element.getAttribute("src") ?? "",
+    );
+    expect(mediaSources.filter((src) => src.includes("github.com"))).toEqual([]);
+  });
+
   it("issues phase 3 regression: a recorded identity naming two repositories links no short reference", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 
