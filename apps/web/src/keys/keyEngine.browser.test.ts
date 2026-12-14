@@ -82,13 +82,14 @@ function setup() {
   function press(
     key: string,
     code = key.length === 1 ? `Key${key.toUpperCase()}` : key,
-    modifiers: { readonly shiftKey?: boolean } = {},
+    modifiers: { readonly shiftKey?: boolean; readonly repeat?: boolean } = {},
   ) {
     const target = document.activeElement ?? document.body;
     const event = new KeyboardEvent("keydown", {
       key,
       code,
       shiftKey: modifiers.shiftKey ?? false,
+      repeat: modifiers.repeat ?? false,
       bubbles: true,
       cancelable: true,
     });
@@ -607,5 +608,21 @@ describe("colon opens the command palette in normal mode", () => {
     expect(toggle).not.toHaveBeenCalled();
     expect(isFlashActive("chat")).toBe(true);
     fixture.press("Escape");
+  });
+
+  it("consumes repeated ':' without opening the command palette", () => {
+    using fixture = setup();
+    using _surface = fakeSurface("chat", "normal");
+    const toggle = vi.fn();
+    using _command = {
+      [Symbol.dispose]: registerCommandHandlers({ "commandPalette.toggle": toggle }),
+    };
+    byTestId("chat-focus").focus();
+
+    expect(fixture.press(":", "Semicolon", { shiftKey: true, repeat: true })).toEqual({
+      prevented: true,
+      reachedLater: false,
+    });
+    expect(toggle).not.toHaveBeenCalled();
   });
 });

@@ -123,6 +123,30 @@ describe("composer colon keymap handoff", () => {
     expect(fixture.editor.textContent).toBe("hello world");
   });
 
+  it("keeps ':' inside a '/' search instead of yielding it to the keymap", () => {
+    using _fixture = mountComposer();
+    press("<Esc>");
+    expect(press("/")).toBe(true);
+    expect(press(":")).toBe(true);
+    expect(press("<CR>")).toBe(true);
+    expect(composerSurface.label()).toBe("NORMAL");
+    // Once search ends, normal mode yields ':' to the keymap again.
+    expect(press(":")).toBe(false);
+  });
+
+  it("clears a pending count on ':' without wedging normal mode", () => {
+    using fixture = mountComposer();
+    press("<Esc>");
+    expect(press("2")).toBe(true);
+    expect(composerSurface.isPending()).toBe(true);
+    expect(press(":")).toBe(true);
+    expect(composerSurface.isPending()).toBe(false);
+    expect(composerSurface.label()).toBe("NORMAL");
+    // Normal mode edits still work after the cancelled count.
+    expect(press("x")).toBe(true);
+    expect(fixture.editor.textContent).toBe("hell world");
+  });
+
   it("leaves ':' to insert mode typing", () => {
     using _fixture = mountComposer();
     expect(composerSurface.mode()).toBe("insert");

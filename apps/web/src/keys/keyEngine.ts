@@ -364,7 +364,7 @@ function handleKey(scope: KeyScope, token: string, event: KeyboardEvent): boolea
     return stepKeymap(trie, token, surface);
   }
   if (surface?.handleKey(token, event)) return true;
-  if (trie.children.has(token)) return stepKeymap(trie, token, surface);
+  if (trie.children.has(token)) return event.repeat ? true : stepKeymap(trie, token, surface);
 
   // Type-to-focus is gone in Vim mode: a printable key in the chat is a
   // command or nothing, never text for the composer.

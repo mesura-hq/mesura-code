@@ -508,13 +508,19 @@ function handleNormalKey(token: string): boolean {
     return true;
   }
   // Keys the keymap owns in the composer: flash and `[` / `]` in normal and visual,
-  // and `:` in normal only so visual mode never leaks `:` into the editor.
-  if (
-    context.phase === "idle" &&
-    context.count === 0 &&
-    (OWNED_BY_KEYMAP.has(token) || (!isVisual() && NORMAL_OWNED_BY_KEYMAP.has(token)))
-  ) {
-    return false;
+  // and `:` in normal only (not visual or vimee's `/` search command-line).
+  if (context.phase === "idle") {
+    if (
+      context.count === 0 &&
+      (OWNED_BY_KEYMAP.has(token) ||
+        (context.mode === "normal" && NORMAL_OWNED_BY_KEYMAP.has(token)))
+    ) {
+      return false;
+    }
+    if (context.count > 0 && context.mode === "normal" && NORMAL_OWNED_BY_KEYMAP.has(token)) {
+      context = { ...context, count: 0 };
+      return true;
+    }
   }
   if (context.phase === "idle" && !isVisual() && (token === "u" || token === "<C-r>")) {
     stepUndoHistory(current, token === "u" ? undoComposerChange : redoComposerChange);

@@ -1,3 +1,4 @@
+import { useMessages } from "gt-react";
 import { useParams, useRouter } from "@tanstack/react-router";
 import { useEffect, useLayoutEffect, useRef, useState } from "react";
 import { createPortal } from "react-dom";
@@ -170,6 +171,7 @@ function ModeIndicator() {
 }
 
 function WhichKeyPopup() {
+  const resolve = useMessages();
   const { whichKey } = useKeyEngineSnapshot();
   if (whichKey === null) return null;
   return (
@@ -191,7 +193,11 @@ function WhichKeyPopup() {
             <span
               className={cn("truncate", row.isGroup ? "text-key-normal" : "text-muted-foreground")}
             >
-              {row.isGroup ? `+${row.label ?? "more"}` : (row.label ?? row.command)}
+              {row.isGroup
+                ? `+${row.label ?? "more"}`
+                : row.label
+                  ? resolve(row.label)
+                  : row.command}
             </span>
           </div>
         ))}
