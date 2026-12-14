@@ -39,7 +39,7 @@ can follow, grouped by what they do.
 You do not have to wait for the menu. Type the whole sequence and it runs at once. `Escape`
 cancels a sequence, and `Backspace` steps back one key.
 
-`]t` and `[t` open the next and previous thread.
+`:` opens the command palette in NORMAL mode. `]t` and `[t` open the next and previous thread.
 
 ## The sidebar and the right panel
 

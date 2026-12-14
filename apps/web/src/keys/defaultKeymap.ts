@@ -37,6 +37,7 @@ const BRIDGED: ReadonlyArray<CommandEntry & { readonly command: KeybindingComman
   { keys: "<leader>fp", command: "projectScope.toggle", title: "Project filter" },
   { keys: "<leader>ft", command: "threadSearch.toggle", title: "Thread" },
   { keys: "<leader>fc", command: "commandPalette.toggle", title: "Command" },
+  { keys: ":", command: "commandPalette.toggle", title: m(msg("Command palette")), mode: "normal" },
   { keys: "<leader>tn", command: "chat.new", title: "New thread" },
   { keys: "<leader>tl", command: "chat.newLocal", title: "New local thread" },
   { keys: "<leader>tr", command: "thread.rename", title: "Rename" },
