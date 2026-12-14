@@ -50,6 +50,8 @@ export interface MarkdownExtensions {
     readonly repositoryUrl: string;
     readonly autolinks: ((text: string) => ReadonlyArray<ReferenceAutolink>) | null;
   };
+  /** Mesura: references link as in a change request, but root-relative media stay host paths. */
+  readonly referenceAutolinks?: (text: string) => ReadonlyArray<ReferenceAutolink>;
   /** Expand GitHub `:alias:` emoji shortcodes in prose outside code. */
   readonly githubEmoji?: boolean;
   /**
@@ -772,7 +774,8 @@ function linkText(value: string, walk: Walk): ElementContent[] | null {
     offset = index + path.length;
   }
   if (offset < value.length) parts.push({ type: "text", value: value.slice(offset) });
-  const autolinks = walk.options.extensions.changeRequest?.autolinks;
+  const autolinks =
+    walk.options.extensions.changeRequest?.autolinks ?? walk.options.extensions.referenceAutolinks;
   if (autolinks) {
     parts = parts.flatMap((part) => {
       if (part.type !== "text") return [part];
