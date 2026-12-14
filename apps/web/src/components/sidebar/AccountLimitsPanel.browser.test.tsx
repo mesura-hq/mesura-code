@@ -104,3 +104,35 @@ describe("AccountLimitsPanel reset credits", () => {
     expect(page.getByRole("button", { name: /resets ·/ }).elements()).toHaveLength(0);
   });
 });
+
+describe("AccountLimitsPanel pace caret", () => {
+  it("marks even pace under a window that reports its length, and not under one that does not", async () => {
+    const base = view(null);
+    const resetsAt = new Date(NOW + 2 * 60 * 60 * 1000).toISOString();
+    const timed = { id: "five-hour", label: "5h", usedPercent: 72, resetsAt, windowMinutes: 300 };
+    const untimed = { ...timed, id: "weekly", label: "7d", windowMinutes: null };
+    await using screen = await render(
+      <AccountLimitsPanelContent
+        open
+        shortcutLabel={null}
+        view={{
+          ...base,
+          rows: [
+            {
+              ...base.rows[0]!,
+              windows: [timed, untimed].map((window) => ({
+                window,
+                environmentNowMs: NOW,
+                ageMs: 0,
+              })),
+            },
+          ],
+        }}
+      />,
+    );
+
+    // Three of five hours elapsed: an even pace has used 60% by now.
+    await expect.element(screen.getByText("Even pace: 60% used by now")).toBeInTheDocument();
+    expect(screen.container.querySelectorAll("[data-pace-caret]")).toHaveLength(1);
+  });
+});

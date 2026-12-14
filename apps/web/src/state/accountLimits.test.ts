@@ -14,6 +14,7 @@ import {
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  accountLimitsWindowPacePercent,
   projectAccountLimits,
   selectVisibleAccountLimitWindows,
   type AccountLimitsRow,
@@ -1325,5 +1326,39 @@ describe("projectAccountLimits, one row per subscription", () => {
     );
 
     expect(view.rows[0]?.resetCredits?.credits.availableCount).toBe(0);
+  });
+});
+
+describe("accountLimitsWindowPacePercent", () => {
+  const paceWindow = (
+    resetsAt: string | null,
+    windowMinutes: number | null,
+  ): AccountLimitsWindow => ({
+    id: "five-hour",
+    label: "5h",
+    usedPercent: 72,
+    resetsAt,
+    windowMinutes,
+  });
+
+  it("places even pace at the share of the window already elapsed", () => {
+    // Two of five hours left: three have elapsed, so 60% would be used at an even pace.
+    const resetsAt = new Date(NOW + 2 * 60 * 60 * 1000).toISOString();
+    expect(accountLimitsWindowPacePercent(paceWindow(resetsAt, 300), NOW)).toBeCloseTo(60);
+  });
+
+  it("stays within the bar when the reading's reset is due or not yet started", () => {
+    const due = new Date(NOW - 60_000).toISOString();
+    const beyondLength = new Date(NOW + 6 * 60 * 60 * 1000).toISOString();
+    expect(accountLimitsWindowPacePercent(paceWindow(due, 300), NOW)).toBe(100);
+    expect(accountLimitsWindowPacePercent(paceWindow(beyondLength, 300), NOW)).toBe(0);
+  });
+
+  it("draws no pace without a reset time, a window length or the environment's clock", () => {
+    const resetsAt = new Date(NOW + 60_000).toISOString();
+    expect(accountLimitsWindowPacePercent(paceWindow(null, 300), NOW)).toBeNull();
+    expect(accountLimitsWindowPacePercent(paceWindow(resetsAt, null), NOW)).toBeNull();
+    expect(accountLimitsWindowPacePercent(paceWindow(resetsAt, 0), NOW)).toBeNull();
+    expect(accountLimitsWindowPacePercent(paceWindow(resetsAt, 300), null)).toBeNull();
   });
 });

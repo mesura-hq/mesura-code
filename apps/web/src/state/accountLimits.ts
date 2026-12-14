@@ -18,6 +18,7 @@ import {
   type ServerProvider,
   type ServerProviderResetCredits,
 } from "@t3tools/contracts";
+import { elapsedShare } from "@t3tools/shared/usageLimits";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 
@@ -588,6 +589,32 @@ export function selectVisibleAccountLimitWindows(
       !HIDDEN_CLAUDE_PLACEHOLDER_METER_IDS.has(window.meter?.id ?? "") &&
       window.meter?.label !== SPARK_METER_LABEL,
   );
+}
+
+/**
+ * How much of the window would be used by now at an even pace, as a percent. Null when the
+ * window has no reset time or length. Reuses the Usage page's elapsed share so the dock's
+ * pace mark and the page's agree.
+ */
+export function accountLimitsWindowPacePercent(
+  window: AccountLimitsWindow,
+  environmentNowMs: number | null,
+): number | null {
+  if (window.resetsAt === null || window.windowMinutes === null || environmentNowMs === null) {
+    return null;
+  }
+  const share = elapsedShare(
+    {
+      id: window.id,
+      kind: "other",
+      label: window.label,
+      usedPercent: window.usedPercent,
+      resetsAt: window.resetsAt,
+      windowDurationMins: window.windowMinutes,
+    },
+    environmentNowMs,
+  );
+  return share === null ? null : share * 100;
 }
 
 const accountLimitsReceiptTimes = new WeakMap<AccountLimitsSummary, number>();
