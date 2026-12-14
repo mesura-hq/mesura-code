@@ -8,6 +8,7 @@ import { useEffect, useId, useRef } from "react";
 import { usePrimarySettings } from "../../hooks/useSettings";
 import { cn } from "../../lib/utils";
 import {
+  accountLimitsWindowPacePercent,
   useAccountLimits,
   type AccountLimitsRow,
   type AccountLimitsRowResetCredits,
@@ -21,6 +22,7 @@ import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { ScrollArea } from "../ui/scroll-area";
 import { formatCompactDuration } from "@t3tools/client-runtime/host-stats/view";
 import { AccountLimitDetails } from "./AccountLimitDetails";
+import { AccountLimitPaceCaret } from "./AccountLimitPaceCaret";
 import { useSidebarDockController, type SidebarDockController } from "./sidebarDockController";
 
 /**
@@ -188,6 +190,7 @@ function AccountLimitRowView(props: {
             const { window } = rowWindow;
             const usedPercent = Math.round(window.usedPercent);
             const remaining = resetRemaining(window.resetsAt, rowWindow.environmentNowMs);
+            const pacePercent = accountLimitsWindowPacePercent(window, rowWindow.environmentNowMs);
             return (
               <div key={accountLimitsWindowKey(window)}>
                 <div className="mb-1 flex items-center justify-between gap-3 font-mono text-caption">
@@ -211,11 +214,16 @@ function AccountLimitRowView(props: {
                     <span className="tabular-nums text-foreground/75">{usedPercent}%</span>
                   </span>
                 </div>
-                <div className="h-1 overflow-hidden rounded-full bg-foreground/8">
-                  <div
-                    className="h-full rounded-full bg-foreground/45"
-                    style={{ width: `${Math.min(100, Math.max(0, window.usedPercent))}%` }}
-                  />
+                <div className="relative">
+                  <div className="h-1 overflow-hidden rounded-full bg-foreground/8">
+                    <div
+                      className="h-full rounded-full bg-foreground/45"
+                      style={{ width: `${Math.min(100, Math.max(0, window.usedPercent))}%` }}
+                    />
+                  </div>
+                  {pacePercent === null ? null : (
+                    <AccountLimitPaceCaret pacePercent={pacePercent} />
+                  )}
                 </div>
               </div>
             );
