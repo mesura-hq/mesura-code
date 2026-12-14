@@ -198,6 +198,10 @@ export function claimVoiceHistoryCall(callId: string): () => void {
   return () => liveVoiceHistoryCalls.delete(callId);
 }
 
+/** Calls resume must skip, read fresh each time: claims change while a resume awaits. */
+const recordingCallIds = (excluded: ReadonlySet<string> | undefined): ReadonlySet<string> =>
+  new Set([...liveVoiceHistoryCalls, ...(excluded ?? [])]);
+
 /**
  * Sends the history this browser kept for earlier calls of this owner. Nothing is sent when the
  * environment reports no owner for this connection or the host moved elsewhere meanwhile.
@@ -213,6 +217,13 @@ export async function resumePendingVoiceHistory(
     return null;
   }
   if (!input.isCurrent()) return null;
+  // Every thread view and reconnect runs this; with nothing kept for this environment there is
+  // nothing to send, so the environment is not asked and no failure can be reported.
+  const recording = recordingCallIds(input.excludeCallIds);
+  const resumable = (await store.list()).some(
+    (batch) => batch.owner.environmentId === input.environmentId && !recording.has(batch.callId),
+  );
+  if (!resumable || !input.isCurrent()) return null;
   // A resume belongs to the view that started it: it stops when that view or its
   // environment goes away, and the batches stay stored.
   const resolved = await resolveVoiceHistoryOwner(
@@ -233,6 +244,6 @@ export async function resumePendingVoiceHistory(
     owner: resolved.owner,
     store,
     historyClient: resolved.historyClient,
-    excludeCallIds: new Set([...liveVoiceHistoryCalls, ...(input.excludeCallIds ?? [])]),
+    excludeCallIds: recordingCallIds(input.excludeCallIds),
   });
 }

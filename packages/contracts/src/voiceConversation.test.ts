@@ -133,4 +133,16 @@ describe("voice history contracts phase 2 fence", () => {
     expect(decodeSettings({ ...older, historyOwnerId: "a1b2" }).historyOwnerId).toBe("a1b2");
     expect(() => decodeSettings({ ...older, historyOwnerId: "" })).toThrow();
   });
+
+  it("VH-C7 decodes voice settings from an environment that runs a Live model this client does not know", () => {
+    const decodeSettings = Schema.decodeUnknownSync(VoiceConversation.VoiceConversationSettings);
+    const settings = {
+      configured: true,
+      canConfigure: false,
+      model: "gpt-live-2",
+      maxDurationSeconds: 900,
+    };
+    expect(decodeSettings(settings).model).toBe("gpt-live-2");
+    expect(() => decodeSettings({ ...settings, model: "" })).toThrow();
+  });
 });

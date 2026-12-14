@@ -88,8 +88,9 @@ export type VoiceAgentContext = typeof VoiceAgentContext.Type;
 export const VoiceConversationSettings = Schema.Struct({
   configured: Schema.Boolean,
   canConfigure: Schema.Boolean,
-  // A remote environment can still run the previous Live model.
-  model: Schema.Literals(["gpt-live-1", "gpt-live-1.1"]),
+  // Informational only. An environment updated to a newer Live model must not break a client
+  // that is still running an older build, so this is not a closed list.
+  model: Schema.String.check(Schema.isMinLength(1), Schema.isMaxLength(128)),
   maxDurationSeconds: Schema.Number,
   /**
    * An opaque, one-way identifier of the caller's verified voice owner, present only when the
