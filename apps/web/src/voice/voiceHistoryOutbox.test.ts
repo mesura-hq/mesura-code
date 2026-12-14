@@ -187,6 +187,75 @@ describe("voice history outbox resume", () => {
     expect(result?.errors).toEqual([expect.stringMatching(/history/i)]);
   });
 
+  it("voice history resume asks the environment nothing when this browser kept no history for it", async () => {
+    const otherEnvironmentBatch = {
+      ...pendingBatch("owner-digest-a"),
+      owner: { environmentId: environmentTwo, clientIdentity: "owner-digest-a" },
+    };
+    for (const kept of [[], [otherEnvironmentBatch]]) {
+      const { store, backing } = makeStore(kept);
+      const environment = makeEnvironment(() => settings("owner-digest-a"));
+
+      const result = await resumePendingVoiceHistory({
+        environmentId: environmentOne,
+        readPrepared: () => connection(environmentOne, "token"),
+        isCurrent: () => true,
+        openStore: async () => store,
+        environment: environment.environment,
+      });
+
+      expect(environment.settingsFor).not.toHaveBeenCalled();
+      expect(result).toBeNull();
+      expect(backing.size).toBe(kept.length);
+    }
+  });
+
+  it("voice history resume asks the environment nothing while the only kept call is still recording", async () => {
+    const { store, backing } = makeStore([pendingBatch("owner-digest-a")]);
+    const environment = makeEnvironment(() => settings("owner-digest-a"));
+    const release = claimVoiceHistoryCall("call-aaaaaaaaaaaaaaaa");
+
+    const result = await resumePendingVoiceHistory({
+      environmentId: environmentOne,
+      readPrepared: () => connection(environmentOne, "token"),
+      isCurrent: () => true,
+      openStore: async () => store,
+      environment: environment.environment,
+    });
+    release();
+
+    expect(environment.settingsFor).not.toHaveBeenCalled();
+    expect(result).toBeNull();
+    expect(backing.size).toBe(1);
+  });
+
+  it("voice history resume sends a call whose recorder finished while the outbox was read", async () => {
+    const { store, backing } = makeStore([pendingBatch("owner-digest-a")]);
+    const environment = makeEnvironment(() => settings("owner-digest-a"));
+    const release = claimVoiceHistoryCall("call-aaaaaaaaaaaaaaaa");
+    const list = store.list;
+    const slowStore: VoiceHistoryPendingStore = {
+      ...store,
+      list: async () => {
+        const batches = await list();
+        release();
+        return batches;
+      },
+    };
+
+    const result = await resumePendingVoiceHistory({
+      environmentId: environmentOne,
+      readPrepared: () => connection(environmentOne, "token"),
+      isCurrent: () => true,
+      openStore: async () => slowStore,
+      environment: environment.environment,
+    });
+
+    expect(environment.append).toHaveBeenCalledOnce();
+    expect(result).toMatchObject({ sent: 1, retained: 0 });
+    expect(backing.size).toBe(0);
+  });
+
   it("voice history resume sends nothing after the host moves to another environment", async () => {
     const { store, backing } = makeStore([pendingBatch("owner-digest-a")]);
     const environment = makeEnvironment(() => settings("owner-digest-a"));
