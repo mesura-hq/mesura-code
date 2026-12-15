@@ -1,5 +1,6 @@
 import { useImperativeHandle, useRef, useState, type ClipboardEvent, type Ref } from "react";
 
+import { useSoftwareKeyboardOpen } from "~/hooks/useSoftwareKeyboardOpen";
 import { cn } from "~/lib/utils";
 import { EMPTY_COMPOSER_CONTEXT_RECORDS } from "../composerContextPresentation";
 import {
@@ -31,11 +32,13 @@ export function QuestionAnswerEditor(props: {
   readonly invalid: boolean;
   readonly describedBy?: string | undefined;
   readonly onChange: (text: string) => void;
+  readonly onEnter?: () => void;
   readonly onPaste: (event: ClipboardEvent<HTMLElement>) => void;
   readonly handleRef: Ref<QuestionAnswerFieldHandle>;
 }) {
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const [cursor, setCursor] = useState(props.value.length);
   useImperativeHandle(
     props.handleRef,
@@ -74,6 +77,25 @@ export function QuestionAnswerEditor(props: {
         onChange={(nextValue, nextCursor) => {
           setCursor(nextCursor);
           if (nextValue !== props.value) props.onChange(nextValue);
+        }}
+        onCommandKeyDown={(key, event) => {
+          // Software keyboards lack Shift+Enter, so keep plain Enter as a newline on touch.
+          if (
+            key !== "Enter" ||
+            !props.onEnter ||
+            event.shiftKey ||
+            event.ctrlKey ||
+            event.metaKey ||
+            event.altKey ||
+            event.isComposing ||
+            event.keyCode === 229 ||
+            isSoftwareKeyboardOpen ||
+            event.code === ""
+          ) {
+            return false;
+          }
+          if (!event.repeat) props.onEnter();
+          return true;
         }}
         onPaste={props.onPaste}
       />

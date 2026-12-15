@@ -275,7 +275,7 @@ async function setupBrowserFixture0() {
 
   async function typeQuestion(questionId: string, text: string) {
     await userEvent.click(questionField(questionId)!);
-    await userEvent.keyboard(text.replaceAll("\n", "{Enter}"));
+    await userEvent.keyboard(text.replaceAll("\n", "{Shift>}{Enter}{/Shift}"));
   }
 
   return {
@@ -1226,4 +1226,143 @@ it("keeps independent edits to the same draft when two tabs reload", () => {
     otherTab.close();
     createDraftReviewStore(window).getState().clear(key);
   }
+});
+
+it("Enter advances to the next question field, Shift+Enter adds a newline, and Enter on the last field submits", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+  const { mountApp, questionField, answerText } = _browserFixture0;
+
+  await using _screen = await mountApp();
+  await userEvent.click(questionField("scope")!);
+  await userEvent.keyboard("First line{Shift>}{Enter}{/Shift}Second line");
+  expect(answerText("scope")).toBe("First line\nSecond line");
+  expect(document.activeElement).toBe(questionField("scope"));
+  expect(fixture.respond).not.toHaveBeenCalled();
+
+  await userEvent.keyboard("{Enter}");
+  expect(document.activeElement).toBe(questionField("timing"));
+  expect(answerText("scope")).toBe("First line\nSecond line");
+  expect(fixture.respond).not.toHaveBeenCalled();
+
+  await userEvent.keyboard("Tomorrow{Shift>}{Enter}{/Shift}Morning");
+  expect(answerText("timing")).toBe("Tomorrow\nMorning");
+  expect(fixture.respond).not.toHaveBeenCalled();
+
+  await userEvent.keyboard("{Enter}");
+  expect(fixture.respond).toHaveBeenCalledOnce();
+  expect(fixture.respond.mock.calls[0]).toEqual([
+    expect.objectContaining({
+      environmentId,
+      input: expect.objectContaining({
+        threadId,
+        requestId,
+        answers: {
+          scope: "First line\nSecond line",
+          timing: "Tomorrow\nMorning",
+        },
+      }),
+    }),
+  ]);
+});
+
+it("Enter on a single-question card submits directly while Shift+Enter inserts a newline", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+  const { mountApp, questionField, answerText } = _browserFixture0;
+
+  const item = questionItem();
+  fixture.projection = {
+    ...fixture.projection!,
+    turnItems: [{ ...item, questions: [item.questions[0]!] }],
+  };
+  await using _screen = await mountApp();
+  await userEvent.click(questionField("scope")!);
+  await userEvent.keyboard("Line 1{Shift>}{Enter}{/Shift}Line 2");
+  expect(answerText("scope")).toBe("Line 1\nLine 2");
+  expect(fixture.respond).not.toHaveBeenCalled();
+
+  await userEvent.keyboard("{Enter}");
+  expect(fixture.respond).toHaveBeenCalledOnce();
+  expect(fixture.respond.mock.calls[0]).toEqual([
+    expect.objectContaining({
+      environmentId,
+      input: expect.objectContaining({
+        threadId,
+        requestId,
+        answers: { scope: "Line 1\nLine 2" },
+      }),
+    }),
+  ]);
+});
+
+it("Enter on the last question focuses an earlier missing question instead of submitting", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+  const { mountApp, questionField } = _browserFixture0;
+
+  await using _screen = await mountApp();
+  await userEvent.click(questionField("timing")!);
+  await userEvent.keyboard("Later{Enter}");
+  expect(fixture.respond).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(questionField("scope"));
+  expect(questionField("scope")?.getAttribute("aria-invalid")).toBe("true");
+});
+
+it("Enter advances to a choice-only question's first option without activating it", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+  const { mountApp, button, questionField } = _browserFixture0;
+
+  const item = questionItem();
+  fixture.projection = {
+    ...fixture.projection!,
+    turnItems: [
+      {
+        ...item,
+        questions: [item.questions[0]!, { ...item.questions[1]!, allowCustomAnswer: false }],
+      },
+    ],
+  };
+  await using _screen = await mountApp();
+  await userEvent.click(questionField("scope")!);
+  await userEvent.keyboard("My scope{Enter}");
+  expect(fixture.respond).not.toHaveBeenCalled();
+  const firstChoice = button("Now");
+  expect(document.activeElement).toBe(firstChoice);
+  expect(firstChoice.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("keeps software keyboard Enter as a newline and blocks Enter submit while uploads are blocked", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+  const { mountApp, questionField, answerText } = _browserFixture0;
+
+  const item = questionItem();
+  fixture.projection = {
+    ...fixture.projection!,
+    turnItems: [{ ...item, questions: [item.questions[0]!] }],
+  };
+  await using _screen = await mountApp();
+  const field = questionField("scope")!;
+  await userEvent.click(field);
+  await userEvent.keyboard("First");
+
+  // Software keyboard Enter has an empty physical key code and must insert a newline.
+  await act(async () => {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", { key: "Enter", code: "", bubbles: true, cancelable: true }),
+    );
+  });
+  await userEvent.keyboard("Second");
+  expect(answerText("scope")).toBe("First\nSecond");
+  expect(fixture.respond).not.toHaveBeenCalled();
+
+  const attachmentKey = questionAttachmentDraftId(
+    environmentId,
+    threadId,
+    ApprovalRequestId.make(requestId),
+    "scope",
+  );
+  await act(async () =>
+    useQuestionAttachmentPreparation.setState({ counts: { [attachmentKey]: 1 } }),
+  );
+  await userEvent.keyboard("{Enter}");
+  expect(fixture.respond).not.toHaveBeenCalled();
+  expect(answerText("scope")).toBe("First\nSecond");
 });

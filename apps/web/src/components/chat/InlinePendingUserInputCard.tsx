@@ -178,12 +178,14 @@ export const InlinePendingUserInputCard = memo(function InlinePendingUserInputCa
   const focusAnswerField = (questionId: string | undefined) => {
     const field = questionId ? fields.current.get(questionId) : undefined;
     if (field?.disabled) {
-      field
+      const button = field
         .element()
         ?.closest("[data-question-id]")
-        ?.querySelector<HTMLButtonElement>("button:not(:disabled)")
-        ?.focus({ preventScroll: true });
-    } else field?.focus();
+        ?.querySelector<HTMLButtonElement>("button:not(:disabled)");
+      button?.focus({ preventScroll: true });
+      return button ?? field.element();
+    }
+    field?.focus();
     return field?.element();
   };
   // A deferred focus callback used stale completeness after an option changed.
@@ -210,7 +212,7 @@ export const InlinePendingUserInputCard = memo(function InlinePendingUserInputCa
   const submitsWhenReady =
     useQuestionSendWhenReadyArmed(key) && (pendingTranscriptions > 0 || !threadLive);
   const submit = async () => {
-    if (responding || context.unavailable) return;
+    if (responding || context.unavailable || blockedUploads || submitsWhenReady) return;
     // A transcription still pending in an answer: submit once it lands.
     if (pendingTranscriptions > 0) {
       armQuestionSendWhenReady(key);
@@ -233,6 +235,15 @@ export const InlinePendingUserInputCard = memo(function InlinePendingUserInputCa
     } catch {
       setError({ kind: "respond", message: "Could not send answers. Your draft is saved." });
     }
+  };
+
+  const advanceOrSubmit = (index: number) => {
+    const next = request.questions[index + 1];
+    if (next) {
+      focusAnswerField(next.id)?.scrollIntoView?.({ block: "nearest" });
+      return;
+    }
+    void submit();
   };
 
   const dismiss = async () => {
@@ -299,6 +310,7 @@ export const InlinePendingUserInputCard = memo(function InlinePendingUserInputCa
             onOption={(option) =>
               usePendingUserInputDraftStore.getState().update(key, question, { option })
             }
+            onEnter={() => advanceOrSubmit(index)}
             fieldRef={(handle) => {
               if (handle) fields.current.set(question.id, handle);
               else fields.current.delete(question.id);
@@ -358,6 +370,7 @@ function QuestionField({
   onFocus,
   onText,
   onOption,
+  onEnter,
   fieldRef,
   context,
   request,
@@ -370,6 +383,7 @@ function QuestionField({
   onFocus: () => void;
   onText: (text: string) => void;
   onOption: (value: string) => void;
+  onEnter: () => void;
   fieldRef: (handle: QuestionAnswerFieldHandle | null) => void;
   context: InlinePendingUserInputContext;
   request: PendingUserInput;
@@ -572,6 +586,7 @@ function QuestionField({
           ariaLabel={question.question}
           invalid={invalid}
           onChange={onText}
+          onEnter={onEnter}
           onPaste={(event) => {
             if (event.clipboardData.files.length && canAttach) {
               event.preventDefault();
