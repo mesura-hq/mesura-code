@@ -16,6 +16,7 @@ import {
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
+  DictationJobId,
   EnvironmentId,
   ThreadId,
   ProjectId,
@@ -23,6 +24,8 @@ import {
   type OrchestrationV2ThreadProjection,
   ApprovalRequestId,
 } from "@t3tools/contracts";
+import { formatDictationSlot } from "@t3tools/shared/dictationSlots";
+import type { Editor } from "@tiptap/core";
 import {
   makeFenceThreadProjection,
   makeFenceThreadShell,
@@ -148,6 +151,7 @@ import { threadEnvironment } from "./state/threads";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { questionAttachmentDraftId, useQuestionAttachmentPreparation } from "./questionAttachments";
+import { useSendWhenReadyStore } from "./dictation/sendWhenReady";
 import * as attachmentUploads from "./lib/attachmentUploadQueue";
 
 const { AppRoot } = await import("./AppRoot");
@@ -163,6 +167,7 @@ async function setupBrowserFixture0() {
   fixture.pendingRowsVisible = true;
   usePendingUserInputDraftStore.setState({ requests: {} });
   useDraftReviewStore.setState({ requests: {} });
+  useSendWhenReadyStore.setState({ drafts: {}, questions: {} });
 
   appRootFence.environments[0]!.connection.phase = "connected";
   fixture.respond.mockReset();
@@ -1331,7 +1336,7 @@ it("Enter advances to a choice-only question's first option without activating i
 
 it("keeps software keyboard Enter as a newline and blocks Enter submit while uploads are blocked", async () => {
   await using _browserFixture0 = await setupBrowserFixture0();
-  const { mountApp, questionField, answerText } = _browserFixture0;
+  const { container, mountApp, questionField, answerText } = _browserFixture0;
 
   const item = questionItem();
   fixture.projection = {
@@ -1364,5 +1369,165 @@ it("keeps software keyboard Enter as a newline and blocks Enter submit while upl
   );
   await userEvent.keyboard("{Enter}");
   expect(fixture.respond).not.toHaveBeenCalled();
+  expect(field.getAttribute("aria-invalid")).toBeNull();
   expect(answerText("scope")).toBe("First\nSecond");
+
+  // Blocked uploads must also stop Enter from arming send-when-ready for a pending dictation slot.
+  const requestKey = pendingUserInputRequestKey(
+    environmentId,
+    threadId,
+    RuntimeRequestId.make(requestId),
+  );
+  const marker = formatDictationSlot(DictationJobId.make("blocked-upload-job"));
+  await act(async () => {
+    usePendingUserInputDraftStore
+      .getState()
+      .update(requestKey, item.questions[0]!, { text: `Note ${marker}` });
+  });
+  await userEvent.keyboard("{Enter}");
+  expect(fixture.respond).not.toHaveBeenCalled();
+  expect(container.textContent).not.toContain("Submits when ready");
+
+  // Once uploads unblock, Enter arms send-when-ready instead of submitting early, and a second Enter is a no-op.
+  await act(async () => useQuestionAttachmentPreparation.setState({ counts: {} }));
+  await userEvent.keyboard("{Enter}");
+  expect(fixture.respond).not.toHaveBeenCalled();
+  expect(container.textContent).toContain("Submits when ready");
+  await userEvent.keyboard("{Enter}");
+  expect(fixture.respond).not.toHaveBeenCalled();
+});
+
+it("suppresses repeated Enter in text fields and on choice buttons reached by advancing", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+  const { mountApp, button, questionField, answerText } = _browserFixture0;
+
+  const item = questionItem();
+  fixture.projection = {
+    ...fixture.projection!,
+    turnItems: [
+      {
+        ...item,
+        questions: [item.questions[0]!, { ...item.questions[1]!, allowCustomAnswer: false }],
+      },
+    ],
+  };
+  await using _screen = await mountApp();
+  const field = questionField("scope")!;
+  await userEvent.click(field);
+  await userEvent.keyboard("Held");
+
+  // A repeated Enter in the text field must neither advance nor insert a newline.
+  await act(async () => {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Enter",
+        code: "Enter",
+        repeat: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+  });
+  expect(document.activeElement).toBe(field);
+  expect(answerText("scope")).toBe("Held");
+
+  // A deliberate Enter advances to the choice button; a follow-up repeated Enter must not activate it.
+  await userEvent.keyboard("{Enter}");
+  const firstChoice = button("Now");
+  expect(document.activeElement).toBe(firstChoice);
+  const repeatEvent = new KeyboardEvent("keydown", {
+    key: "Enter",
+    code: "Enter",
+    repeat: true,
+    bubbles: true,
+    cancelable: true,
+  });
+  await act(async () => {
+    firstChoice.dispatchEvent(repeatEvent);
+  });
+  expect(repeatEvent.defaultPrevented).toBe(true);
+  expect(firstChoice.getAttribute("aria-pressed")).toBe("false");
+});
+
+it("preserves Shift and repeat flags when ProseMirror replays mobile Enter as a plain Event", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+  const { mountApp, questionField, answerText } = _browserFixture0;
+
+  const item = questionItem();
+  fixture.projection = {
+    ...fixture.projection!,
+    turnItems: [{ ...item, questions: [item.questions[0]!] }],
+  };
+  await using _screen = await mountApp();
+  const field = questionField("scope")! as HTMLElement & { editor?: Editor };
+  await userEvent.click(field);
+  await userEvent.keyboard("Line1");
+
+  const { view } = field.editor!;
+  const replayEnter = () =>
+    Object.assign(new Event("keydown", { bubbles: true, cancelable: true }), {
+      key: "Enter",
+      code: "Enter",
+      keyCode: 13,
+    }) as KeyboardEvent;
+
+  // Hardware Shift+Enter followed by ProseMirror's plain Event replay must insert a newline, not submit.
+  await act(async () => {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Unidentified",
+        code: "Enter",
+        shiftKey: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    view.someProp("handleKeyDown", (handler) => handler(view, replayEnter()));
+  });
+  await userEvent.keyboard("Line2");
+  expect(answerText("scope")).toBe("Line1\nLine2");
+  expect(fixture.respond).not.toHaveBeenCalled();
+
+  // Hardware repeated Enter replay must not submit or insert a newline.
+  await act(async () => {
+    field.dispatchEvent(
+      new KeyboardEvent("keydown", {
+        key: "Unidentified",
+        code: "Enter",
+        repeat: true,
+        bubbles: true,
+        cancelable: true,
+      }),
+    );
+    view.someProp("handleKeyDown", (handler) => handler(view, replayEnter()));
+  });
+  expect(answerText("scope")).toBe("Line1\nLine2");
+  expect(fixture.respond).not.toHaveBeenCalled();
+});
+
+it("Enter validation skips optional unanswered questions and focuses the required missing question", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+  const { mountApp, questionField } = _browserFixture0;
+
+  const item = questionItem();
+  fixture.projection = {
+    ...fixture.projection!,
+    turnItems: [
+      {
+        ...item,
+        questions: [
+          { ...item.questions[0]!, id: "optional-note", required: false },
+          { ...item.questions[0]!, id: "required-scope", required: true },
+          { ...item.questions[1]!, id: "final-timing", required: true },
+        ],
+      },
+    ],
+  };
+  await using _screen = await mountApp();
+  await userEvent.click(questionField("final-timing")!);
+  await userEvent.keyboard("Later{Enter}");
+  expect(fixture.respond).not.toHaveBeenCalled();
+  expect(document.activeElement).toBe(questionField("required-scope"));
+  expect(questionField("required-scope")?.getAttribute("aria-invalid")).toBe("true");
+  expect(questionField("optional-note")?.getAttribute("aria-invalid")).toBeNull();
 });

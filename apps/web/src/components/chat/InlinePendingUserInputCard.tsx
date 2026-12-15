@@ -221,7 +221,9 @@ export const InlinePendingUserInputCard = memo(function InlinePendingUserInputCa
     const built = buildPendingUserInputAnswers(request.questions, completeDrafts);
     if (!built) {
       const missing = request.questions.find(
-        (question) => resolvePendingUserInputAnswer(question, completeDrafts[question.id]) === null,
+        (question) =>
+          question.required !== false &&
+          resolvePendingUserInputAnswer(question, completeDrafts[question.id]) === null,
       );
       setMissingQuestionId(missing?.id ?? null);
       focusAnswerField(missing?.id)?.scrollIntoView?.({ block: "nearest" });
@@ -504,6 +506,9 @@ function QuestionField({
               aria-pressed={selected}
               disabled={disabled}
               onClick={() => onOption(value)}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && event.repeat) event.preventDefault();
+              }}
               className={cn(
                 "flex w-full items-center gap-3 rounded-lg border px-3 py-2.5 text-left focus-visible:outline-2 focus-visible:outline-primary",
                 selected ? "border-primary/45 bg-primary/10" : "border-border hover:bg-muted/40",

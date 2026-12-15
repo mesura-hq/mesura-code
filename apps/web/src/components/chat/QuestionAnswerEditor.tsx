@@ -38,6 +38,13 @@ export function QuestionAnswerEditor(props: {
 }) {
   const editorRef = useRef<ComposerPromptEditorHandle>(null);
   const containerRef = useRef<HTMLDivElement>(null);
+  const lastKeydownRef = useRef({
+    shiftKey: false,
+    ctrlKey: false,
+    metaKey: false,
+    altKey: false,
+    repeat: false,
+  });
   const isSoftwareKeyboardOpen = useSoftwareKeyboardOpen();
   const [cursor, setCursor] = useState(props.value.length);
   useImperativeHandle(
@@ -54,6 +61,17 @@ export function QuestionAnswerEditor(props: {
   return (
     <div
       ref={containerRef}
+      onKeyDownCapture={(event) => {
+        const editorWindow = event.currentTarget.ownerDocument.defaultView ?? window;
+        if (!(event.nativeEvent instanceof editorWindow.KeyboardEvent)) return;
+        lastKeydownRef.current = {
+          shiftKey: event.shiftKey,
+          ctrlKey: event.ctrlKey,
+          metaKey: event.metaKey,
+          altKey: event.altKey,
+          repeat: event.repeat,
+        };
+      }}
       className={cn(
         "min-h-18 w-full rounded-lg border bg-background px-3 py-2 text-sm leading-6 focus-within:border-primary focus-within:ring-1 focus-within:ring-inset focus-within:ring-primary/30",
         props.invalid ? "border-destructive" : "border-border",
@@ -79,14 +97,18 @@ export function QuestionAnswerEditor(props: {
           if (nextValue !== props.value) props.onChange(nextValue);
         }}
         onCommandKeyDown={(key, event) => {
+          const editorWindow = containerRef.current?.ownerDocument.defaultView ?? window;
+          // ProseMirror replays mobile Enter as a plain Event; recover modifiers and repeat from the real keydown.
+          const keyFlags =
+            event instanceof editorWindow.KeyboardEvent ? event : lastKeydownRef.current;
           // Software keyboards lack Shift+Enter, so keep plain Enter as a newline on touch.
           if (
             key !== "Enter" ||
             !props.onEnter ||
-            event.shiftKey ||
-            event.ctrlKey ||
-            event.metaKey ||
-            event.altKey ||
+            keyFlags.shiftKey ||
+            keyFlags.ctrlKey ||
+            keyFlags.metaKey ||
+            keyFlags.altKey ||
             event.isComposing ||
             event.keyCode === 229 ||
             isSoftwareKeyboardOpen ||
@@ -94,7 +116,7 @@ export function QuestionAnswerEditor(props: {
           ) {
             return false;
           }
-          if (!event.repeat) props.onEnter();
+          if (!keyFlags.repeat) props.onEnter();
           return true;
         }}
         onPaste={props.onPaste}
