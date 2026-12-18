@@ -5,15 +5,12 @@ import { create } from "zustand";
 /** The timeline retains each plan's routes, send and Deny state across virtualized card mounts. */
 interface FactoryPlanCardSession {
   readonly routes?: FactoryRouteSlots;
-  /**
-   * How many Approve or Deny messages applied to the plan when a send began. The send counts until
-   * its message adds one, so a decision sent later (Approve after Deny) is not blocked by it.
-   */
-  readonly sendingAt?: number | undefined;
+  /** The message id of the decision being sent; it counts until that message is in the thread. */
+  readonly sendingMessageId?: string | undefined;
   /** The Deny reason being typed; absent while the Deny form is closed. */
   readonly denyReason?: string | undefined;
-  /** A declined plan's card, opened from its one collapsed line. */
-  readonly declinedOpen?: boolean;
+  /** How many decisions applied to the plan when its declined card was opened; a newer one folds it. */
+  readonly declinedOpenAt?: number | undefined;
 }
 
 const useFactoryPlanCardSessions = create<{
@@ -62,23 +59,31 @@ export function setFactoryPlanEditedRoutes(planKey: string, routes: FactoryRoute
   updateSession(planKey, { routes });
 }
 
-/** Whether a decision on the plan is being sent, or went out and has not come back yet. */
-export function useFactoryPlanSending(planKey: string, decisionCount: number): boolean {
-  return useFactoryPlanCardSessions((state) => state.byPlan[planKey]?.sendingAt === decisionCount);
+/** Whether a decision on the plan was sent and its message is not yet in the thread. */
+export function useFactoryPlanSending(
+  planKey: string,
+  arrived: (messageId: string) => boolean,
+): boolean {
+  const messageId = useFactoryPlanCardSessions((state) => state.byPlan[planKey]?.sendingMessageId);
+  return messageId !== undefined && !arrived(messageId);
 }
 
-/** Marks a decision on the plan as sending; false when another control already sends one. */
-export function beginFactoryPlanSend(planKey: string, decisionCount: number): boolean {
-  if (useFactoryPlanCardSessions.getState().byPlan[planKey]?.sendingAt === decisionCount) {
-    return false;
-  }
-  updateSession(planKey, { sendingAt: decisionCount });
+/** Marks a decision on the plan as sending; false when another one has not arrived yet. */
+export function beginFactoryPlanSend(
+  planKey: string,
+  messageId: string,
+  arrived: (messageId: string) => boolean,
+): boolean {
+  const sending = useFactoryPlanCardSessions.getState().byPlan[planKey]?.sendingMessageId;
+  if (sending !== undefined && !arrived(sending)) return false;
+  updateSession(planKey, { sendingMessageId: messageId });
   return true;
 }
 
-/** A send that failed: Approve and Deny are enabled again on every control. */
-export function failFactoryPlanSend(planKey: string) {
-  updateSession(planKey, { sendingAt: undefined });
+/** A send that failed: Approve and Deny are enabled again, unless a later send holds them. */
+export function failFactoryPlanSend(planKey: string, messageId: string) {
+  if (useFactoryPlanCardSessions.getState().byPlan[planKey]?.sendingMessageId !== messageId) return;
+  updateSession(planKey, { sendingMessageId: undefined });
 }
 
 /** The Deny form's reason, or null while the form is closed. */
@@ -91,10 +96,14 @@ export function setFactoryPlanDenyReason(planKey: string, reason: string | null)
   updateSession(planKey, { denyReason: reason ?? undefined });
 }
 
-export function useFactoryPlanDeclinedOpen(planKey: string): boolean {
-  return useFactoryPlanCardSessions((state) => state.byPlan[planKey]?.declinedOpen === true);
+/** Whether the declined card is open for the denial that stands now. */
+export function useFactoryPlanDeclinedOpen(planKey: string, decisionCount: number): boolean {
+  return useFactoryPlanCardSessions(
+    (state) => state.byPlan[planKey]?.declinedOpenAt === decisionCount,
+  );
 }
 
-export function setFactoryPlanDeclinedOpen(planKey: string, open: boolean) {
-  updateSession(planKey, { declinedOpen: open });
+/** A count opens the declined card for that denial; null folds it. */
+export function setFactoryPlanDeclinedOpen(planKey: string, decisionCount: number | null) {
+  updateSession(planKey, { declinedOpenAt: decisionCount ?? undefined });
 }

@@ -2,6 +2,7 @@ import {
   AuthOrchestrationOperateScope,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   type FactoryPlanActivityPayload,
+  type OrchestrationV2ProjectedTurnItem,
   type ProviderInteractionMode,
   type ScopedThreadRef,
   type ServerProvider,
@@ -18,7 +19,7 @@ import type { FactoryRoutes } from "@t3tools/client-runtime/factory/routes";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 
 import { newCommandId, newMessageId } from "../lib/utils";
-import { readThreadShell, useThreadProjection } from "../state/entities";
+import { readThreadShell, useTimelineVisibleTurnItems } from "../state/entities";
 import { useEnvironmentProviders } from "../state/environments";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
@@ -35,9 +36,28 @@ import {
 
 const EMPTY_PROVIDERS: ReadonlyArray<ServerProvider> = [];
 
-/** Which plan's route edits a card reads: one plan's bytes in one thread. */
-export function factoryPlanRoutesKey(threadRef: ScopedThreadRef, digest: string): string {
-  return `${scopedThreadKey(threadRef)}\0${digest}`;
+/**
+ * Which plan's session a card reads: one plan file's bytes in one thread. Two files with the same
+ * bytes are two plans, as the decision parser treats them.
+ */
+export function factoryPlanRoutesKey(
+  threadRef: ScopedThreadRef,
+  plan: Pick<FactoryPlanActivityPayload, "digest" | "planPath">,
+): string {
+  return `${scopedThreadKey(threadRef)}\0${plan.digest}\0${plan.planPath}`;
+}
+
+/**
+ * The user messages a plan's decisions are read from: the ones the timeline shows, inherited ones
+ * included, so the card and the pinned timeline row agree. A held or rewound message decides nothing.
+ */
+function decisionMessages(items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>) {
+  return items.flatMap(({ item }) =>
+    item.type === "user_message" &&
+    !(item.inputIntent === "queued_turn" && item.status === "pending")
+      ? [{ id: item.messageId, role: "user", text: item.text }]
+      : [],
+  );
 }
 
 /**
@@ -49,9 +69,9 @@ export function useFactoryPlanApproval(
   threadRef: ScopedThreadRef,
   plan: FactoryPlanActivityPayload,
 ) {
-  const thread = useThreadProjection(threadRef);
-  const messages = thread?.projection.messages;
-  const decisions = (() => findPlanDecisions(messages ?? []))();
+  const messages = decisionMessages(useTimelineVisibleTurnItems(threadRef));
+  const decisions = (() => findPlanDecisions(messages))();
+  const arrived = (messageId: string) => messages.some((message) => message.id === messageId);
   // The thread changes with every streamed token; keep the state's identity
   // until what it says changes, so the rows below do not re-render.
   const stateKey = JSON.stringify(resolvePlanApprovalState(decisions, plan));
@@ -65,9 +85,9 @@ export function useFactoryPlanApproval(
   const startTurn = useAtomCommand(threadEnvironment.startTurn);
   // A sent or sending decision on these bytes: Approve and Deny stay disabled on every card of the
   // plan until the message comes back as a decision, and a failed send clears it.
-  const planKey = factoryPlanRoutesKey(threadRef, plan.digest);
+  const planKey = factoryPlanRoutesKey(threadRef, plan);
   useHoldFactoryPlanCardSession(planKey);
-  const sending = useFactoryPlanSending(planKey, decisionCount);
+  const sending = useFactoryPlanSending(planKey, arrived);
 
   /** A null `interactionMode` keeps the thread's own. */
   const sendDecision = async (
@@ -76,10 +96,11 @@ export function useFactoryPlanApproval(
   ): Promise<boolean> => {
     // On orchestrator v2, title, model and runtime mode live on the thread shell.
     const current = readThreadShell(threadRef);
+    const messageId = newMessageId();
     if (
       current === null ||
       !readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope) ||
-      !beginFactoryPlanSend(planKey, decisionCount)
+      !beginFactoryPlanSend(planKey, messageId, arrived)
     )
       return false;
     const result = await startTurn({
@@ -88,7 +109,7 @@ export function useFactoryPlanApproval(
         environmentId: threadRef.environmentId,
         threadId: threadRef.threadId,
         commandId: newCommandId(),
-        messageId: newMessageId(),
+        messageId,
         createdAt: new Date().toISOString(),
         prompt,
         modelSelection: current.modelSelection,
@@ -101,7 +122,7 @@ export function useFactoryPlanApproval(
       }),
     });
     if (result._tag !== "Success") {
-      failFactoryPlanSend(planKey);
+      failFactoryPlanSend(planKey, messageId);
       return false;
     }
     return true;
@@ -129,8 +150,8 @@ export function useFactoryPlanApproval(
     );
     if (!sent) return;
     setFactoryPlanDenyReason(planKey, null);
-    setFactoryPlanDeclinedOpen(planKey, false);
+    setFactoryPlanDeclinedOpen(planKey, null);
   };
 
-  return { state, providers, approve, deny, canApprove, sending, planKey };
+  return { state, providers, approve, deny, canApprove, sending, planKey, decisionCount };
 }

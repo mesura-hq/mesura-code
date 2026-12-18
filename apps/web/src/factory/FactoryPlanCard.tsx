@@ -219,13 +219,21 @@ function FactoryPlanApprovalSection({ decision }: { decision: FactoryPlanCardDec
 }
 
 /** A declined plan, folded to one line that opens the whole card again. */
-function FactoryPlanDeclinedLine({ title, planKey }: { title: string; planKey: string }) {
+function FactoryPlanDeclinedLine({
+  title,
+  planKey,
+  decisionCount,
+}: {
+  title: string;
+  planKey: string;
+  decisionCount: number;
+}) {
   return (
     <button
       type="button"
       aria-expanded={false}
       className="flex w-full min-w-0 items-center gap-2 rounded-2xl border border-border/60 bg-card/40 px-3 py-2 text-left text-xs text-muted-foreground hover:bg-card/70 focus-visible:outline-2 focus-visible:outline-ring"
-      onClick={() => setFactoryPlanDeclinedOpen(planKey, true)}
+      onClick={() => setFactoryPlanDeclinedOpen(planKey, decisionCount)}
     >
       <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="shrink-0 font-medium text-foreground/80">
@@ -311,12 +319,13 @@ function FactoryPlanCardFrame({
 function FactoryPlanThreadCard(props: FactoryPlanCardProps & { threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const decision = useFactoryPlanApproval(props.threadRef, props.factoryPlan.plan);
-  const declinedOpen = useFactoryPlanDeclinedOpen(decision.planKey);
+  const declinedOpen = useFactoryPlanDeclinedOpen(decision.planKey, decision.decisionCount);
   if (decision.state.kind === "denied" && !declinedOpen) {
     return (
       <FactoryPlanDeclinedLine
         title={summarizeFactoryPlanCard(props.factoryPlan.plan).title}
         planKey={decision.planKey}
+        decisionCount={decision.decisionCount}
       />
     );
   }
@@ -330,7 +339,7 @@ function FactoryPlanThreadCard(props: FactoryPlanCardProps & { threadRef: Scoped
             aria-expanded={true}
             size="icon-xs"
             variant="outline"
-            onClick={() => setFactoryPlanDeclinedOpen(decision.planKey, false)}
+            onClick={() => setFactoryPlanDeclinedOpen(decision.planKey, null)}
           >
             <ChevronUpIcon aria-hidden="true" className="size-4" />
           </Button>

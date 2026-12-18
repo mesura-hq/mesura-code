@@ -282,13 +282,16 @@ function setProviders(providers: ReadonlyArray<ServerProvider>) {
   ];
 }
 
-function setThreadMessages(texts: ReadonlyArray<string>) {
+/** A sent message keeps the id its turn carried, as the server keeps it. */
+type SentMessage = { readonly messageId: string; readonly text: string };
+
+function setThreadMessages(messages: ReadonlyArray<string | SentMessage>) {
   fixture.turnItems = [
-    ...texts.map((text, index) =>
+    ...messages.map((message, index) =>
       makeFactoryMessageItem({
-        id: `factory-approval-message-${index}`,
+        id: typeof message === "string" ? `factory-approval-message-${index}` : message.messageId,
         role: "user",
-        text,
+        text: typeof message === "string" ? message : message.text,
         createdAt: now,
         threadId,
       }),
@@ -414,9 +417,9 @@ async function deny(reason: string) {
 }
 
 /** Delivers the thread's messages as the server would echo them, to every mounted reader. */
-async function deliverThreadMessages(texts: ReadonlyArray<string>) {
+async function deliverThreadMessages(messages: ReadonlyArray<string | SentMessage>) {
   await act(async () => {
-    setThreadMessages(texts);
+    setThreadMessages(messages);
     fixture.thread = { ...fixture.thread! };
     for (const listener of fixture.threadListeners) listener();
   });
@@ -897,8 +900,9 @@ it("folds a declined plan to one line that opens it with Approve alone, and Appr
 
   await mountApp();
   await deny("Too broad.");
-  const denial = fixture.startTurn.mock.calls[0]![0] as { input: { message: { text: string } } };
-  await deliverThreadMessages([denial.input.message.text]);
+  const denial = (fixture.startTurn.mock.calls[0]![0] as { input: { message: SentMessage } }).input
+    .message;
+  await deliverThreadMessages([denial]);
 
   const line = planRow();
   expect(line.textContent).toContain("Plan declined");
@@ -917,11 +921,12 @@ it("folds a declined plan to one line that opens it with Approve alone, and Appr
   expect(approveButton()?.disabled).toBe(false);
   await act(async () => approveButton()!.click());
   await vi.waitFor(() => expect(fixture.startTurn).toHaveBeenCalledTimes(2));
-  const approval = fixture.startTurn.mock.calls[1]![0] as { input: { message: { text: string } } };
-  expect(readFactoryApprovalMessage(approval.input.message.text).firstLine).toBe(
+  const approval = (fixture.startTurn.mock.calls[1]![0] as { input: { message: SentMessage } })
+    .input.message;
+  expect(readFactoryApprovalMessage(approval.text).firstLine).toBe(
     `Approve plan sha256:${FACTORY_PLAN_DIGEST}`,
   );
-  await deliverThreadMessages([denial.input.message.text, approval.input.message.text]);
+  await deliverThreadMessages([denial, approval]);
   expect(planRow().textContent).toContain("Routes for this build");
   expect(planRow().textContent).not.toContain("Plan declined");
 });
@@ -955,4 +960,47 @@ it("keeps Deny unavailable on a read-only connection", async () => {
   await act(async () => cardButton("Deny")?.click());
   expect(denyReasonInput()).toBeNull();
   expect(fixture.startTurn).not.toHaveBeenCalled();
+});
+
+it("folds the opened card again when a newer denial follows its approval", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+
+  const denial = `Deny plan sha256:${FACTORY_PLAN_DIGEST}\nPlan: ${plan.planPath}`;
+  const approval = writeFactoryApprovalMessage({
+    digest: FACTORY_PLAN_DIGEST,
+    planPath: plan.planPath,
+    intentPath: plan.intentPath,
+    routes: approvedRoutes,
+  });
+  setThreadMessages([denial]);
+  await mountApp();
+  await act(async () =>
+    planRow().querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click(),
+  );
+  expect(approveButton()?.disabled).toBe(false);
+  await deliverThreadMessages([denial, approval]);
+  expect(planRow().textContent).toContain("Routes for this build");
+  await deliverThreadMessages([denial, approval, denial]);
+  expect(planRow().textContent).toContain("Plan declined");
+  expect(approveButton()).toBeUndefined();
+});
+
+it("lets a Deny message decide only once it is delivered, not while it waits in the queue", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+
+  const held = {
+    ...makeFactoryMessageItem({
+      id: "factory-approval-held-denial",
+      role: "user",
+      text: `Deny plan sha256:${FACTORY_PLAN_DIGEST}\nPlan: ${plan.planPath}`,
+      createdAt: now,
+      threadId,
+    }),
+    inputIntent: "queued_turn" as const,
+    status: "pending" as const,
+  };
+  fixture.turnItems = [...fixture.turnItems, held];
+  await mountApp();
+  expect(planRow().textContent).not.toContain("Plan declined");
+  expect(approveButton()?.disabled).toBe(false);
 });
