@@ -2200,16 +2200,16 @@ it("follows the end when new rows arrive before pending cards and a plan returns
   expect(
     screen.container.querySelector('[data-pending-user-input-request-id="pending-question"]'),
   ).toBe(pendingCard);
-  await screen.rerender(
-    timeline([
-      ...appended,
-      message(
-        formatPlanApprovalMessage({ ...payload, routes: FACTORY_DEFAULT_TEST_ROUTES }),
-        {},
-        "approval",
-      ),
-    ]),
-  );
+  const approvalText = formatPlanApprovalMessage({
+    ...payload,
+    routes: FACTORY_DEFAULT_TEST_ROUTES,
+  });
+  // Plan decisions are read from committed items, so the approval carries its projected item.
+  const approval = {
+    ...message(approvalText, {}, "approval"),
+    projectedItem: v2Item("user_message", { messageId: "approval", text: approvalText }),
+  } as Entry;
+  await screen.rerender(timeline([...appended, approval]));
   await vi.waitFor(() => {
     const scroller = list().getScrollableNode()!;
     expect(list().getState().data[0]?.id).toBe("pending-plan");
