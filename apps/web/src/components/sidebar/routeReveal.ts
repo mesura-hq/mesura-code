@@ -132,3 +132,15 @@ export function resolveSidebarRouteReveal<T extends RevealableThread>(input: {
     filterVisibleThreadListThreads([thread], { delegatedUnderParent }).length === 1;
   return { pendingKey, widensScope };
 }
+
+// Mesura: a search pick of the open thread keeps the route, so it asks for the
+// reveal a route change would start; the filter the search restores may hide the row.
+export function requestSidebarRouteReveal(
+  reveal: SidebarRouteReveal,
+  routeKey: string | null,
+): void {
+  if (routeKey === null) return;
+  reveal.observedKey = routeKey;
+  reveal.pendingKey = routeKey;
+  reveal.pendingInPlace = false;
+}

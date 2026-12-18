@@ -104,7 +104,8 @@ it("keeps subthreads reachable when idle Kosmos Agent has a shortcut", async () 
 it.each(["Enter", "pointer"] as const)(
   "clears the search and lists every thread after %s opens a result",
   async (method) => {
-    const { app, router, search, results, recent } = await openSearchApp();
+    const unrelated = threadWithHistory("other-task", 1);
+    const { app, router, search, results, recent } = await openSearchApp([], [unrelated]);
     await using _app = app;
     await userEvent.fill(search, "search-");
     await expect.element(results.getByRole("option")).toHaveLength(2);
@@ -126,9 +127,11 @@ it.each(["Enter", "pointer"] as const)(
     await expect.element(results).not.toBeInTheDocument();
     const openRow = page.getByRole("button", { name: new RegExp(first.title) });
     await expect.element(openRow).toHaveAttribute("aria-current", "page");
-    await expect
-      .element(page.getByRole("button", { name: new RegExp(second.title) }))
-      .toBeVisible();
+    for (const other of [second, unrelated]) {
+      await expect
+        .element(page.getByRole("button", { name: new RegExp(other.title) }))
+        .toBeVisible();
+    }
     await recent.click();
     await expect.element(menuItem("search-")).toBeVisible();
   },

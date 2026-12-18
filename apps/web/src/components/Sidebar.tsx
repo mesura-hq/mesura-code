@@ -279,6 +279,7 @@ import {
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
+  requestSidebarRouteReveal,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
   useActiveRowReveal,
@@ -1705,6 +1706,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
     const query = threadSearch.query;
     // Mesura: upstream keeps the query; clearing it lists the opened thread among the rest.
+    if (scopedThreadKey(ref) === routeThreadKey)
+      requestSidebarRouteReveal(routeReveal, routeRevealKey);
     clearThreadSearch();
     navigateToThread(ref);
     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));

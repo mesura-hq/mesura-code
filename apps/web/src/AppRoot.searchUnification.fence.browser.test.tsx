@@ -524,6 +524,23 @@ describe("search unification: the sidebar Search reaches every project", () => {
     expect(projectFilterTrigger().getAttribute("aria-label")).toBe(`Projects: ${ALPHA_TITLE}`);
   });
 
+  it("search unification guard: picking the open thread from another project's filter lists its row", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    await mountWithThreads(crossProjectThreads());
+    const before = router!.state.location.pathname;
+    await chooseProjectInFilter(BETA_TITLE);
+    expect(listedThreadKeys()).not.toContain(threadKey(OPEN_THREAD_ID));
+    await typeIntoSearch("Open thread");
+    expect(searchResultKeys()).toEqual([threadKey(OPEN_THREAD_ID)]);
+
+    await press({ key: "Enter", code: "Enter" });
+
+    expect(router!.state.location.pathname).toBe(before);
+    expect(sidebarSearchField()!.value).toBe("");
+    await vi.waitFor(() => expect(listedThreadKeys()).toContain(threadKey(OPEN_THREAD_ID)));
+    expect(projectFilterTrigger().getAttribute("aria-label")).toBe("Projects");
+  });
+
   it("search unification spec: field matches from both projects keep the sidebar's order and message matches follow", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
     const fiftyEightDays = 58 * 24 * 60;
