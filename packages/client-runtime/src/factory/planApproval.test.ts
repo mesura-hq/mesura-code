@@ -5,8 +5,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import {
-  findPlanApprovals,
+  findPlanDecisions,
   formatPlanApprovalMessage,
+  formatPlanDenialMessage,
+  isPlanAwaitingDecision,
   resolvePlanApprovalState,
 } from "./planApproval.ts";
 import {
@@ -74,7 +76,7 @@ describe("plan approval message (phase 4 fence, criterion 6)", () => {
       JSON.stringify(routesWithBudget, null, 2),
       "```",
     ].join("\n");
-    expect(findPlanApprovals([userMessage(text)])).toEqual([
+    expect(findPlanDecisions([userMessage(text)])).toEqual([
       expect.objectContaining({ digest: FACTORY_PLAN_DIGEST, routes: ROUTES }),
     ]);
   });
@@ -86,7 +88,7 @@ describe("plan approval message (phase 4 fence, criterion 6)", () => {
       intentPath: INTENT_PATH,
       routes: ROUTES,
     });
-    expect(findPlanApprovals([userMessage(text)])).toEqual([
+    expect(findPlanDecisions([userMessage(text)])).toEqual([
       expect.objectContaining({ digest: FACTORY_PLAN_DIGEST, planPath: PLAN_PATH, routes: ROUTES }),
     ]);
   });
@@ -102,7 +104,7 @@ describe("finding approvals in a thread (phase 4 fence, criterion 7)", () => {
     });
 
   it("phase4 AC7 keeps every user approval in message order and ignores other roles", () => {
-    const found = findPlanApprovals([
+    const found = findPlanDecisions([
       { role: "assistant", text: approval(FACTORY_PLAN_DIGEST) },
       userMessage(approval(FACTORY_PLAN_DIGEST)),
       { role: "system", text: approval(FACTORY_REVISED_PLAN_DIGEST) },
@@ -126,7 +128,7 @@ describe("finding approvals in a thread (phase 4 fence, criterion 7)", () => {
       intentPath: INTENT_PATH,
       routes,
     });
-    expect(findPlanApprovals([userMessage(text)])).toEqual([
+    expect(findPlanDecisions([userMessage(text)])).toEqual([
       expect.objectContaining({ digest: FACTORY_REVISED_PLAN_DIGEST, planPath: PLAN_PATH, routes }),
     ]);
   });
@@ -141,11 +143,11 @@ describe("finding approvals in a thread (phase 4 fence, criterion 7)", () => {
       `Approve plan sha256:${FACTORY_PLAN_DIGEST} now`,
       `approve plan sha256:${FACTORY_PLAN_DIGEST}`,
     ];
-    expect(findPlanApprovals(firstLines.map((line) => userMessage(`${line}\n${rest}`)))).toEqual(
+    expect(findPlanDecisions(firstLines.map((line) => userMessage(`${line}\n${rest}`)))).toEqual(
       [],
     );
     expect(
-      findPlanApprovals([userMessage(`Some preamble\nApprove plan sha256:${FACTORY_PLAN_DIGEST}`)]),
+      findPlanDecisions([userMessage(`Some preamble\nApprove plan sha256:${FACTORY_PLAN_DIGEST}`)]),
     ).toEqual([]);
   });
 });
@@ -157,9 +159,15 @@ describe("approval state of a plan card (phase 4 coordinator decision 4)", () =>
 
   it("phase4 decision 4 counts an approval without a routes block, with no routes", () => {
     const text = `Approve plan sha256:${FACTORY_PLAN_DIGEST}\nPlan: ${PLAN_PATH}\nBuild it.`;
-    const approvals = findPlanApprovals([userMessage(text)]);
+    const approvals = findPlanDecisions([userMessage(text)]);
     expect(approvals).toEqual([
-      { digest: FACTORY_PLAN_DIGEST, planPath: PLAN_PATH, routes: null, routesBlock: "absent" },
+      {
+        kind: "approve",
+        digest: FACTORY_PLAN_DIGEST,
+        planPath: PLAN_PATH,
+        routes: null,
+        routesBlock: "absent",
+      },
     ]);
     expect(resolvePlanApprovalState(approvals, plan)).toEqual({
       kind: "approved",
@@ -167,12 +175,12 @@ describe("approval state of a plan card (phase 4 coordinator decision 4)", () =>
       routesBlock: "absent",
     });
     const broken = `${text}\n\`\`\`json\n{ "implementer": 1 }\n\`\`\``;
-    expect(findPlanApprovals([userMessage(broken)])[0]?.routes).toBeNull();
+    expect(findPlanDecisions([userMessage(broken)])[0]).toMatchObject({ routes: null });
   });
 
   it("phase4 decision 4 reads a plan card as approved, changed or open", () => {
     const approvals = (texts: ReadonlyArray<string>) =>
-      findPlanApprovals(texts.map((text) => userMessage(text)));
+      findPlanDecisions(texts.map((text) => userMessage(text)));
     expect(resolvePlanApprovalState(approvals([approvalOf(FACTORY_PLAN_DIGEST)]), plan)).toEqual({
       kind: "approved",
       routes: ROUTES,
@@ -208,7 +216,7 @@ describe("approval identity and edited messages (phase 4 review P1-3, P1-4)", ()
   ].join("\n");
 
   it("phase4 P1-3 does not let a digest approve another plan file with the same bytes", () => {
-    const otherFile = findPlanApprovals([
+    const otherFile = findPlanDecisions([
       userMessage(
         formatPlanApprovalMessage({
           digest: FACTORY_PLAN_DIGEST,
@@ -222,9 +230,15 @@ describe("approval identity and edited messages (phase 4 review P1-3, P1-4)", ()
   });
 
   it("phase4 P1-3 matches an approval without a Plan line on the digest alone", () => {
-    const pathless = findPlanApprovals([userMessage(`Approve plan sha256:${FACTORY_PLAN_DIGEST}`)]);
+    const pathless = findPlanDecisions([userMessage(`Approve plan sha256:${FACTORY_PLAN_DIGEST}`)]);
     expect(pathless).toEqual([
-      { digest: FACTORY_PLAN_DIGEST, planPath: null, routes: null, routesBlock: "absent" },
+      {
+        kind: "approve",
+        digest: FACTORY_PLAN_DIGEST,
+        planPath: null,
+        routes: null,
+        routesBlock: "absent",
+      },
     ]);
     expect(resolvePlanApprovalState(pathless, plan)).toMatchObject({ kind: "approved" });
   });
@@ -232,8 +246,14 @@ describe("approval identity and edited messages (phase 4 review P1-3, P1-4)", ()
   it("phase4 P1-4 reads the routes from the fence after the instruction, not a quoted example before it", () => {
     const example = ["```json", '{ "example": true }', "```"].join("\n");
     const text = [header, "For example:", example, instruction, routesFence].join("\n");
-    expect(findPlanApprovals([userMessage(text)])).toEqual([
-      { digest: FACTORY_PLAN_DIGEST, planPath: PLAN_PATH, routes: ROUTES, routesBlock: "present" },
+    expect(findPlanDecisions([userMessage(text)])).toEqual([
+      {
+        kind: "approve",
+        digest: FACTORY_PLAN_DIGEST,
+        planPath: PLAN_PATH,
+        routes: ROUTES,
+        routesBlock: "present",
+      },
     ]);
   });
 
@@ -245,11 +265,11 @@ describe("approval identity and edited messages (phase 4 review P1-3, P1-4)", ()
       routesFence,
       `Plan: /home/dev/plans/quoted/plan.md`,
     ].join("\n");
-    expect(findPlanApprovals([userMessage(text)])[0]?.planPath).toBeNull();
+    expect(findPlanDecisions([userMessage(text)])[0]?.planPath).toBeNull();
   });
 
   it("phase4 P1-4 tells an absent routes block from an invalid or ambiguous one", () => {
-    const read = (text: string) => findPlanApprovals([userMessage(text)])[0];
+    const read = (text: string) => findPlanDecisions([userMessage(text)])[0];
     expect(read(header)).toMatchObject({ routes: null, routesBlock: "absent" });
     // A json fence without the instruction is text, not routes.
     expect(read([header, routesFence].join("\n"))).toMatchObject({ routesBlock: "absent" });
@@ -274,5 +294,114 @@ describe("approval identity and edited messages (phase 4 review P1-3, P1-4)", ()
       routes: ROUTES,
       routesBlock: "present",
     });
+  });
+});
+
+describe("declining a plan with a Deny message", () => {
+  const plan = { digest: FACTORY_PLAN_DIGEST, planPath: PLAN_PATH };
+  const approvalOf = (digest = FACTORY_PLAN_DIGEST, planPath = PLAN_PATH) =>
+    formatPlanApprovalMessage({ digest, planPath, intentPath: INTENT_PATH, routes: ROUTES });
+  const denialOf = (reason = "", digest = FACTORY_PLAN_DIGEST, planPath = PLAN_PATH) =>
+    formatPlanDenialMessage({ digest, planPath, reason });
+  const stateOf = (texts: ReadonlyArray<string>) =>
+    resolvePlanApprovalState(findPlanDecisions(texts.map((text) => userMessage(text))), plan);
+
+  it("tells the agent not to build, and to revise only when the user gave a reason", () => {
+    expect(denialOf("  ")).toBe(
+      [
+        `Deny plan sha256:${FACTORY_PLAN_DIGEST}`,
+        `Plan: ${PLAN_PATH}`,
+        "The user declined this plan. Do not build it, and do not wait for its approval. Wait for the user's next message.",
+      ].join("\n"),
+    );
+    expect(denialOf("  Too broad.\nSplit phase 2.  ")).toBe(
+      [
+        `Deny plan sha256:${FACTORY_PLAN_DIGEST}`,
+        `Plan: ${PLAN_PATH}`,
+        "The user declined this plan. Do not build it. Revise the plan to address the reason below, then present the revised plan again.",
+        "Reason:",
+        "Too broad.\nSplit phase 2.",
+      ].join("\n"),
+    );
+  });
+
+  it("reads back the digest, the plan path and the reason, in order with approvals", () => {
+    expect(
+      findPlanDecisions([
+        userMessage(denialOf()),
+        userMessage(approvalOf()),
+        userMessage(denialOf("Too broad.")),
+        { role: "assistant", text: denialOf("Quoted by the agent.") },
+      ]),
+    ).toEqual([
+      { kind: "deny", digest: FACTORY_PLAN_DIGEST, planPath: PLAN_PATH, reason: null },
+      expect.objectContaining({ kind: "approve", digest: FACTORY_PLAN_DIGEST }),
+      { kind: "deny", digest: FACTORY_PLAN_DIGEST, planPath: PLAN_PATH, reason: "Too broad." },
+    ]);
+  });
+
+  it("reads a hand-typed Deny line alone, and Plan only from the lines before Reason", () => {
+    expect(findPlanDecisions([userMessage(`Deny plan sha256:${FACTORY_PLAN_DIGEST}`)])).toEqual([
+      { kind: "deny", digest: FACTORY_PLAN_DIGEST, planPath: null, reason: null },
+    ]);
+    const quoting = [
+      `Deny plan sha256:${FACTORY_PLAN_DIGEST}`,
+      "Reason:",
+      "Plan: /home/dev/plans/quoted/plan.md",
+    ].join("\n");
+    expect(findPlanDecisions([userMessage(quoting)])).toEqual([
+      {
+        kind: "deny",
+        digest: FACTORY_PLAN_DIGEST,
+        planPath: null,
+        reason: "Plan: /home/dev/plans/quoted/plan.md",
+      },
+    ]);
+    const notDenials = [
+      `deny plan sha256:${FACTORY_PLAN_DIGEST}`,
+      `Deny plan sha256:${FACTORY_PLAN_DIGEST} please`,
+      `Please Deny plan sha256:${FACTORY_PLAN_DIGEST}`,
+      `Deny plan sha256:${"a".repeat(63)}`,
+    ];
+    expect(findPlanDecisions(notDenials.map((text) => userMessage(text)))).toEqual([]);
+  });
+
+  it("reads a denied plan as denied, with its reason", () => {
+    expect(stateOf([denialOf()])).toEqual({ kind: "denied", reason: null });
+    expect(stateOf([denialOf("Too broad.")])).toEqual({ kind: "denied", reason: "Too broad." });
+    expect(isPlanAwaitingDecision({ kind: "denied", reason: null })).toBe(false);
+  });
+
+  it("lets the latest Approve or Deny message for the plan win", () => {
+    expect(stateOf([denialOf("Too broad."), approvalOf()])).toEqual({
+      kind: "approved",
+      routes: ROUTES,
+      routesBlock: "present",
+    });
+    expect(stateOf([approvalOf(), denialOf("Changed my mind.")])).toEqual({
+      kind: "denied",
+      reason: "Changed my mind.",
+    });
+    expect(stateOf([denialOf(), approvalOf(), denialOf()])).toEqual({
+      kind: "denied",
+      reason: null,
+    });
+  });
+
+  it("ignores a denial of another digest or another plan file with the same bytes", () => {
+    expect(stateOf([denialOf("", FACTORY_REVISED_PLAN_DIGEST)])).toEqual({ kind: "open" });
+    expect(stateOf([denialOf("", FACTORY_PLAN_DIGEST, "/home/dev/plans/copy/plan.md")])).toEqual({
+      kind: "open",
+    });
+    // A denied older digest does not make the revised plan read as changed since approval.
+    expect(stateOf([approvalOf(FACTORY_REVISED_PLAN_DIGEST), denialOf()])).toEqual({
+      kind: "denied",
+      reason: null,
+    });
+    expect(
+      stateOf([denialOf("", FACTORY_REVISED_PLAN_DIGEST), approvalOf(FACTORY_REVISED_PLAN_DIGEST)]),
+    ).toEqual({ kind: "changed" });
+    expect(isPlanAwaitingDecision({ kind: "changed" })).toBe(true);
+    expect(isPlanAwaitingDecision({ kind: "open" })).toBe(true);
   });
 });

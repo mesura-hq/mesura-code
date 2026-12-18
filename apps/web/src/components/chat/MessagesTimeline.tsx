@@ -1842,7 +1842,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
             .map((row) => (
               <FactoryPlanSessionHolder
                 key={`${listIdentityKey}:${row.id}`}
-                planKey={factoryPlanRoutesKey(citationThreadRef, row.factoryPlan.plan.digest)}
+                planKey={factoryPlanRoutesKey(citationThreadRef, row.factoryPlan.plan)}
               />
             ))
         : null}

@@ -1,19 +1,24 @@
 /**
- * The Approve message is a contract: `sf-plan` parses it to start the build, and clients read it
- * back to show a plan as approved. Reading is stricter than writing, since a person may edit it:
- * routes are the one `json` fence after the routes instruction. No instruction is `absent` (sf-team
- * picks routes); no fence, several, or an invalid routes object after it is `invalid`.
+ * Approve and Deny messages are a contract: `sf-plan` reads them, and clients read them back to show
+ * a plan's state; the latest one for a plan wins. Reading is stricter than writing, since a person
+ * may edit them. Routes are the one `json` fence after the routes instruction.
  */
 import * as Schema from "effect/Schema";
 
 import { FactoryRoutes, type FactoryRoute } from "./routes.ts";
 
 const APPROVAL_LINE = /^Approve plan sha256:([0-9a-f]{64})$/;
+const DENIAL_LINE = /^Deny plan sha256:([0-9a-f]{64})$/;
 const PLAN_LINE_PREFIX = "Plan: ";
 const INTENT_LINE_PREFIX = "Intent: ";
 const ROUTES_INSTRUCTION = "Build it with sf-team in this thread, with these routes:";
 const ROUTES_FENCE_OPEN = "```json";
 const FENCE_CLOSE = "```";
+const DENIAL_WITHOUT_REASON =
+  "The user declined this plan. Do not build it, and do not wait for its approval. Wait for the user's next message.";
+const DENIAL_WITH_REASON =
+  "The user declined this plan. Do not build it. Revise the plan to address the reason below, then present the revised plan again.";
+const REASON_LINE = "Reason:";
 
 const isFactoryRoutes = Schema.is(FactoryRoutes);
 
@@ -50,7 +55,10 @@ export function formatPlanApprovalMessage(input: {
   ].join("\n");
 }
 
-/** Whether the message carries routes: see the module comment for each case. */
+/**
+ * No routes instruction is `absent` (sf-team picks routes); no fence after it, several, or an
+ * invalid routes object is `invalid`.
+ */
 export type FactoryApprovalRoutesBlock = "present" | "absent" | "invalid";
 
 /** What an approved card says when the approval carries no routes it can show. */
@@ -61,6 +69,7 @@ export function approvedWithoutRoutesText(routesBlock: FactoryApprovalRoutesBloc
 }
 
 export interface FactoryPlanApproval {
+  readonly kind: "approve";
   readonly digest: string;
   /** The `Plan:` line: which plan file the digest belongs to. Null when the message has none. */
   readonly planPath: string | null;
@@ -100,27 +109,88 @@ function readRoutesBlock(lines: ReadonlyArray<string>): {
   }
 }
 
-/** Every approval a thread's user messages hold, in message order. */
-export function findPlanApprovals(
+/**
+ * The message states its meaning in prose, so an agent whose skill does not know it still stops.
+ * The user's reason is optional: an empty or blank one is sent as no reason.
+ */
+export function formatPlanDenialMessage(input: {
+  readonly digest: string;
+  readonly planPath: string;
+  readonly reason: string;
+}): string {
+  const reason = input.reason.trim();
+  return [
+    `Deny plan sha256:${input.digest}`,
+    `${PLAN_LINE_PREFIX}${input.planPath}`,
+    ...(reason === "" ? [DENIAL_WITHOUT_REASON] : [DENIAL_WITH_REASON, REASON_LINE, reason]),
+  ].join("\n");
+}
+
+export interface FactoryPlanDenial {
+  readonly kind: "deny";
+  readonly digest: string;
+  /** The `Plan:` line, as an approval's. Null when the message has none. */
+  readonly planPath: string | null;
+  /** The lines after `Reason:`, trimmed; null when the message gives none. */
+  readonly reason: string | null;
+}
+
+export type FactoryPlanDecision = FactoryPlanApproval | FactoryPlanDenial;
+
+function readPlanPath(header: ReadonlyArray<string>): string | null {
+  const planPath = header
+    .find((line) => line.startsWith(PLAN_LINE_PREFIX))
+    ?.slice(PLAN_LINE_PREFIX.length)
+    .trim();
+  return planPath === undefined || planPath === "" ? null : planPath;
+}
+
+function readApproval(digest: string, lines: ReadonlyArray<string>): FactoryPlanApproval {
+  const instruction = lines.findIndex((line) => line.trim() === ROUTES_INSTRUCTION);
+  return {
+    kind: "approve",
+    digest,
+    planPath: readPlanPath(lines.slice(1, instruction === -1 ? lines.length : instruction)),
+    ...readRoutesBlock(lines),
+  };
+}
+
+/** `Plan:` is read only before `Reason:`, so a reason that quotes one cannot retarget the denial. */
+function readDenial(digest: string, lines: ReadonlyArray<string>): FactoryPlanDenial {
+  const reasonLine = lines.findIndex((line) => line.trim() === REASON_LINE);
+  const reason =
+    reasonLine === -1
+      ? ""
+      : lines
+          .slice(reasonLine + 1)
+          .join("\n")
+          .trim();
+  return {
+    kind: "deny",
+    digest,
+    planPath: readPlanPath(lines.slice(1, reasonLine === -1 ? lines.length : reasonLine)),
+    reason: reason === "" ? null : reason,
+  };
+}
+
+/** Every Approve and Deny message a thread's user messages hold, in message order. */
+export function findPlanDecisions(
   messages: ReadonlyArray<{ readonly role: string; readonly text: string }>,
-): ReadonlyArray<FactoryPlanApproval> {
-  const approvals: FactoryPlanApproval[] = [];
+): ReadonlyArray<FactoryPlanDecision> {
+  const decisions: FactoryPlanDecision[] = [];
   for (const message of messages) {
     if (message.role !== "user") continue;
     const lines = message.text.split(/\r?\n/);
-    const digest = APPROVAL_LINE.exec(lines[0] ?? "")?.[1];
-    if (digest === undefined) continue;
-    const instruction = lines.findIndex((line) => line.trim() === ROUTES_INSTRUCTION);
-    const header = lines.slice(1, instruction === -1 ? lines.length : instruction);
-    const planLine = header.find((line) => line.startsWith(PLAN_LINE_PREFIX));
-    const planPath = planLine?.slice(PLAN_LINE_PREFIX.length).trim();
-    approvals.push({
-      digest,
-      planPath: planPath === undefined || planPath === "" ? null : planPath,
-      ...readRoutesBlock(lines),
-    });
+    const firstLine = lines[0] ?? "";
+    const approved = APPROVAL_LINE.exec(firstLine)?.[1];
+    if (approved !== undefined) {
+      decisions.push(readApproval(approved, lines));
+      continue;
+    }
+    const denied = DENIAL_LINE.exec(firstLine)?.[1];
+    if (denied !== undefined) decisions.push(readDenial(denied, lines));
   }
-  return approvals;
+  return decisions;
 }
 
 export type FactoryPlanApprovalState =
@@ -130,26 +200,47 @@ export type FactoryPlanApprovalState =
       readonly routes: FactoryRoutes | null;
       readonly routesBlock: FactoryApprovalRoutesBlock;
     }
+  /** The latest decision on these bytes is a Deny message; an Approve message after it wins. */
+  | { readonly kind: "denied"; readonly reason: string | null }
   /** An older digest of the same plan file was approved; the rows are editable again. */
   | { readonly kind: "changed" };
 
+/** Whether the plan's card waits for a decision: pinned last in the timeline, with Approve. */
+export function isPlanAwaitingDecision(state: FactoryPlanApprovalState): boolean {
+  return state.kind === "open" || state.kind === "changed";
+}
+
 /**
- * Two plan files with identical bytes share a digest, so an approval with a `Plan:` path approves
- * only that path; one without (typed by hand) matches on the digest alone. `changed` means only an
- * older digest of the same plan file was approved: the `Plan:` path ties it to the moved activity.
+ * Two plan files with identical bytes share a digest, so a decision with a `Plan:` path decides
+ * only that path; one without (typed by hand) matches on the digest alone.
+ */
+export function planDecisionApplies(
+  decision: FactoryPlanDecision,
+  plan: { readonly digest: string; readonly planPath: string },
+): boolean {
+  return (
+    decision.digest === plan.digest &&
+    (decision.planPath === plan.planPath || decision.planPath === null)
+  );
+}
+
+/**
+ * The latest decision that applies to these bytes wins. `changed` means only an older digest of
+ * the same plan file was approved: the `Plan:` path ties it to the moved activity.
  */
 export function resolvePlanApprovalState(
-  approvals: ReadonlyArray<FactoryPlanApproval>,
+  decisions: ReadonlyArray<FactoryPlanDecision>,
   plan: { readonly digest: string; readonly planPath: string },
 ): FactoryPlanApprovalState {
   let changed = false;
-  for (let index = approvals.length - 1; index >= 0; index -= 1) {
-    const approval = approvals[index]!;
-    const samePlan = approval.planPath === plan.planPath;
-    if (approval.digest === plan.digest && (samePlan || approval.planPath === null)) {
-      return { kind: "approved", routes: approval.routes, routesBlock: approval.routesBlock };
+  for (let index = decisions.length - 1; index >= 0; index -= 1) {
+    const decision = decisions[index]!;
+    if (planDecisionApplies(decision, plan)) {
+      return decision.kind === "approve"
+        ? { kind: "approved", routes: decision.routes, routesBlock: decision.routesBlock }
+        : { kind: "denied", reason: decision.reason };
     }
-    if (samePlan) changed = true;
+    if (decision.kind === "approve" && decision.planPath === plan.planPath) changed = true;
   }
   return changed ? { kind: "changed" } : { kind: "open" };
 }
