@@ -4,6 +4,7 @@ import {
   resolvePlanApprovalState,
 } from "@t3tools/client-runtime/factory/plan-approval";
 
+import { planDecisionMessages } from "../../factory/planDecisionMessages";
 import type { TimelineEntry } from "../../session-logic";
 import type { MessagesTimelineRow } from "./MessagesTimeline.logic";
 
@@ -50,7 +51,13 @@ export function placePendingTimelineRows(
   const newest = newestFactoryPlanRow(rows);
   const decisions = newest
     ? findPlanDecisions(
-        entries.flatMap((entry) => (entry.kind === "message" ? [entry.message] : [])),
+        planDecisionMessages(
+          entries.flatMap((entry) =>
+            entry.kind === "message" && entry.projectedItem !== undefined
+              ? [entry.projectedItem]
+              : [],
+          ),
+        ),
       )
     : [];
   const pendingPlan =

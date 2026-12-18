@@ -412,7 +412,7 @@ async function deny(reason: string) {
   await act(async () => send!.click());
   await vi.waitFor(() => expect(fixture.startTurn).toHaveBeenCalledOnce());
   return fixture.startTurn.mock.calls[0]![0] as {
-    input: { message: { text: string }; runtimeMode?: string; interactionMode?: string };
+    input: { message: SentMessage; runtimeMode?: string; interactionMode?: string };
   };
 }
 
@@ -1001,6 +1001,49 @@ it("lets a Deny message decide only once it is delivered, not while it waits in 
   };
   fixture.turnItems = [...fixture.turnItems, held];
   await mountApp();
+  expect(planRow().textContent).not.toContain("Plan declined");
+  expect(approveButton()?.disabled).toBe(false);
+});
+
+it("folds the card for a new denial after the opened one was rewound", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+
+  const text = `Deny plan sha256:${FACTORY_PLAN_DIGEST}\nPlan: ${plan.planPath}`;
+  await mountApp();
+  await deliverThreadMessages([{ messageId: "factory-approval-denial-a", text }]);
+  await act(async () =>
+    planRow().querySelector<HTMLButtonElement>('button[aria-expanded="false"]')!.click(),
+  );
+  expect(approveButton()).toBeDefined();
+  await deliverThreadMessages([]);
+  await deliverThreadMessages([{ messageId: "factory-approval-denial-b", text }]);
+  expect(planRow().textContent).toContain("Plan declined");
+  expect(approveButton()).toBeUndefined();
+});
+
+it("releases Approve and Deny once the server holds the sent denial, even while it waits in the queue", async () => {
+  await using _browserFixture0 = await setupBrowserFixture0();
+
+  await mountApp();
+  const sent = await deny("");
+  expect(approveButton()?.disabled).toBe(true);
+  const held = {
+    ...makeFactoryMessageItem({
+      id: sent.input.message.messageId,
+      role: "user",
+      text: sent.input.message.text,
+      createdAt: now,
+      threadId,
+    }),
+    inputIntent: "queued_turn" as const,
+    status: "pending" as const,
+  };
+  await act(async () => {
+    fixture.turnItems = [...fixture.turnItems, held];
+    fixture.thread = { ...fixture.thread! };
+    for (const listener of fixture.threadListeners) listener();
+  });
+  // The held denial decides nothing yet, and a cancelled one never will: the buttons are free.
   expect(planRow().textContent).not.toContain("Plan declined");
   expect(approveButton()?.disabled).toBe(false);
 });

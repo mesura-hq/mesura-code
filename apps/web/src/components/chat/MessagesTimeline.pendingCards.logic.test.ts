@@ -10,7 +10,12 @@ import {
   makeFactoryPlanPayload,
   makeFactoryRunSummary,
 } from "@t3tools/client-runtime/factory/testing";
-import { EnvironmentId, ThreadId, type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import {
+  EnvironmentId,
+  MessageId,
+  ThreadId,
+  type OrchestrationV2TurnItem,
+} from "@t3tools/contracts";
 import { expect, it } from "vite-plus/test";
 
 import { makeFactoryMessageItem, projectFactoryTurnItems } from "../../factory/factoryTestFixtures";
@@ -185,6 +190,29 @@ it("returns a denied plan to its anchor, and pins it again only while no decisio
     ]),
   );
   expect(otherDenied.at(-1)?.id).toBe(planRowId);
+});
+
+it("keeps a plan pinned while its Deny message is only optimistic", () => {
+  const items = [plan(), message("reply", 2)];
+  const base = inputFor(items);
+  const optimisticDenial = {
+    id: MessageId.make("optimistic-denial"),
+    role: "user" as const,
+    text: formatPlanDenialMessage({ ...makeFactoryPlanPayload(), reason: "" }),
+    runId: null,
+    streaming: false,
+    createdAt: at(3),
+    updatedAt: at(3),
+  };
+  const rows = deriveMessagesTimelineRows({
+    ...base,
+    timelineEntries: deriveTimelineEntriesFromVisibleTurnItems({
+      visibleTurnItems: projectFactoryTurnItems(items),
+      optimisticMessages: [optimisticDenial],
+    }),
+  });
+  // The card reads committed messages only, so the pinned row waits for the same echo.
+  expect(rows.at(-1)?.kind).toBe("factory-plan");
 });
 
 it("uses presentation time for revisions of an earlier anchor", () => {

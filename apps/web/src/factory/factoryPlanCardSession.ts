@@ -9,8 +9,8 @@ interface FactoryPlanCardSession {
   readonly sendingMessageId?: string | undefined;
   /** The Deny reason being typed; absent while the Deny form is closed. */
   readonly denyReason?: string | undefined;
-  /** How many decisions applied to the plan when its declined card was opened; a newer one folds it. */
-  readonly declinedOpenAt?: number | undefined;
+  /** The denial a declined card was opened for; any other decision standing folds it again. */
+  readonly declinedOpenFor?: string | undefined;
 }
 
 const useFactoryPlanCardSessions = create<{
@@ -96,14 +96,14 @@ export function setFactoryPlanDenyReason(planKey: string, reason: string | null)
   updateSession(planKey, { denyReason: reason ?? undefined });
 }
 
-/** Whether the declined card is open for the denial that stands now. */
-export function useFactoryPlanDeclinedOpen(planKey: string, decisionCount: number): boolean {
+/** Whether the declined card is open for the denial message that stands now. */
+export function useFactoryPlanDeclinedOpen(planKey: string, denialId: string | null): boolean {
   return useFactoryPlanCardSessions(
-    (state) => state.byPlan[planKey]?.declinedOpenAt === decisionCount,
+    (state) => denialId !== null && state.byPlan[planKey]?.declinedOpenFor === denialId,
   );
 }
 
-/** A count opens the declined card for that denial; null folds it. */
-export function setFactoryPlanDeclinedOpen(planKey: string, decisionCount: number | null) {
-  updateSession(planKey, { declinedOpenAt: decisionCount ?? undefined });
+/** A denial message id opens the declined card for that denial; null folds it. */
+export function setFactoryPlanDeclinedOpen(planKey: string, denialId: string | null) {
+  updateSession(planKey, { declinedOpenFor: denialId ?? undefined });
 }

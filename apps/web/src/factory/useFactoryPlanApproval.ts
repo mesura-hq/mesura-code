@@ -2,7 +2,6 @@ import {
   AuthOrchestrationOperateScope,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   type FactoryPlanActivityPayload,
-  type OrchestrationV2ProjectedTurnItem,
   type ProviderInteractionMode,
   type ScopedThreadRef,
   type ServerProvider,
@@ -11,7 +10,6 @@ import {
   findPlanDecisions,
   formatPlanApprovalMessage,
   formatPlanDenialMessage,
-  planDecisionApplies,
   resolvePlanApprovalState,
   type FactoryPlanApprovalState,
 } from "@t3tools/client-runtime/factory/plan-approval";
@@ -19,12 +17,17 @@ import type { FactoryRoutes } from "@t3tools/client-runtime/factory/routes";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 
 import { newCommandId, newMessageId } from "../lib/utils";
-import { readThreadShell, useTimelineVisibleTurnItems } from "../state/entities";
+import {
+  readThreadShell,
+  useQuietThreadProjection,
+  useTimelineVisibleTurnItems,
+} from "../state/entities";
 import { useEnvironmentProviders } from "../state/environments";
 import { threadEnvironment } from "../state/threads";
 import { readEnvironmentScope, useEnvironmentScope } from "../state/session";
 import { useAtomCommand } from "../state/use-atom-command";
 import { buildDirectedTurnStartInput } from "../dictation/directedComposerSubmission";
+import { latestPlanDecisionMessageId, planDecisionMessages } from "./planDecisionMessages";
 import {
   beginFactoryPlanSend,
   failFactoryPlanSend,
@@ -48,19 +51,6 @@ export function factoryPlanRoutesKey(
 }
 
 /**
- * The user messages a plan's decisions are read from: the ones the timeline shows, inherited ones
- * included, so the card and the pinned timeline row agree. A held or rewound message decides nothing.
- */
-function decisionMessages(items: ReadonlyArray<OrchestrationV2ProjectedTurnItem>) {
-  return items.flatMap(({ item }) =>
-    item.type === "user_message" &&
-    !(item.inputIntent === "queued_turn" && item.status === "pending")
-      ? [{ id: item.messageId, role: "user", text: item.text }]
-      : [],
-  );
-}
-
-/**
  * A plan card's decision: where the plan stands in this thread, the provider
  * lists its route picker offers, and Approve and Deny, which each send one
  * user turn with the thread's current model and runtime mode.
@@ -69,14 +59,19 @@ export function useFactoryPlanApproval(
   threadRef: ScopedThreadRef,
   plan: FactoryPlanActivityPayload,
 ) {
-  const messages = decisionMessages(useTimelineVisibleTurnItems(threadRef));
+  const messages = planDecisionMessages(useTimelineVisibleTurnItems(threadRef));
   const decisions = (() => findPlanDecisions(messages))();
-  const arrived = (messageId: string) => messages.some((message) => message.id === messageId);
+  const latestDecisionId = latestPlanDecisionMessageId(messages, plan);
+  // A sent decision holds the buttons until the server has its message, whatever the timeline
+  // shows of it later: a queued, cancelled or rewound message must not hold them forever.
+  const turnItems = useQuietThreadProjection(threadRef)?.projection.turnItems;
+  const arrived = (messageId: string) =>
+    turnItems?.some((item) => item.type === "user_message" && item.messageId === messageId) ??
+    false;
   // The thread changes with every streamed token; keep the state's identity
   // until what it says changes, so the rows below do not re-render.
   const stateKey = JSON.stringify(resolvePlanApprovalState(decisions, plan));
   const state = (() => JSON.parse(stateKey) as FactoryPlanApprovalState)();
-  const decisionCount = decisions.filter((decision) => planDecisionApplies(decision, plan)).length;
 
   const providersByEnvironment = useEnvironmentProviders();
   const providers = providersByEnvironment.get(threadRef.environmentId) ?? EMPTY_PROVIDERS;
@@ -153,5 +148,5 @@ export function useFactoryPlanApproval(
     setFactoryPlanDeclinedOpen(planKey, null);
   };
 
-  return { state, providers, approve, deny, canApprove, sending, planKey, decisionCount };
+  return { state, providers, approve, deny, canApprove, sending, planKey, latestDecisionId };
 }

@@ -222,18 +222,18 @@ function FactoryPlanApprovalSection({ decision }: { decision: FactoryPlanCardDec
 function FactoryPlanDeclinedLine({
   title,
   planKey,
-  decisionCount,
+  denialId,
 }: {
   title: string;
   planKey: string;
-  decisionCount: number;
+  denialId: string | null;
 }) {
   return (
     <button
       type="button"
       aria-expanded={false}
       className="flex w-full min-w-0 items-center gap-2 rounded-2xl border border-border/60 bg-card/40 px-3 py-2 text-left text-xs text-muted-foreground hover:bg-card/70 focus-visible:outline-2 focus-visible:outline-ring"
-      onClick={() => setFactoryPlanDeclinedOpen(planKey, decisionCount)}
+      onClick={() => setFactoryPlanDeclinedOpen(planKey, denialId)}
     >
       <ChevronRightIcon aria-hidden="true" className="size-3.5 shrink-0" />
       <span className="shrink-0 font-medium text-foreground/80">
@@ -319,13 +319,13 @@ function FactoryPlanCardFrame({
 function FactoryPlanThreadCard(props: FactoryPlanCardProps & { threadRef: ScopedThreadRef }) {
   const gt = useGT();
   const decision = useFactoryPlanApproval(props.threadRef, props.factoryPlan.plan);
-  const declinedOpen = useFactoryPlanDeclinedOpen(decision.planKey, decision.decisionCount);
+  const declinedOpen = useFactoryPlanDeclinedOpen(decision.planKey, decision.latestDecisionId);
   if (decision.state.kind === "denied" && !declinedOpen) {
     return (
       <FactoryPlanDeclinedLine
         title={summarizeFactoryPlanCard(props.factoryPlan.plan).title}
         planKey={decision.planKey}
-        decisionCount={decision.decisionCount}
+        denialId={decision.latestDecisionId}
       />
     );
   }
