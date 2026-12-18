@@ -162,7 +162,7 @@ import {
 } from "../hooks/useThreadActions";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { AgentSearchFieldAccessory } from "./searches/AgentSearchFieldAccessory";
-import { useActiveSidebarRows } from "./KosmosThread";
+import { kosmosShortcutRowKeys, useActiveSidebarRows } from "./KosmosThread";
 import { withoutSearchThreads } from "./searches/searchThreadExclusion";
 import { useAgentSearchFieldKeyDown } from "./searches/useStartSearchChat";
 import { useProjectPin } from "../hooks/useProjectGroupUpdate";
@@ -279,6 +279,7 @@ import {
 import { deriveProviderEntriesByEnvironment } from "../providerInstances";
 import { useStableCallback } from "../hooks/useStableCallback";
 import {
+  requestSidebarRouteReveal,
   resolveSidebarRouteReveal,
   type SidebarRouteReveal,
   useActiveRowReveal,
@@ -599,6 +600,16 @@ function useSidebarThreads(input: {
 
   const { pinnedThreads, workingThreads, snoozedThreads, settledThreads } = partition;
   const activeThreads = useActiveSidebarRows(partition.activeThreads, partition.snoozeNow);
+  // Mesura: a search pick asks for its row's reveal, which never ends on a row the Kosmos
+  // shortcut replaces. Search reaches past the filter, so the rule also runs on its rows.
+  const searchActiveThreads = useActiveSidebarRows(
+    searchPartition === partition ? EMPTY_THREADS : searchPartition.activeThreads,
+    partition.snoozeNow,
+  );
+  const shortcutRowKeys =
+    searchPartition === partition
+      ? kosmosShortcutRowKeys(partition.activeThreads, activeThreads)
+      : kosmosShortcutRowKeys(searchPartition.activeThreads, searchActiveThreads);
   // Older settled threads load in pages; the shelf lists them only as far as they are loaded.
   const olderSettledShelf = useOlderSettledShelf({
     scopes: resolveOlderSettledScopes({
@@ -722,6 +733,7 @@ function useSidebarThreads(input: {
     settledThreadKeys: new Set(settledThreads.map(threadShellKey)),
     snoozedThreadKeys: new Set(snoozedThreads.map(threadShellKey)),
     sectionByThreadKey,
+    shortcutRowKeys,
     pinnedKeys: pinnedThreads.map(threadShellKey),
     activeKeys: activeThreads.map(threadShellKey),
     pinnedKeysById: new Map(
@@ -1439,6 +1451,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     settledThreadKeys,
     snoozedThreadKeys,
     sectionByThreadKey,
+    shortcutRowKeys,
     pinnedKeys,
     activeKeys,
     pinnedKeysById,
@@ -1698,13 +1711,18 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       };
       return;
     }
-    useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     // A row listed for a message match opens find on it, as the palette does.
     const match = threadSearchMatchByKey.get(
       threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
     );
     const query = threadSearch.query;
+    // Mesura: upstream keeps the query; clearing it lists the opened thread among the rest.
+    // A pick that keeps the route's row gets no route reveal, so it asks for one.
+    const rowKey = scopedThreadKey(resolveListedAncestorThreadRef(ref, threads));
+    if (rowKey === routeRevealKey && !shortcutRowKeys.has(rowKey))
+      requestSidebarRouteReveal(routeReveal, routeRevealKey);
+    clearThreadSearch();
     navigateToThread(ref);
     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
   });

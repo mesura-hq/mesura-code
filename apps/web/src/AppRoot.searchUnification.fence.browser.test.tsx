@@ -524,6 +524,67 @@ describe("search unification: the sidebar Search reaches every project", () => {
     expect(projectFilterTrigger().getAttribute("aria-label")).toBe(`Projects: ${ALPHA_TITLE}`);
   });
 
+  it("search unification guard: picking the open thread from another project's filter lists its row", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    await mountWithThreads(crossProjectThreads());
+    const before = router!.state.location.pathname;
+    await chooseProjectInFilter(BETA_TITLE);
+    expect(listedThreadKeys()).not.toContain(threadKey(OPEN_THREAD_ID));
+    await typeIntoSearch("Open thread");
+    expect(searchResultKeys()).toEqual([threadKey(OPEN_THREAD_ID)]);
+
+    await press({ key: "Enter", code: "Enter" });
+
+    expect(router!.state.location.pathname).toBe(before);
+    expect(sidebarSearchField()!.value).toBe("");
+    await vi.waitFor(() => expect(listedThreadKeys()).toContain(threadKey(OPEN_THREAD_ID)));
+    expect(projectFilterTrigger().getAttribute("aria-label")).toBe("Projects");
+  });
+
+  it("search unification guard: picking the parent from its open side chat under another project's filter lists the parent", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const sideChatId = ThreadId.make("open-side-chat");
+    await mountWithThreads([
+      ...crossProjectThreads(),
+      makeFenceThreadShell({
+        id: sideChatId,
+        environmentId,
+        projectId: ProjectId.make(ALPHA_PROJECT_ID),
+        title: "Side question",
+        createdAt: minutesAgo(5),
+        overrides: {
+          lineage: {
+            rootThreadId: ThreadId.make(OPEN_THREAD_ID),
+            parentThreadId: ThreadId.make(OPEN_THREAD_ID),
+            relationshipToParent: null,
+            sideChat: true,
+          },
+        },
+      }),
+    ]);
+    await act(async () => {
+      await router!.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId: sideChatId },
+      });
+    });
+    await settle();
+    expect(listedThreadKeys()).not.toContain(threadKey(sideChatId));
+    await chooseProjectInFilter(BETA_TITLE);
+    expect(listedThreadKeys()).not.toContain(threadKey(OPEN_THREAD_ID));
+    await typeIntoSearch("Open thread");
+    expect(searchResultKeys()).toEqual([threadKey(OPEN_THREAD_ID)]);
+
+    await press({ key: "Enter", code: "Enter" });
+
+    await vi.waitFor(() =>
+      expect(router!.state.location.pathname).toBe(`/${environmentId}/${OPEN_THREAD_ID}`),
+    );
+    expect(sidebarSearchField()!.value).toBe("");
+    await vi.waitFor(() => expect(listedThreadKeys()).toContain(threadKey(OPEN_THREAD_ID)));
+    expect(projectFilterTrigger().getAttribute("aria-label")).toBe("Projects");
+  });
+
   it("search unification spec: field matches from both projects keep the sidebar's order and message matches follow", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
     const fiftyEightDays = 58 * 24 * 60;
@@ -1072,8 +1133,8 @@ describe("search unification regression: the chat keeps its own focus after a se
       await vi.waitFor(() =>
         expect(router!.state.location.pathname).toBe(`/${environmentId}/${targetId}`),
       );
-      // Upstream keeps the query and its results after a result opens.
-      expect(sidebarSearchField()!.value).toBe("target thread");
+      // Opening a result clears the search (Sidebar.search.browser.test.tsx).
+      await vi.waitFor(() => expect(sidebarSearchField()!.value).toBe(""));
     },
   );
 
