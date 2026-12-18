@@ -88,6 +88,21 @@ export function useActiveSidebarRows(rows: readonly EnvironmentThreadShell[], no
   return hidden.length === 0 ? rows : rows.filter((row) => !hidden.includes(row));
 }
 
+const NO_SHORTCUT_ROWS: ReadonlySet<string> = new Set();
+
+/** Keys of the rows that `useActiveSidebarRows` gave way to the shortcut. */
+export function kosmosShortcutRowKeys(
+  rows: readonly EnvironmentThreadShell[],
+  activeRows: readonly EnvironmentThreadShell[],
+): ReadonlySet<string> {
+  if (activeRows.length === rows.length) return NO_SHORTCUT_ROWS;
+  return new Set(
+    rows
+      .filter((row) => !activeRows.includes(row))
+      .map((row) => scopedThreadKey(scopeThreadRef(row.environmentId, row.id))),
+  );
+}
+
 const openKosmos = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "kosmos:open",
   tag: OPEN_KOSMOS_THREAD,

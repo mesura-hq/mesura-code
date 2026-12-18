@@ -541,6 +541,50 @@ describe("search unification: the sidebar Search reaches every project", () => {
     expect(projectFilterTrigger().getAttribute("aria-label")).toBe("Projects");
   });
 
+  it("search unification guard: picking the parent from its open side chat under another project's filter lists the parent", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const sideChatId = ThreadId.make("open-side-chat");
+    await mountWithThreads([
+      ...crossProjectThreads(),
+      makeFenceThreadShell({
+        id: sideChatId,
+        environmentId,
+        projectId: ProjectId.make(ALPHA_PROJECT_ID),
+        title: "Side question",
+        createdAt: minutesAgo(5),
+        overrides: {
+          lineage: {
+            rootThreadId: ThreadId.make(OPEN_THREAD_ID),
+            parentThreadId: ThreadId.make(OPEN_THREAD_ID),
+            relationshipToParent: null,
+            sideChat: true,
+          },
+        },
+      }),
+    ]);
+    await act(async () => {
+      await router!.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId, threadId: sideChatId },
+      });
+    });
+    await settle();
+    expect(listedThreadKeys()).not.toContain(threadKey(sideChatId));
+    await chooseProjectInFilter(BETA_TITLE);
+    expect(listedThreadKeys()).not.toContain(threadKey(OPEN_THREAD_ID));
+    await typeIntoSearch("Open thread");
+    expect(searchResultKeys()).toEqual([threadKey(OPEN_THREAD_ID)]);
+
+    await press({ key: "Enter", code: "Enter" });
+
+    await vi.waitFor(() =>
+      expect(router!.state.location.pathname).toBe(`/${environmentId}/${OPEN_THREAD_ID}`),
+    );
+    expect(sidebarSearchField()!.value).toBe("");
+    await vi.waitFor(() => expect(listedThreadKeys()).toContain(threadKey(OPEN_THREAD_ID)));
+    expect(projectFilterTrigger().getAttribute("aria-label")).toBe("Projects");
+  });
+
   it("search unification spec: field matches from both projects keep the sidebar's order and message matches follow", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
     const fiftyEightDays = 58 * 24 * 60;
