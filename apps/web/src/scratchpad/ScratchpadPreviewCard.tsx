@@ -10,7 +10,7 @@ import {
   scratchpadPreviewLines,
   scratchpadRelativePath,
 } from "./scratchpadScopes";
-import { useScratchpadStore } from "./scratchpadStore";
+import { useScratchpadStore, useScratchpadViewKey } from "./scratchpadStore";
 import { useScratchpadFile, useScratchpadRoot } from "./useScratchpadFile";
 
 interface ScratchpadPreviewCardProps {
@@ -26,6 +26,7 @@ export function ScratchpadPreviewCard({
   owner,
   ownerKey,
 }: ScratchpadPreviewCardProps) {
+  const viewKey = useScratchpadViewKey(ownerKey);
   const root = useScratchpadRoot(environmentId);
   if (root === undefined) return null;
   return (
@@ -33,7 +34,7 @@ export function ScratchpadPreviewCard({
       environmentId={environmentId}
       root={root}
       owner={owner}
-      ownerKey={ownerKey}
+      ownerKey={viewKey}
     />
   );
 }
