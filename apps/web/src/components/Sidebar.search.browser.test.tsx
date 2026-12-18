@@ -99,19 +99,40 @@ it("keeps subthreads reachable when idle Kosmos Agent has a shortcut", async () 
   });
 });
 
-it("keeps the search query and results after opening a result", async () => {
-  const { app, router, search, results } = await openSearchApp();
-  await using _app = app;
-  await userEvent.fill(search, "search-");
-  await expect.element(results.getByRole("option")).toHaveLength(2);
+// Mesura: opening a result clears the search, unlike upstream, so the
+// open thread shows among the others; Recent searches brings the query back.
+it.each(["Enter", "pointer"] as const)(
+  "clears the search and lists every thread after %s opens a result",
+  async (method) => {
+    const { app, router, search, results, recent } = await openSearchApp();
+    await using _app = app;
+    await userEvent.fill(search, "search-");
+    await expect.element(results.getByRole("option")).toHaveLength(2);
+    const target = results.getByRole("option", { name: new RegExp(first.title) });
+    if (method === "Enter") {
+      // Highlight the first thread whichever row it ranks on.
+      const rank = results.getByRole("option").elements().indexOf(target.element());
+      await userEvent.keyboard("{ArrowDown}".repeat(rank));
+      await expect.element(target).toHaveAttribute("aria-selected", "true");
+      await userEvent.keyboard("{Enter}");
+    } else {
+      await target.click();
+    }
 
-  await results.getByRole("option", { name: new RegExp(first.title) }).click();
-  await vi.waitFor(() => {
-    expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${first.id}`);
-  });
-  await expect.element(search).toHaveValue("search-");
-  await expect.element(results.getByRole("option")).toHaveLength(2);
-});
+    await vi.waitFor(() => {
+      expect(router.state.location.pathname).toBe(`/${ENVIRONMENT_ID}/${first.id}`);
+    });
+    await expect.element(search).toHaveValue("");
+    await expect.element(results).not.toBeInTheDocument();
+    const openRow = page.getByRole("button", { name: new RegExp(first.title) });
+    await expect.element(openRow).toHaveAttribute("aria-current", "page");
+    await expect
+      .element(page.getByRole("button", { name: new RegExp(second.title) }))
+      .toBeVisible();
+    await recent.click();
+    await expect.element(menuItem("search-")).toBeVisible();
+  },
+);
 
 it("reopens and clears recent searches", async () => {
   const { app, search, results, recent, clearSearch } = await openSearchApp(["search-"]);

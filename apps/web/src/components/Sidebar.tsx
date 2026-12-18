@@ -1698,13 +1698,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
       };
       return;
     }
-    useSearchQueryHistoryStore.getState().remember(threadSearchQuery);
     const ref = scopeThreadRef(thread.environmentId, thread.id);
     // A row listed for a message match opens find on it, as the palette does.
     const match = threadSearchMatchByKey.get(
       threadSearchMatchKey({ environmentId: thread.environmentId, threadId: thread.id }),
     );
     const query = threadSearch.query;
+    // Mesura: upstream keeps the query; clearing it lists the opened thread among the rest.
+    clearThreadSearch();
     navigateToThread(ref);
     if (match) openThreadFindOnQuery(scopedThreadKey(ref), findForMessageMatch(match, query));
   });

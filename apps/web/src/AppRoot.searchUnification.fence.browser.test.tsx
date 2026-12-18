@@ -1072,8 +1072,8 @@ describe("search unification regression: the chat keeps its own focus after a se
       await vi.waitFor(() =>
         expect(router!.state.location.pathname).toBe(`/${environmentId}/${targetId}`),
       );
-      // Upstream keeps the query and its results after a result opens.
-      expect(sidebarSearchField()!.value).toBe("target thread");
+      // Opening a result clears the search (Sidebar.search.browser.test.tsx).
+      await vi.waitFor(() => expect(sidebarSearchField()!.value).toBe(""));
     },
   );
 
