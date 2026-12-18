@@ -29,7 +29,7 @@ import { msg, T, useGT, useMessages, plural, part } from "gt-react";
 import { m } from "../i18n/messages";
 import { useSearchQueryHistoryStore } from "../searchQueryHistoryStore";
 import { attachSidebarTree } from "../lib/sidebarTree";
-import { type EnvironmentId, type ScopedProjectRef } from "@t3tools/contracts";
+import { type EnvironmentId, isKosmosThread, type ScopedProjectRef } from "@t3tools/contracts";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import {
   dropThreadContext,
@@ -1706,7 +1706,10 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     );
     const query = threadSearch.query;
     // Mesura: upstream keeps the query; clearing it lists the opened thread among the rest.
-    if (scopedThreadKey(ref) === routeThreadKey)
+    // A pick that keeps the route's row gets no route reveal, so it asks for one. Kosmos
+    // Agent's row can give way to its shortcut, and no reveal would ever reach it.
+    const rowRef = resolveListedAncestorThreadRef(ref, threads);
+    if (scopedThreadKey(rowRef) === routeRevealKey && !isKosmosThread(rowRef.threadId))
       requestSidebarRouteReveal(routeReveal, routeRevealKey);
     clearThreadSearch();
     navigateToThread(ref);
