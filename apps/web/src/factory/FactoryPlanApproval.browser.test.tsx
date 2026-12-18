@@ -1046,4 +1046,12 @@ it("releases Approve and Deny once the server holds the sent denial, even while 
   // The held denial decides nothing yet, and a cancelled one never will: the buttons are free.
   expect(planRow().textContent).not.toContain("Plan declined");
   expect(approveButton()?.disabled).toBe(false);
+  // Removing the queued denial, or a snapshot that no longer lists it, does not hold them again.
+  await act(async () => {
+    fixture.turnItems = fixture.turnItems.filter((item) => item !== held);
+    fixture.thread = { ...fixture.thread! };
+    for (const listener of fixture.threadListeners) listener();
+  });
+  expect(approveButton()?.disabled).toBe(false);
+  expect(cardButton("Deny")?.disabled).toBe(false);
 });

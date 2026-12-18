@@ -15,6 +15,7 @@ import {
 } from "@t3tools/client-runtime/factory/plan-approval";
 import type { FactoryRoutes } from "@t3tools/client-runtime/factory/routes";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { useEffect } from "react";
 
 import { newCommandId, newMessageId } from "../lib/utils";
 import {
@@ -30,10 +31,10 @@ import { buildDirectedTurnStartInput } from "../dictation/directedComposerSubmis
 import { latestPlanDecisionMessageId, planDecisionMessages } from "./planDecisionMessages";
 import {
   beginFactoryPlanSend,
-  failFactoryPlanSend,
+  releaseFactoryPlanSend,
   setFactoryPlanDeclinedOpen,
   setFactoryPlanDenyReason,
-  useFactoryPlanSending,
+  useFactoryPlanSendingId,
   useHoldFactoryPlanCardSession,
 } from "./factoryPlanCardSession";
 
@@ -62,12 +63,13 @@ export function useFactoryPlanApproval(
   const messages = planDecisionMessages(useTimelineVisibleTurnItems(threadRef));
   const decisions = (() => findPlanDecisions(messages))();
   const latestDecisionId = latestPlanDecisionMessageId(messages, plan);
-  // A sent decision holds the buttons until the server has its message, whatever the timeline
-  // shows of it later: a queued, cancelled or rewound message must not hold them forever.
-  const turnItems = useQuietThreadProjection(threadRef)?.projection.turnItems;
+  // The server holds a sent message once the thread lists it or a queued run names it, before
+  // any timeline item exists for it.
+  const structure = useQuietThreadProjection(threadRef)?.projection;
   const arrived = (messageId: string) =>
-    turnItems?.some((item) => item.type === "user_message" && item.messageId === messageId) ??
-    false;
+    structure !== undefined &&
+    (structure.messages.some((message) => message.id === messageId) ||
+      structure.runs.some((run) => run.userMessageId === messageId));
   // The thread changes with every streamed token; keep the state's identity
   // until what it says changes, so the rows below do not re-render.
   const stateKey = JSON.stringify(resolvePlanApprovalState(decisions, plan));
@@ -82,7 +84,13 @@ export function useFactoryPlanApproval(
   // plan until the message comes back as a decision, and a failed send clears it.
   const planKey = factoryPlanRoutesKey(threadRef, plan);
   useHoldFactoryPlanCardSession(planKey);
-  const sending = useFactoryPlanSending(planKey, arrived);
+  const sendingId = useFactoryPlanSendingId(planKey);
+  const sentArrived = sendingId !== null && arrived(sendingId);
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: releases the send once the server's projection holds its message; a later snapshot, a removed queue entry or a rewind may drop it again
+  useEffect(() => {
+    if (sendingId !== null && sentArrived) releaseFactoryPlanSend(planKey, sendingId);
+  }, [planKey, sendingId, sentArrived]);
+  const sending = sendingId !== null && !sentArrived;
 
   /** A null `interactionMode` keeps the thread's own. */
   const sendDecision = async (
@@ -117,7 +125,7 @@ export function useFactoryPlanApproval(
       }),
     });
     if (result._tag !== "Success") {
-      failFactoryPlanSend(planKey, messageId);
+      releaseFactoryPlanSend(planKey, messageId);
       return false;
     }
     return true;

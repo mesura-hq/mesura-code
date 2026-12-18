@@ -1,6 +1,6 @@
 import { expect, it } from "vite-plus/test";
 
-import { beginFactoryPlanSend, failFactoryPlanSend } from "./factoryPlanCardSession";
+import { beginFactoryPlanSend, releaseFactoryPlanSend } from "./factoryPlanCardSession";
 
 it("keeps a later decision's send held when an earlier send to the same plan fails", () => {
   const planKey = "session-test-plan";
@@ -14,8 +14,8 @@ it("keeps a later decision's send held when an earlier send to the same plan fai
   arrivedIds.add("deny-1");
   expect(beginFactoryPlanSend(planKey, "approve-1", arrived)).toBe(true);
   // The earlier send failing late does not release the approval still on its way.
-  failFactoryPlanSend(planKey, "deny-1");
+  releaseFactoryPlanSend(planKey, "deny-1");
   expect(beginFactoryPlanSend(planKey, "approve-2", arrived)).toBe(false);
-  failFactoryPlanSend(planKey, "approve-1");
+  releaseFactoryPlanSend(planKey, "approve-1");
   expect(beginFactoryPlanSend(planKey, "approve-2", arrived)).toBe(true);
 });
