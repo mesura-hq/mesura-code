@@ -2,10 +2,18 @@ import type { FactoryRouteSlots } from "@t3tools/client-runtime/factory/routes";
 import { useEffect } from "react";
 import { create } from "zustand";
 
-/** The timeline retains each plan's routes and send state across virtualized card mounts. */
+/** The timeline retains each plan's routes, send and Deny state across virtualized card mounts. */
 interface FactoryPlanCardSession {
   readonly routes?: FactoryRouteSlots;
-  readonly sending?: boolean;
+  /**
+   * How many Approve or Deny messages applied to the plan when a send began. The send counts until
+   * its message adds one, so a decision sent later (Approve after Deny) is not blocked by it.
+   */
+  readonly sendingAt?: number | undefined;
+  /** The Deny reason being typed; absent while the Deny form is closed. */
+  readonly denyReason?: string | undefined;
+  /** A declined plan's card, opened from its one collapsed line. */
+  readonly declinedOpen?: boolean;
 }
 
 const useFactoryPlanCardSessions = create<{
@@ -54,18 +62,39 @@ export function setFactoryPlanEditedRoutes(planKey: string, routes: FactoryRoute
   updateSession(planKey, { routes });
 }
 
-export function useFactoryPlanSending(planKey: string): boolean {
-  return useFactoryPlanCardSessions((state) => state.byPlan[planKey]?.sending === true);
+/** Whether a decision on the plan is being sent, or went out and has not come back yet. */
+export function useFactoryPlanSending(planKey: string, decisionCount: number): boolean {
+  return useFactoryPlanCardSessions((state) => state.byPlan[planKey]?.sendingAt === decisionCount);
 }
 
-/** Marks the plan's approval as sending; false when another control already sends it. */
-export function beginFactoryPlanSend(planKey: string): boolean {
-  if (useFactoryPlanCardSessions.getState().byPlan[planKey]?.sending === true) return false;
-  updateSession(planKey, { sending: true });
+/** Marks a decision on the plan as sending; false when another control already sends one. */
+export function beginFactoryPlanSend(planKey: string, decisionCount: number): boolean {
+  if (useFactoryPlanCardSessions.getState().byPlan[planKey]?.sendingAt === decisionCount) {
+    return false;
+  }
+  updateSession(planKey, { sendingAt: decisionCount });
   return true;
 }
 
-/** A send that failed: Approve is enabled again on every control. */
+/** A send that failed: Approve and Deny are enabled again on every control. */
 export function failFactoryPlanSend(planKey: string) {
-  updateSession(planKey, { sending: false });
+  updateSession(planKey, { sendingAt: undefined });
+}
+
+/** The Deny form's reason, or null while the form is closed. */
+export function useFactoryPlanDenyReason(planKey: string): string | null {
+  return useFactoryPlanCardSessions((state) => state.byPlan[planKey]?.denyReason ?? null);
+}
+
+/** A string opens the Deny form with that reason; null closes it and drops the reason. */
+export function setFactoryPlanDenyReason(planKey: string, reason: string | null) {
+  updateSession(planKey, { denyReason: reason ?? undefined });
+}
+
+export function useFactoryPlanDeclinedOpen(planKey: string): boolean {
+  return useFactoryPlanCardSessions((state) => state.byPlan[planKey]?.declinedOpen === true);
+}
+
+export function setFactoryPlanDeclinedOpen(planKey: string, open: boolean) {
+  updateSession(planKey, { declinedOpen: open });
 }

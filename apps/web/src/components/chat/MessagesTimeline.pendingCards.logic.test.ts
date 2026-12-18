@@ -1,4 +1,7 @@
-import { formatPlanApprovalMessage } from "@t3tools/client-runtime/factory/plan-approval";
+import {
+  formatPlanApprovalMessage,
+  formatPlanDenialMessage,
+} from "@t3tools/client-runtime/factory/plan-approval";
 import {
   FACTORY_DEFAULT_TEST_ROUTES,
   FACTORY_OTHER_PLAN_DIGEST,
@@ -63,6 +66,8 @@ const approval = (second: number, payload = makeFactoryPlanPayload()) =>
     formatPlanApprovalMessage({ ...payload, routes: FACTORY_DEFAULT_TEST_ROUTES }),
     "user",
   );
+const denial = (id: string, second: number, payload = makeFactoryPlanPayload()) =>
+  message(id, second, formatPlanDenialMessage({ ...payload, reason: "Too broad." }), "user");
 /** An agent's request card: a secret, a link or a browser takeover. */
 const agentRequest = (
   id: string,
@@ -157,6 +162,29 @@ it("moves only the newest presentation and never revives an older plan after the
   const approved = deriveMessagesTimelineRows(inputFor([...entries, approval(5, newerPayload)]));
   expect(approved[0]?.id).toBe(rows[0]!.id);
   expect(approved.at(-1)?.kind).toBe("message");
+});
+
+it("returns a denied plan to its anchor, and pins it again only while no decision stands", () => {
+  const entries = [plan(), message("reply", 2)];
+  const pinned = deriveMessagesTimelineRows(inputFor(entries));
+  const planRowId = pinned.at(-1)!.id;
+  const denied = deriveMessagesTimelineRows(inputFor([...entries, denial("deny", 3)]));
+  expect(denied[0]?.id).toBe(planRowId);
+  expect(denied.at(-1)?.kind).toBe("message");
+  // The latest decision wins: approving after the denial keeps the plan at its anchor too.
+  const reapproved = deriveMessagesTimelineRows(
+    inputFor([...entries, denial("deny", 3), approval(4)]),
+  );
+  expect(reapproved[0]?.id).toBe(planRowId);
+  expect(reapproved.at(-1)?.kind).toBe("message");
+  // A denial of another plan file leaves this one waiting at the end.
+  const otherDenied = deriveMessagesTimelineRows(
+    inputFor([
+      ...entries,
+      denial("deny", 3, makeFactoryPlanPayload({ planPath: "/other/plan.md" })),
+    ]),
+  );
+  expect(otherDenied.at(-1)?.id).toBe(planRowId);
 });
 
 it("uses presentation time for revisions of an earlier anchor", () => {

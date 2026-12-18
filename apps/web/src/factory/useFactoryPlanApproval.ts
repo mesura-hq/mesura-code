@@ -2,12 +2,15 @@ import {
   AuthOrchestrationOperateScope,
   DEFAULT_PROVIDER_INTERACTION_MODE,
   type FactoryPlanActivityPayload,
+  type ProviderInteractionMode,
   type ScopedThreadRef,
   type ServerProvider,
 } from "@t3tools/contracts";
 import {
-  findPlanApprovals,
+  findPlanDecisions,
   formatPlanApprovalMessage,
+  formatPlanDenialMessage,
+  planDecisionApplies,
   resolvePlanApprovalState,
   type FactoryPlanApprovalState,
 } from "@t3tools/client-runtime/factory/plan-approval";
@@ -24,6 +27,8 @@ import { buildDirectedTurnStartInput } from "../dictation/directedComposerSubmis
 import {
   beginFactoryPlanSend,
   failFactoryPlanSend,
+  setFactoryPlanDeclinedOpen,
+  setFactoryPlanDenyReason,
   useFactoryPlanSending,
   useHoldFactoryPlanCardSession,
 } from "./factoryPlanCardSession";
@@ -36,9 +41,9 @@ export function factoryPlanRoutesKey(threadRef: ScopedThreadRef, digest: string)
 }
 
 /**
- * A plan card's approval: where the plan stands in this thread, the provider
- * lists its route picker offers, and Approve, which sends one user turn with
- * the thread's current model and runtime mode.
+ * A plan card's decision: where the plan stands in this thread, the provider
+ * lists its route picker offers, and Approve and Deny, which each send one
+ * user turn with the thread's current model and runtime mode.
  */
 export function useFactoryPlanApproval(
   threadRef: ScopedThreadRef,
@@ -46,31 +51,37 @@ export function useFactoryPlanApproval(
 ) {
   const thread = useThreadProjection(threadRef);
   const messages = thread?.projection.messages;
-  const approvals = (() => findPlanApprovals(messages ?? []))();
+  const decisions = (() => findPlanDecisions(messages ?? []))();
   // The thread changes with every streamed token; keep the state's identity
   // until what it says changes, so the rows below do not re-render.
-  const stateKey = JSON.stringify(resolvePlanApprovalState(approvals, plan));
+  const stateKey = JSON.stringify(resolvePlanApprovalState(decisions, plan));
   const state = (() => JSON.parse(stateKey) as FactoryPlanApprovalState)();
+  const decisionCount = decisions.filter((decision) => planDecisionApplies(decision, plan)).length;
 
   const providersByEnvironment = useEnvironmentProviders();
   const providers = providersByEnvironment.get(threadRef.environmentId) ?? EMPTY_PROVIDERS;
 
   const canApprove = useEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope);
   const startTurn = useAtomCommand(threadEnvironment.startTurn);
-  // A sent or sending approval of these bytes: Approve stays disabled on every card of the plan
-  // until the message comes back as an approval, and a failed send clears it.
+  // A sent or sending decision on these bytes: Approve and Deny stay disabled on every card of the
+  // plan until the message comes back as a decision, and a failed send clears it.
   const planKey = factoryPlanRoutesKey(threadRef, plan.digest);
   useHoldFactoryPlanCardSession(planKey);
-  const sending = useFactoryPlanSending(planKey);
-  const approve = async (routes: FactoryRoutes) => {
+  const sending = useFactoryPlanSending(planKey, decisionCount);
+
+  /** A null `interactionMode` keeps the thread's own. */
+  const sendDecision = async (
+    prompt: string,
+    interactionMode: ProviderInteractionMode | null,
+  ): Promise<boolean> => {
     // On orchestrator v2, title, model and runtime mode live on the thread shell.
     const current = readThreadShell(threadRef);
     if (
       current === null ||
       !readEnvironmentScope(threadRef.environmentId, AuthOrchestrationOperateScope) ||
-      !beginFactoryPlanSend(planKey)
+      !beginFactoryPlanSend(planKey, decisionCount)
     )
-      return;
+      return false;
     const result = await startTurn({
       environmentId: threadRef.environmentId,
       input: buildDirectedTurnStartInput({
@@ -79,25 +90,47 @@ export function useFactoryPlanApproval(
         commandId: newCommandId(),
         messageId: newMessageId(),
         createdAt: new Date().toISOString(),
-        prompt: formatPlanApprovalMessage({
-          digest: plan.digest,
-          planPath: plan.planPath,
-          intentPath: plan.intentPath,
-          routes,
-        }),
+        prompt,
         modelSelection: current.modelSelection,
         titleSeed: current.title,
         runtimeMode: current.runtimeMode,
-        // Approving is implementing, as the proposed plan's Implement is: a
-        // thread left in plan mode would plan the build instead of running it.
-        interactionMode: DEFAULT_PROVIDER_INTERACTION_MODE,
+        interactionMode: interactionMode ?? current.interactionMode,
         attachments: [],
         bootstrap: undefined,
         pendingAction: { kind: "composer" },
       }),
     });
-    if (result._tag !== "Success") failFactoryPlanSend(planKey);
+    if (result._tag !== "Success") {
+      failFactoryPlanSend(planKey);
+      return false;
+    }
+    return true;
   };
 
-  return { state, providers, approve, canApprove, sending };
+  const approve = async (routes: FactoryRoutes) => {
+    await sendDecision(
+      formatPlanApprovalMessage({
+        digest: plan.digest,
+        planPath: plan.planPath,
+        intentPath: plan.intentPath,
+        routes,
+      }),
+      // Approving is implementing, as the proposed plan's Implement is: a
+      // thread left in plan mode would plan the build instead of running it.
+      DEFAULT_PROVIDER_INTERACTION_MODE,
+    );
+  };
+
+  // A declined plan is revised in whatever mode the thread is in.
+  const deny = async (reason: string) => {
+    const sent = await sendDecision(
+      formatPlanDenialMessage({ digest: plan.digest, planPath: plan.planPath, reason }),
+      null,
+    );
+    if (!sent) return;
+    setFactoryPlanDenyReason(planKey, null);
+    setFactoryPlanDeclinedOpen(planKey, false);
+  };
+
+  return { state, providers, approve, deny, canApprove, sending, planKey };
 }
