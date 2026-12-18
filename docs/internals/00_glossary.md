@@ -27,6 +27,7 @@ Shared vocabulary across T3 Code. Architecture and lifecycle constraints belong 
 | Command receipt         | A durable record of a command's result, used to make retries idempotent.                                  |
 | Outbox effect           | Side-effect intent committed with the events, such as starting a provider turn or capturing a checkpoint. |
 | Effect worker           | The worker that runs outbox effects after commit and feeds their results back as commands.                |
+| Restart continuation    | A new turn that resumes interrupted work in the same thread after a server restart.                       |
 
 ## Providers and checkpoints
 
