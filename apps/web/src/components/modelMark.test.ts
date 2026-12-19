@@ -72,6 +72,17 @@ describe("resolveModelMark", () => {
     });
   });
 
+  it("does not read a lab family out of other model names or namespaces", () => {
+    for (const modelId of [
+      "opencode/gpt4all",
+      "opencode/o32",
+      "opencode/llama-o3-distill",
+      "claude-router/big-pickle",
+    ]) {
+      expect(resolveModelMark({ modelId }).lab).toBeNull();
+    }
+  });
+
   it("detects known labs separately from unknown variants and falls back to the model letter", () => {
     expect(
       resolveModelMark({

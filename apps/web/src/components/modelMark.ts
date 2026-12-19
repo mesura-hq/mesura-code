@@ -33,10 +33,12 @@ const MODEL_MARK_TABLE: ReadonlyArray<ModelMarkEntry> = [
   { lab: "google", letter: "E", pattern: word("helium") },
 ];
 
+// Anchored at the start of the model segment: a family name elsewhere in an id
+// (`gpt4all`, `llama-o3-distill`, a `claude-router/` namespace) is not that lab's model.
 const LAB_PATTERNS: ReadonlyArray<{ readonly lab: ModelLab; readonly pattern: RegExp }> = [
-  { lab: "anthropic", pattern: /(?:^|[^a-z])(?:claude|anthropic)(?:$|[^a-z])/i },
-  { lab: "openai", pattern: /(?:^|[^a-z])(?:gpt|openai|o\d)(?:$|[^a-z])/i },
-  { lab: "google", pattern: /(?:^|[^a-z])gemini(?:$|[^a-z])/i },
+  { lab: "anthropic", pattern: /^claude(?:[-\s]|$)/i },
+  { lab: "openai", pattern: /^(?:gpt-\d|o[1-9](?:[-\s]|$))/i },
+  { lab: "google", pattern: /^gemini(?:[-\s]|$)/i },
 ];
 
 export interface ModelMarkResolution {
@@ -94,7 +96,7 @@ export function resolveModelMark(
   const modelName = trimmedDisplay || formattedId || trimmedId || resolve(msg("Model"));
 
   const idSegment = trimmedId ? stripModelNamespace(trimmedId) : "";
-  const detectedLab = matchLab(idSegment) ?? matchLab(trimmedId) ?? matchLab(trimmedDisplay);
+  const detectedLab = matchLab(idSegment) ?? matchLab(trimmedDisplay);
   const matchedVariant =
     matchModelEntry(idSegment, detectedLab) ??
     matchModelEntry(trimmedId, detectedLab) ??

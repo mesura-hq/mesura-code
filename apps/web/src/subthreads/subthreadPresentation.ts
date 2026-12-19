@@ -1,4 +1,5 @@
 import { isThreadSettled } from "@t3tools/client-runtime/state/thread-list";
+import { terminalRunStatus } from "@t3tools/client-runtime/state/models";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
@@ -119,8 +120,19 @@ export function subthreadActivityTimestamp(
     | "latestRunStartedAt"
     | "latestRunCompletedAt"
     | "updatedAt"
+    | "status"
   >,
 ): string | null {
+  const updatedAt = DateTime.formatIso(child.updatedAt);
+  // Same fallback as presentThreadShell: a finished run whose shell omits its end ended by updatedAt.
+  const completedAt =
+    child.latestRunCompletedAt === undefined
+      ? child.status === "idle" || terminalRunStatus(child.status)
+        ? updatedAt
+        : null
+      : child.latestRunCompletedAt
+        ? DateTime.formatIso(child.latestRunCompletedAt)
+        : null;
   return resolveThreadActivityTimestamp({
     latestUserMessageAt: child.latestUserMessageAt
       ? DateTime.formatIso(child.latestUserMessageAt)
@@ -132,11 +144,9 @@ export function subthreadActivityTimestamp(
         ? DateTime.formatIso(child.latestRunRequestedAt)
         : null,
       startedAt: child.latestRunStartedAt ? DateTime.formatIso(child.latestRunStartedAt) : null,
-      completedAt: child.latestRunCompletedAt
-        ? DateTime.formatIso(child.latestRunCompletedAt)
-        : null,
+      completedAt,
       assistantMessageId: null,
     },
-    updatedAt: DateTime.formatIso(child.updatedAt),
+    updatedAt,
   });
 }

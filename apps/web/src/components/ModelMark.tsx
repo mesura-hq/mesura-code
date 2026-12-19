@@ -88,8 +88,11 @@ export const ModelMark = memo(function ModelMark(props: {
         <ProviderInstanceBadge
           displayName={props.providerEntry.displayName}
           accentColor={props.providerEntry.accentColor}
+          badgeContent="none"
           size="compact"
           position="top-right"
+          // A dot, not initials: initials in a 16px mark cover the model letter.
+          className="h-2 min-w-2 px-0"
           indicatorBackground={haloValue}
         />
       ) : null}

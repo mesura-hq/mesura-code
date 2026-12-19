@@ -6,6 +6,7 @@ import {
   resolveSubthreadRowStatus,
   shouldShowSidebarSubthreadList,
   type SubthreadStatusShell,
+  subthreadActivityTimestamp,
 } from "./subthreadPresentation";
 
 const t1 = DateTime.makeUnsafe("2026-12-01T10:00:00.000Z");
@@ -143,5 +144,19 @@ describe("resolveSubthreadRowStatus", () => {
 
   it("returns idle when read and inactive", () => {
     expect(resolveSubthreadRowStatus(baseStatus)).toEqual({ status: "idle", unread: false });
+  });
+});
+
+describe("subthreadActivityTimestamp", () => {
+  it("dates a finished run without a recorded end by the shell's update, not its request", () => {
+    expect(
+      subthreadActivityTimestamp({
+        status: "completed",
+        latestUserMessageAt: null,
+        latestRunRequestedAt: DateTime.makeUnsafe("2026-12-19T00:01:00.000Z"),
+        latestRunStartedAt: DateTime.makeUnsafe("2026-12-19T00:01:00.000Z"),
+        updatedAt: DateTime.makeUnsafe("2026-12-19T00:03:00.000Z"),
+      }),
+    ).toBe("2026-12-19T00:03:00.000Z");
   });
 });
