@@ -1,7 +1,9 @@
+import { isThreadSettled } from "@t3tools/client-runtime/state/thread-list";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 
-export type SubthreadResolutionShell = Pick<OrchestrationV2ThreadShell, "settledAt" | "archivedAt">;
+export type SubthreadResolutionShell = Pick<OrchestrationV2ThreadShell, "settledOverride">;
 
 export type SubthreadStatusShell = Pick<
   OrchestrationV2ThreadShell,
@@ -18,9 +20,7 @@ export type SubthreadStatusShell = Pick<
 
 export type SubthreadRowStatus = "needs_input" | "working" | "unread" | "idle";
 
-export function isResolvedSubthread(child: SubthreadResolutionShell): boolean {
-  return child.settledAt != null || child.archivedAt != null;
-}
+export const isResolvedSubthread: (child: SubthreadResolutionShell) => boolean = isThreadSettled;
 
 export function partitionSubthreads<T extends SubthreadResolutionShell>(
   children: ReadonlyArray<T>,
@@ -35,6 +35,16 @@ export function partitionSubthreads<T extends SubthreadResolutionShell>(
     else unresolved.push(child);
   }
   return { unresolved, resolved };
+}
+
+export function shouldShowSidebarSubthreadList(input: {
+  readonly unresolvedCount: number;
+  readonly resolvedCount: number;
+  readonly expanded: boolean;
+  readonly active: boolean;
+}): boolean {
+  if (input.unresolvedCount > 0) return input.expanded;
+  return input.resolvedCount > 0 && input.active;
 }
 
 export function subthreadNeedsInput(
@@ -99,4 +109,34 @@ export function resolveSubthreadRowStatus(
   if (isSubthreadWorking(child)) return { status: "working", unread };
   if (unread) return { status: "unread", unread };
   return { status: "idle", unread };
+}
+
+export function subthreadActivityTimestamp(
+  child: Pick<
+    OrchestrationV2ThreadShell,
+    | "latestUserMessageAt"
+    | "latestRunRequestedAt"
+    | "latestRunStartedAt"
+    | "latestRunCompletedAt"
+    | "updatedAt"
+  >,
+): string | null {
+  return resolveThreadActivityTimestamp({
+    latestUserMessageAt: child.latestUserMessageAt
+      ? DateTime.formatIso(child.latestUserMessageAt)
+      : null,
+    latestRun: {
+      runId: "" as never,
+      status: "completed",
+      requestedAt: child.latestRunRequestedAt
+        ? DateTime.formatIso(child.latestRunRequestedAt)
+        : null,
+      startedAt: child.latestRunStartedAt ? DateTime.formatIso(child.latestRunStartedAt) : null,
+      completedAt: child.latestRunCompletedAt
+        ? DateTime.formatIso(child.latestRunCompletedAt)
+        : null,
+      assistantMessageId: null,
+    },
+    updatedAt: DateTime.formatIso(child.updatedAt),
+  });
 }

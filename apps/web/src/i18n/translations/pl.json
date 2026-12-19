@@ -10503,8 +10503,10 @@
       "count",
       "plural",
       {
-        "one": [["count"], " resolved"],
-        "other": [["count"], " resolved"]
+        "few": [["count"], " rozwiązane"],
+        "many": [["count"], " rozwiązanych"],
+        "one": [["count"], " rozwiązany"],
+        "other": [["count"], " rozwiązanych"]
       }
     ]
   ],

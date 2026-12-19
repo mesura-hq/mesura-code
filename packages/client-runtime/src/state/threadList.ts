@@ -25,6 +25,10 @@ import {
   type SettledThreadTimestampInput,
 } from "./threadSort.ts";
 
+export function isThreadSettled(thread: Pick<EnvironmentThreadShell, "settledOverride">): boolean {
+  return thread.settledOverride === "settled";
+}
+
 export const THREAD_LIST_SETTLED_INITIAL_COUNT = 10;
 export const THREAD_LIST_SETTLED_PAGE_COUNT = 25;
 
@@ -251,9 +255,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     const supportsSettlement = input.settlementEnvironmentIds?.has(thread.environmentId) ?? true;
     const isSnoozed = supportsSnooze && effectiveSnoozed(thread, { now: input.now });
     const isSettled =
-      supportsSettlement &&
-      thread.settledOverride === "settled" &&
-      queuedThreadKeys?.has(key) !== true;
+      supportsSettlement && isThreadSettled(thread) && queuedThreadKeys?.has(key) !== true;
     const isPinned = thread.pinnedAt != null;
     const section = resolveThreadListSection({
       snoozed: isSnoozed,

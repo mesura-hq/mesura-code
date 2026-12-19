@@ -8948,8 +8948,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " resolved"],
-        "other": [["count"], " resolved"]
+        "one": [["count"], "개 해결됨"],
+        "other": [["count"], "개 해결됨"]
       }
     ]
   ],

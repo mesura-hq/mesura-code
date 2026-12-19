@@ -8757,8 +8757,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " resolved"],
-        "other": [["count"], " resolved"]
+        "one": [["count"], " 个已解决"],
+        "other": [["count"], " 个已解决"]
       }
     ]
   ],

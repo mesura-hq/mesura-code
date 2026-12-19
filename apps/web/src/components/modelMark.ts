@@ -1,4 +1,6 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
+import { msg } from "gt-react";
+import { m, type MessageResolver } from "../i18n/messages";
 
 export type ModelLab = "anthropic" | "openai" | "google";
 
@@ -31,6 +33,12 @@ const MODEL_MARK_TABLE: ReadonlyArray<ModelMarkEntry> = [
   { lab: "google", letter: "E", pattern: word("helium") },
 ];
 
+const LAB_PATTERNS: ReadonlyArray<{ readonly lab: ModelLab; readonly pattern: RegExp }> = [
+  { lab: "anthropic", pattern: /(?:^|[^a-z])(?:claude|anthropic)(?:$|[^a-z])/i },
+  { lab: "openai", pattern: /(?:^|[^a-z])(?:gpt|openai|o\d)(?:$|[^a-z])/i },
+  { lab: "google", pattern: /(?:^|[^a-z])gemini(?:$|[^a-z])/i },
+];
+
 export interface ModelMarkResolution {
   readonly lab: ModelLab | null;
   readonly labLabel: string | null;
@@ -39,36 +47,67 @@ export interface ModelMarkResolution {
   readonly ariaLabel: string;
 }
 
-function matchModelEntry(text: string | null | undefined): ModelMarkEntry | null {
+function stripModelNamespace(text: string): string {
+  const slashIndex = text.lastIndexOf("/");
+  const afterSlash = slashIndex >= 0 ? text.slice(slashIndex + 1).trim() : text.trim();
+  const colonMatch = /^[A-Za-z0-9._\- ]+:\s+(.+)$/.exec(afterSlash);
+  return (colonMatch?.[1] ?? afterSlash).trim();
+}
+
+function matchLab(text: string | null | undefined): ModelLab | null {
+  if (!text) return null;
+  for (const entry of LAB_PATTERNS) {
+    if (entry.pattern.test(text)) return entry.lab;
+  }
+  return null;
+}
+
+function matchModelEntry(
+  text: string | null | undefined,
+  lab: ModelLab | null,
+): ModelMarkEntry | null {
   if (!text) return null;
   for (const entry of MODEL_MARK_TABLE) {
+    if (lab !== null && entry.lab !== lab) continue;
     if (entry.pattern.test(text)) return entry;
   }
   return null;
 }
 
 function fallbackLetter(text: string): string {
-  const match = /[a-z0-9]/i.exec(text);
+  const segment = stripModelNamespace(text) || text;
+  const match = /[a-z0-9]/i.exec(segment);
   return match ? match[0].toUpperCase() : "?";
 }
 
-export function resolveModelMark(input: {
-  readonly modelId: string;
-  readonly displayName?: string | null | undefined;
-  readonly providerDisplayName?: string | null | undefined;
-}): ModelMarkResolution {
+export function resolveModelMark(
+  input: {
+    readonly modelId: string;
+    readonly displayName?: string | null | undefined;
+    readonly providerDisplayName?: string | null | undefined;
+  },
+  resolve: MessageResolver = m,
+): ModelMarkResolution {
   const trimmedDisplay = input.displayName?.trim() || "";
   const trimmedId = input.modelId.trim();
   const formattedId = trimmedId ? formatModelSlugName(trimmedId) : "";
-  const modelName = trimmedDisplay || formattedId || trimmedId || "Model";
+  const modelName = trimmedDisplay || formattedId || trimmedId || resolve(msg("Model"));
 
-  const matched = matchModelEntry(trimmedId) ?? matchModelEntry(trimmedDisplay);
-  if (matched) {
-    const labLabel = MODEL_LAB_LABELS[matched.lab];
+  const idSegment = trimmedId ? stripModelNamespace(trimmedId) : "";
+  const detectedLab = matchLab(idSegment) ?? matchLab(trimmedId) ?? matchLab(trimmedDisplay);
+  const matchedVariant =
+    matchModelEntry(idSegment, detectedLab) ??
+    matchModelEntry(trimmedId, detectedLab) ??
+    matchModelEntry(trimmedDisplay, detectedLab);
+  const lab = detectedLab ?? matchedVariant?.lab ?? null;
+  const letter = matchedVariant?.letter ?? fallbackLetter(trimmedDisplay || modelName);
+
+  if (lab) {
+    const labLabel = MODEL_LAB_LABELS[lab];
     return {
-      lab: matched.lab,
+      lab,
       labLabel,
-      letter: matched.letter,
+      letter,
       modelName,
       ariaLabel: `${modelName} · ${labLabel}`,
     };
@@ -80,7 +119,7 @@ export function resolveModelMark(input: {
   return {
     lab: null,
     labLabel: null,
-    letter: fallbackLetter(trimmedDisplay || modelName),
+    letter,
     modelName,
     ariaLabel,
   };

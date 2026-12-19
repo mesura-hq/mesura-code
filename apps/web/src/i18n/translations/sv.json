@@ -9502,8 +9502,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " resolved"],
-        "other": [["count"], " resolved"]
+        "one": [["count"], " löst"],
+        "other": [["count"], " lösta"]
       }
     ]
   ],

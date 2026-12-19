@@ -10424,8 +10424,10 @@
       "count",
       "plural",
       {
-        "one": [["count"], " resolved"],
-        "other": [["count"], " resolved"]
+        "few": [["count"], " решены"],
+        "many": [["count"], " решено"],
+        "one": [["count"], " решена"],
+        "other": [["count"], " решено"]
       }
     ]
   ],

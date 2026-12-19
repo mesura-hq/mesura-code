@@ -87,6 +87,52 @@ function resolveProviderInstanceAcpRegistryIconUrl(input: {
   );
 }
 
+export function ProviderInstanceBadge(props: {
+  readonly displayName: string;
+  readonly accentColor?: string | undefined;
+  readonly badgeContent?: "initials" | "none" | undefined;
+  readonly size?: "default" | "compact" | undefined;
+  readonly position?: "bottom-right" | "top-right" | undefined;
+  readonly className?: string | undefined;
+  readonly indicatorBackground?: string | undefined;
+}) {
+  const accentColor = normalizeProviderAccentColor(props.accentColor);
+  const badgeContent = props.badgeContent ?? "initials";
+  const compact = props.size === "compact";
+  const topRight = props.position === "top-right";
+  const style: CSSProperties = {
+    borderColor: props.indicatorBackground ?? "var(--card)",
+    ...(accentColor
+      ? {
+          "--provider-accent": accentColor,
+          "--provider-accent-foreground": providerAccentForegroundColor(accentColor),
+        }
+      : {}),
+  };
+  return (
+    <span
+      className={cn(
+        "pointer-events-none absolute z-10 flex items-center justify-center rounded-full border px-0.5 font-semibold leading-none shadow-sm",
+        compact
+          ? topRight
+            ? "-top-0.75 -right-0.75 h-3 min-w-3 text-5xs"
+            : "-right-0.75 -bottom-0.75 h-3 min-w-3 text-5xs"
+          : topRight
+            ? "top-0 right-0 h-3.5 min-w-3.5 text-4xs"
+            : "right-0 bottom-0 h-3.5 min-w-3.5 text-4xs",
+        accentColor
+          ? "bg-(--provider-accent) text-(--provider-accent-foreground)"
+          : "bg-card text-muted-foreground",
+        props.className,
+      )}
+      style={style}
+      aria-hidden
+    >
+      {badgeContent === "initials" ? providerInstanceInitials(props.displayName) : null}
+    </span>
+  );
+}
+
 export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
   driverKind: ProviderDriverKind;
   displayName: string;
@@ -180,21 +226,14 @@ export const ProviderInstanceIcon = memo(function ProviderInstanceIcon(props: {
         </span>
       )}
       {isCustomEndpoint ? null : props.showBadge ? (
-        <span
-          className={cn(
-            "pointer-events-none absolute right-0 bottom-0 z-10 flex h-3.5 min-w-3.5 items-center justify-center rounded-full border px-0.5 text-4xs font-semibold leading-none shadow-sm",
-            accentColor
-              ? "bg-(--provider-accent) text-(--provider-accent-foreground)"
-              : "bg-card text-muted-foreground",
-            props.size === "compact" &&
-              "right-[-0.1875rem] bottom-[-0.1875rem] h-3 min-w-3 px-0.5 text-5xs",
-            props.badgeClassName,
-          )}
-          style={{ borderColor: indicatorBackground }}
-          aria-hidden
-        >
-          {badgeContent === "initials" ? providerInstanceInitials(props.displayName) : null}
-        </span>
+        <ProviderInstanceBadge
+          displayName={props.displayName}
+          accentColor={accentColor}
+          badgeContent={badgeContent}
+          size={props.size}
+          className={props.badgeClassName}
+          indicatorBackground={indicatorBackground}
+        />
       ) : null}
     </span>
   );

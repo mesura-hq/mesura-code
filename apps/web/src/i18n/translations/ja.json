@@ -9050,8 +9050,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " resolved"],
-        "other": [["count"], " resolved"]
+        "one": [["count"], " 件解決済み"],
+        "other": [["count"], " 件解決済み"]
       }
     ]
   ],

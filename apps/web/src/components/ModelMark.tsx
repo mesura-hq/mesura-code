@@ -1,8 +1,9 @@
+import { useMessages } from "gt-react";
 import { BotIcon } from "lucide-react";
 import { memo, type CSSProperties } from "react";
 import type { ProviderInstanceEntry } from "../providerInstances";
-import { AntigravityIcon, ClaudeAI, OpenAI } from "./Icons";
-import { ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
+import { ClaudeAI, GoogleIcon, OpenAI } from "./Icons";
+import { ProviderInstanceBadge, ProviderInstanceIcon } from "./chat/ProviderInstanceIcon";
 import { SharedTooltipTrigger } from "./ui/shared-tooltip";
 import { resolveModelMark, type ModelLab } from "./modelMark";
 
@@ -23,6 +24,7 @@ export type ModelMarkProvider = Pick<
   | "acpRegistryAgentId"
   | "acpRegistryIconUrl"
   | "models"
+  | "enabled"
 >;
 
 function LabMarkIcon({ lab }: { lab: ModelLab }) {
@@ -32,23 +34,32 @@ function LabMarkIcon({ lab }: { lab: ModelLab }) {
     case "openai":
       return <OpenAI aria-hidden className="size-4 shrink-0 text-foreground opacity-42" />;
     case "google":
-      return <AntigravityIcon aria-hidden className="size-4 shrink-0 opacity-75" />;
+      return <GoogleIcon aria-hidden className="size-4 shrink-0 opacity-42" />;
   }
 }
 
 export const ModelMark = memo(function ModelMark(props: {
   readonly modelId: string;
   readonly providerEntry?: ModelMarkProvider | null | undefined;
+  readonly showBadge?: boolean | undefined;
   readonly halo?: "sidebar" | "card" | undefined;
   readonly showTooltip?: boolean | undefined;
 }) {
+  const messages = useMessages();
   const selectedModel = props.providerEntry?.models.find((model) => model.slug === props.modelId);
-  const mark = resolveModelMark({
-    modelId: props.modelId,
-    displayName: selectedModel?.name,
-    providerDisplayName: props.providerEntry?.displayName,
-  });
+  const mark = resolveModelMark(
+    {
+      modelId: props.modelId,
+      displayName: selectedModel?.name,
+      providerDisplayName: props.providerEntry?.displayName,
+    },
+    messages,
+  );
   const haloValue = props.halo === "card" ? "var(--card)" : "var(--sidebar)";
+  const showInstanceBadge =
+    props.showBadge === true &&
+    props.providerEntry != null &&
+    props.providerEntry.driverKind !== "openaiCompatible";
   const badge = (
     <span
       role="img"
@@ -73,6 +84,15 @@ export const ModelMark = memo(function ModelMark(props: {
       ) : (
         <BotIcon aria-hidden className="size-4 shrink-0 text-muted-foreground opacity-42" />
       )}
+      {showInstanceBadge ? (
+        <ProviderInstanceBadge
+          displayName={props.providerEntry.displayName}
+          accentColor={props.providerEntry.accentColor}
+          size="compact"
+          position="top-right"
+          indicatorBackground={haloValue}
+        />
+      ) : null}
       <span
         aria-hidden
         className="pointer-events-none absolute right-0 bottom-0 text-caption leading-none font-bold text-foreground select-none"

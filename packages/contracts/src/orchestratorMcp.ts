@@ -194,7 +194,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   subthread: Schema.optional(
     Schema.Boolean.annotate({
       description:
-        "Only if the user asks or must talk to it. Omit for lanes, reviews, checks, fixes (default). User can promote any task. Keep few; settle when done.",
+        "Only for chats the user requests or must join. Same environment, unsupervised mode. Omit for reviews, checks and fixes. Settle when done.",
     }),
   ),
   // Some providers send the whole target object as JSON text.

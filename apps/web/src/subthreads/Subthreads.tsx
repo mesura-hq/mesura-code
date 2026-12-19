@@ -1,7 +1,5 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
-import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { OrchestrationV2ThreadShell, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
 import { msg, part, plural, useGT, useMessages } from "gt-react";
 import {
@@ -11,6 +9,7 @@ import {
   MessageSquarePlusIcon,
   PlusIcon,
 } from "lucide-react";
+import { memo } from "react";
 import { useAtomValue } from "@effect/atom-react";
 import { ModelMark, type ModelMarkProvider } from "../components/ModelMark";
 import { ThreadDetailsControl } from "../components/chat/ThreadDetailsControl";
@@ -22,8 +21,7 @@ import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
 import { useNowMinute } from "../hooks/useNowMinute";
 import { useSideThreadTrigger } from "../hooks/useSideThreadTrigger";
 import { cn } from "../lib/utils";
-import { deriveProviderInstanceEntries } from "../providerInstances";
-import { useThreadShell } from "../state/entities";
+import { deriveProviderInstanceEntries, shouldShowInstanceBadge } from "../providerInstances";
 import { useEnvironmentProviders } from "../state/environments";
 import { environmentThreadShells } from "../state/threads";
 import { formatRelativeTime } from "../timestampFormat";
@@ -31,6 +29,8 @@ import { useUiStateStore } from "../uiStateStore";
 import {
   partitionSubthreads,
   resolveSubthreadRowStatus,
+  shouldShowSidebarSubthreadList,
+  subthreadActivityTimestamp,
   subthreadNeedsInput,
   type SubthreadRowStatus,
 } from "./subthreadPresentation";
@@ -185,6 +185,17 @@ export function SubthreadAction({
   );
 }
 
+function resolveProviderBadge(
+  providerEntry: ModelMarkProvider | null,
+  providerEntryByInstanceId: ProviderMap | undefined,
+): boolean {
+  return (
+    providerEntry !== null &&
+    providerEntryByInstanceId !== undefined &&
+    shouldShowInstanceBadge(providerEntry, providerEntryByInstanceId.values())
+  );
+}
+
 function DetailsRow({
   parent,
   child,
@@ -197,17 +208,12 @@ function DetailsRow({
 }) {
   const open = useOpenChild(parent);
   const trigger = useSideThreadTrigger();
-  const ref = scopeThreadRef(parent.environmentId, child.id);
-  const liveShell = useThreadShell(ref);
-  const live = liveShell?.source ?? child;
-  const localLastVisitedAt = useUiStateStore(
-    (state) => state.threadLastVisitedAtById[scopedThreadKey(ref)],
-  );
-  const { status, unread } = resolveSubthreadRowStatus(live, localLastVisitedAt);
-  const timestamp = resolveThreadActivityTimestamp(
-    liveShell ?? presentThreadShell(parent.environmentId, live),
-  );
-  const providerEntry = providerEntryByInstanceId.get(live.modelSelection.instanceId) ?? null;
+  const childKey = scopedThreadKey(scopeThreadRef(parent.environmentId, child.id));
+  const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[childKey]);
+  const { status, unread } = resolveSubthreadRowStatus(child, localLastVisitedAt);
+  const timestamp = status === "idle" ? subthreadActivityTimestamp(child) : null;
+  const providerEntry = providerEntryByInstanceId.get(child.modelSelection.instanceId) ?? null;
+  const showBadge = resolveProviderBadge(providerEntry, providerEntryByInstanceId);
   return (
     <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
       <ThreadDetailsControl
@@ -217,8 +223,9 @@ function DetailsRow({
         {...trigger((intent) => open(child.id, intent))}
       >
         <ModelMark
-          modelId={live.modelSelection.model}
+          modelId={child.modelSelection.model}
           providerEntry={providerEntry}
+          showBadge={showBadge}
           halo="card"
           showTooltip
         />
@@ -228,7 +235,7 @@ function DetailsRow({
             unread ? "font-semibold" : "font-normal",
           )}
         >
-          {formatSubagentDisplayTitle(live.title)}
+          {formatSubagentDisplayTitle(child.title)}
         </span>
         <SubthreadRightStatus status={status} timestamp={timestamp} />
       </ThreadDetailsControl>
@@ -302,7 +309,7 @@ export function SubthreadsSection({ parent }: ParentProps) {
   );
 }
 
-function SidebarChild({
+const SidebarChild = memo(function SidebarChild({
   child,
   threadRef,
   current,
@@ -318,16 +325,12 @@ function SidebarChild({
   providerEntryByInstanceId: ProviderMap | undefined;
 }) {
   const { isFileDragOver, fileDropHandlers } = useThreadFileDrop(threadRef, onDrop);
-  const liveShell = useThreadShell(threadRef);
-  const live = liveShell?.source ?? child;
-  const localLastVisitedAt = useUiStateStore(
-    (state) => state.threadLastVisitedAtById[scopedThreadKey(threadRef)],
-  );
-  const { status, unread } = resolveSubthreadRowStatus(live, localLastVisitedAt);
-  const timestamp = resolveThreadActivityTimestamp(
-    liveShell ?? presentThreadShell(threadRef.environmentId, live),
-  );
-  const providerEntry = providerEntryByInstanceId?.get(live.modelSelection.instanceId) ?? null;
+  const childKey = scopedThreadKey(threadRef);
+  const localLastVisitedAt = useUiStateStore((state) => state.threadLastVisitedAtById[childKey]);
+  const { status, unread } = resolveSubthreadRowStatus(child, localLastVisitedAt);
+  const timestamp = status === "idle" ? subthreadActivityTimestamp(child) : null;
+  const providerEntry = providerEntryByInstanceId?.get(child.modelSelection.instanceId) ?? null;
+  const showBadge = resolveProviderBadge(providerEntry, providerEntryByInstanceId);
   return (
     <button
       type="button"
@@ -341,18 +344,19 @@ function SidebarChild({
       )}
     >
       <ModelMark
-        modelId={live.modelSelection.model}
+        modelId={child.modelSelection.model}
         providerEntry={providerEntry}
+        showBadge={showBadge}
         halo="sidebar"
         showTooltip
       />
       <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>
-        {formatSubagentDisplayTitle(live.title)}
+        {formatSubagentDisplayTitle(child.title)}
       </span>
       <SubthreadRightStatus status={status} timestamp={timestamp} />
     </button>
   );
-}
+});
 
 export function useSidebarSubthreads(
   parent: ScopedThreadRef,
@@ -365,44 +369,56 @@ export function useSidebarSubthreads(
   const children = useAtomValue(environmentThreadShells.subthreadsAtom(parent));
   const expanded = useSubthreadsExpanded(parent);
   const resolvedExpanded = useResolvedSubthreadsExpanded(parent);
+  if (!children.length) return { count: null, nested: null, hasCurrentChild: false };
   const { unresolved, resolved } = partitionSubthreads(children);
-  if (!unresolved.length) return { count: null, nested: null, hasCurrentChild: false };
   const waiting = !expanded && unresolved.some(subthreadNeedsInput);
-  const count = (
-    <SharedTooltipTrigger
-      label={waiting ? gt`Needs input` : gt`Subthreads`}
-      render={
-        <button
-          type="button"
-          aria-expanded={expanded}
-          aria-label={gt`Subthreads`}
-          onPointerDown={(event) => event.stopPropagation()}
-          onKeyDown={(event) => event.stopPropagation()}
-          onClick={(event) => {
-            event.stopPropagation();
-            toggleSubthreads(parent);
-          }}
-          className={cn(
-            "relative inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-1 text-xs tabular-nums hover:bg-muted pointer-coarse:after:absolute pointer-coarse:after:-inset-2",
-            waiting ? "text-needs-input" : "text-muted-foreground",
-          )}
-        />
-      }
-    >
-      {waiting ? (
-        <MessageCircleQuestionIcon aria-label={gt`Needs input`} className="size-3.5" />
-      ) : null}
-      <ChevronDownIcon className={cn("size-3.5", !expanded && "-rotate-90")} />
-      {unresolved.length}
-    </SharedTooltipTrigger>
-  );
+  const count =
+    unresolved.length > 0 ? (
+      <SharedTooltipTrigger
+        label={waiting ? gt`Needs input` : gt`Subthreads`}
+        render={
+          <button
+            type="button"
+            aria-expanded={expanded}
+            aria-label={gt`Subthreads`}
+            onPointerDown={(event) => event.stopPropagation()}
+            onKeyDown={(event) => event.stopPropagation()}
+            onClick={(event) => {
+              event.stopPropagation();
+              toggleSubthreads(parent);
+            }}
+            className={cn(
+              "relative inline-flex shrink-0 cursor-pointer items-center gap-0.5 rounded px-1 text-xs tabular-nums hover:bg-muted pointer-coarse:after:absolute pointer-coarse:after:-inset-2",
+              waiting ? "text-needs-input" : "text-muted-foreground",
+            )}
+          />
+        }
+      >
+        {waiting ? (
+          <MessageCircleQuestionIcon aria-label={gt`Needs input`} className="size-3.5" />
+        ) : null}
+        <ChevronDownIcon className={cn("size-3.5", !expanded && "-rotate-90")} />
+        {unresolved.length}
+      </SharedTooltipTrigger>
+    ) : null;
+  const active =
+    scopedThreadKey(parent) === activeRouteKey ||
+    resolved.some(
+      (child) => scopedThreadKey(scopeThreadRef(parent.environmentId, child.id)) === activeRouteKey,
+    );
+  const showNested = shouldShowSidebarSubthreadList({
+    unresolvedCount: unresolved.length,
+    resolvedCount: resolved.length,
+    expanded,
+    active,
+  });
   const toRow = (child: Child) => {
     const threadRef = scopeThreadRef(parent.environmentId, child.id);
     return { child, threadRef, current: scopedThreadKey(threadRef) === activeRouteKey };
   };
-  const unresolvedRows = expanded ? unresolved.map(toRow) : [];
-  const resolvedRows = expanded && resolvedExpanded ? resolved.map(toRow) : [];
-  const nested = expanded ? (
+  const unresolvedRows = showNested ? unresolved.map(toRow) : [];
+  const resolvedRows = showNested && resolvedExpanded ? resolved.map(toRow) : [];
+  const nested = showNested ? (
     <div className="ms-3 border-s border-border/60 ps-1">
       {unresolvedRows.map((row) => (
         <SidebarChild

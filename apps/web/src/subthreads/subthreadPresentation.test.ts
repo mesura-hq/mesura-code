@@ -4,6 +4,7 @@ import {
   isResolvedSubthread,
   partitionSubthreads,
   resolveSubthreadRowStatus,
+  shouldShowSidebarSubthreadList,
   type SubthreadStatusShell,
 } from "./subthreadPresentation";
 
@@ -24,28 +25,74 @@ const baseStatus: SubthreadStatusShell = {
 };
 
 describe("partitionSubthreads", () => {
-  it("splits unresolved sub-threads from settled and archived ones while preserving order", () => {
-    const activeA = { id: "a", settledAt: null, archivedAt: null };
-    const settled = { id: "b", settledAt: t1, archivedAt: null };
-    const archived = { id: "c", settledAt: null, archivedAt: t2 };
-    const activeB = { id: "d", settledAt: null, archivedAt: null };
+  it("splits settled sub-threads using the main sidebar settlement rule while preserving order", () => {
+    const activeA = { id: "a", settledOverride: null, settledAt: null } as const;
+    const settledWithTimestamp = { id: "b", settledOverride: "settled", settledAt: t1 } as const;
+    const settledWithoutTimestamp = {
+      id: "c",
+      settledOverride: "settled",
+      settledAt: null,
+    } as const;
+    const activeB = { id: "d", settledOverride: "active", settledAt: null } as const;
 
-    expect(partitionSubthreads([activeA, settled, archived, activeB])).toEqual({
+    expect(
+      partitionSubthreads([activeA, settledWithTimestamp, settledWithoutTimestamp, activeB]),
+    ).toEqual({
       unresolved: [activeA, activeB],
-      resolved: [settled, archived],
+      resolved: [settledWithTimestamp, settledWithoutTimestamp],
     });
   });
 
-  it("moves a sub-thread back to unresolved once settledAt is cleared", () => {
-    const settled = { id: "a", settledAt: t1, archivedAt: null };
+  it("treats settledOverride: 'settled' with settledAt: null as resolved and unsettled as unresolved", () => {
+    const settled = { id: "a", settledOverride: "settled" as const, settledAt: null };
     expect(isResolvedSubthread(settled)).toBe(true);
 
-    const unsettled = { ...settled, settledAt: null };
+    const unsettled = { ...settled, settledOverride: "active" as const };
     expect(isResolvedSubthread(unsettled)).toBe(false);
     expect(partitionSubthreads([unsettled])).toEqual({
       unresolved: [unsettled],
       resolved: [],
     });
+  });
+});
+
+describe("shouldShowSidebarSubthreadList", () => {
+  it("keeps the resolved toggle visible in the sidebar when the last open child resolves while active", () => {
+    expect(
+      shouldShowSidebarSubthreadList({
+        unresolvedCount: 0,
+        resolvedCount: 1,
+        expanded: false,
+        active: true,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldShowSidebarSubthreadList({
+        unresolvedCount: 0,
+        resolvedCount: 1,
+        expanded: true,
+        active: false,
+      }),
+    ).toBe(false);
+
+    expect(
+      shouldShowSidebarSubthreadList({
+        unresolvedCount: 2,
+        resolvedCount: 1,
+        expanded: true,
+        active: false,
+      }),
+    ).toBe(true);
+
+    expect(
+      shouldShowSidebarSubthreadList({
+        unresolvedCount: 2,
+        resolvedCount: 1,
+        expanded: false,
+        active: true,
+      }),
+    ).toBe(false);
   });
 });
 

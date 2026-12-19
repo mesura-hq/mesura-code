@@ -268,10 +268,15 @@ function SidebarProviderStack(props: {
   const currentInstanceId = stack[stack.length - 1]!;
   const currentEntry = props.providerEntryByInstanceId.get(currentInstanceId) ?? null;
   if (currentEntry === null) return null;
+  const showInstanceBadge = shouldShowInstanceBadge(
+    currentEntry,
+    props.providerEntryByInstanceId.values(),
+  );
   const current = (
     <ModelMark
       modelId={props.thread.modelSelection.model}
       providerEntry={currentEntry}
+      showBadge={showInstanceBadge}
       halo="sidebar"
     />
   );

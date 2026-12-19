@@ -9612,8 +9612,8 @@
       "count",
       "plural",
       {
-        "one": [["count"], " resolved"],
-        "other": [["count"], " resolved"]
+        "one": [["count"], " résolu"],
+        "other": [["count"], " résolus"]
       }
     ]
   ],

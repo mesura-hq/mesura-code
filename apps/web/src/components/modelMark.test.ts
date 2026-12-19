@@ -1,4 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
+import type { MessageResolver } from "../i18n/messages";
 import { resolveModelMark } from "./modelMark";
 
 describe("resolveModelMark", () => {
@@ -71,6 +72,86 @@ describe("resolveModelMark", () => {
     });
   });
 
+  it("detects known labs separately from unknown variants and falls back to the model letter", () => {
+    expect(
+      resolveModelMark({
+        modelId: "gemini-3.8-flash",
+        displayName: "Gemini 3.8 Flash",
+      }),
+    ).toEqual({
+      lab: "google",
+      labLabel: "Google",
+      letter: "G",
+      modelName: "Gemini 3.8 Flash",
+      ariaLabel: "Gemini 3.8 Flash · Google",
+    });
+
+    expect(
+      resolveModelMark({
+        modelId: "gpt-5.4-mini",
+        displayName: "GPT-5.4 Mini",
+      }),
+    ).toEqual({
+      lab: "openai",
+      labLabel: "OpenAI",
+      letter: "G",
+      modelName: "GPT-5.4 Mini",
+      ariaLabel: "GPT-5.4 Mini · OpenAI",
+    });
+
+    expect(resolveModelMark({ modelId: "o4-mini", displayName: "o4-mini" })).toEqual({
+      lab: "openai",
+      labLabel: "OpenAI",
+      letter: "O",
+      modelName: "o4-mini",
+      ariaLabel: "o4-mini · OpenAI",
+    });
+
+    expect(resolveModelMark({ modelId: "anthropic/claude-instant-1.2" })).toEqual({
+      lab: "anthropic",
+      labLabel: "Anthropic",
+      letter: "C",
+      modelName: "anthropic/claude-instant-1.2",
+      ariaLabel: "anthropic/claude-instant-1.2 · Anthropic",
+    });
+  });
+
+  it("takes the fallback letter from the model segment rather than the namespace while keeping the full id in the label", () => {
+    expect(
+      resolveModelMark({
+        modelId: "opencode/big-pickle",
+        providerDisplayName: "OpenCode",
+      }),
+    ).toEqual({
+      lab: null,
+      labLabel: null,
+      letter: "B",
+      modelName: "opencode/big-pickle",
+      ariaLabel: "opencode/big-pickle · OpenCode",
+    });
+
+    expect(
+      resolveModelMark({
+        modelId: "opencode-go/deepseek-v4.1-flash",
+        providerDisplayName: "OpenCode",
+      }),
+    ).toEqual({
+      lab: null,
+      labLabel: null,
+      letter: "D",
+      modelName: "opencode-go/deepseek-v4.1-flash",
+      ariaLabel: "opencode-go/deepseek-v4.1-flash · OpenCode",
+    });
+
+    expect(resolveModelMark({ modelId: "openai/gpt-5.4-mini" })).toEqual({
+      lab: "openai",
+      labLabel: "OpenAI",
+      letter: "G",
+      modelName: "openai/GPT-5.4-Mini",
+      ariaLabel: "openai/GPT-5.4-Mini · OpenAI",
+    });
+  });
+
   it("formats known model ids when displayName is absent", () => {
     expect(resolveModelMark({ modelId: "claude-opus-5-5" })).toEqual({
       lab: "anthropic",
@@ -118,13 +199,22 @@ describe("resolveModelMark", () => {
     });
   });
 
-  it("never returns an empty letter even for empty or punctuation-only inputs", () => {
+  it("localizes the empty-model fallback label and never returns an empty letter", () => {
     expect(resolveModelMark({ modelId: "", displayName: "..." })).toEqual({
       lab: null,
       labLabel: null,
       letter: "?",
       modelName: "...",
       ariaLabel: "...",
+    });
+
+    const spanish = ((value: unknown) => (value === "Model" ? "Modelo" : value)) as MessageResolver;
+    expect(resolveModelMark({ modelId: "", displayName: "" }, spanish)).toEqual({
+      lab: null,
+      labLabel: null,
+      letter: "M",
+      modelName: "Modelo",
+      ariaLabel: "Modelo",
     });
   });
 });
