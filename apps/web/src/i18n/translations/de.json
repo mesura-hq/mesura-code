@@ -9626,11 +9626,21 @@
   "516ba3b741c07f77": "Ungültige Eingabe zum Starten des Terminals",
   "49413c094f376c9d": "Diese Umgebung konnte keine Nutzung melden.",
   "78a3c5c5e2ef4710": "Diese Verbindung kann keine Threads oder Projekte ändern.",
+  "e91952ce5869d80c": "jetzt",
   "ab3eb29c2afd79f9": "Eingabe erforderlich",
+  "33db9717f03232b4": "Ungelesen",
+  "db9634174a1aef5f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " resolved"],
+        "other": [["count"], " resolved"]
+      }
+    ]
+  ],
   "530206c3ee83adc1": "In Aufgabe umwandeln",
   "360cb78a04c943bb": "In Unterthread umwandeln",
-  "33db9717f03232b4": "Ungelesen",
-  "8e385a7bd993491b": "Noch keine Antworten",
   "544750f32ce60d43": "Wähle im Ausgangsthread einen anderen Berechtigungsmodus als „Beaufsichtigt“ und einen Anbieter, der ihn unterstützt.",
   "c0ddf3d7c5c08ac1": "Thread konnte nicht geöffnet werden",
   "11b82e8668b1195a": "Der neue Thread wurde nicht geladen. Versuche den Anruf erneut.",
@@ -13859,7 +13869,6 @@
       }
     ]
   ],
-  "e91952ce5869d80c": "jetzt",
   "216ab7514aea1d61": "Ohne Agenten starten",
   "e714d6aa00ba0500": [
     "Mesura Code erfasst pseudonyme Produktnutzungsdaten, um die App zu verbessern. Wie du widersprichst, steht in der",

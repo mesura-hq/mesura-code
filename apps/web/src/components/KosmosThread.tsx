@@ -33,6 +33,7 @@ import {
 } from "~/state/environments";
 import { useAtomValue } from "@effect/atom-react";
 import { environmentThreadShells } from "~/state/threads";
+import { isResolvedSubthread } from "~/subthreads/subthreadPresentation";
 import { useUiStateStore } from "../uiStateStore";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { isThreadPoppedOut } from "~/threadPopoutStore";
@@ -63,7 +64,7 @@ const hiddenKosmosRows = Atom.family((idle: readonly EnvironmentThreadShell[]) =
   Atom.make((get) =>
     idle.filter((thread) => {
       const ref = scopeThreadRef(thread.environmentId, thread.id);
-      return get(environmentThreadShells.subthreadsAtom(ref)).length === 0;
+      return get(environmentThreadShells.subthreadsAtom(ref)).every(isResolvedSubthread);
     }),
   ),
 );

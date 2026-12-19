@@ -1,78 +1,158 @@
 import { scopeThreadRef, scopedThreadKey } from "@t3tools/client-runtime/environment";
+import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subagent-display";
+import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
 import type { OrchestrationV2ThreadShell, ScopedThreadRef, ThreadId } from "@t3tools/contracts";
-import * as DateTime from "effect/DateTime";
-import { useGT } from "gt-react";
+import { msg, part, plural, useGT, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
-  CornerDownRightIcon,
   ListChecksIcon,
   MessageCircleQuestionIcon,
-  MessageSquareIcon,
   MessageSquarePlusIcon,
   PlusIcon,
 } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
+import { ModelMark, type ModelMarkProvider } from "../components/ModelMark";
 import { ThreadDetailsControl } from "../components/chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "../components/chat/ThreadDetailsSection";
-import { ThreadRelationshipIcon } from "../components/chat/ThreadRelationshipIcon";
 import { THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS } from "../components/chat/threadDetailsPanelStyles";
+import { useThreadFileDrop, type ThreadFileDrop } from "../components/sidebar/useThreadFileDrop";
+import { WorkingSweepText } from "../components/sidebar/workingSweep";
 import { SharedTooltipTrigger } from "../components/ui/shared-tooltip";
+import { useNowMinute } from "../hooks/useNowMinute";
 import { useSideThreadTrigger } from "../hooks/useSideThreadTrigger";
 import { cn } from "../lib/utils";
+import { deriveProviderInstanceEntries } from "../providerInstances";
 import { useThreadShell } from "../state/entities";
+import { useEnvironmentProviders } from "../state/environments";
 import { environmentThreadShells } from "../state/threads";
-import { useThreadFileDrop, type ThreadFileDrop } from "../components/sidebar/useThreadFileDrop";
-import { toggleSubthreads, useSubthreadsExpanded } from "./subthreadStore";
+import { formatRelativeTime } from "../timestampFormat";
+import { useUiStateStore } from "../uiStateStore";
 import {
+  partitionSubthreads,
+  resolveSubthreadRowStatus,
+  subthreadNeedsInput,
+  type SubthreadRowStatus,
+} from "./subthreadPresentation";
+import {
+  toggleResolvedSubthreads,
+  toggleSubthreads,
+  useResolvedSubthreadsExpanded,
+  useSubthreadsExpanded,
+} from "./subthreadStore";
+import {
+  useChangeSubthread,
   useNewSubthread,
   useOpenChild,
-  useChangeSubthread,
   useSubthreadAccess,
 } from "./useSubthreadActions";
 
 type Child = OrchestrationV2ThreadShell;
 type ParentProps = { parent: ScopedThreadRef };
+type ProviderMap = ReadonlyMap<string, ModelMarkProvider>;
 
-function needsInput(child: Child) {
-  return (
-    child.pendingRuntimeRequest != null ||
-    child.agentSignal?.kind === "needs_input" ||
-    child.hasActionableProposedPlan
-  );
+function SubthreadRelativeTime({ timestamp }: { timestamp: string | null }) {
+  const nowMinute = useNowMinute();
+  const messages = useMessages();
+  if (timestamp === null) return null;
+  const parts = formatRelativeTime(timestamp, Date.parse(`${nowMinute}:00.000Z`), messages);
+  if (parts === null) return null;
+  const label =
+    parts.suffix === null ? messages(msg({ context: "relative time" })`now`) : parts.value;
+  return <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{label}</span>;
 }
 
-function Status({ child, compact = false }: { child: Child; compact?: boolean }) {
+function SubthreadRightStatus({
+  status,
+  timestamp,
+}: {
+  status: SubthreadRowStatus;
+  timestamp: string | null;
+}) {
   const gt = useGT();
-  const waiting = needsInput(child);
-  const working =
-    child.activityRunStatus ||
-    ["running", "starting", "preparing", "queued", "waiting"].includes(child.status);
-  const label = waiting ? gt`Needs input` : working ? gt`Working` : gt`Idle`;
-  const indicator = (
-    <span
-      className={cn(
-        "inline-flex shrink-0 items-center gap-1 text-2xs",
-        waiting ? "text-needs-input" : working ? "text-info" : "text-muted-foreground",
-      )}
-    >
-      {waiting ? (
-        <MessageCircleQuestionIcon className="size-4" />
-      ) : (
-        <ThreadRelationshipIcon
-          fallbackIcon={MessageSquareIcon}
-          status={working ? "running" : "idle"}
+  switch (status) {
+    case "needs_input":
+      return (
+        <SharedTooltipTrigger
+          label={gt`Needs input`}
+          render={
+            <span className="inline-flex shrink-0 items-center text-needs-input">
+              <MessageCircleQuestionIcon aria-hidden className="size-3.5" />
+              <span className="sr-only">{gt`Needs input`}</span>
+            </span>
+          }
         />
-      )}
-      <span className={compact ? "sr-only" : undefined}>{label}</span>
-    </span>
-  );
-  return compact ? (
-    <SharedTooltipTrigger label={label} render={<span className="inline-flex" />}>
-      {indicator}
-    </SharedTooltipTrigger>
-  ) : (
-    indicator
+      );
+    case "working":
+      return (
+        <span className="shrink-0 text-xs font-medium text-(--mesura-working)">
+          <WorkingSweepText text={gt`Working`} />
+        </span>
+      );
+    case "unread":
+      return (
+        <SharedTooltipTrigger
+          label={gt`Unread`}
+          render={
+            <span className="inline-flex shrink-0 items-center">
+              <span className="size-1.5 shrink-0 rounded-full bg-success" />
+              <span className="sr-only">{gt`Unread`}</span>
+            </span>
+          }
+        />
+      );
+    case "idle":
+      return <SubthreadRelativeTime timestamp={timestamp} />;
+  }
+}
+
+function ResolvedToggleRow({
+  count,
+  expanded,
+  onToggle,
+  surface,
+}: {
+  count: number;
+  expanded: boolean;
+  onToggle: () => void;
+  surface: "sidebar" | "details";
+}) {
+  const gt = useGT();
+  const label = gt`${plural(
+    { count },
+    {
+      one: part`${{ count }} resolved`,
+      other: part`${{ count }} resolved`,
+    },
+  )}`;
+  if (surface === "details") {
+    return (
+      <ThreadDetailsControl
+        variant="ghost"
+        size="sm"
+        tone="muted"
+        aria-expanded={expanded}
+        onClick={onToggle}
+        className="w-full active:scale-100"
+      >
+        <ChevronDownIcon
+          aria-hidden
+          className={cn("size-3.5 shrink-0", !expanded && "-rotate-90")}
+        />
+        <span className="truncate text-xs tabular-nums">{label}</span>
+      </ThreadDetailsControl>
+    );
+  }
+  return (
+    <button
+      type="button"
+      aria-expanded={expanded}
+      onClick={onToggle}
+      className="flex min-h-7 w-full cursor-pointer items-center gap-1.5 rounded-lg px-2 text-left text-xs text-muted-foreground hover:bg-sidebar-row-hover hover:text-foreground pointer-coarse:min-h-10"
+    >
+      <ChevronDownIcon aria-hidden className={cn("size-3 shrink-0", !expanded && "-rotate-90")} />
+      <span className="truncate tabular-nums">{label}</span>
+    </button>
   );
 }
 
@@ -109,47 +189,48 @@ function DetailsRow({
   parent,
   child,
   editable,
-}: ParentProps & { child: Child; editable: boolean }) {
-  const gt = useGT();
+  providerEntryByInstanceId,
+}: ParentProps & {
+  child: Child;
+  editable: boolean;
+  providerEntryByInstanceId: ProviderMap;
+}) {
   const open = useOpenChild(parent);
   const trigger = useSideThreadTrigger();
   const ref = scopeThreadRef(parent.environmentId, child.id);
-  const live = useThreadShell(ref)?.source ?? child;
-  const assistant =
-    live.latestVisibleMessage?.role === "assistant" ? live.latestVisibleMessage : null;
-  const preview = assistant?.text.trim().split("\n").at(-1);
-  const visited = live.lastVisitedAt;
-  const unread = [
-    assistant?.updatedAt,
-    child.pendingRuntimeRequest?.createdAt,
-    child.latestRunCompletedAt,
-    child.latestRunStartedAt,
-  ].some((activity) => activity && (!visited || DateTime.isGreaterThan(activity, visited)));
+  const liveShell = useThreadShell(ref);
+  const live = liveShell?.source ?? child;
+  const localLastVisitedAt = useUiStateStore(
+    (state) => state.threadLastVisitedAtById[scopedThreadKey(ref)],
+  );
+  const { status, unread } = resolveSubthreadRowStatus(live, localLastVisitedAt);
+  const timestamp = resolveThreadActivityTimestamp(
+    liveShell ?? presentThreadShell(parent.environmentId, live),
+  );
+  const providerEntry = providerEntryByInstanceId.get(live.modelSelection.instanceId) ?? null;
   return (
     <div className={THREAD_DETAILS_PANEL_SPLIT_GROUP_CLASS}>
       <ThreadDetailsControl
-        multiline
         part="primary"
         variant="ghost"
         size="sm"
         {...trigger((intent) => open(child.id, intent))}
       >
-        <span className="min-w-0 flex-1">
-          <span className="flex items-center gap-1.5">
-            {unread ? (
-              <span aria-label={gt`Unread`} className="size-1.5 shrink-0 rounded-full bg-info" />
-            ) : null}
-            <span className="min-w-0 flex-1 truncate text-sm">
-              {formatSubagentDisplayTitle(child.title)}
-            </span>
-          </span>
-          <span className="mt-0.5 flex items-center gap-2 text-xs font-normal text-muted-foreground">
-            <Status child={child} />
-            <span className="truncate">
-              {preview || child.agentSignal?.note || gt`No replies yet`}
-            </span>
-          </span>
+        <ModelMark
+          modelId={live.modelSelection.model}
+          providerEntry={providerEntry}
+          halo="card"
+          showTooltip
+        />
+        <span
+          className={cn(
+            "min-w-0 flex-1 truncate text-sm",
+            unread ? "font-semibold" : "font-normal",
+          )}
+        >
+          {formatSubagentDisplayTitle(live.title)}
         </span>
+        <SubthreadRightStatus status={status} timestamp={timestamp} />
       </ThreadDetailsControl>
       {editable ? <SubthreadAction parent={parent} id={child.id} demote /> : null}
     </div>
@@ -161,7 +242,13 @@ export function SubthreadsSection({ parent }: ParentProps) {
   const action = useNewSubthread(parent);
   const editable = useSubthreadAccess(parent);
   const children = useAtomValue(environmentThreadShells.subthreadsAtom(parent));
+  const resolvedExpanded = useResolvedSubthreadsExpanded(parent);
+  const providers = useEnvironmentProviders().get(parent.environmentId);
   if (!children.length && !action) return null;
+  const providerEntryByInstanceId = new Map<string, ModelMarkProvider>(
+    deriveProviderInstanceEntries(providers ?? []).map((entry) => [entry.instanceId, entry]),
+  );
+  const { unresolved, resolved } = partitionSubthreads(children);
   return (
     <ThreadDetailsSection
       headingId="thread-details-subthreads"
@@ -181,9 +268,36 @@ export function SubthreadsSection({ parent }: ParentProps) {
         ) : null
       }
     >
-      {children.map((child) => (
-        <DetailsRow key={child.id} parent={parent} child={child} editable={editable} />
+      {unresolved.map((child) => (
+        <DetailsRow
+          key={child.id}
+          parent={parent}
+          child={child}
+          editable={editable}
+          providerEntryByInstanceId={providerEntryByInstanceId}
+        />
       ))}
+      {resolved.length > 0 ? (
+        <>
+          <ResolvedToggleRow
+            count={resolved.length}
+            expanded={resolvedExpanded}
+            onToggle={() => toggleResolvedSubthreads(parent)}
+            surface="details"
+          />
+          {resolvedExpanded
+            ? resolved.map((child) => (
+                <DetailsRow
+                  key={child.id}
+                  parent={parent}
+                  child={child}
+                  editable={editable}
+                  providerEntryByInstanceId={providerEntryByInstanceId}
+                />
+              ))
+            : null}
+        </>
+      ) : null}
     </ThreadDetailsSection>
   );
 }
@@ -194,14 +308,26 @@ function SidebarChild({
   current,
   activate,
   onDrop,
+  providerEntryByInstanceId,
 }: {
   child: Child;
   threadRef: ScopedThreadRef;
   current: boolean;
   activate: (ref: ScopedThreadRef) => void;
   onDrop: ThreadFileDrop | undefined;
+  providerEntryByInstanceId: ProviderMap | undefined;
 }) {
   const { isFileDragOver, fileDropHandlers } = useThreadFileDrop(threadRef, onDrop);
+  const liveShell = useThreadShell(threadRef);
+  const live = liveShell?.source ?? child;
+  const localLastVisitedAt = useUiStateStore(
+    (state) => state.threadLastVisitedAtById[scopedThreadKey(threadRef)],
+  );
+  const { status, unread } = resolveSubthreadRowStatus(live, localLastVisitedAt);
+  const timestamp = resolveThreadActivityTimestamp(
+    liveShell ?? presentThreadShell(threadRef.environmentId, live),
+  );
+  const providerEntry = providerEntryByInstanceId?.get(live.modelSelection.instanceId) ?? null;
   return (
     <button
       type="button"
@@ -214,9 +340,16 @@ function SidebarChild({
         isFileDragOver && "ring-1 ring-inset ring-primary/70",
       )}
     >
-      <CornerDownRightIcon className="size-3.5 shrink-0 text-muted-foreground" />
-      <span className="flex-1 truncate">{formatSubagentDisplayTitle(child.title)}</span>
-      <Status child={child} compact />
+      <ModelMark
+        modelId={live.modelSelection.model}
+        providerEntry={providerEntry}
+        halo="sidebar"
+        showTooltip
+      />
+      <span className={cn("min-w-0 flex-1 truncate", unread && "font-semibold")}>
+        {formatSubagentDisplayTitle(live.title)}
+      </span>
+      <SubthreadRightStatus status={status} timestamp={timestamp} />
     </button>
   );
 }
@@ -226,12 +359,15 @@ export function useSidebarSubthreads(
   activeRouteKey: string | null | undefined,
   activate: (ref: ScopedThreadRef) => void,
   onDrop: ThreadFileDrop | undefined,
+  providerEntryByInstanceId?: ProviderMap,
 ) {
   const gt = useGT();
   const children = useAtomValue(environmentThreadShells.subthreadsAtom(parent));
   const expanded = useSubthreadsExpanded(parent);
-  if (!children.length) return { count: null, nested: null, hasCurrentChild: false };
-  const waiting = !expanded && children.some(needsInput);
+  const resolvedExpanded = useResolvedSubthreadsExpanded(parent);
+  const { unresolved, resolved } = partitionSubthreads(children);
+  if (!unresolved.length) return { count: null, nested: null, hasCurrentChild: false };
+  const waiting = !expanded && unresolved.some(subthreadNeedsInput);
   const count = (
     <SharedTooltipTrigger
       label={waiting ? gt`Needs input` : gt`Subthreads`}
@@ -257,21 +393,48 @@ export function useSidebarSubthreads(
         <MessageCircleQuestionIcon aria-label={gt`Needs input`} className="size-3.5" />
       ) : null}
       <ChevronDownIcon className={cn("size-3.5", !expanded && "-rotate-90")} />
-      {children.length}
+      {unresolved.length}
     </SharedTooltipTrigger>
   );
-  const rows = expanded
-    ? children.map((child) => {
-        const threadRef = scopeThreadRef(parent.environmentId, child.id);
-        return { child, threadRef, current: scopedThreadKey(threadRef) === activeRouteKey };
-      })
-    : [];
+  const toRow = (child: Child) => {
+    const threadRef = scopeThreadRef(parent.environmentId, child.id);
+    return { child, threadRef, current: scopedThreadKey(threadRef) === activeRouteKey };
+  };
+  const unresolvedRows = expanded ? unresolved.map(toRow) : [];
+  const resolvedRows = expanded && resolvedExpanded ? resolved.map(toRow) : [];
   const nested = expanded ? (
     <div className="ms-3 border-s border-border/60 ps-1">
-      {rows.map((row) => (
-        <SidebarChild key={row.child.id} {...row} activate={activate} onDrop={onDrop} />
+      {unresolvedRows.map((row) => (
+        <SidebarChild
+          key={row.child.id}
+          {...row}
+          activate={activate}
+          onDrop={onDrop}
+          providerEntryByInstanceId={providerEntryByInstanceId}
+        />
       ))}
+      {resolved.length > 0 ? (
+        <>
+          <ResolvedToggleRow
+            count={resolved.length}
+            expanded={resolvedExpanded}
+            onToggle={() => toggleResolvedSubthreads(parent)}
+            surface="sidebar"
+          />
+          {resolvedRows.map((row) => (
+            <SidebarChild
+              key={row.child.id}
+              {...row}
+              activate={activate}
+              onDrop={onDrop}
+              providerEntryByInstanceId={providerEntryByInstanceId}
+            />
+          ))}
+        </>
+      ) : null}
     </div>
   ) : null;
-  return { count, nested, hasCurrentChild: rows.some((row) => row.current) };
+  const hasCurrentChild =
+    unresolvedRows.some((row) => row.current) || resolvedRows.some((row) => row.current);
+  return { count, nested, hasCurrentChild };
 }

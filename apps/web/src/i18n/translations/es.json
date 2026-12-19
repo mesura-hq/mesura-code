@@ -9546,11 +9546,21 @@
   "516ba3b741c07f77": "Datos de inicio de terminal no válidos",
   "49413c094f376c9d": "Este entorno no pudo informar del uso.",
   "78a3c5c5e2ef4710": "Esta conexión no puede cambiar hilos ni proyectos.",
+  "e91952ce5869d80c": "ahora",
   "ab3eb29c2afd79f9": "Necesita respuesta",
+  "33db9717f03232b4": "Sin leer",
+  "db9634174a1aef5f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " resuelto"],
+        "other": [["count"], " resueltos"]
+      }
+    ]
+  ],
   "530206c3ee83adc1": "Convertir en tarea",
   "360cb78a04c943bb": "Convertir en subhilo",
-  "33db9717f03232b4": "Sin leer",
-  "8e385a7bd993491b": "Sin respuestas",
   "544750f32ce60d43": "En el hilo de origen, elige un modo de permisos distinto de Supervisado y un proveedor compatible con ese modo.",
   "c0ddf3d7c5c08ac1": "No se pudo abrir un hilo",
   "11b82e8668b1195a": "El nuevo hilo no se cargó. Vuelve a intentar la llamada.",
@@ -13727,7 +13737,6 @@
       }
     ]
   ],
-  "e91952ce5869d80c": "ahora",
   "216ab7514aea1d61": "Empezar sin agente",
   "e714d6aa00ba0500": [
     "Mesura Code recopila datos de uso del producto seudonimizados para mejorar la app. Para desactivarlo, consulta la",

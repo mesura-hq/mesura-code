@@ -9396,11 +9396,21 @@
   "516ba3b741c07f77": "Invalid terminal launch input",
   "49413c094f376c9d": "This environment could not report usage.",
   "78a3c5c5e2ef4710": "This connection cannot change threads or projects.",
+  "e91952ce5869d80c": "now",
   "ab3eb29c2afd79f9": "Needs input",
+  "33db9717f03232b4": "Unread",
+  "db9634174a1aef5f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " resolved"],
+        "other": [["count"], " resolved"]
+      }
+    ]
+  ],
   "530206c3ee83adc1": "Make it a task",
   "360cb78a04c943bb": "Make sub-thread",
-  "33db9717f03232b4": "Unread",
-  "8e385a7bd993491b": "No replies yet",
   "544750f32ce60d43": "Choose a permission mode other than Supervised on the source thread and a provider that supports it.",
   "c0ddf3d7c5c08ac1": "Could not open a thread",
   "11b82e8668b1195a": "The new thread did not load. Try the call again.",
@@ -13502,7 +13512,6 @@
       }
     ]
   ],
-  "e91952ce5869d80c": "now",
   "216ab7514aea1d61": "Start without an agent",
   "e714d6aa00ba0500": [
     "Mesura Code collects pseudonymous product usage data to improve the app. To opt out, see the",
