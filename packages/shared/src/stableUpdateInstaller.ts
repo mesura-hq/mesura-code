@@ -75,6 +75,7 @@ export interface VerifiedStablePackageFile {
 export interface VerifiedStablePackage {
   readonly packageDirectory: string;
   readonly manifestPath: string;
+  readonly manifestSha256: string;
   readonly product: typeof STABLE_UPDATE_PRODUCT;
   readonly channel: typeof STABLE_UPDATE_CHANNEL;
   readonly revision: string;
@@ -88,6 +89,7 @@ export interface VerifiedStablePackage {
   readonly packageId: string;
   readonly version?: string;
   readonly minCompatibleVersion?: string;
+  readonly supportedProtocolVersions?: ReadonlyArray<number>;
   readonly minSchemaVersion?: number;
   readonly maxSchemaVersion?: number;
   readonly requiredDiskBytes?: number;
@@ -193,6 +195,8 @@ export interface StableUpdateRunInput {
   readonly previousOwner?: VerifiedProcessIdentity;
   readonly previousAppOwner?: VerifiedProcessIdentity;
   readonly handoffCoordinated?: boolean;
+  /** Keep parent IPC open after handoff-owned so a supervising service launcher can own startActive. */
+  readonly keepIpcConnected?: boolean;
   readonly launchSpec?: StableUpdateLaunchSpec;
   readonly host: StableUpdateHost;
 }
@@ -230,7 +234,9 @@ export interface StableUpdateAttemptState {
   readonly phase: StableUpdateAttemptPhase;
   readonly shutdownConfirmed: boolean;
   readonly snapshotComplete: boolean;
+  readonly startedAt?: string;
   readonly confirmedAt?: string;
+  readonly readyAt?: string;
   readonly failureReason?: string;
   readonly environmentId?: string;
   readonly phase1UpdateId?: string;
@@ -362,6 +368,7 @@ export function stableUpdatePaths(baseDir: string, attemptId?: string, stateDir?
     activeAttemptFile: NodePath.join(root, "active-attempt.json"),
     preflightEvidenceFile: NodePath.join(root, "preflight-evidence.json"),
     serverControlFile: NodePath.join(resolvedStateDir, "stable-update-control.json"),
+    desktopHandoffBridgeFile: NodePath.join(resolvedStateDir, "desktop-handoff-bridge.json"),
     installerLockFile: NodePath.join(root, "installer.lock.sqlite"),
     serverOwnerLockFile: NodePath.join(resolvedStateDir, "server-owner.sqlite"),
     serverRuntimeFile: NodePath.join(resolvedStateDir, "server-runtime.json"),
@@ -679,16 +686,19 @@ export async function verifyStablePackage(input: {
   }
 
   const manifestPath = NodePath.join(realPackageDir, "manifest.json");
+  let manifestBytes: Buffer;
   let parsed: unknown;
   try {
     const manifestStat = await NodeFSP.lstat(manifestPath);
     if (!manifestStat.isFile() || manifestStat.isSymbolicLink()) {
       return { ok: false, reason: "package-identity" };
     }
-    parsed = JSON.parse(await NodeFSP.readFile(manifestPath, "utf8"));
+    manifestBytes = await NodeFSP.readFile(manifestPath);
+    parsed = JSON.parse(manifestBytes.toString("utf8"));
   } catch {
     return { ok: false, reason: "package-identity" };
   }
+  const manifestSha256 = NodeCrypto.createHash("sha256").update(manifestBytes).digest("hex");
   if (!isRecord(parsed)) return { ok: false, reason: "package-identity" };
 
   if (
@@ -744,6 +754,7 @@ export async function verifyStablePackage(input: {
 
   let totalPackageBytes = digest.size;
   const verifiedFiles: Array<VerifiedStablePackageFile> = [];
+  const verifiedRealPaths = new Set<string>([realEntrypoint]);
   if (parsed.files !== undefined) {
     if (!Array.isArray(parsed.files)) return { ok: false, reason: "package-integrity" };
     for (const fileEntry of parsed.files) {
@@ -774,11 +785,53 @@ export async function verifyStablePackage(input: {
           return { ok: false, reason: "package-integrity" };
         }
         verifiedFiles.push({ path: fileEntry.path, sha256: fileEntry.sha256 });
+        verifiedRealPaths.add(realFile);
         if (realFile !== realEntrypoint) totalPackageBytes += fileDigest.size;
       } catch {
         return { ok: false, reason: "package-integrity" };
       }
     }
+  }
+
+  // Reject unmanifested sidecars or symlinks anywhere in the package directory so verified bytes
+  // cover the entire directory tree.
+  const verifyNoExtraEntries = async (dir: string): Promise<boolean> => {
+    const entries = await NodeFSP.readdir(dir, { withFileTypes: true });
+    for (const entry of entries) {
+      const fullPath = NodePath.join(dir, entry.name);
+      if (dir === realPackageDir && entry.name === "manifest.json") continue;
+      if (entry.isSymbolicLink()) return false;
+      if (entry.isDirectory()) {
+        if (!(await verifyNoExtraEntries(fullPath))) return false;
+        continue;
+      }
+      if (!entry.isFile()) return false;
+      const realFullPath = await NodeFSP.realpath(fullPath).catch(() => undefined);
+      if (realFullPath === undefined || !verifiedRealPaths.has(realFullPath)) {
+        return false;
+      }
+    }
+    return true;
+  };
+  const allEntriesAccountedFor = await verifyNoExtraEntries(realPackageDir).catch(() => false);
+  if (!allEntriesAccountedFor) {
+    return { ok: false, reason: "package-integrity" };
+  }
+
+  let supportedProtocolVersions: ReadonlyArray<number> | undefined;
+  if (parsed.supportedProtocolVersions !== undefined) {
+    if (
+      !Array.isArray(parsed.supportedProtocolVersions) ||
+      parsed.supportedProtocolVersions.length === 0 ||
+      !parsed.supportedProtocolVersions.every(
+        (entry) => typeof entry === "number" && Number.isInteger(entry) && entry >= 1,
+      )
+    ) {
+      return { ok: false, reason: "incompatible" };
+    }
+    supportedProtocolVersions = [
+      ...new Set(parsed.supportedProtocolVersions as Array<number>),
+    ].sort((left, right) => left - right);
   }
 
   const artifactKind =
@@ -823,6 +876,7 @@ export async function verifyStablePackage(input: {
     pkg: {
       packageDirectory: realPackageDir,
       manifestPath,
+      manifestSha256,
       product: STABLE_UPDATE_PRODUCT,
       channel: STABLE_UPDATE_CHANNEL,
       revision: parsed.revision,
@@ -836,6 +890,7 @@ export async function verifyStablePackage(input: {
       packageId,
       ...(version === undefined ? {} : { version }),
       ...(minCompatibleVersion === undefined ? {} : { minCompatibleVersion }),
+      ...(supportedProtocolVersions === undefined ? {} : { supportedProtocolVersions }),
       ...(minSchemaVersion === undefined ? {} : { minSchemaVersion }),
       ...(maxSchemaVersion === undefined ? {} : { maxSchemaVersion }),
       ...(requiredDiskBytes === undefined ? {} : { requiredDiskBytes }),
@@ -1006,7 +1061,9 @@ function parseAttemptState(raw: unknown): StableUpdateAttemptState | undefined {
     phase: raw.phase as StableUpdateAttemptPhase,
     shutdownConfirmed: raw.shutdownConfirmed,
     snapshotComplete: raw.snapshotComplete,
+    ...(typeof raw.startedAt === "string" ? { startedAt: raw.startedAt } : {}),
     ...(typeof raw.confirmedAt === "string" ? { confirmedAt: raw.confirmedAt } : {}),
+    ...(typeof raw.readyAt === "string" ? { readyAt: raw.readyAt } : {}),
     ...(typeof raw.failureReason === "string" ? { failureReason: raw.failureReason } : {}),
     ...(typeof raw.environmentId === "string" ? { environmentId: raw.environmentId } : {}),
     ...(typeof raw.phase1UpdateId === "string" ? { phase1UpdateId: raw.phase1UpdateId } : {}),
@@ -3200,6 +3257,11 @@ export async function startAndVerifyActiveProcess(input: {
   readonly mode?: "target" | "rollback";
   readonly env?: Readonly<NodeJS.ProcessEnv>;
   readonly timeoutMs?: number;
+  readonly spawnProcess?: (spawnInput: {
+    readonly command: string;
+    readonly args: ReadonlyArray<string>;
+    readonly env: Readonly<NodeJS.ProcessEnv>;
+  }) => Promise<NodeChildProcess.ChildProcess>;
 }): Promise<StableUpdateActiveReadyRecord> {
   const timeoutMs = input.timeoutMs ?? STABLE_UPDATE_ACTIVE_READY_TIMEOUT_MS;
   const mode = input.mode ?? "target";
@@ -3262,11 +3324,18 @@ export async function startAndVerifyActiveProcess(input: {
       delete childEnv.ELECTRON_RUN_AS_NODE;
     }
 
-    const child = NodeChildProcess.spawn(input.command, [...(input.args ?? [])], {
-      detached: true,
-      stdio: ["ignore", "ignore", "pipe"],
-      env: childEnv,
-    });
+    const child =
+      input.spawnProcess !== undefined
+        ? await input.spawnProcess({
+            command: input.command,
+            args: [...(input.args ?? [])],
+            env: childEnv,
+          })
+        : NodeChildProcess.spawn(input.command, [...(input.args ?? [])], {
+            detached: true,
+            stdio: ["ignore", "ignore", "pipe"],
+            env: childEnv,
+          });
 
     const childIdentity =
       child.pid === undefined
@@ -3374,9 +3443,12 @@ export async function startAndVerifyActiveProcess(input: {
       probe();
     });
 
-    // Detach stderr listener and unref so a live active child does not hold the installer open.
+    // Detach stderr listener and unref detached children so a live active child does not hold an
+    // independent installer open. Keep launcher-managed children attached to their supervisor.
     child.stderr?.off("data", onStderr);
-    child.stderr?.destroy();
+    if (input.spawnProcess === undefined) {
+      child.stderr?.destroy();
+    }
 
     if (failure !== undefined || readyRecord === undefined) {
       if (childIdentity !== undefined && !isProcessProvenExited(childIdentity)) {
@@ -3399,7 +3471,9 @@ export async function startAndVerifyActiveProcess(input: {
       throw cause;
     }
 
-    child.unref();
+    if (input.spawnProcess === undefined) {
+      child.unref();
+    }
     return readyRecord;
   } finally {
     await cleanupLaunchTicket();
@@ -3964,9 +4038,11 @@ export async function runStableUpdateMachine(
           state,
         });
       }
+      const readyAt = state.readyAt ?? new Date().toISOString();
       await input.host.recoverInventory(state.previousRevision, undefined, { state });
       const finalState = await writeStableUpdateAttemptState(input.baseDir, {
         ...state,
+        readyAt,
         phase: "rolled-back",
       });
       await clearActiveStableUpdateAttempt(input.baseDir, finalState.attemptId);
@@ -4042,6 +4118,12 @@ export async function runStableUpdateMachine(
         current = await writeStableUpdateAttemptState(input.baseDir, {
           ...current,
           phase: "active-started",
+          readyAt: current.readyAt ?? new Date().toISOString(),
+        });
+      } else if (current.readyAt === undefined) {
+        current = await writeStableUpdateAttemptState(input.baseDir, {
+          ...current,
+          readyAt: new Date().toISOString(),
         });
       }
       if (current.phase !== "recovering-inventory") {
@@ -4292,7 +4374,7 @@ export async function runStableUpdateMachine(
     };
 
     const disconnectCoordinatedHandoff = (): void => {
-      if (input.handoffCoordinated !== true) return;
+      if (input.handoffCoordinated !== true || input.keepIpcConnected === true) return;
       if (process.connected && process.disconnect !== undefined) {
         try {
           process.disconnect();
@@ -4302,12 +4384,23 @@ export async function runStableUpdateMachine(
 
     const requestCoordinatedCutCommit = (
       pkg: VerifiedStablePackage,
-    ): Promise<"committed" | "rejected" | "disconnected"> => {
-      if (input.handoffCoordinated !== true) return Promise.resolve("committed");
-      if (!process.connected || process.send === undefined) return Promise.resolve("disconnected");
-      return new Promise<"committed" | "rejected" | "disconnected">((resolve) => {
+    ): Promise<
+      | { readonly kind: "committed"; readonly startedAt?: string }
+      | { readonly kind: "rejected" }
+      | { readonly kind: "disconnected" }
+    > => {
+      if (input.handoffCoordinated !== true) return Promise.resolve({ kind: "committed" });
+      if (!process.connected || process.send === undefined) {
+        return Promise.resolve({ kind: "disconnected" });
+      }
+      return new Promise((resolve) => {
         let settled = false;
-        const finish = (outcome: "committed" | "rejected" | "disconnected") => {
+        const finish = (
+          outcome:
+            | { readonly kind: "committed"; readonly startedAt?: string }
+            | { readonly kind: "rejected" }
+            | { readonly kind: "disconnected" },
+        ) => {
           if (settled) return;
           settled = true;
           clearTimeout(timer);
@@ -4321,16 +4414,27 @@ export async function runStableUpdateMachine(
             try {
               process.send?.({ type: "handoff-alive", attemptId: input.attemptId });
             } catch {
-              finish("disconnected");
+              finish({ kind: "disconnected" });
             }
             return;
           }
           if (raw.type === "handoff-commit" && typeof raw.ok === "boolean") {
-            finish(raw.ok ? "committed" : "rejected");
+            if (!raw.ok) {
+              finish({ kind: "rejected" });
+              return;
+            }
+            const startedAt =
+              typeof raw.startedAt === "string" && Number.isFinite(Date.parse(raw.startedAt))
+                ? raw.startedAt
+                : undefined;
+            finish({
+              kind: "committed",
+              ...(startedAt === undefined ? {} : { startedAt }),
+            });
           }
         };
-        const onDisconnect = () => finish("disconnected");
-        const timer = setTimeout(() => finish("disconnected"), 30_000);
+        const onDisconnect = () => finish({ kind: "disconnected" });
+        const timer = setTimeout(() => finish({ kind: "disconnected" }), 30_000);
         timer.unref();
         process.on("message", onMessage);
         process.on("disconnect", onDisconnect);
@@ -4342,7 +4446,7 @@ export async function runStableUpdateMachine(
             revision: pkg.revision,
           });
         } catch {
-          finish("disconnected");
+          finish({ kind: "disconnected" });
         }
       });
     };
@@ -4382,6 +4486,7 @@ export async function runStableUpdateMachine(
     const environmentId = input.environmentId ?? readEnvironmentIdFile(input.baseDir);
     const phase1UpdateId = input.phase1UpdateId ?? input.attemptId;
 
+    const cutStartedAt = new Date().toISOString();
     const baseAttemptRecord: StableUpdateAttemptState = {
       version: 1,
       attemptId: input.attemptId,
@@ -4394,6 +4499,7 @@ export async function runStableUpdateMachine(
       phase: input.handoffCoordinated === true ? "handoff-pending" : "preparing-shutdown",
       shutdownConfirmed: false,
       snapshotComplete: false,
+      startedAt: cutStartedAt,
       ...(environmentId === undefined ? {} : { environmentId }),
       phase1UpdateId,
       ...(input.previousOwner === undefined ? {} : { previousOwner: input.previousOwner }),
@@ -4402,7 +4508,7 @@ export async function runStableUpdateMachine(
       previousTarget,
       ...(input.launchSpec === undefined ? {} : { launchSpec: input.launchSpec }),
       retriedThreadIds: [],
-      updatedAt: new Date().toISOString(),
+      updatedAt: cutStartedAt,
     };
 
     // Persist recoverable handoff intent BEFORE sending `handoff-ready` so even a crash between
@@ -4416,13 +4522,13 @@ export async function runStableUpdateMachine(
 
     if (input.handoffCoordinated === true) {
       const commitOutcome = await requestCoordinatedCutCommit(preflight.pkg);
-      if (commitOutcome === "rejected") {
+      if (commitOutcome.kind === "rejected") {
         await NodeFSP.rm(paths.attemptStateFile!, { force: true }).catch(() => undefined);
         await clearActiveStableUpdateAttempt(input.baseDir, input.attemptId);
         disconnectCoordinatedHandoff();
         return { status: "refused", revision: previousRevision, reason: "active-use" };
       }
-      if (commitOutcome === "disconnected") {
+      if (commitOutcome.kind === "disconnected") {
         disconnectCoordinatedHandoff();
         const recovered = await resolveHandoffPendingRecovery(
           preparingState,
@@ -4433,9 +4539,11 @@ export async function runStableUpdateMachine(
         }
         return recovered;
       }
+      const resolvedStartedAt = commitOutcome.startedAt ?? preparingState.startedAt;
       preparingState = await writeStableUpdateAttemptState(input.baseDir, {
         ...preparingState,
         phase: "preparing-shutdown",
+        ...(resolvedStartedAt === undefined ? {} : { startedAt: resolvedStartedAt }),
       });
     }
 
@@ -4719,6 +4827,7 @@ export async function coordinateDetachedInstallerHandoff(input: {
       }
     });
 
+    const cutStartedAt = new Date().toISOString();
     let commitOk = false;
     try {
       commitOk = await input.onCommitCut();
@@ -4813,7 +4922,12 @@ export async function coordinateDetachedInstallerHandoff(input: {
     let sentCommit = false;
     if (child.connected && child.send !== undefined) {
       try {
-        sentCommit = child.send({ type: "handoff-commit", attemptId: input.attemptId, ok: true });
+        sentCommit = child.send({
+          type: "handoff-commit",
+          attemptId: input.attemptId,
+          ok: true,
+          startedAt: cutStartedAt,
+        });
       } catch {
         sentCommit = false;
       }

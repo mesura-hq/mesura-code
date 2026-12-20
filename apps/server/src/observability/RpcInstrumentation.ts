@@ -1,6 +1,7 @@
 import {
   ORCHESTRATION_V2_WS_METHODS,
   OPEN_KOSMOS_THREAD,
+  STABLE_UPDATES_WS_METHODS,
   THREAD_SEARCH_WS_METHODS,
   VOICE_WS_METHODS,
   WS_METHODS,
@@ -343,6 +344,12 @@ const RPC_AGGREGATES = {
   [VOICE_WS_METHODS.subscribeVoiceHistory]: "voice",
   [WS_METHODS.clientFailuresReport]: "clientFailures",
   [WS_METHODS.clientFailuresList]: "clientFailures",
+  [STABLE_UPDATES_WS_METHODS.authorize]: "server",
+  [STABLE_UPDATES_WS_METHODS.history]: "server",
+  [STABLE_UPDATES_WS_METHODS.status]: "server",
+  [STABLE_UPDATES_WS_METHODS.cancel]: "server",
+  [STABLE_UPDATES_WS_METHODS.retry]: "server",
+  [STABLE_UPDATES_WS_METHODS.reportClientWork]: "server",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 
 const RPC_SPAN_PREFIX = "ws.rpc";

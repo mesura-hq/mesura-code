@@ -1,5 +1,8 @@
-// oxlint-disable effecttsgo/node-builtin-import -- Resolves the packaged CJS worker path and writes durable serializable handoff requests.
+// oxlint-disable effecttsgo/node-builtin-import -- Resolves the packaged CJS worker path, hosts the loopback-only desktop handoff bridge, and writes durable serializable handoff requests.
+import * as NodeCrypto from "node:crypto";
 import * as NodeFS from "node:fs";
+import * as NodeFSP from "node:fs/promises";
+import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 
 import {
@@ -17,12 +20,15 @@ import {
   type StableUpdateRefusalReason,
   type VerifiedProcessIdentity,
 } from "@t3tools/shared/stableUpdateInstaller";
-import { replaceFileDurably } from "@t3tools/shared/stableUpdateSnapshot";
+import { replaceFileDurably, syncDirectory } from "@t3tools/shared/stableUpdateSnapshot";
 import * as Config from "effect/Config";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
 
 import * as DesktopEnvironment from "../app/DesktopEnvironment.ts";
 import { ownsSharedDesktopIntegrations } from "../app/mesuraChannel.ts";
@@ -467,4 +473,460 @@ export const activateLocalStableUpdate = Effect.fn("desktop.stableUpdates.activa
       }),
     );
   },
+);
+
+const DESKTOP_BRIDGE_MAX_BODY_BYTES = 128 * 1024;
+const DESKTOP_BRIDGE_LOOPBACK_ADDRS = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
+
+export interface DesktopStableUpdateHandoffBridgeRecord {
+  readonly version: 1;
+  readonly pid: number;
+  readonly startTime: string;
+  readonly baseDir: string;
+  readonly stateDir: string;
+  readonly origin: string;
+  readonly token: string;
+  readonly updatedAt: string;
+}
+
+const DesktopHandoffBridgeRequestSchema = Schema.Struct({
+  attemptId: Schema.String,
+  packageDirectory: Schema.String,
+  environmentId: Schema.optional(Schema.String),
+  phase1UpdateId: Schema.optional(Schema.String),
+  installArtifactPath: Schema.optional(Schema.String),
+  databasePaths: Schema.optional(Schema.Array(Schema.String)),
+  previousOwner: Schema.optional(
+    Schema.Struct({
+      pid: Schema.Int,
+      startTime: Schema.String,
+    }),
+  ),
+  preflightEvidence: Schema.Struct({
+    attemptId: Schema.String,
+    environmentId: Schema.optional(Schema.String),
+    revision: Schema.String,
+    packageId: Schema.String,
+    owner: Schema.Struct({
+      pid: Schema.Int,
+      startTime: Schema.String,
+    }),
+    unsavedDrafts: Schema.Array(Schema.String),
+    activeTerminals: Schema.Array(Schema.String),
+    inUse: Schema.Boolean,
+    recordedAt: Schema.optional(Schema.String),
+  }),
+  sealCallbackUrl: Schema.String,
+  sealCallbackToken: Schema.String,
+});
+
+const decodeDesktopHandoffBridgeRequest = Schema.decodeUnknownSync(
+  Schema.fromJsonString(DesktopHandoffBridgeRequestSchema),
+);
+
+function constantTimeTokenEquals(left: string, right: string): boolean {
+  const leftBuf = Buffer.from(left, "utf8");
+  const rightBuf = Buffer.from(right, "utf8");
+  if (leftBuf.length !== rightBuf.length) return false;
+  return NodeCrypto.timingSafeEqual(leftBuf, rightBuf);
+}
+
+function isAuthorizedDesktopBridgeRequest(
+  req: NodeHttp.IncomingMessage,
+  expectedToken: string,
+): boolean {
+  const remoteAddress = req.socket.remoteAddress;
+  if (remoteAddress === undefined || !DESKTOP_BRIDGE_LOOPBACK_ADDRS.has(remoteAddress)) {
+    return false;
+  }
+  if (
+    req.headers["cf-ray"] !== undefined ||
+    req.headers["x-forwarded-for"] !== undefined ||
+    req.headers["forwarded"] !== undefined ||
+    req.headers.origin !== undefined
+  ) {
+    return false;
+  }
+  const presented = req.headers["x-mesura-desktop-handoff-token"];
+  return typeof presented === "string" && constantTimeTokenEquals(presented, expectedToken);
+}
+
+async function readDesktopBridgeBody(req: NodeHttp.IncomingMessage): Promise<string | undefined> {
+  const chunks: Array<Buffer> = [];
+  let totalBytes = 0;
+  for await (const chunk of req) {
+    const buf = typeof chunk === "string" ? Buffer.from(chunk) : (chunk as Buffer);
+    totalBytes += buf.byteLength;
+    if (totalBytes > DESKTOP_BRIDGE_MAX_BODY_BYTES) return undefined;
+    chunks.push(buf);
+  }
+  return chunks.length === 0 ? undefined : Buffer.concat(chunks).toString("utf8");
+}
+
+function sendDesktopBridgeJson(
+  res: NodeHttp.ServerResponse,
+  status: number,
+  payload: unknown,
+): Promise<void> {
+  return new Promise((resolve) => {
+    const body = JSON.stringify(payload);
+    res.writeHead(status, {
+      "content-type": "application/json; charset=utf-8",
+      "content-length": String(Buffer.byteLength(body)),
+      "cache-control": "no-store",
+    });
+    res.end(body, () => resolve());
+  });
+}
+
+async function invokeLoopbackSealCut(input: {
+  readonly url: string;
+  readonly token: string;
+  readonly updateId: string;
+  readonly environmentId?: string;
+  readonly owner?: { readonly pid: number; readonly startTime: string };
+}): Promise<{ readonly ok: true } | { readonly ok: false; readonly reason: string }> {
+  const parsed = URL.parse(input.url);
+  if (
+    parsed === null ||
+    parsed.protocol !== "http:" ||
+    parsed.hostname !== "127.0.0.1" ||
+    parsed.pathname !== "/_mesura/stable-update/seal-cut"
+  ) {
+    return { ok: false, reason: "invalid-seal-callback" };
+  }
+  try {
+    // oxlint-disable-next-line effecttsgo/global-fetch -- Local loopback seal-cut callback inside the Electron main-process handoff boundary.
+    const response = await fetch(parsed.href, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        "x-mesura-stable-update-token": input.token,
+      },
+      body: JSON.stringify({
+        updateId: input.updateId,
+        ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
+        ...(input.owner === undefined ? {} : { owner: input.owner }),
+      }),
+    });
+    if (response.status === 200) {
+      return { ok: true };
+    }
+    const body = (await response.json().catch(() => undefined)) as { reason?: unknown } | undefined;
+    return {
+      ok: false,
+      reason: typeof body?.reason === "string" ? body.reason : "seal-cut-refused",
+    };
+  } catch {
+    return { ok: false, reason: "seal-cut-unreachable" };
+  }
+}
+
+async function verifyServerControlCallback(input: {
+  readonly baseDir: string;
+  readonly stateDir: string;
+  readonly sealCallbackUrl: string;
+  readonly sealCallbackToken: string;
+  readonly owner: { readonly pid: number; readonly startTime: string };
+}): Promise<boolean> {
+  const paths = stableUpdatePaths(input.baseDir, undefined, input.stateDir);
+  try {
+    const raw = JSON.parse(await NodeFSP.readFile(paths.serverControlFile, "utf8")) as Record<
+      string,
+      unknown
+    >;
+    if (
+      typeof raw !== "object" ||
+      raw === null ||
+      raw.version !== 1 ||
+      typeof raw.origin !== "string" ||
+      typeof raw.token !== "string" ||
+      raw.pid !== input.owner.pid ||
+      raw.startTime !== input.owner.startTime
+    ) {
+      return false;
+    }
+    return (
+      `${raw.origin}/_mesura/stable-update/seal-cut` === input.sealCallbackUrl &&
+      constantTimeTokenEquals(raw.token, input.sealCallbackToken)
+    );
+  } catch {
+    return false;
+  }
+}
+
+async function removeBridgeRecordIfOwned(
+  filePath: string,
+  pid: number,
+  startTime: string,
+): Promise<void> {
+  try {
+    const raw: unknown = JSON.parse(await NodeFSP.readFile(filePath, "utf8"));
+    if (
+      typeof raw === "object" &&
+      raw !== null &&
+      (raw as { pid?: unknown }).pid === pid &&
+      (raw as { startTime?: unknown }).startTime === startTime
+    ) {
+      await NodeFSP.rm(filePath, { force: true });
+      await syncDirectory(NodePath.dirname(filePath));
+    }
+  } catch {}
+}
+
+export interface DesktopStableUpdateHandoffBridgeOptions {
+  readonly workerEntryPath?: string;
+  readonly execPath?: string;
+  readonly workerEnv?: Readonly<NodeJS.ProcessEnv>;
+  readonly installArtifactPath?: string;
+}
+
+/**
+ * Starts the Electron main-process loopback-only handoff bridge server so the paired local server
+ * (`transport.ts`) can trigger the real Phase 2 `handoffLocalStableUpdate` and atomically seal
+ * Phase 1 `cut` via `onCommitBeforeShutdown` before backends and tunnels stop.
+ */
+export const startDesktopStableUpdateHandoffBridge = Effect.fn(
+  "desktop.stableUpdates.startHandoffBridge",
+)(function* (
+  options?: DesktopStableUpdateHandoffBridgeOptions,
+): Effect.fn.Return<
+  DesktopStableUpdateHandoffBridgeRecord | undefined,
+  never,
+  | DesktopEnvironment.DesktopEnvironment
+  | DesktopBackendPool.DesktopBackendPool
+  | DesktopSshEnvironment.DesktopSshEnvironment
+  | DesktopState.DesktopState
+  | Scope.Scope
+> {
+  const environment = yield* DesktopEnvironment.DesktopEnvironment;
+  if (environment.platform !== "linux" || !ownsSharedDesktopIntegrations(environment)) {
+    return undefined;
+  }
+
+  const identity = readCurrentProcessIdentity();
+  if (identity === undefined) return undefined;
+
+  const fullContext = yield* Effect.context<
+    | DesktopEnvironment.DesktopEnvironment
+    | DesktopBackendPool.DesktopBackendPool
+    | DesktopSshEnvironment.DesktopSshEnvironment
+    | DesktopState.DesktopState
+  >();
+  const runPromise = Effect.runPromiseWith(fullContext);
+  const token = NodeCrypto.randomBytes(32).toString("hex");
+
+  const bridgeServer = NodeHttp.createServer((req, res) => {
+    void (async () => {
+      if (!isAuthorizedDesktopBridgeRequest(req, token)) {
+        res.writeHead(403);
+        res.end();
+        return;
+      }
+      const pathname = new URL(req.url ?? "/", "http://127.0.0.1").pathname;
+      if (req.method !== "POST" || pathname !== "/_mesura/desktop/stable-update/handoff") {
+        res.writeHead(404);
+        res.end();
+        return;
+      }
+      const rawBody = await readDesktopBridgeBody(req);
+      if (rawBody === undefined) {
+        await sendDesktopBridgeJson(res, 400, { status: "refused", reason: "invalid-request" });
+        return;
+      }
+      let decoded: typeof DesktopHandoffBridgeRequestSchema.Type;
+      try {
+        decoded = decodeDesktopHandoffBridgeRequest(rawBody);
+      } catch {
+        await sendDesktopBridgeJson(res, 400, { status: "refused", reason: "invalid-request" });
+        return;
+      }
+
+      // Validate that the seal callback belongs to the live local server owner and matches the attempt.
+      if (
+        decoded.attemptId !== decoded.preflightEvidence.attemptId ||
+        (decoded.previousOwner !== undefined &&
+          (decoded.previousOwner.pid !== decoded.preflightEvidence.owner.pid ||
+            decoded.previousOwner.startTime !== decoded.preflightEvidence.owner.startTime))
+      ) {
+        await sendDesktopBridgeJson(res, 409, {
+          status: "refused",
+          reason: "owner-or-attempt-mismatch",
+        });
+        return;
+      }
+      const validControlCallback = await verifyServerControlCallback({
+        baseDir: environment.baseDir,
+        stateDir: environment.stateDir,
+        sealCallbackUrl: decoded.sealCallbackUrl,
+        sealCallbackToken: decoded.sealCallbackToken,
+        owner: decoded.preflightEvidence.owner,
+      });
+      if (!validControlCallback) {
+        await sendDesktopBridgeJson(res, 409, {
+          status: "refused",
+          reason: "invalid-seal-callback",
+        });
+        return;
+      }
+
+      const installArtifactPath =
+        decoded.installArtifactPath ??
+        options?.installArtifactPath ??
+        process.env.APPIMAGE?.trim() ??
+        undefined;
+
+      const preflightEvidence = {
+        attemptId: decoded.preflightEvidence.attemptId,
+        ...(decoded.preflightEvidence.environmentId === undefined
+          ? {}
+          : { environmentId: decoded.preflightEvidence.environmentId }),
+        revision: decoded.preflightEvidence.revision,
+        packageId: decoded.preflightEvidence.packageId,
+        owner: decoded.preflightEvidence.owner,
+        unsavedDrafts: decoded.preflightEvidence.unsavedDrafts,
+        activeTerminals: decoded.preflightEvidence.activeTerminals,
+        inUse: decoded.preflightEvidence.inUse,
+        ...(decoded.preflightEvidence.recordedAt === undefined
+          ? {}
+          : { recordedAt: decoded.preflightEvidence.recordedAt }),
+      };
+
+      let responseSent = false;
+      let sealRefusalReason: string | undefined;
+      try {
+        const result = await runPromise(
+          handoffLocalStableUpdate({
+            attemptId: decoded.attemptId,
+            packageDirectory: decoded.packageDirectory,
+            ...(decoded.databasePaths === undefined
+              ? {}
+              : { databasePaths: decoded.databasePaths }),
+            ...(installArtifactPath === undefined || installArtifactPath === ""
+              ? {}
+              : { installArtifactPath }),
+            ...(decoded.environmentId === undefined
+              ? {}
+              : { environmentId: decoded.environmentId }),
+            ...(decoded.phase1UpdateId === undefined
+              ? {}
+              : { phase1UpdateId: decoded.phase1UpdateId }),
+            preflightEvidence,
+            ...(decoded.previousOwner === undefined
+              ? {}
+              : { previousOwner: decoded.previousOwner }),
+            ...(options?.workerEntryPath === undefined
+              ? {}
+              : { workerEntryPath: options.workerEntryPath }),
+            ...(options?.execPath === undefined ? {} : { execPath: options.execPath }),
+            ...(options?.workerEnv === undefined ? {} : { workerEnv: options.workerEnv }),
+            onCommitBeforeShutdown: async () => {
+              const sealResult = await invokeLoopbackSealCut({
+                url: decoded.sealCallbackUrl,
+                token: decoded.sealCallbackToken,
+                updateId: decoded.phase1UpdateId ?? decoded.attemptId,
+                ...(decoded.environmentId === undefined
+                  ? {}
+                  : { environmentId: decoded.environmentId }),
+                owner: decoded.preflightEvidence.owner,
+              });
+              if (!sealResult.ok) {
+                sealRefusalReason = sealResult.reason;
+                throw new Error(
+                  `Failed to seal Phase 1 cut on local desktop server (${sealResult.reason}).`,
+                );
+              }
+              // Report a PROVISIONAL committing status before stopping the local backend: final
+              // installer ownership (`handoff-owned`) happens only after backends stop, so the
+              // coordinator reconciles provisional dispatches against the local installer journal.
+              if (!responseSent && !res.headersSent) {
+                responseSent = true;
+                await sendDesktopBridgeJson(res, 202, { status: "handoff-committing" });
+              }
+            },
+          }),
+        );
+        if (!responseSent && !res.headersSent) {
+          responseSent = true;
+          if (result.status === "handed-off") {
+            await sendDesktopBridgeJson(res, 200, { status: "handed-off", pid: result.pid });
+          } else {
+            await sendDesktopBridgeJson(res, 409, {
+              status: "refused",
+              reason: sealRefusalReason ?? result.reason,
+            });
+          }
+        }
+      } catch (cause) {
+        if (!responseSent && !res.headersSent) {
+          responseSent = true;
+          if (sealRefusalReason !== undefined) {
+            await sendDesktopBridgeJson(res, 409, {
+              status: "refused",
+              reason: sealRefusalReason,
+            });
+          } else {
+            await sendDesktopBridgeJson(res, 500, {
+              status: "error",
+              reason: cause instanceof Error ? cause.message : String(cause),
+            });
+          }
+        }
+      }
+    })();
+  });
+
+  const port = yield* Effect.promise(
+    () =>
+      new Promise<number>((resolve, reject) => {
+        bridgeServer.once("error", reject);
+        bridgeServer.listen(0, "127.0.0.1", () => {
+          bridgeServer.off("error", reject);
+          const addr = bridgeServer.address();
+          if (addr === null || typeof addr === "string") {
+            reject(new Error("Could not bind loopback desktop handoff bridge."));
+            return;
+          }
+          resolve(addr.port);
+        });
+      }),
+  );
+  bridgeServer.unref();
+
+  yield* Effect.addFinalizer(() =>
+    Effect.promise(
+      () =>
+        new Promise<void>((resolve) => {
+          bridgeServer.closeAllConnections();
+          bridgeServer.close(() => resolve());
+        }),
+    ),
+  );
+
+  const paths = stableUpdatePaths(environment.baseDir, undefined, environment.stateDir);
+  const record: DesktopStableUpdateHandoffBridgeRecord = {
+    version: 1,
+    pid: identity.pid,
+    startTime: identity.startTime,
+    baseDir: environment.baseDir,
+    stateDir: environment.stateDir,
+    origin: `http://127.0.0.1:${port}`,
+    token,
+    updatedAt: DateTime.formatIso(yield* DateTime.now),
+  };
+  yield* Effect.promise(() =>
+    replaceFileDurably(paths.desktopHandoffBridgeFile, formatJsonPretty(record)),
+  );
+  yield* Effect.addFinalizer(() =>
+    Effect.promise(() =>
+      removeBridgeRecordIfOwned(paths.desktopHandoffBridgeFile, identity.pid, identity.startTime),
+    ),
+  );
+
+  return record;
+});
+
+/** Mounted in `apps/desktop/src/main.ts` so the Linux stable desktop accepts verified handoffs. */
+export const layerDesktopStableUpdateHandoffBridge = Layer.effectDiscard(
+  startDesktopStableUpdateHandoffBridge().pipe(Effect.asVoid),
 );

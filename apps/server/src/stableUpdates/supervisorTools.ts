@@ -29,11 +29,13 @@ import {
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 import { stableUpdatePaths } from "@t3tools/shared/stableUpdateInstaller";
+import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
+import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 import * as Ref from "effect/Ref";
@@ -137,9 +139,18 @@ export type SupervisorMcpError =
 
 export interface SupervisorPeerHostEvidence {
   readonly revision: string;
+  readonly installation?: StableUpdateInstallationOutcome;
   readonly inventory: Inventory.StableUpdateInventory;
   readonly findings: ReadonlyArray<string>;
   readonly rawLog: string;
+}
+
+export interface SupervisorPeerAuditDescriptor {
+  readonly updateId: string;
+  readonly revision: string;
+  readonly attemptedRevision: string;
+  readonly previousRevision: string;
+  readonly installation: StableUpdateInstallationOutcome;
 }
 
 export interface SupervisorPeerRepairContext {
@@ -149,15 +160,67 @@ export interface SupervisorPeerRepairContext {
   readonly isStillAuthorized: Effect.Effect<boolean>;
 }
 
+export interface SupervisorPeerRepairConfirmRequest {
+  readonly updateId: string;
+  readonly environmentId: string;
+  readonly threadId: ThreadId;
+  readonly originalRunId: RunId;
+  readonly requestId: string;
+  readonly attemptId: string;
+}
+
+export type SupervisorPeerRepairConfirmFn = (
+  input: SupervisorPeerRepairConfirmRequest,
+) => Effect.Effect<{ readonly authorized: boolean; readonly reason?: string }>;
+
+export interface StableUpdateRepairConfirmRegistryService {
+  readonly register: (fn: SupervisorPeerRepairConfirmFn | undefined) => Effect.Effect<void>;
+  readonly confirm: SupervisorPeerRepairConfirmFn;
+}
+
+export class StableUpdateRepairConfirmRegistry extends Context.Service<
+  StableUpdateRepairConfirmRegistry,
+  StableUpdateRepairConfirmRegistryService
+>()("t3/stableUpdates/supervisorTools/StableUpdateRepairConfirmRegistry") {}
+
+export const layerStableUpdateRepairConfirmRegistry = Layer.effect(
+  StableUpdateRepairConfirmRegistry,
+  Effect.gen(function* () {
+    const fnRef = yield* Ref.make<SupervisorPeerRepairConfirmFn | undefined>(undefined);
+    const register = Effect.fn("StableUpdateRepairConfirmRegistry.register")(function* (
+      fn: SupervisorPeerRepairConfirmFn | undefined,
+    ) {
+      yield* Ref.set(fnRef, fn);
+    });
+    const confirm = Effect.fn("StableUpdateRepairConfirmRegistry.confirm")(function* (
+      input: SupervisorPeerRepairConfirmRequest,
+    ) {
+      const fn = yield* Ref.get(fnRef);
+      if (fn === undefined) {
+        return { authorized: false, reason: "supervisor_unavailable" };
+      }
+      return yield* fn(input);
+    });
+    return { register, confirm };
+  }),
+);
+
 export interface SupervisorPeerPort {
   readonly environmentId: string;
   readonly read: (
     updateId: string,
   ) => Effect.Effect<SupervisorPeerHostEvidence | undefined, SupervisorPortError>;
+  /** Lists validated terminal peer receipts so laptop-only updates can create/update audits. */
+  readonly listAvailableUpdates?: Effect.Effect<
+    ReadonlyArray<SupervisorPeerAuditDescriptor>,
+    SupervisorPortError
+  >;
   readonly repair: (
     target: StableUpdateSupervisorRepairTarget,
     context?: SupervisorPeerRepairContext,
   ) => Effect.Effect<void, SupervisorPortError>;
+  /** Emits when a previously offline peer returns with updated evidence so the supervisor re-audits. */
+  readonly subscribePeerReturned?: Stream.Stream<string>;
 }
 
 export interface SupervisorInvestigationContext {

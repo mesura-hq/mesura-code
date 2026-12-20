@@ -10,6 +10,7 @@ import {
   type StableUpdateHostRole,
   type StableUpdatePreflightEvidence,
   type StableUpdateRefusalReason,
+  type StableUpdateWorkState,
   type VerifiedStablePackage,
 } from "@t3tools/shared/stableUpdateInstaller";
 import { replaceFileDurably } from "@t3tools/shared/stableUpdateSnapshot";
@@ -20,6 +21,10 @@ import * as Schema from "effect/Schema";
 
 import type { StableUpdateInventory, StableUpdateLifecycle } from "./inventory.ts";
 import { createVigiliaStableUpdateHost } from "./installer.ts";
+import {
+  isVigiliaLauncherControlled,
+  requestVigiliaLauncherCutover,
+} from "./vigiliaLauncherCutover.ts";
 
 function formatJsonPretty(value: unknown): string {
   return `${JSON.stringify(value, null, 2)}\n`;
@@ -43,6 +48,8 @@ export interface PrepareServerStableUpdateInput {
   readonly attemptId: string;
   readonly role: StableUpdateHostRole;
   readonly packageDirectory: string;
+  readonly expectedPackageId?: string;
+  readonly expectedManifestSha256?: string;
   readonly platform?: string;
   readonly arch?: string;
 }
@@ -87,6 +94,15 @@ export const prepareServerStableUpdateCut = Effect.fn("StableUpdates.prepareCut"
   if (!verified.ok) {
     return { status: "refused" as const, reason: verified.reason };
   }
+  if (input.expectedPackageId !== undefined && verified.pkg.packageId !== input.expectedPackageId) {
+    return { status: "refused" as const, reason: "package-identity" as const };
+  }
+  if (
+    input.expectedManifestSha256 !== undefined &&
+    verified.pkg.manifestSha256 !== input.expectedManifestSha256
+  ) {
+    return { status: "refused" as const, reason: "package-integrity" as const };
+  }
 
   const key = { environmentId: input.environmentId, updateId: input.attemptId };
   yield* input.lifecycle.begin({ ...key, packageId: verified.pkg.packageId });
@@ -123,6 +139,12 @@ export interface SealAndHandoffInput {
   readonly unsavedDrafts?: ReadonlyArray<string>;
   readonly activeTerminals?: ReadonlyArray<string>;
   readonly inUse?: boolean;
+  /** Original observation timestamp of the work evidence (never fabricated at handoff time). */
+  readonly workObservedAt?: string;
+  /** Re-reads authoritative local work state immediately before sealing `cut`. */
+  readonly readFreshWorkState?: Effect.Effect<
+    { readonly work: StableUpdateWorkState; readonly observedAt: string } | undefined
+  >;
   readonly activeCommand?: string;
   readonly activeArgs?: ReadonlyArray<string>;
   readonly previousActiveCommand?: string;
@@ -215,7 +237,7 @@ export const sealAndHandoffServerStableUpdate = Effect.fn("StableUpdates.sealAnd
       };
     }
 
-    const recordedAt = DateTime.formatIso(yield* DateTime.now);
+    const recordedAt = input.workObservedAt ?? DateTime.formatIso(yield* DateTime.now);
     const evidence: StableUpdatePreflightEvidence = {
       attemptId: input.attemptId,
       environmentId: input.environmentId,
@@ -311,7 +333,28 @@ export const sealAndHandoffServerStableUpdate = Effect.fn("StableUpdates.sealAnd
       return yield* Effect.failCause(writeRequestExit.cause);
     }
 
+    const recheckWorkBeforeSeal = Effect.gen(function* (): Effect.fn.Return<
+      StableUpdateRefusalReason | undefined
+    > {
+      if (input.readFreshWorkState === undefined) return undefined;
+      const fresh = yield* input.readFreshWorkState.pipe(Effect.orElseSucceed(() => undefined));
+      if (fresh === undefined) return "active-use";
+      if (fresh.work.unsavedDrafts.length > 0) return "draft";
+      if (fresh.work.activeTerminals.length > 0) return "terminal";
+      if (fresh.work.inUse) return "active-use";
+      return undefined;
+    });
+
     if (input.detachedInstaller === undefined) {
+      const workBlocker = yield* recheckWorkBeforeSeal;
+      if (workBlocker !== undefined) {
+        yield* cancelDrainingIfPossible;
+        return {
+          status: "refused" as const,
+          reason: workBlocker,
+          inventory: currentInventory,
+        } satisfies SealAndHandoffResult;
+      }
       yield* input.lifecycle.sealCut(key);
       const inventory = yield* input.lifecycle.read(key);
       return {
@@ -332,14 +375,56 @@ export const sealAndHandoffServerStableUpdate = Effect.fn("StableUpdates.sealAnd
     ];
 
     let cutSealed = false;
+    let sealRefusalReason: StableUpdateRefusalReason | undefined;
+    const useLauncherCutover = input.role === "vigilia" && isVigiliaLauncherControlled();
+
     const handoffExit = yield* Effect.tryPromise({
-      try: () =>
-        coordinateDetachedInstallerHandoff({
+      try: async () => {
+        if (useLauncherCutover) {
+          return await requestVigiliaLauncherCutover({
+            attemptId: input.attemptId,
+            requestFile: NodePath.resolve(requestFile),
+            installerCommand: detached.command ?? process.execPath,
+            installerArgs: args,
+            onCommitCut: async () => {
+              const blockerExit = await runWithContext(recheckWorkBeforeSeal);
+              if (Exit.isFailure(blockerExit)) {
+                sealRefusalReason = "active-use";
+                return { ok: false as const, reason: "active-use" as const };
+              }
+              if (blockerExit.value !== undefined) {
+                sealRefusalReason = blockerExit.value;
+                return { ok: false as const, reason: blockerExit.value };
+              }
+              const startedAtExit = await runWithContext(DateTime.now);
+              const startedAt = DateTime.formatIso(
+                Exit.isSuccess(startedAtExit) ? startedAtExit.value : DateTime.nowUnsafe(),
+              );
+              const sealExit = await runWithContext(input.lifecycle.sealCut(key));
+              if (Exit.isFailure(sealExit)) {
+                sealRefusalReason = "active-use";
+                return { ok: false as const, reason: "active-use" as const };
+              }
+              cutSealed = true;
+              return { ok: true as const, startedAt };
+            },
+          });
+        }
+        return await coordinateDetachedInstallerHandoff({
           execPath: detached.command ?? process.execPath,
           args,
           env: { ...process.env, ...detached.env },
           attemptId: input.attemptId,
           onCommitCut: async () => {
+            const blockerExit = await runWithContext(recheckWorkBeforeSeal);
+            if (Exit.isFailure(blockerExit)) {
+              sealRefusalReason = "active-use";
+              return false;
+            }
+            if (blockerExit.value !== undefined) {
+              sealRefusalReason = blockerExit.value;
+              return false;
+            }
             const sealExit = await runWithContext(input.lifecycle.sealCut(key));
             if (Exit.isFailure(sealExit)) {
               return false;
@@ -347,7 +432,8 @@ export const sealAndHandoffServerStableUpdate = Effect.fn("StableUpdates.sealAnd
             cutSealed = true;
             return true;
           },
-        }),
+        });
+      },
       catch: (cause) => new StableUpdateHandoffError({ operation: "spawn-installer", cause }),
     }).pipe(Effect.exit);
 
@@ -368,7 +454,7 @@ export const sealAndHandoffServerStableUpdate = Effect.fn("StableUpdates.sealAnd
         .pipe(Effect.orElseSucceed(() => currentInventory));
       return {
         status: "refused" as const,
-        reason: coordinated.reason ?? "active-use",
+        reason: sealRefusalReason ?? coordinated.reason ?? "active-use",
         inventory: latestInventory,
       } satisfies SealAndHandoffResult;
     }

@@ -33,6 +33,7 @@ import { pathExists, sha256File } from "@t3tools/shared/stableUpdateSnapshot";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { prepareVigiliaSnapshotDirectory } from "./snapshot.ts";
+import { requestLauncherOwnedStartActive } from "./vigiliaLauncherCutover.ts";
 
 export interface VigiliaStableUpdateHostOptions {
   readonly baseDir: string;
@@ -47,6 +48,7 @@ export interface VigiliaStableUpdateHostOptions {
   readonly allowSelfOwner?: boolean;
   readonly installedVersion?: string;
   readonly handoffCoordinated?: boolean;
+  readonly launcherOwned?: boolean;
   readonly skipSqlitePhase1Check?: boolean;
   readonly trialCommand?: string;
   readonly trialArgs?: ReadonlyArray<string>;
@@ -59,9 +61,12 @@ export interface VigiliaStableUpdateHostOptions {
   readonly previousActiveCommand?: string;
   readonly previousActiveArgs?: ReadonlyArray<string>;
   readonly onStartActive?: (input: {
+    readonly attemptId: string;
     readonly revision: string;
     readonly revisionDir: string;
     readonly mode: "target" | "rollback";
+    readonly command?: string;
+    readonly args?: ReadonlyArray<string>;
     readonly pkg?: VerifiedStablePackage;
   }) => Promise<void>;
   readonly onRecoverInventory?: (input: {
@@ -192,10 +197,30 @@ export function createVigiliaStableUpdateHost(
 
         if (options.onStartActive !== undefined) {
           await options.onStartActive({
+            attemptId: options.attemptId,
             revision,
             revisionDir,
             mode,
+            command,
+            ...(args === undefined ? {} : { args }),
             ...(pkg === undefined ? {} : { pkg }),
+          });
+          return;
+        }
+
+        if (options.launcherOwned === true) {
+          await requestLauncherOwnedStartActive({
+            attemptId: options.attemptId,
+            revision,
+            mode: "target",
+            command,
+            args: args ?? [],
+            ...((options.activeEnv ?? options.trialEnv)
+              ? { env: options.activeEnv ?? options.trialEnv }
+              : {}),
+            ...(options.activeReadyTimeoutMs === undefined
+              ? {}
+              : { timeoutMs: options.activeReadyTimeoutMs }),
           });
           return;
         }
@@ -266,9 +291,12 @@ export function createVigiliaStableUpdateHost(
 
       if (options.onStartActive !== undefined) {
         await options.onStartActive({
+          attemptId: options.attemptId,
           revision,
           revisionDir,
           mode,
+          ...(prevCommand === undefined ? {} : { command: prevCommand }),
+          ...(prevArgs === undefined ? {} : { args: prevArgs }),
         });
         return;
       }
@@ -277,6 +305,22 @@ export function createVigiliaStableUpdateHost(
         throw new Error(
           `Cannot complete Vigilia rollback to ${revision}: previous active entrypoint is missing or unreachable.`,
         );
+      }
+      if (options.launcherOwned === true) {
+        await requestLauncherOwnedStartActive({
+          attemptId: options.attemptId,
+          revision,
+          mode: "rollback",
+          command: prevCommand,
+          args: prevArgs ?? [],
+          ...((options.activeEnv ?? options.trialEnv)
+            ? { env: options.activeEnv ?? options.trialEnv }
+            : {}),
+          ...(options.activeReadyTimeoutMs === undefined
+            ? {}
+            : { timeoutMs: options.activeReadyTimeoutMs }),
+        });
+        return;
       }
       await startAndVerifyActiveProcess({
         command: prevCommand,

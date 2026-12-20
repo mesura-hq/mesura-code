@@ -92,13 +92,16 @@ import {
 import {
   makeIsolatedInvestigationLauncher,
   makeSupervisorMcpSurface,
+  StableUpdateRepairConfirmRegistry,
   startSupervisorMcpHttpServer,
   type SupervisorInvestigationPort,
   type SupervisorInvestigationProposalClient,
   type SupervisorMcpError,
   type SupervisorMcpSurface,
+  type SupervisorPeerAuditDescriptor,
   type SupervisorPeerHostEvidence,
   type SupervisorPeerPort,
+  type SupervisorPeerRepairConfirmRequest,
   type SupervisorPortError,
 } from "./supervisorTools.ts";
 
@@ -163,6 +166,9 @@ export interface StableUpdateSupervisor {
   readonly mcp: SupervisorMcpSurface;
   readonly notifyPeerReturned: Effect.Effect<void, StableUpdateSupervisorError>;
   readonly notifyModelsAvailable: Effect.Effect<void, StableUpdateSupervisorError>;
+  readonly confirmPeerRepairGrant: (
+    input: SupervisorPeerRepairConfirmRequest,
+  ) => Effect.Effect<{ readonly authorized: boolean; readonly reason?: string }>;
 }
 
 /**
@@ -886,31 +892,38 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
     const nextHostEvidence: Record<string, Audit.HostEvidenceTracking> = { ...audit.hostEvidence };
 
     const existingLocal = audit.hosts.find((host) => host.environmentId === options.environmentId);
-    const localDigest = digestObservation({
-      revision: audit.revision,
-      installation: audit.installation,
-      inventory: Option.getOrUndefined(localInventory),
-    });
+    const localHasInstallation = existingLocal?.installation !== undefined;
+    const localRevision = existingLocal?.revision ?? audit.revision;
+    const localInstallation = existingLocal?.installation;
     const prevLocalTracking = nextHostEvidence[options.environmentId] ?? {
       observedGeneration: 0,
       reviewedGeneration: existingLocal?.review === "reviewed" ? 1 : 0,
     };
-    const localObservedGen =
-      prevLocalTracking.observedGeneration === 0
-        ? 1
-        : prevLocalTracking.digest !== undefined && prevLocalTracking.digest !== localDigest
-          ? prevLocalTracking.observedGeneration + 1
-          : prevLocalTracking.observedGeneration;
+    let localObservedGen = prevLocalTracking.observedGeneration;
+    let localDigest = prevLocalTracking.digest;
+    if (localHasInstallation) {
+      const nextLocalDigest = digestObservation({
+        revision: localRevision,
+        installation: localInstallation,
+        inventory: Option.getOrUndefined(localInventory),
+      });
+      if (
+        localObservedGen === 0 ||
+        (localDigest !== undefined && localDigest !== nextLocalDigest)
+      ) {
+        localObservedGen += 1;
+      }
+      localDigest = nextLocalDigest;
+    }
     nextHostEvidence[options.environmentId] = {
       observedGeneration: localObservedGen,
       reviewedGeneration: prevLocalTracking.reviewedGeneration,
-      digest: localDigest,
+      ...(localDigest === undefined ? {} : { digest: localDigest }),
     };
 
     const localHostStatus: StableUpdateSupervisorHostStatus = {
       environmentId: options.environmentId,
-      revision: audit.revision,
-      installation: audit.installation,
+      ...(localHasInstallation ? { revision: localRevision, installation: localInstallation } : {}),
       review:
         localObservedGen > 0 && prevLocalTracking.reviewedGeneration >= localObservedGen
           ? "reviewed"
@@ -920,7 +933,9 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
     const observations: Array<SupervisorHostObservation> = [
       {
         ...localHostStatus,
-        ...(Option.isSome(localInventory) ? { inventory: localInventory.value } : {}),
+        ...(localHasInstallation && Option.isSome(localInventory)
+          ? { inventory: localInventory.value }
+          : {}),
         findings: [],
       },
     ];
@@ -937,6 +952,7 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
       if (peerData !== undefined) {
         const nextDigest = digestObservation({
           revision: peerData.revision,
+          installation: peerData.installation,
           inventory: peerData.inventory,
           findings: peerData.findings,
         });
@@ -951,6 +967,7 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
         ...(peerDigest === undefined ? {} : { digest: peerDigest }),
       };
 
+      const peerInstallation = peerData?.installation ?? existingPeer?.installation;
       const peerStatus: StableUpdateSupervisorHostStatus = {
         environmentId: peerEnvId,
         ...(peerData?.revision !== undefined
@@ -958,9 +975,7 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
           : existingPeer?.revision !== undefined
             ? { revision: existingPeer.revision }
             : {}),
-        ...(existingPeer?.installation === undefined
-          ? {}
-          : { installation: existingPeer.installation }),
+        ...(peerInstallation === undefined ? {} : { installation: peerInstallation }),
         review:
           peerObservedGen > 0 && prevPeerTracking.reviewedGeneration >= peerObservedGen
             ? "reviewed"
@@ -1059,6 +1074,41 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
     function* (journal: TerminalInstallerJournal) {
       const existing = yield* Audit.readAudit(options.sql, journal.updateId);
       if (existing !== undefined) {
+        // If this audit was created earlier from a laptop-only receipt, merge the local journal
+        // into the exact same durable audit identity without creating a duplicate audit thread.
+        const existingLocal = existing.hosts.find(
+          (host) => host.environmentId === options.environmentId,
+        );
+        if (existingLocal?.installation === undefined) {
+          const nowIso = DateTime.formatIso(yield* DateTime.now);
+          const mergedHosts = updateHostStatusList(existing.hosts, [
+            {
+              environmentId: options.environmentId,
+              revision: journal.revision,
+              installation: journal.installation,
+              review: "pending",
+            },
+          ]);
+          const prevTracking = existing.hostEvidence[options.environmentId] ?? {
+            observedGeneration: 0,
+            reviewedGeneration: 0,
+          };
+          const mergedEvidence: Audit.HostEvidenceMap = {
+            ...existing.hostEvidence,
+            [options.environmentId]: {
+              observedGeneration: Math.max(1, prevTracking.observedGeneration + 1),
+              reviewedGeneration: prevTracking.reviewedGeneration,
+            },
+          };
+          const updated = yield* Audit.updateAuditHostObservations(options.sql, {
+            updateId: existing.updateId,
+            expectedGeneration: existing.generation,
+            hosts: mergedHosts,
+            hostEvidence: mergedEvidence,
+            nowIso,
+          });
+          return updated ?? existing;
+        }
         return existing;
       }
       const threadId = makeStableUpdateAuditThreadId(journal.updateId);
@@ -1117,6 +1167,76 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
         revision: journal.revision,
         attemptedRevision: journal.attemptedRevision,
         previousRevision: journal.previousRevision,
+        modelIndex: 0,
+        activeAttemptId: null,
+        generation: 1,
+        hosts: initialHosts,
+        hostEvidence: initialHostEvidence,
+        findings: [],
+        pendingSettlement: null,
+        createdAt: nowIso,
+        updatedAt: nowIso,
+      });
+    },
+  );
+
+  const ensureAuditForPeerReceipt = Effect.fn("StableUpdateSupervisor.ensureAuditForPeerReceipt")(
+    function* (descriptor: SupervisorPeerAuditDescriptor) {
+      if (options.peer === undefined) return undefined;
+      const existing = yield* Audit.readAudit(options.sql, descriptor.updateId);
+      if (existing !== undefined) {
+        return existing;
+      }
+      const threadId = makeStableUpdateAuditThreadId(descriptor.updateId);
+      const firstModel = STABLE_UPDATE_SUPERVISOR_MODEL_CHAIN[0]!;
+      const firstInstanceId = yield* resolveInstanceIdForStep(firstModel);
+      yield* options.orchestrator
+        .dispatch({
+          type: "thread.create",
+          commandId: CommandId.make(`stable-update-supervisor:create:${descriptor.updateId}`),
+          threadId,
+          projectId: options.projectId,
+          title: `Stable update audit (${descriptor.updateId})`,
+          modelSelection: modelStepToOrchestratorSelection(firstModel, firstInstanceId),
+          runtimeMode: "approval-required",
+          interactionMode: "plan",
+          branch: null,
+          worktreePath: null,
+          createdBy: "system",
+          creationSource: "server",
+        })
+        .pipe(
+          Effect.catchTags({
+            OrchestratorThreadAlreadyExistsError: () => Effect.void,
+          }),
+        );
+
+      const nowIso = DateTime.formatIso(yield* DateTime.now);
+      const initialHosts: Array<StableUpdateSupervisorHostStatus> = [
+        {
+          environmentId: options.environmentId,
+          review: "pending",
+        },
+        {
+          environmentId: options.peer.environmentId,
+          revision: descriptor.revision,
+          installation: descriptor.installation,
+          review: "pending",
+        },
+      ];
+      const initialHostEvidence: Record<string, Audit.HostEvidenceTracking> = {
+        [options.environmentId]: { observedGeneration: 0, reviewedGeneration: 0 },
+        [options.peer.environmentId]: { observedGeneration: 0, reviewedGeneration: 0 },
+      };
+      return yield* Audit.insertAuditIfAbsent(options.sql, {
+        updateId: descriptor.updateId,
+        threadId,
+        activeRunId: null,
+        status: "active",
+        installation: descriptor.installation,
+        revision: descriptor.revision,
+        attemptedRevision: descriptor.attemptedRevision,
+        previousRevision: descriptor.previousRevision,
         modelIndex: 0,
         activeAttemptId: null,
         generation: 1,
@@ -1370,6 +1490,14 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
         for (const journal of journals) {
           yield* ensureAuditForJournal(journal);
         }
+        if (options.peer?.listAvailableUpdates !== undefined) {
+          const peerDescriptors = yield* options.peer.listAvailableUpdates.pipe(
+            Effect.orElseSucceed((): ReadonlyArray<SupervisorPeerAuditDescriptor> => []),
+          );
+          for (const descriptor of peerDescriptors) {
+            yield* ensureAuditForPeerReceipt(descriptor);
+          }
+        }
         const audits = yield* Audit.listAudits(options.sql);
         for (const audit of audits) {
           yield* reconcileSingleAudit(audit);
@@ -1514,6 +1642,68 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
     },
   );
 
+  const claimedPeerRepairsRef = yield* Ref.make<ReadonlySet<string>>(new Set());
+
+  const confirmPeerRepairGrant: StableUpdateSupervisor["confirmPeerRepairGrant"] = Effect.fn(
+    "StableUpdateSupervisor.confirmPeerRepairGrant",
+  )(function* (input) {
+    return yield* repairRevocationLock.withPermit(
+      Effect.gen(function* () {
+        const audit = yield* Audit.readAudit(options.sql, input.updateId).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        if (
+          audit === undefined ||
+          audit.status !== "active" ||
+          audit.activeAttemptId !== input.attemptId
+        ) {
+          return { authorized: false, reason: "audit_inactive_or_rotated" };
+        }
+        const notStopped = yield* verifyAuditNotStopped(audit, {
+          alreadyHoldingRepairLock: true,
+        }).pipe(Effect.orElseSucceed(() => false));
+        if (!notStopped) {
+          return { authorized: false, reason: "audit_stopped" };
+        }
+        const auth = yield* Audit.readAuthorizationByAttemptId(options.sql, input.attemptId).pipe(
+          Effect.orElseSucceed(() => undefined),
+        );
+        const nowIso = DateTime.formatIso(yield* DateTime.now);
+        if (
+          auth === undefined ||
+          auth.updateId !== input.updateId ||
+          auth.status !== "active" ||
+          auth.expiresAt <= nowIso
+        ) {
+          return { authorized: false, reason: "authorization_expired_or_revoked" };
+        }
+        const actions = yield* Audit.listActions(options.sql, input.updateId).pipe(
+          Effect.orElseSucceed(() => []),
+        );
+        const matchingAction = actions.find(
+          (action) =>
+            action.requestId === input.requestId &&
+            action.target.environmentId === input.environmentId &&
+            action.target.threadId === input.threadId &&
+            action.target.originalRunId === input.originalRunId,
+        );
+        if (matchingAction === undefined) {
+          return { authorized: false, reason: "repair_target_unreserved" };
+        }
+        if (matchingAction.outcome === "applied") {
+          return { authorized: false, reason: "repair_already_applied" };
+        }
+        const claimKey = `${input.updateId}:${input.requestId}`;
+        const claimed = yield* Ref.get(claimedPeerRepairsRef);
+        if (claimed.has(claimKey)) {
+          return { authorized: false, reason: "repair_grant_already_claimed" };
+        }
+        yield* Ref.update(claimedPeerRepairsRef, (current) => new Set(current).add(claimKey));
+        return { authorized: true };
+      }),
+    );
+  });
+
   const notifyPeerReturned: StableUpdateSupervisor["notifyPeerReturned"] = reconcile;
 
   // Optional filesystem watch so journals written AFTER server boot trigger reconciliation.
@@ -1550,6 +1740,7 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
     mcp,
     notifyPeerReturned,
     notifyModelsAvailable,
+    confirmPeerRepairGrant,
   };
 });
 
@@ -2129,6 +2320,11 @@ export const layerStableUpdateSupervisor = Layer.effectDiscard(
             onAuditEnteredPending: handleAuditEnteredPending,
           });
           liveSupervisor = supervisor;
+          const confirmRegistry = yield* Effect.serviceOption(StableUpdateRepairConfirmRegistry);
+          if (Option.isSome(confirmRegistry)) {
+            yield* confirmRegistry.value.register(supervisor.confirmPeerRepairGrant);
+            yield* Effect.addFinalizer(() => confirmRegistry.value.register(undefined));
+          }
 
           // Subscribe to genuine provider availability, quota-reset, and settings updates in the running server.
           yield* providerRegistry.streamChanges.pipe(
@@ -2163,6 +2359,13 @@ export const layerStableUpdateSupervisor = Layer.effectDiscard(
           );
 
           yield* supervisor.reconcile;
+          if (Option.isSome(peerBridge) && peerBridge.value.subscribePeerReturned !== undefined) {
+            yield* peerBridge.value.subscribePeerReturned.pipe(
+              Stream.runForEach(() => supervisor.notifyPeerReturned.pipe(Effect.ignore)),
+              Effect.ignoreCause,
+              Effect.forkScoped,
+            );
+          }
           yield* scheduleQuotaResetWakeIfNeeded(
             initialProviders,
             initialSettings,

@@ -304,8 +304,12 @@ import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
+import * as StableUpdateCoordinator from "./stableUpdates/coordinator.ts";
 import * as StableUpdateHttp from "./stableUpdates/http.ts";
 import * as StableUpdateSupervisor from "./stableUpdates/supervisor.ts";
+import { layerStableUpdateRepairConfirmRegistry } from "./stableUpdates/supervisorTools.ts";
+import * as StableUpdateTransport from "./stableUpdates/transport.ts";
+import * as StableUpdateWorkEvidence from "./stableUpdates/workEvidence.ts";
 import { assertStableUpdateStartupAllowed } from "@t3tools/shared/stableUpdateInstaller";
 
 // Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
@@ -1093,6 +1097,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
+    StableUpdateTransport.layerPeerStableUpdateRoutes,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1526,6 +1531,10 @@ const layerMakeServer = Layer.unwrap(
       withRootRequestSpans,
       Layer.tap(() => Deferred.succeed(routesReady, undefined).pipe(Effect.orDie)),
     );
+    const layerStableCoordinator =
+      StableUpdateCoordinator.layerStableUpdateCoordinatorAndPeerBridge.pipe(
+        Layer.provide(PeerLinks.layer),
+      );
     const layerServerApplication = Layer.mergeAll(
       // Discard unused forks before runtime shutdown closes the provider connections.
       layerBackgroundCompactionWorker,
@@ -1538,6 +1547,10 @@ const layerMakeServer = Layer.unwrap(
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
+    ).pipe(
+      Layer.provide(layerStableCoordinator),
+      Layer.provide(StableUpdateWorkEvidence.layer),
+      Layer.provide(layerStableUpdateRepairConfirmRegistry),
     );
 
     return layerServerApplication.pipe(

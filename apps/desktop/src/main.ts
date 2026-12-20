@@ -73,6 +73,7 @@ import * as DesktopTelemetryPublisher from "./telemetry/DesktopTelemetryPublishe
 import * as DesktopRendererHistory from "./telemetry/DesktopRendererHistory.ts";
 import * as DesktopUpdatePolicy from "./updates/DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./updates/DesktopUpdates.ts";
+import * as StableUpdateDesktopBridge from "./updates/StableUpdateDesktopBridge.ts";
 import {
   classifyDesktopTrialLaunch,
   resolvePackagedServerEntryPath,
@@ -258,7 +259,7 @@ const layerDesktopApplication = Layer.mergeAll(
   DesktopCliCommand.layer,
   ThreadPublisher.layer,
   DesktopDictationWidget.layer,
-  layerDesktopSsh,
+  StableUpdateDesktopBridge.layerDesktopStableUpdateHandoffBridge,
 ).pipe(
   Layer.provideMerge(DesktopCustomFrontend.layer),
   Layer.provideMerge(layerDesktopSnapShot),

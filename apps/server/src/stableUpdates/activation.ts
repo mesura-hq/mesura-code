@@ -22,6 +22,7 @@ import {
 import { pathExists } from "@t3tools/shared/stableUpdateSnapshot";
 
 import { createVigiliaStableUpdateHost, type VigiliaStableUpdateHostOptions } from "./installer.ts";
+import { STABLE_LAUNCHER_OWNED_FLAG } from "./vigiliaLauncherCutover.ts";
 
 export interface VigiliaStableUpdateInput {
   readonly role?: "vigilia";
@@ -41,6 +42,7 @@ export interface VigiliaStableUpdateInput {
   readonly preflightNowMs?: number;
   readonly previousOwner?: VerifiedProcessIdentity;
   readonly handoffCoordinated?: boolean;
+  readonly launcherOwned?: boolean;
   readonly trialCommand?: string;
   readonly trialArgs?: ReadonlyArray<string>;
   readonly trialEnv?: Readonly<NodeJS.ProcessEnv>;
@@ -77,6 +79,7 @@ export async function runStableUpdate(
     ...(input.handoffCoordinated === undefined
       ? {}
       : { handoffCoordinated: input.handoffCoordinated }),
+    ...(input.launcherOwned === undefined ? {} : { launcherOwned: input.launcherOwned }),
     ...(input.trialCommand === undefined ? {} : { trialCommand: input.trialCommand }),
     ...(input.trialArgs === undefined ? {} : { trialArgs: input.trialArgs }),
     ...(input.trialEnv === undefined ? {} : { trialEnv: input.trialEnv }),
@@ -148,6 +151,7 @@ export async function runStableUpdate(
     ...(input.handoffCoordinated === undefined
       ? {}
       : { handoffCoordinated: input.handoffCoordinated }),
+    ...(input.launcherOwned === true ? { keepIpcConnected: true } : {}),
     launchSpec,
     host,
   });
@@ -161,7 +165,10 @@ export async function runStableUpdate(
 export async function recoverPendingVigiliaStableUpdate(
   baseDir: string,
   host?: Partial<StableUpdateHost>,
-  options?: { readonly env?: Readonly<NodeJS.ProcessEnv> },
+  options?: {
+    readonly env?: Readonly<NodeJS.ProcessEnv>;
+    readonly onStartActive?: VigiliaStableUpdateHostOptions["onStartActive"];
+  },
 ): Promise<StableUpdateOutcome | undefined> {
   const pending = await findPendingStableUpdateAttempt(baseDir, "vigilia");
   if (pending === undefined) return undefined;
@@ -203,6 +210,7 @@ export async function recoverPendingVigiliaStableUpdate(
       ? {}
       : { previousActiveArgs: state.launchSpec.previousActiveArgs }),
     ...(host === undefined ? {} : { host }),
+    ...(options?.onStartActive === undefined ? {} : { onStartActive: options.onStartActive }),
   });
   if (outcome.status === "refused") {
     throw new Error(
@@ -299,6 +307,7 @@ export async function resolveVigiliaStableActiveSpawn(baseDir: string): Promise<
 export async function runStableUpdateCli(
   args: ReadonlyArray<string>,
 ): Promise<StableUpdateOutcome> {
+  const launcherOwned = args.includes(STABLE_LAUNCHER_OWNED_FLAG);
   const flagIndex = args.indexOf("--request-file");
   const requestPath = flagIndex === -1 ? args[0] : args[flagIndex + 1];
   if (requestPath === undefined) {
@@ -306,7 +315,10 @@ export async function runStableUpdateCli(
   }
   const raw = await NodeFSP.readFile(requestPath, "utf8");
   const parsed = JSON.parse(raw) as VigiliaStableUpdateInput;
-  return runStableUpdate(parsed);
+  return runStableUpdate({
+    ...parsed,
+    ...(launcherOwned ? { launcherOwned: true } : {}),
+  });
 }
 
 if (

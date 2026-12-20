@@ -29,6 +29,9 @@ import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
+import * as TerminalManager from "../terminal/Manager.ts";
+import { collectRealLocalWorkSnapshot } from "./distribution.ts";
+import { StableUpdateWorkEvidence } from "./workEvidence.ts";
 
 const MAX_CONTROL_BODY_BYTES = 64 * 1024;
 const LOOPBACK_REMOTE_ADDRESSES = new Set(["127.0.0.1", "::1", "::ffff:127.0.0.1"]);
@@ -151,6 +154,8 @@ export const layerControlAndReadiness = Layer.effectDiscard(
     const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
     const serverEnvironment = yield* ServerEnvironment.ServerEnvironment;
     const recovery = yield* ProviderRuntimeRecovery.ProviderRuntimeRecoveryService;
+    const terminalManager = yield* Effect.serviceOption(TerminalManager.TerminalManager);
+    const workEvidence = yield* Effect.serviceOption(StableUpdateWorkEvidence);
     const runPromise = Effect.runPromiseWith(yield* Effect.context<never>());
     const token = NodeCrypto.randomBytes(32).toString("hex");
 
@@ -306,6 +311,133 @@ export const layerControlAndReadiness = Layer.effectDiscard(
                         status: 409,
                         payload: {
                           retried: false,
+                          errorTag: error._tag,
+                          error: error.message,
+                        } as unknown,
+                      }),
+                    ),
+                  ),
+                );
+                sendJson(res, result.status, result.payload);
+                return;
+              }
+
+              if (req.method === "POST" && pathname === "/_mesura/stable-update/seal-cut") {
+                const body = await readJsonRequestBody(req);
+                if (
+                  body === undefined ||
+                  typeof body.updateId !== "string" ||
+                  body.updateId.trim() === ""
+                ) {
+                  sendJson(res, 400, { error: "updateId is required." });
+                  return;
+                }
+                if (
+                  body.environmentId !== undefined &&
+                  (typeof body.environmentId !== "string" ||
+                    body.environmentId.trim() !== environmentId)
+                ) {
+                  sendJson(res, 403, {
+                    sealed: false,
+                    reason: "environment-mismatch",
+                    error: "seal-cut environmentId does not match this server.",
+                  });
+                  return;
+                }
+                if (body.owner !== undefined) {
+                  if (
+                    !isRecord(body.owner) ||
+                    body.owner.pid !== identity.pid ||
+                    body.owner.startTime !== identity.startTime
+                  ) {
+                    sendJson(res, 403, {
+                      sealed: false,
+                      reason: "owner-mismatch",
+                      error: "seal-cut owner identity does not match this server.",
+                    });
+                    return;
+                  }
+                }
+                const updateId = body.updateId.trim();
+                const key = { environmentId, updateId };
+                const result = await runPromise(
+                  Effect.gen(function* () {
+                    // Re-read authoritative local work state right before sealing Phase 1 `cut`
+                    // so drafts, terminals, or active use started during preflight cannot be cut.
+                    if (workEvidence._tag === "Some" || terminalManager._tag === "Some") {
+                      const terminals =
+                        terminalManager._tag === "Some"
+                          ? yield* terminalManager.value.listMetadata.pipe(
+                              Effect.orElseSucceed(() => undefined),
+                            )
+                          : [];
+                      const clientWork =
+                        workEvidence._tag === "Some"
+                          ? yield* workEvidence.value.readFresh()
+                          : undefined;
+                      const snapshot = collectRealLocalWorkSnapshot({
+                        terminals,
+                        clientWorkEvidence: clientWork,
+                      });
+                      if (snapshot === undefined) {
+                        return {
+                          status: 409,
+                          payload: {
+                            sealed: false,
+                            reason: "active-use",
+                            error: "Authoritative local work evidence is missing or stale at seal.",
+                          } as unknown,
+                        };
+                      }
+                      if (snapshot.work.unsavedDrafts.length > 0) {
+                        return {
+                          status: 409,
+                          payload: {
+                            sealed: false,
+                            reason: "draft",
+                            error: "Unsaved drafts present at seal.",
+                          } as unknown,
+                        };
+                      }
+                      if (snapshot.work.activeTerminals.length > 0) {
+                        return {
+                          status: 409,
+                          payload: {
+                            sealed: false,
+                            reason: "terminal",
+                            error: "Active terminals running at seal.",
+                          } as unknown,
+                        };
+                      }
+                      if (snapshot.work.inUse) {
+                        return {
+                          status: 409,
+                          payload: {
+                            sealed: false,
+                            reason: "active-use",
+                            error: "Host became active before seal.",
+                          } as unknown,
+                        };
+                      }
+                    }
+                    yield* recovery.stableUpdates.sealCut(key);
+                    const inventory = yield* recovery.stableUpdates.read(key);
+                    return {
+                      status: 200,
+                      payload: {
+                        sealed: true,
+                        environmentId,
+                        updateId,
+                        inventory,
+                      } as unknown,
+                    };
+                  }).pipe(
+                    Effect.catch((error) =>
+                      Effect.succeed({
+                        status: 409,
+                        payload: {
+                          sealed: false,
+                          reason: "active-use",
                           errorTag: error._tag,
                           error: error.message,
                         } as unknown,

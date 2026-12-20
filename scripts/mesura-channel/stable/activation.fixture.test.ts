@@ -5,7 +5,12 @@ import * as NodePath from "node:path";
 import * as NodeSqlite from "node:sqlite";
 import { expect, it } from "vite-plus/test";
 
-import { leaveCommittedWalWrite, sidecarSuffixes } from "./activation.fixture.ts";
+import {
+  leaveCommittedWalWrite,
+  previousRevision,
+  sidecarSuffixes,
+  writePackage,
+} from "./activation.fixture.ts";
 import { installation } from "./activation.testkit.ts";
 
 it("stable activation fixture leaves a committed row exclusively in each SQLite WAL", () => {
@@ -21,4 +26,19 @@ it("stable activation fixture leaves a committed row exclusively in each SQLite 
     expect(db.prepare("SELECT event FROM events").all()).toEqual([{ event: "before attempt" }]);
   }
   fixture.expectDatabases(["before attempt", "last before cut"]);
+});
+
+it("stable Vigilia launcher leaves both databases and the running revision intact for a desktop package", () => {
+  using root = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "mesura-stable-role-"));
+  const fixture = installation(root.path, "vigilia");
+  writePackage(root.path, "desktop");
+
+  expect(fixture.invoke("activate")).toMatchObject({
+    status: "refused",
+    reason: "incompatible",
+    revision: previousRevision,
+  });
+  expect(fixture.selectedRevision()).toBe(previousRevision);
+  expect(fixture.observations()).toEqual([]);
+  fixture.expectDatabases(["before attempt"]);
 });
