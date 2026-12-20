@@ -37,6 +37,7 @@ import type * as ThreadCommandExecutor from "../orchestration-v2/ThreadCommandEx
 import type { ProviderProcessesShape } from "../process/providerProcesses.ts";
 import type * as ServerSettings from "../serverSettings.ts";
 import * as Admission from "./admission.ts";
+import * as Audit from "./audit.ts";
 import * as DeliveryIntent from "./deliveryIntent.ts";
 import * as Inventory from "./inventory.ts";
 import * as OriginalRunDelivery from "./originalRunDelivery.ts";
@@ -342,15 +343,20 @@ export const makeStableUpdateController = Effect.fn("StableUpdates.makeControlle
           }),
       ),
     );
+    const supervisorAuditThreads = yield* Audit.listSupervisorAuditThreadIds(sql);
     const threadIds = [
       ...new Set([...runtimeThreadIds, ...runningExecutionThreads, ...extraThreadIds]),
-    ];
+    ].filter((threadId) => !Audit.isSupervisorExcludedThread(threadId, supervisorAuditThreads));
     const blockers: Array<Inventory.StableUpdateBlocker> = [
-      ...runningExecutionThreads.map((threadId) => ({
-        kind: "uncertain-operation" as const,
-        threadId,
-      })),
-      ...runningGateBlockers,
+      ...runningExecutionThreads
+        .filter((threadId) => !Audit.isSupervisorExcludedThread(threadId, supervisorAuditThreads))
+        .map((threadId) => ({
+          kind: "uncertain-operation" as const,
+          threadId,
+        })),
+      ...runningGateBlockers.filter(
+        (blocker) => !Audit.isSupervisorExcludedThread(blocker.threadId, supervisorAuditThreads),
+      ),
     ];
     const activeTurns: Array<{
       readonly threadId: ThreadId;

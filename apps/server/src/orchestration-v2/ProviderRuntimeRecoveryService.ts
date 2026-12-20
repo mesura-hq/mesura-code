@@ -2,6 +2,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
   isProviderNativeSubagentThread,
+  isStableUpdateManagedThreadId,
   type OrchestrationV2DomainEvent,
   type ProviderThreadId,
   type RunAttemptId,
@@ -1246,6 +1247,7 @@ export const make = Effect.gen(function* () {
           );
           const enabled =
             excludeContinuationThreadIds?.has(projection.thread.id) !== true &&
+            !isStableUpdateManagedThreadId(projection.thread.id) &&
             continueAfterRestart !== null &&
             resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
               .continueThreadsAfterServerUpdate;

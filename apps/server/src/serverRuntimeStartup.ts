@@ -763,3 +763,10 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
 
 export const layerWithOptions = (options?: StartupOptions) =>
   Layer.effect(ServerRuntimeStartup, make(options));
+
+/** Mesura: Vigilia stable-update supervisor startup entry point. */
+export {
+  startStableUpdateSupervisor,
+  type StableUpdateSupervisor,
+  type StableUpdateSupervisorStartOptions,
+} from "./stableUpdates/supervisor.ts";

@@ -240,6 +240,82 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
     updated_at TEXT NOT NULL,
     PRIMARY KEY (task_id, slot_at)
   )`,
+  // Durable stable-update supervisor audits, single active authorization per update,
+  // idempotent repair actions, and isolated defect investigations (`stableUpdates/audit.ts`).
+  `CREATE TABLE IF NOT EXISTS mesura_stable_update_audits (
+    update_id TEXT PRIMARY KEY NOT NULL,
+    thread_id TEXT UNIQUE NOT NULL,
+    active_run_id TEXT,
+    status TEXT NOT NULL,
+    installation TEXT NOT NULL,
+    revision TEXT NOT NULL,
+    attempted_revision TEXT NOT NULL DEFAULT '',
+    previous_revision TEXT NOT NULL,
+    model_index INTEGER NOT NULL DEFAULT 0,
+    active_attempt_id TEXT,
+    generation INTEGER NOT NULL DEFAULT 1,
+    hosts_json TEXT NOT NULL,
+    host_evidence_json TEXT NOT NULL DEFAULT '{}',
+    findings_json TEXT NOT NULL,
+    pending_settlement_json TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_stable_update_audits_status
+    ON mesura_stable_update_audits(status, updated_at)`,
+  `CREATE TABLE IF NOT EXISTS mesura_stable_update_audit_authorizations (
+    token_hash TEXT PRIMARY KEY NOT NULL,
+    attempt_id TEXT UNIQUE NOT NULL,
+    update_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    model_index INTEGER NOT NULL,
+    driver TEXT NOT NULL,
+    provider_instance_id TEXT NOT NULL DEFAULT '',
+    model TEXT NOT NULL,
+    delivered_evidence_json TEXT NOT NULL DEFAULT '{}',
+    status TEXT NOT NULL,
+    issued_at TEXT NOT NULL,
+    expires_at TEXT NOT NULL,
+    revoked_at TEXT
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_mesura_stable_update_single_active_auth
+    ON mesura_stable_update_audit_authorizations(update_id)
+    WHERE status = 'active'`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_stable_update_auth_thread
+    ON mesura_stable_update_audit_authorizations(thread_id, status)`,
+  `CREATE TABLE IF NOT EXISTS mesura_stable_update_audit_actions (
+    action_id TEXT PRIMARY KEY NOT NULL,
+    update_id TEXT NOT NULL,
+    environment_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    original_run_id TEXT NOT NULL,
+    request_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    kind TEXT NOT NULL,
+    outcome TEXT NOT NULL,
+    detail TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_mesura_stable_update_action_target
+    ON mesura_stable_update_audit_actions(update_id, environment_id, thread_id, original_run_id, kind)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_mesura_stable_update_action_request
+    ON mesura_stable_update_audit_actions(update_id, request_id)`,
+  `CREATE TABLE IF NOT EXISTS mesura_stable_update_audit_investigations (
+    investigation_id TEXT PRIMARY KEY NOT NULL,
+    update_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    finding TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    worktree_path TEXT NOT NULL,
+    revision TEXT NOT NULL DEFAULT '',
+    status TEXT NOT NULL DEFAULT 'reserved',
+    active_run_id TEXT,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL DEFAULT ''
+  )`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_mesura_stable_update_investigation_finding
+    ON mesura_stable_update_audit_investigations(update_id, finding)`,
 ];
 
 const SCHEMA_OBJECT_NAMES = MESURA_SCHEMA_STATEMENTS.flatMap((statement) => {

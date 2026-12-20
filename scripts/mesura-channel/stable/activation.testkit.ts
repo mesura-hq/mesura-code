@@ -40,6 +40,7 @@ export function installation(root: string, role: HostRole) {
   const invoke = (
     action: Action,
     options: {
+      readonly attemptId?: string;
       readonly blocker?: Blocker;
       readonly cutPoint?: CutPoint;
       readonly cloneSupported?: boolean;

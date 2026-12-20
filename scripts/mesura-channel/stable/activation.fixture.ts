@@ -114,19 +114,28 @@ function recordInDatabases(databases: ReadonlyArray<string>, event: string) {
 interface Invocation {
   readonly root: string;
   readonly role: HostRole;
+  readonly attemptId?: string;
   readonly action: Action;
   readonly blocker?: Blocker;
   readonly cutPoint?: CutPoint;
   readonly cloneSupported: boolean;
 }
 
-function launcherInput({ root, role, action, blocker, cutPoint, cloneSupported }: Invocation) {
+function launcherInput({
+  root,
+  role,
+  attemptId: updateId = attemptId,
+  action,
+  blocker,
+  cutPoint,
+  cloneSupported,
+}: Invocation) {
   const paths = fixturePaths(root);
   const observe = (value: string) => NodeFS.appendFileSync(paths.observations, value + "\n");
   return {
     role,
     action,
-    attemptId,
+    attemptId: updateId,
     baseDir: paths.home,
     packageDirectory: paths.packageDirectory,
     databasePaths: paths.databases,

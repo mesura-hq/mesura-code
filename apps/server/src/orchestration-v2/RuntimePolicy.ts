@@ -1,5 +1,6 @@
 import {
   isRuntimeModeAbove,
+  isStableUpdateManagedThreadId,
   managedRuntimeModeCeilingMessage,
   ModelSelection,
   OrchestrationV2AppThread,
@@ -149,6 +150,14 @@ export const layerFromProjectStore: Layer.Layer<
     return RuntimePolicyV2.of({
       resolve: Effect.fn("RuntimePolicyV2.resolve")(function* (input) {
         yield* refuseAboveCeiling(managedPolicy, input.thread);
+        if (isStableUpdateManagedThreadId(input.thread.id)) {
+          return yield* new RuntimePolicyResolveError({
+            projectId: input.thread.projectId,
+            providerInstanceId: input.modelSelection.instanceId,
+            reason:
+              "Stable-update supervisor managed threads cannot launch ordinary provider runs.",
+          });
+        }
         const instance = yield* providerInstances.getInstance(input.modelSelection.instanceId);
         const supportedRuntimeModes =
           instance === undefined

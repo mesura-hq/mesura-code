@@ -36,6 +36,7 @@ import {
   isDeliveredProviderTurn,
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
+  isStableUpdateManagedThreadId,
   MessageId,
   type NodeId,
   type ModelSelection,
@@ -264,6 +265,7 @@ import {
 import { failedCompactionHoldsQueue } from "./CompactionQueueHold.ts";
 // Mesura: stable update cut admission and process-ownership block checks.
 import * as StableUpdateAdmission from "../stableUpdates/admission.ts";
+import * as StableUpdateAudit from "../stableUpdates/audit.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 
@@ -496,6 +498,10 @@ export interface OrchestratorV2Shape {
       readonly recoveringAttempt?: StableUpdateAdmission.StableUpdateAttemptRef;
     },
   ) => Effect.Effect<boolean>;
+  /** Mesura: manages a visible, stoppable stable-update audit run without enqueuing an ordinary provider turn. */
+  readonly syncStableUpdateAuditRun: (
+    input: StableUpdateAudit.StableUpdateAuditRunSyncInput,
+  ) => Effect.Effect<RunId | null, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -18957,6 +18963,17 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* replayCommandReceipt(command, existingReceipt.value);
     }
 
+    if (
+      isStableUpdateManagedThreadId(commandThreadId(command)) &&
+      StableUpdateAdmission.isExecutionStartCommand(command)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Stable-update supervisor managed threads cannot start ordinary provider runs.",
+      });
+    }
+
     if (Option.isSome(stableUpdateSql) && StableUpdateAdmission.isExecutionStartCommand(command)) {
       const refusal = yield* StableUpdateAdmission.checkExecutionAdmission(
         stableUpdateSql.value,
@@ -20048,6 +20065,48 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
                   cause,
                 }).pipe(Effect.as(false)),
           ),
+        );
+      },
+    ),
+    syncStableUpdateAuditRun: Effect.fn("OrchestratorV2.syncStableUpdateAuditRun")(
+      function (input) {
+        if (!isStableUpdateManagedThreadId(input.threadId)) {
+          return Effect.succeed(null);
+        }
+        return threadDispatch.withLock(
+          input.threadId,
+          Effect.gen(function* () {
+            const projection = yield* projectionStore
+              .getThreadRecords(input.threadId, [
+                "runs",
+                "attempts",
+                "nodes",
+                "providerThreads",
+                "messages",
+                "turnItems",
+              ])
+              .pipe(
+                Effect.mapError(
+                  (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+                ),
+              );
+            const planned = StableUpdateAudit.planStableUpdateAuditRunEvents({
+              request: input,
+              projection,
+              nextTurnItemOrdinal: yield* nextTurnItemOrdinal(projection),
+              idAllocator,
+              now: yield* DateTime.now,
+            });
+            if (planned.events.length > 0) {
+              // Empty effects array: supervisor owns its isolated constrained provider launch.
+              yield* writeSystemEvents(planned.events, []).pipe(
+                Effect.mapError(
+                  (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+                ),
+              );
+            }
+            return planned.runId;
+          }),
         );
       },
     ),

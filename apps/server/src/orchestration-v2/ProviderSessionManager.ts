@@ -4,6 +4,7 @@ import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import {
   CommandId,
   isOrchestrationV2WorkActive,
+  isStableUpdateManagedThreadId,
   ModelSelection,
   type OrchestrationV2AppThread,
   OrchestrationV2DomainEvent,
@@ -762,8 +763,11 @@ export const layerWithOptions = (
         mcpPrepareLock.withLock(
           threadId,
           Effect.gen(function* () {
-            if (options.configureMcp === false) {
+            if (options.configureMcp === false || isStableUpdateManagedThreadId(threadId)) {
               yield* mcpSessions.clear(threadId);
+              if (isStableUpdateManagedThreadId(threadId)) {
+                yield* mcpSessionRegistry.revokeThread(threadId).pipe(Effect.uninterruptible);
+              }
               return { mcpCredentialId: undefined, issued: false };
             }
             // Live providers build MCP clients once; reuse credentials across workspace handoffs.

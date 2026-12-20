@@ -305,6 +305,7 @@ import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
 import * as StableUpdateHttp from "./stableUpdates/http.ts";
+import * as StableUpdateSupervisor from "./stableUpdates/supervisor.ts";
 import { assertStableUpdateStartupAllowed } from "@t3tools/shared/stableUpdateInstaller";
 
 // Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
@@ -1533,6 +1534,7 @@ const layerMakeServer = Layer.unwrap(
       layerDesktopReadySignal,
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
       StableUpdateHttp.layerControlAndReadiness,
+      StableUpdateSupervisor.layerStableUpdateSupervisor,
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
