@@ -1,4 +1,5 @@
 import { useSidebarSubthreads } from "../../subthreads/Subthreads";
+import { ModelMark } from "../ModelMark";
 import { threadBranchCardLabel } from "./threadBranchLabel";
 import { factoryRunLabel } from "@t3tools/client-runtime/factory/run-presentation";
 import { formatModelSlugName } from "@t3tools/shared/model";
@@ -272,15 +273,11 @@ function SidebarProviderStack(props: {
     props.providerEntryByInstanceId.values(),
   );
   const current = (
-    <ProviderInstanceIcon
-      driverKind={currentEntry.driverKind}
-      displayName={currentEntry.displayName}
-      accentColor={currentEntry.accentColor}
-      acpRegistryAgentId={currentEntry.acpRegistryAgentId}
-      acpRegistryIconUrl={currentEntry.acpRegistryIconUrl}
+    <ModelMark
+      modelId={props.thread.modelSelection.model}
+      providerEntry={currentEntry}
       showBadge={showInstanceBadge}
-      size="compact"
-      iconClassName="opacity-60"
+      halo="sidebar"
     />
   );
   if (stack.length === 1) {
@@ -920,6 +917,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     props.activeRouteKey,
     onThreadActivate,
     onFileDropThreads,
+    props.providerEntryByInstanceId,
   );
   const currentRow = props.isActive && !hasCurrentChild;
   const canOperateThread = useEnvironmentScope(thread.environmentId, AuthOrchestrationOperateScope);

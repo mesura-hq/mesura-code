@@ -9494,11 +9494,21 @@
   "516ba3b741c07f77": "Ogiltig indata för terminalstart",
   "49413c094f376c9d": "Den här miljön kunde inte rapportera användning.",
   "78a3c5c5e2ef4710": "Den här anslutningen kan inte ändra trådar eller projekt.",
+  "e91952ce5869d80c": "nu",
   "ab3eb29c2afd79f9": "Behöver svar",
+  "33db9717f03232b4": "Oläst",
+  "db9634174a1aef5f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " löst"],
+        "other": [["count"], " lösta"]
+      }
+    ]
+  ],
   "530206c3ee83adc1": "Gör till uppgift",
   "360cb78a04c943bb": "Gör till undertråd",
-  "33db9717f03232b4": "Oläst",
-  "8e385a7bd993491b": "Inga svar än",
   "544750f32ce60d43": "Välj ett annat behörighetsläge än Övervakat i ursprungstråden och en leverantör som stöder det.",
   "c0ddf3d7c5c08ac1": "Kunde inte öppna en tråd",
   "11b82e8668b1195a": "Den nya tråden laddades inte. Försök ringa igen.",
@@ -13655,7 +13665,6 @@
       }
     ]
   ],
-  "e91952ce5869d80c": "nu",
   "216ab7514aea1d61": "Starta utan agent",
   "e714d6aa00ba0500": [
     "Mesura Code samlar in pseudonyma produktanvändningsdata för att förbättra appen. Se",

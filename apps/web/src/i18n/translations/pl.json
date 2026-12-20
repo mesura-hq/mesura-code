@@ -10495,11 +10495,23 @@
   "516ba3b741c07f77": "Nieprawidłowe dane wejściowe uruchomienia terminala",
   "49413c094f376c9d": "To środowisko nie mogło zgłosić użycia.",
   "78a3c5c5e2ef4710": "To połączenie nie może zmieniać wątków ani projektów.",
+  "e91952ce5869d80c": "teraz",
   "ab3eb29c2afd79f9": "Wymaga odpowiedzi",
+  "33db9717f03232b4": "Nieprzeczytane",
+  "db9634174a1aef5f": [
+    [
+      "count",
+      "plural",
+      {
+        "few": [["count"], " rozwiązane"],
+        "many": [["count"], " rozwiązanych"],
+        "one": [["count"], " rozwiązany"],
+        "other": [["count"], " rozwiązanych"]
+      }
+    ]
+  ],
   "530206c3ee83adc1": "Zmień w zadanie",
   "360cb78a04c943bb": "Zmień w podwątek",
-  "33db9717f03232b4": "Nieprzeczytane",
-  "8e385a7bd993491b": "Brak odpowiedzi",
   "544750f32ce60d43": "W wątku źródłowym wybierz tryb uprawnień inny niż „Nadzorowany” i dostawcę, który go obsługuje.",
   "c0ddf3d7c5c08ac1": "Nie udało się otworzyć wątku",
   "11b82e8668b1195a": "Nowy wątek się nie wczytał. Spróbuj zadzwonić ponownie.",
@@ -14836,7 +14848,6 @@
       }
     ]
   ],
-  "e91952ce5869d80c": "teraz",
   "216ab7514aea1d61": "Rozpocznij bez agenta",
   "e714d6aa00ba0500": [
     "Mesura Code zbiera pseudonimowe dane o użytkowaniu produktu, aby ulepszać aplikację. Jak z tego zrezygnować, opisuje",

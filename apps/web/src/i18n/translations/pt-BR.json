@@ -9578,11 +9578,21 @@
   "516ba3b741c07f77": "Entrada de inicialização do terminal inválida",
   "49413c094f376c9d": "Este ambiente não conseguiu informar o uso.",
   "78a3c5c5e2ef4710": "Esta conexão não pode alterar threads nem projetos.",
+  "e91952ce5869d80c": "agora",
   "ab3eb29c2afd79f9": "Precisa de resposta",
+  "33db9717f03232b4": "Não lida",
+  "db9634174a1aef5f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " resolvida"],
+        "other": [["count"], " resolvidas"]
+      }
+    ]
+  ],
   "530206c3ee83adc1": "Transformar em tarefa",
   "360cb78a04c943bb": "Transformar em subconversa",
-  "33db9717f03232b4": "Não lida",
-  "8e385a7bd993491b": "Nenhuma resposta ainda",
   "544750f32ce60d43": "Na conversa de origem, escolha um modo de permissão diferente de Supervisionado e um provedor compatível com esse modo.",
   "c0ddf3d7c5c08ac1": "Não foi possível abrir uma thread",
   "11b82e8668b1195a": "A nova thread não carregou. Tente ligar de novo.",
@@ -13754,7 +13764,6 @@
       }
     ]
   ],
-  "e91952ce5869d80c": "agora",
   "216ab7514aea1d61": "Começar sem agente",
   "e714d6aa00ba0500": [
     "O Mesura Code coleta dados de uso do produto pseudonimizados para melhorar o app. Para recusar, consulte a",

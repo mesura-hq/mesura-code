@@ -194,7 +194,7 @@ export const OrchestratorMcpDelegateTaskInput = Schema.Struct({
   subthread: Schema.optional(
     Schema.Boolean.annotate({
       description:
-        "Set true for an ongoing workstream the user can open and message under this thread. Local environment only. Requires an unsupervised runtime mode.",
+        "Only for chats the user requests or must join. Same environment, unsupervised mode. Omit for reviews, checks and fixes. Settle when done.",
     }),
   ),
   // Some providers send the whole target object as JSON text.

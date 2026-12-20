@@ -9604,11 +9604,21 @@
   "516ba3b741c07f77": "Paramètres de lancement du terminal non valides",
   "49413c094f376c9d": "Cet environnement n’a pas pu signaler son utilisation.",
   "78a3c5c5e2ef4710": "Cette connexion ne peut pas modifier les fils ni les projets.",
+  "e91952ce5869d80c": "maintenant",
   "ab3eb29c2afd79f9": "Réponse requise",
+  "33db9717f03232b4": "Non lu",
+  "db9634174a1aef5f": [
+    [
+      "count",
+      "plural",
+      {
+        "one": [["count"], " résolu"],
+        "other": [["count"], " résolus"]
+      }
+    ]
+  ],
   "530206c3ee83adc1": "Convertir en tâche",
   "360cb78a04c943bb": "Convertir en sous-fil",
-  "33db9717f03232b4": "Non lu",
-  "8e385a7bd993491b": "Aucune réponse",
   "544750f32ce60d43": "Dans le fil d’origine, choisissez un mode d’autorisation autre que Supervisé et un fournisseur qui le prend en charge.",
   "c0ddf3d7c5c08ac1": "Impossible d’ouvrir un fil",
   "11b82e8668b1195a": "Le nouveau fil ne s’est pas chargé. Relancez l’appel.",
@@ -13800,7 +13810,6 @@
       }
     ]
   ],
-  "e91952ce5869d80c": "maintenant",
   "216ab7514aea1d61": "Commencer sans agent",
   "e714d6aa00ba0500": [
     "Mesura Code collecte des données d’utilisation du produit pseudonymisées pour améliorer l’app. Pour vous désinscrire, consultez la",
