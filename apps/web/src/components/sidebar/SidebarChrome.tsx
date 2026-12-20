@@ -47,6 +47,11 @@ import { SidebarThreadUndoNotice } from "./SidebarThreadUndoNotice";
 import { SidebarHostPressureWarning } from "./SidebarHostPressureWarning";
 import { SidebarProviderUpdatePill } from "./SidebarProviderUpdatePill";
 import { SidebarUpdateArchitectureWarning, SidebarUpdatePill } from "./SidebarUpdatePill";
+import {
+  handleSidebarUtilityRowKeyDown,
+  StableUpdateSidebarButton,
+  StableUpdateStatusCard,
+} from "./StableUpdateControl";
 import { PullRequestGlyph } from "~/components/pullRequest/pullRequestIcons";
 import { observeResize } from "~/lib/observeResize";
 import { AccountLimitsDock, useAccountLimitsPanelController } from "./AccountLimitsPanel";
@@ -305,7 +310,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
     <div className="flex flex-col">
       {accountLimitsEnabled ? <AccountLimitsDock controller={accountLimitsController} /> : null}
       {accountLimitsEnabled ? <HostsDock controller={hostsController} /> : null}
-      <SidebarMenu className="flex-row items-center">
+      <SidebarMenu className="flex-row items-center" onKeyDown={handleSidebarUtilityRowKeyDown}>
         {isOnUtilityPage ? (
           <SidebarMenuItem className="min-w-0 flex-1">
             <SidebarMenuButton onClick={handleBackClick}>
@@ -352,6 +357,7 @@ const SidebarUtilityMenu = memo(function SidebarUtilityMenu() {
               dockTrigger={hostsController.triggerProps}
               suppressTooltip={hostsController.open}
             />
+            <StableUpdateSidebarButton />
           </>
         )}
         <SidebarThreadUndoNotice />
@@ -367,6 +373,7 @@ export const SidebarChromeFooter = memo(function SidebarChromeFooter() {
       {/* Half the footer's gap: the icon buttons below already have space above their icons. */}
       <div className="-mb-1 flex flex-col gap-2 empty:hidden">
         <SidebarHostPressureWarning />
+        <StableUpdateStatusCard />
         <SidebarProviderUpdatePill />
         <SidebarUpdateArchitectureWarning />
       </div>

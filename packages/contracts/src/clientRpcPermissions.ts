@@ -136,6 +136,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [STABLE_UPDATES_WS_METHODS.authorize]: AuthEnvironmentMaintainScope,
   [STABLE_UPDATES_WS_METHODS.cancel]: AuthEnvironmentMaintainScope,
   [STABLE_UPDATES_WS_METHODS.retry]: AuthEnvironmentMaintainScope,
+  [STABLE_UPDATES_WS_METHODS.retryLocalTurn]: AuthEnvironmentMaintainScope,
+  [STABLE_UPDATES_WS_METHODS.stopSupervisor]: AuthEnvironmentMaintainScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

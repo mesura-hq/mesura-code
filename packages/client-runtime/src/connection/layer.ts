@@ -192,18 +192,21 @@ export const adoptDiscoveredEnvironments = Effect.fn("connection.adoptDiscovered
 export type ConnectionLayerOptions = RpcSession.RpcSessionOptions &
   RemoteEnvironmentAuthorization.RemoteEnvironmentAuthorizationOptions & {
     readonly routeOrder?: ConnectionDriver.RouteOrder;
+    readonly driverLayer?: Layer.Layer<ConnectionDriver.ConnectionDriver>;
   };
 
 export function layerWithOptions(options: ConnectionLayerOptions) {
-  const layerDriver = ConnectionDriver.layer.pipe(
-    Layer.provide(
-      Layer.mergeAll(
-        ConnectionResolver.layer,
-        RpcSession.layer(options),
-        Layer.succeed(ConnectionDriver.ConnectionRouteOrder, options.routeOrder ?? "responsive"),
+  const layerDriver =
+    options.driverLayer ??
+    ConnectionDriver.layer.pipe(
+      Layer.provide(
+        Layer.mergeAll(
+          ConnectionResolver.layer,
+          RpcSession.layer(options),
+          Layer.succeed(ConnectionDriver.ConnectionRouteOrder, options.routeOrder ?? "responsive"),
+        ),
       ),
-    ),
-  );
+    );
   const layerRegistry = EnvironmentRegistry.layer.pipe(Layer.provide(layerDriver));
   const layerOnboarding = ConnectionOnboarding.layer.pipe(Layer.provide(layerRegistry));
   const layerConnectionServices = Layer.mergeAll(

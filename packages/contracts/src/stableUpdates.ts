@@ -127,6 +127,7 @@ export type StableUpdateSupervisorInvestigationRequest =
 export const StableUpdateSupervisorReport = Schema.Struct({
   updateId: Schema.String,
   threadId: ThreadId,
+  activeRunId: Schema.optional(Schema.NullOr(RunId)),
   status: StableUpdateSupervisorAuditStatus,
   hosts: Schema.Array(StableUpdateSupervisorHostStatus),
   actions: Schema.Array(StableUpdateSupervisorActionRecord),
@@ -180,6 +181,8 @@ export const STABLE_UPDATES_WS_METHODS = {
   status: "stableUpdates.status",
   cancel: "stableUpdates.cancel",
   retry: "stableUpdates.retry",
+  retryLocalTurn: "stableUpdates.retryLocalTurn",
+  stopSupervisor: "stableUpdates.stopSupervisor",
   reportClientWork: "stableUpdates.reportClientWork",
 } as const;
 
@@ -259,6 +262,64 @@ export const StableUpdateHostPendingReason = Schema.Literals([
 ]);
 export type StableUpdateHostPendingReason = typeof StableUpdateHostPendingReason.Type;
 
+export const StableUpdateInventoryTurnContract = Schema.Struct({
+  threadId: ThreadId,
+  originalRunId: RunId,
+  continuationRunId: Schema.optional(RunId),
+  outcome: Schema.Literals(["pending", "resumed", "completed", "stopped", "skipped"]),
+});
+export type StableUpdateInventoryTurnContract = typeof StableUpdateInventoryTurnContract.Type;
+
+export const StableUpdateInventoryBlockerKind = Schema.Literals([
+  "approval",
+  "secret",
+  "uncertain-operation",
+  "unrecoverable-session",
+]);
+export type StableUpdateInventoryBlockerKind = typeof StableUpdateInventoryBlockerKind.Type;
+
+export const StableUpdateInventoryBlockerContract = Schema.Struct({
+  kind: StableUpdateInventoryBlockerKind,
+  threadId: ThreadId,
+});
+export type StableUpdateInventoryBlockerContract = typeof StableUpdateInventoryBlockerContract.Type;
+
+export const StableUpdateInventoryContract = Schema.Struct({
+  environmentId: Schema.String,
+  updateId: Schema.String,
+  packageId: Schema.String,
+  status: Schema.Literals(["draining", "deferred", "cancelled", "cut", "recovering"]),
+  blockers: Schema.Array(StableUpdateInventoryBlockerContract),
+  turns: Schema.Array(StableUpdateInventoryTurnContract),
+});
+export type StableUpdateInventoryContract = typeof StableUpdateInventoryContract.Type;
+
+export const StableUpdateInstallerReceiptContract = Schema.Struct({
+  requestedRevision: Schema.String,
+  installedRevision: Schema.String,
+  installation: StableUpdateInstallationOutcome,
+  startedAt: Schema.optional(Schema.String),
+  finishedAt: Schema.String,
+  readyAt: Schema.optional(Schema.NullOr(Schema.String)),
+  inventory: StableUpdateInventoryContract,
+});
+export type StableUpdateInstallerReceiptContract = typeof StableUpdateInstallerReceiptContract.Type;
+
+export const StableUpdateHostPhase = Schema.Literals([
+  "preparing",
+  "waiting",
+  "cut",
+  "reconnecting",
+]);
+export type StableUpdateHostPhase = typeof StableUpdateHostPhase.Type;
+
+export const StableUpdateLiveBlocker = Schema.Struct({
+  kind: StableUpdateInventoryBlockerKind,
+  threadId: ThreadId,
+  expiresAt: Schema.optional(Schema.String),
+});
+export type StableUpdateLiveBlocker = typeof StableUpdateLiveBlocker.Type;
+
 export const StableUpdateHostHistory = Schema.Struct({
   environmentId: Schema.String,
   role: StableUpdateHostRoleSchema,
@@ -272,16 +333,20 @@ export const StableUpdateHostHistory = Schema.Struct({
   finishedAt: Schema.optional(Schema.String),
   deferredAt: Schema.optional(Schema.String),
   pullRequests: StableUpdatePullRequestInterval,
+  receipt: Schema.optional(StableUpdateInstallerReceiptContract),
+  interruptionMs: Schema.optional(Schema.Number),
 });
 export type StableUpdateHostHistory = typeof StableUpdateHostHistory.Type;
 
 export const StableUpdateAttempt = Schema.Struct({
   updateId: Schema.String,
   revision: Schema.String,
+  idempotencyKey: Schema.optional(Schema.String),
   authorizedAt: Schema.String,
   authorizedBySessionId: Schema.String,
   authorizedBySurface: Schema.String,
   hosts: Schema.Array(StableUpdateHostHistory),
+  supervisor: Schema.optional(StableUpdateSupervisorReport),
 });
 export type StableUpdateAttempt = typeof StableUpdateAttempt.Type;
 
@@ -292,6 +357,9 @@ export const StableUpdateHostLiveStatus = Schema.Struct({
   connection: StableUpdateConnectionKind,
   preloadedRevisions: Schema.Array(Schema.String),
   pendingReason: Schema.optional(StableUpdateHostPendingReason),
+  phase: Schema.optional(StableUpdateHostPhase),
+  blocker: Schema.optional(StableUpdateLiveBlocker),
+  waitExpiresAt: Schema.optional(Schema.String),
 });
 export type StableUpdateHostLiveStatus = typeof StableUpdateHostLiveStatus.Type;
 
@@ -301,9 +369,21 @@ export const StableUpdateStatusSnapshot = Schema.Struct({
   quietPeriodMs: Schema.Int,
   preparedRevisions: Schema.Array(Schema.String),
   activeAttempt: Schema.optional(StableUpdateAttempt),
+  latestAttempt: Schema.optional(StableUpdateAttempt),
+  historyRevision: Schema.optional(Schema.String),
   hosts: Schema.Array(StableUpdateHostLiveStatus),
 });
 export type StableUpdateStatusSnapshot = typeof StableUpdateStatusSnapshot.Type;
+
+export const StableUpdateStatusInput = Schema.Struct({
+  refreshPeer: Schema.optional(Schema.Boolean),
+});
+export type StableUpdateStatusInput = typeof StableUpdateStatusInput.Type;
+
+export const StableUpdateStopSupervisorInput = Schema.Struct({
+  updateId: Schema.String,
+});
+export type StableUpdateStopSupervisorInput = typeof StableUpdateStopSupervisorInput.Type;
 
 export const StableUpdateAuthorizeInput = Schema.Struct({
   revision: Schema.String,
@@ -325,6 +405,14 @@ export const StableUpdateRetryInput = Schema.Struct({
 });
 export type StableUpdateRetryInput = typeof StableUpdateRetryInput.Type;
 
+export const StableUpdateRetryLocalTurnInput = Schema.Struct({
+  updateId: Schema.String,
+  environmentId: Schema.String,
+  threadId: ThreadId,
+  originalRunId: RunId,
+});
+export type StableUpdateRetryLocalTurnInput = typeof StableUpdateRetryLocalTurnInput.Type;
+
 export const StableUpdateClientWorkReportInput = Schema.Struct({
   unsavedDrafts: Schema.Array(Schema.String),
   inUse: Schema.Boolean,
@@ -339,6 +427,14 @@ export const StableUpdateWorkStateContract = Schema.Struct({
 });
 export type StableUpdateWorkStateContract = typeof StableUpdateWorkStateContract.Type;
 
+export const StableUpdatePeerLiveAttempt = Schema.Struct({
+  updateId: Schema.String,
+  phase: StableUpdateHostPhase,
+  blocker: Schema.optional(StableUpdateLiveBlocker),
+  waitExpiresAt: Schema.optional(Schema.String),
+});
+export type StableUpdatePeerLiveAttempt = typeof StableUpdatePeerLiveAttempt.Type;
+
 export const StableUpdatePeerStatusResponse = Schema.Struct({
   environmentId: Schema.String,
   role: StableUpdateHostRoleSchema,
@@ -349,6 +445,7 @@ export const StableUpdatePeerStatusResponse = Schema.Struct({
   supportedProtocolVersions: Schema.optional(Schema.Array(Schema.Int)),
   connection: StableUpdateConnectionKind,
   work: Schema.optional(StableUpdateWorkStateContract),
+  activeAttempt: Schema.optional(StableUpdatePeerLiveAttempt),
 });
 export type StableUpdatePeerStatusResponse = typeof StableUpdatePeerStatusResponse.Type;
 
@@ -387,37 +484,6 @@ export const StableUpdatePeerAttemptStateResponse = Schema.Struct({
   phase: Schema.optional(Schema.String),
 });
 export type StableUpdatePeerAttemptStateResponse = typeof StableUpdatePeerAttemptStateResponse.Type;
-
-export const StableUpdateInventoryTurnContract = Schema.Struct({
-  threadId: ThreadId,
-  originalRunId: RunId,
-  continuationRunId: Schema.optional(RunId),
-  outcome: Schema.Literals(["pending", "resumed", "completed", "stopped", "skipped"]),
-});
-
-export const StableUpdateInventoryBlockerContract = Schema.Struct({
-  kind: Schema.Literals(["approval", "secret", "uncertain-operation", "unrecoverable-session"]),
-  threadId: ThreadId,
-});
-
-export const StableUpdateInventoryContract = Schema.Struct({
-  environmentId: Schema.String,
-  updateId: Schema.String,
-  packageId: Schema.String,
-  status: Schema.Literals(["draining", "deferred", "cancelled", "cut", "recovering"]),
-  blockers: Schema.Array(StableUpdateInventoryBlockerContract),
-  turns: Schema.Array(StableUpdateInventoryTurnContract),
-});
-
-export const StableUpdateInstallerReceiptContract = Schema.Struct({
-  requestedRevision: Schema.String,
-  installedRevision: Schema.String,
-  installation: StableUpdateInstallationOutcome,
-  startedAt: Schema.optional(Schema.String),
-  finishedAt: Schema.String,
-  inventory: StableUpdateInventoryContract,
-});
-export type StableUpdateInstallerReceiptContract = typeof StableUpdateInstallerReceiptContract.Type;
 
 export const StableUpdatePeerReceiptResponse = Schema.Struct({
   receipt: Schema.NullOr(StableUpdateInstallerReceiptContract),

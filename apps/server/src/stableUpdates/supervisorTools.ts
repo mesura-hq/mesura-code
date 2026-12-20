@@ -24,6 +24,7 @@ import {
   type StableUpdateInstallationOutcome,
   type StableUpdateSupervisorInvestigationRequest,
   type StableUpdateSupervisorRepairTarget,
+  type StableUpdateSupervisorReport,
   ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -173,9 +174,20 @@ export type SupervisorPeerRepairConfirmFn = (
   input: SupervisorPeerRepairConfirmRequest,
 ) => Effect.Effect<{ readonly authorized: boolean; readonly reason?: string }>;
 
+export type StopSupervisorAuditOutcome =
+  | { readonly kind: "stopped"; readonly report: StableUpdateSupervisorReport }
+  | { readonly kind: "already-reviewed"; readonly report: StableUpdateSupervisorReport }
+  | { readonly kind: "not-found" };
+
+export type SupervisorStopAuditFn = (
+  updateId: string,
+) => Effect.Effect<StopSupervisorAuditOutcome, SupervisorPortError>;
+
 export interface StableUpdateRepairConfirmRegistryService {
   readonly register: (fn: SupervisorPeerRepairConfirmFn | undefined) => Effect.Effect<void>;
   readonly confirm: SupervisorPeerRepairConfirmFn;
+  readonly registerStop?: (fn: SupervisorStopAuditFn | undefined) => Effect.Effect<void>;
+  readonly stop?: SupervisorStopAuditFn;
 }
 
 export class StableUpdateRepairConfirmRegistry extends Context.Service<
@@ -187,6 +199,7 @@ export const layerStableUpdateRepairConfirmRegistry = Layer.effect(
   StableUpdateRepairConfirmRegistry,
   Effect.gen(function* () {
     const fnRef = yield* Ref.make<SupervisorPeerRepairConfirmFn | undefined>(undefined);
+    const stopRef = yield* Ref.make<SupervisorStopAuditFn | undefined>(undefined);
     const register = Effect.fn("StableUpdateRepairConfirmRegistry.register")(function* (
       fn: SupervisorPeerRepairConfirmFn | undefined,
     ) {
@@ -201,7 +214,22 @@ export const layerStableUpdateRepairConfirmRegistry = Layer.effect(
       }
       return yield* fn(input);
     });
-    return { register, confirm };
+    const registerStop = Effect.fn("StableUpdateRepairConfirmRegistry.registerStop")(function* (
+      fn: SupervisorStopAuditFn | undefined,
+    ) {
+      yield* Ref.set(stopRef, fn);
+    });
+    const stop = Effect.fn("StableUpdateRepairConfirmRegistry.stop")(function* (updateId: string) {
+      const fn = yield* Ref.get(stopRef);
+      if (fn === undefined) {
+        return yield* new SupervisorPortError({
+          operation: "stop-audit",
+          reason: "supervisor_unavailable",
+        });
+      }
+      return yield* fn(updateId);
+    });
+    return { register, confirm, registerStop, stop };
   }),
 );
 

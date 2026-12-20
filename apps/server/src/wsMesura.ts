@@ -13,6 +13,7 @@ import {
   STABLE_UPDATES_WS_METHODS,
   type StableUpdateClientWorkReportInput,
   StableUpdateCoordinatorError,
+  type StableUpdateRetryLocalTurnInput,
   type ThreadId,
   THREAD_SEARCH_WS_METHODS,
   VOICE_WS_METHODS,
@@ -29,6 +30,7 @@ import * as Stream from "effect/Stream";
 import * as ClientFailureLog from "./clientFailures/ClientFailureLog.ts";
 import { DictationJobs } from "./dictation/DictationJobs.ts";
 import * as EditorSessionManager from "./editor/Manager.ts";
+import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
 import * as FactoryRunTracker from "./factory/FactoryRunTracker.ts";
 import { makeReadFactoryRunUsage } from "./factory/FactoryRunUsage.ts";
 import * as FactorySnapshotStore from "./factory/FactorySnapshotStore.ts";
@@ -40,6 +42,7 @@ import * as KosmosThread from "./orchestration-v2/KosmosThread.ts";
 import * as ThreadSearchBroker from "./mcp/ThreadSearchBroker.ts";
 import { RpcInstrumentation } from "./observability/RpcInstrumentation.ts";
 import * as ProviderRetryNow from "./orchestration-v2/ProviderRetryNow.ts";
+import * as ProviderRuntimeRecovery from "./orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as ClientTimeZone from "./orchestration-v2/ClientTimeZone.ts";
 import * as ThreadSearchEvidence from "./orchestration-v2/ThreadSearchEvidence.ts";
 import { ProjectIconDiscovery } from "./project/ProjectIconDiscovery.ts";
@@ -90,6 +93,10 @@ export const captureMesuraServerScope = Effect.gen(function* () {
   const voiceHistoryNotices = yield* VoiceHistoryNotices;
   const stableUpdateCoordinator = yield* Effect.serviceOption(StableUpdateCoordinator);
   const stableUpdateWorkEvidence = yield* Effect.serviceOption(StableUpdateWorkEvidence);
+  const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+  const providerRuntimeRecovery = yield* Effect.serviceOption(
+    ProviderRuntimeRecovery.ProviderRuntimeRecoveryService,
+  );
   const baseScope = Layer.mergeAll(
     Layer.succeed(ClientTimeZone.ClientTimeZone, clientTimeZone),
     Layer.succeed(ThreadSearchBroker.ThreadSearchBroker, broker),
@@ -102,12 +109,27 @@ export const captureMesuraServerScope = Effect.gen(function* () {
   const withCoordinator = Option.isSome(stableUpdateCoordinator)
     ? Layer.merge(baseScope, Layer.succeed(StableUpdateCoordinator, stableUpdateCoordinator.value))
     : baseScope;
-  return Option.isSome(stableUpdateWorkEvidence)
+  const withWorkEvidence = Option.isSome(stableUpdateWorkEvidence)
     ? Layer.merge(
         withCoordinator,
         Layer.succeed(StableUpdateWorkEvidence, stableUpdateWorkEvidence.value),
       )
     : withCoordinator;
+  const withEnvironment = Option.isSome(serverEnvironment)
+    ? Layer.merge(
+        withWorkEvidence,
+        Layer.succeed(ServerEnvironment.ServerEnvironment, serverEnvironment.value),
+      )
+    : withWorkEvidence;
+  return Option.isSome(providerRuntimeRecovery)
+    ? Layer.merge(
+        withEnvironment,
+        Layer.succeed(
+          ProviderRuntimeRecovery.ProviderRuntimeRecoveryService,
+          providerRuntimeRecovery.value,
+        ),
+      )
+    : withEnvironment;
 });
 
 // Same order as ws.ts: instrumentation wraps authorization.
@@ -144,6 +166,10 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
     const clientFailureLog = yield* ClientFailureLog.ClientFailureLog;
     const stableUpdateCoordinator = yield* Effect.serviceOption(StableUpdateCoordinator);
     const stableUpdateWorkEvidence = yield* Effect.serviceOption(StableUpdateWorkEvidence);
+    const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
+    const providerRuntimeRecovery = yield* Effect.serviceOption(
+      ProviderRuntimeRecovery.ProviderRuntimeRecoveryService,
+    );
     const connection = yield* MesuraRpcSession;
 
     const requireStableUpdateCoordinator = Effect.fn("WsMesura.requireStableUpdateCoordinator")(
@@ -234,6 +260,39 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
       });
     });
 
+    const handleStableUpdatesRetryLocalTurn = Effect.fn("WsMesura.stableUpdates.retryLocalTurn")(
+      function* (input: StableUpdateRetryLocalTurnInput) {
+        yield* requireInteractiveSession();
+        if (Option.isNone(serverEnvironment) || Option.isNone(providerRuntimeRecovery)) {
+          return yield* new StableUpdateCoordinatorError({
+            reason: "recovery-unavailable",
+            message: "Stable update turn recovery is unavailable on this host.",
+          });
+        }
+        const localEnvironmentId = yield* serverEnvironment.value.getEnvironmentId;
+        if (input.environmentId !== localEnvironmentId) {
+          return yield* new StableUpdateCoordinatorError({
+            reason: "environment-mismatch",
+            message: `Turn retry targeted ${input.environmentId}, but this host is ${localEnvironmentId}.`,
+          });
+        }
+        yield* providerRuntimeRecovery.value.stableUpdates
+          .retryTurn(
+            { environmentId: localEnvironmentId, updateId: input.updateId },
+            { threadId: input.threadId, originalRunId: input.originalRunId },
+          )
+          .pipe(
+            Effect.mapError(
+              (cause) =>
+                new StableUpdateCoordinatorError({
+                  reason: "retry-turn-failed",
+                  message: cause.message,
+                }),
+            ),
+          );
+      },
+    );
+
     const handleStableUpdatesReportClientWork = Effect.fn(
       "WsMesura.stableUpdates.reportClientWork",
     )(function* (input: StableUpdateClientWorkReportInput) {
@@ -243,16 +302,43 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
       yield* stableUpdateWorkEvidence.value.report(key, input);
     });
 
+    const handleStableUpdatesStopSupervisor = Effect.fn("WsMesura.stableUpdates.stopSupervisor")(
+      function* (input: { readonly updateId: string }) {
+        const actor = yield* requireInteractiveSession();
+        const coordinator = yield* requireStableUpdateCoordinator();
+        if (coordinator.stopSupervisor === undefined) {
+          return yield* new StableUpdateCoordinatorError({
+            reason: "supervisor-unavailable",
+            message: "Stable update supervisor stop is unavailable on this host.",
+          });
+        }
+        return yield* coordinator.stopSupervisor({
+          updateId: input.updateId,
+          actor,
+        });
+      },
+    );
+
     return ServerWsRpcGroupMesura.of({
       [STABLE_UPDATES_WS_METHODS.authorize]: handleStableUpdatesAuthorize,
       [STABLE_UPDATES_WS_METHODS.history]: () =>
         Option.isSome(stableUpdateCoordinator)
           ? stableUpdateCoordinator.value.history
           : Effect.succeed([]),
-      [STABLE_UPDATES_WS_METHODS.status]: () =>
-        requireStableUpdateCoordinator().pipe(Effect.flatMap((coordinator) => coordinator.status)),
+      [STABLE_UPDATES_WS_METHODS.status]: (input) =>
+        requireStableUpdateCoordinator().pipe(
+          Effect.flatMap((coordinator) =>
+            coordinator.readStatus !== undefined
+              ? coordinator.readStatus(
+                  input.refreshPeer === true ? { refreshPeer: true } : undefined,
+                )
+              : coordinator.status,
+          ),
+        ),
       [STABLE_UPDATES_WS_METHODS.cancel]: handleStableUpdatesCancel,
       [STABLE_UPDATES_WS_METHODS.retry]: handleStableUpdatesRetry,
+      [STABLE_UPDATES_WS_METHODS.retryLocalTurn]: handleStableUpdatesRetryLocalTurn,
+      [STABLE_UPDATES_WS_METHODS.stopSupervisor]: handleStableUpdatesStopSupervisor,
       [STABLE_UPDATES_WS_METHODS.reportClientWork]: handleStableUpdatesReportClientWork,
 
       [WS_METHODS.serverReportClientTimeZone]: (input) => clientTimeZone.report(input.timeZone),

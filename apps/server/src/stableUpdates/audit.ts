@@ -440,6 +440,69 @@ export const listAudits = Effect.fn("StableUpdateAudit.listAudits")(function* (
   );
 });
 
+/**
+ * Lightweight change token covering EVERY supervisor audit and action row (including older
+ * attempts and same-count outcome/finding updates) without loading full history payloads.
+ */
+export const readSupervisorHistoryToken = Effect.fn("StableUpdateAudit.readSupervisorHistoryToken")(
+  function* (sql: SqlClient.SqlClient) {
+    const audits = yield* sql<{
+      readonly update_id: string;
+      readonly status: string;
+      readonly active_run_id: string | null;
+      readonly generation: number;
+      readonly updated_at: string;
+    }>`
+      SELECT update_id, status, active_run_id, generation, updated_at
+      FROM mesura_stable_update_audits
+      ORDER BY update_id ASC
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.orElseSucceed(
+        () =>
+          [] as ReadonlyArray<{
+            readonly update_id: string;
+            readonly status: string;
+            readonly active_run_id: string | null;
+            readonly generation: number;
+            readonly updated_at: string;
+          }>,
+      ),
+    );
+    const actions = yield* sql<{
+      readonly update_id: string;
+      readonly action_id: string;
+      readonly outcome: string;
+      readonly updated_at: string;
+    }>`
+      SELECT update_id, action_id, outcome, updated_at
+      FROM mesura_stable_update_audit_actions
+      ORDER BY update_id ASC, action_id ASC
+    `.pipe(
+      NodeSqliteClient.readOnly,
+      Effect.orElseSucceed(
+        () =>
+          [] as ReadonlyArray<{
+            readonly update_id: string;
+            readonly action_id: string;
+            readonly outcome: string;
+            readonly updated_at: string;
+          }>,
+      ),
+    );
+    const hash = NodeCrypto.createHash("sha256");
+    for (const row of audits) {
+      hash.update(
+        `a:${row.update_id}:${row.status}:${row.active_run_id ?? ""}:${row.generation}:${row.updated_at}\n`,
+      );
+    }
+    for (const row of actions) {
+      hash.update(`x:${row.update_id}:${row.action_id}:${row.outcome}:${row.updated_at}\n`);
+    }
+    return hash.digest("hex").slice(0, 16);
+  },
+);
+
 export const insertAuditIfAbsent = Effect.fn("StableUpdateAudit.insertAuditIfAbsent")(function* (
   sql: SqlClient.SqlClient,
   audit: StoredSupervisorAudit,
@@ -1552,6 +1615,9 @@ export const buildAuditReport = Effect.fn("StableUpdateAudit.buildAuditReport")(
   return {
     updateId: audit.updateId,
     threadId: audit.threadId,
+    ...(audit.status === "active" && audit.activeRunId !== null
+      ? { activeRunId: audit.activeRunId }
+      : {}),
     status: audit.status,
     hosts: [...audit.hosts],
     actions: [...actions],

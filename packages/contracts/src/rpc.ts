@@ -8,7 +8,11 @@ import {
   StableUpdateClientWorkReportInput,
   StableUpdateCoordinatorError,
   StableUpdateRetryInput,
+  StableUpdateRetryLocalTurnInput,
+  StableUpdateStatusInput,
   StableUpdateStatusSnapshot,
+  StableUpdateStopSupervisorInput,
+  StableUpdateSupervisorReport,
 } from "./stableUpdates.ts";
 import {
   VOICE_WS_METHODS,
@@ -3488,7 +3492,7 @@ const WsStableUpdatesHistoryRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.history, {
 });
 
 const WsStableUpdatesStatusRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.status, {
-  payload: Schema.Struct({}),
+  payload: StableUpdateStatusInput,
   success: StableUpdateStatusSnapshot,
   error: StableUpdateRpcError,
 });
@@ -3505,6 +3509,18 @@ const WsStableUpdatesRetryRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.retry, {
   error: StableUpdateRpcError,
 });
 
+const WsStableUpdatesRetryLocalTurnRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.retryLocalTurn, {
+  payload: StableUpdateRetryLocalTurnInput,
+  success: Schema.Void,
+  error: StableUpdateRpcError,
+});
+
+const WsStableUpdatesStopSupervisorRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.stopSupervisor, {
+  payload: StableUpdateStopSupervisorInput,
+  success: StableUpdateSupervisorReport,
+  error: StableUpdateRpcError,
+});
+
 const WsStableUpdatesReportClientWorkRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.reportClientWork, {
   payload: StableUpdateClientWorkReportInput,
   success: Schema.Void,
@@ -3517,6 +3533,8 @@ const MesuraWsRpcGroup = RpcGroup.make(
   WsStableUpdatesStatusRpc,
   WsStableUpdatesCancelRpc,
   WsStableUpdatesRetryRpc,
+  WsStableUpdatesRetryLocalTurnRpc,
+  WsStableUpdatesStopSupervisorRpc,
   WsStableUpdatesReportClientWorkRpc,
   WsProviderRetryNowRpc,
   WsVoiceSubscribeHistoryRpc,

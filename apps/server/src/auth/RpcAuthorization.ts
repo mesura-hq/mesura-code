@@ -115,10 +115,12 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.serverUpdateServer]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverUpdateServerWithProgress]: AuthEnvironmentMaintainScope,
   [WS_METHODS.serverCommitDesktopUpdate]: AuthEnvironmentMaintainScope,
-  // Mesura Phase 4: stable revision coordination uses the same maintenance grant for mutations.
+  // Mesura Phase 4+: stable revision coordination uses the same maintenance grant for mutations.
   [STABLE_UPDATES_WS_METHODS.authorize]: AuthEnvironmentMaintainScope,
   [STABLE_UPDATES_WS_METHODS.cancel]: AuthEnvironmentMaintainScope,
   [STABLE_UPDATES_WS_METHODS.retry]: AuthEnvironmentMaintainScope,
+  [STABLE_UPDATES_WS_METHODS.retryLocalTurn]: AuthEnvironmentMaintainScope,
+  [STABLE_UPDATES_WS_METHODS.stopSupervisor]: AuthEnvironmentMaintainScope,
   [STABLE_UPDATES_WS_METHODS.history]: AuthOrchestrationReadScope,
   [STABLE_UPDATES_WS_METHODS.status]: AuthOrchestrationReadScope,
   [STABLE_UPDATES_WS_METHODS.reportClientWork]: AuthOrchestrationReadScope,

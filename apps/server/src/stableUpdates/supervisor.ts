@@ -94,6 +94,7 @@ import {
   makeSupervisorMcpSurface,
   StableUpdateRepairConfirmRegistry,
   startSupervisorMcpHttpServer,
+  type StopSupervisorAuditOutcome,
   type SupervisorInvestigationPort,
   type SupervisorInvestigationProposalClient,
   type SupervisorMcpError,
@@ -102,7 +103,7 @@ import {
   type SupervisorPeerHostEvidence,
   type SupervisorPeerPort,
   type SupervisorPeerRepairConfirmRequest,
-  type SupervisorPortError,
+  SupervisorPortError,
 } from "./supervisorTools.ts";
 
 const DEFAULT_AUTHORIZATION_TTL_MS = 15 * 60 * 1_000;
@@ -163,6 +164,9 @@ export interface StableUpdateSupervisor {
   readonly handleThreadStopped: (
     threadId: ThreadId,
   ) => Effect.Effect<void, StableUpdateSupervisorError>;
+  readonly stopAudit: (
+    updateId: string,
+  ) => Effect.Effect<StopSupervisorAuditOutcome, StableUpdateSupervisorError>;
   readonly mcp: SupervisorMcpSurface;
   readonly notifyPeerReturned: Effect.Effect<void, StableUpdateSupervisorError>;
   readonly notifyModelsAvailable: Effect.Effect<void, StableUpdateSupervisorError>;
@@ -856,6 +860,44 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
     }
   });
 
+  const stopAudit: StableUpdateSupervisor["stopAudit"] = Effect.fn(
+    "StableUpdateSupervisor.stopAudit",
+  )(function* (updateId: string) {
+    const audit = yield* Audit.readAudit(options.sql, updateId);
+    if (audit === undefined) {
+      return { kind: "not-found" as const };
+    }
+    if (audit.status === "reviewed") {
+      const report = yield* Audit.buildAuditReport(options.sql, updateId);
+      if (report === undefined) return { kind: "not-found" as const };
+      return { kind: "already-reviewed" as const, report };
+    }
+    if (audit.status === "stopped") {
+      yield* replayPendingSettlement(audit);
+      const report = yield* Audit.buildAuditReport(options.sql, updateId);
+      if (report === undefined) return { kind: "not-found" as const };
+      return { kind: "stopped" as const, report };
+    }
+    const stoppedAudit = yield* markAuditStopped(audit);
+    const interruptRunId = stoppedAudit.activeRunId ?? audit.activeRunId;
+    if (interruptRunId !== null) {
+      yield* options.orchestrator
+        .dispatch({
+          type: "run.interrupt",
+          commandId: CommandId.make(
+            `stable-update-supervisor:stop:${audit.updateId}:${interruptRunId}`,
+          ),
+          threadId: audit.threadId,
+          runId: interruptRunId,
+          reason: "User stopped stable update supervisor review",
+        })
+        .pipe(Effect.ignore);
+    }
+    const report = yield* Audit.buildAuditReport(options.sql, updateId);
+    if (report === undefined) return { kind: "not-found" as const };
+    return { kind: "stopped" as const, report };
+  });
+
   const verifyAuditNotStopped = Effect.fn("StableUpdateSupervisor.verifyAuditNotStopped")(
     function* (
       audit: Audit.StoredSupervisorAudit,
@@ -1361,6 +1403,15 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
       modelIndex < STABLE_UPDATE_SUPERVISOR_MODEL_CHAIN.length;
       modelIndex += 1
     ) {
+      const latestBeforeStart = yield* Audit.readAudit(options.sql, audit.updateId);
+      if (latestBeforeStart === undefined || latestBeforeStart.status !== "active") {
+        return;
+      }
+      audit = latestBeforeStart;
+      if (!(yield* verifyAuditNotStopped(audit))) {
+        return;
+      }
+
       const selection = STABLE_UPDATE_SUPERVISOR_MODEL_CHAIN[modelIndex]!;
       const resolvedInstanceId = yield* resolveInstanceIdForStep(selection);
       const runId = yield* options.orchestrator.syncStableUpdateAuditRun({
@@ -1386,6 +1437,29 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
           nowIso: DateTime.formatIso(yield* DateTime.now),
         });
         if (updatedRun === undefined) {
+          // A concurrent Stop (or status transition) occurred while starting the run: settle the
+          // just-created run immediately so it never stays stranded as running.
+          const latestAfterStart = yield* Audit.readAudit(options.sql, audit.updateId);
+          if (latestAfterStart === undefined || latestAfterStart.status === "stopped") {
+            yield* options.orchestrator
+              .syncStableUpdateAuditRun({
+                threadId: audit.threadId,
+                driver: ProviderDriverKind.make(selection.driver),
+                modelSelection: modelStepToOrchestratorSelection(selection, resolvedInstanceId),
+                action: {
+                  kind: "settle",
+                  runId,
+                  status: "interrupted",
+                  summaryText: formatAuditSummary({
+                    updateId: audit.updateId,
+                    status: "stopped",
+                    hosts: latestAfterStart?.hosts ?? audit.hosts,
+                    findings: latestAfterStart?.findings ?? audit.findings,
+                  }),
+                },
+              })
+              .pipe(Effect.ignore);
+          }
           return;
         }
         audit = updatedRun;
@@ -1438,6 +1512,15 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
         .pipe(Effect.exit);
 
       if (launchExit._tag === "Success") {
+        // Re-check durable audit status in case Stop won concurrently during launch.
+        const latestAfterLaunch = yield* Audit.readAudit(options.sql, audit.updateId);
+        if (
+          latestAfterLaunch === undefined ||
+          latestAfterLaunch.status !== "active" ||
+          latestAfterLaunch.activeAttemptId !== attemptId
+        ) {
+          yield* interruptLiveToken(audit.updateId, rawToken);
+        }
         return;
       }
 
@@ -1737,6 +1820,7 @@ export const startStableUpdateSupervisor = Effect.fn("StableUpdateSupervisor.sta
     report,
     providerResult,
     handleThreadStopped,
+    stopAudit,
     mcp,
     notifyPeerReturned,
     notifyModelsAvailable,
@@ -2324,6 +2408,22 @@ export const layerStableUpdateSupervisor = Layer.effectDiscard(
           if (Option.isSome(confirmRegistry)) {
             yield* confirmRegistry.value.register(supervisor.confirmPeerRepairGrant);
             yield* Effect.addFinalizer(() => confirmRegistry.value.register(undefined));
+            if (confirmRegistry.value.registerStop !== undefined) {
+              const registerStop = confirmRegistry.value.registerStop;
+              yield* registerStop((updateId) =>
+                supervisor.stopAudit(updateId).pipe(
+                  Effect.mapError(
+                    (cause) =>
+                      new SupervisorPortError({
+                        operation: "stop-audit",
+                        reason: cause.message,
+                        cause,
+                      }),
+                  ),
+                ),
+              );
+              yield* Effect.addFinalizer(() => registerStop(undefined));
+            }
           }
 
           // Subscribe to genuine provider availability, quota-reset, and settings updates in the running server.

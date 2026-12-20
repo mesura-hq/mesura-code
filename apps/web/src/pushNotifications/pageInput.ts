@@ -6,11 +6,11 @@
 
 const PAGE_INPUT_EVENTS = ["pointerdown", "keydown"] as const;
 
-const listeners = new Set<() => void>();
+const listeners = new Set<(event: Event) => void>();
 let installed = false;
 
-function notifyPageInput(): void {
-  for (const listener of listeners) listener();
+function notifyPageInput(event: Event): void {
+  for (const listener of listeners) listener(event);
 }
 
 export function installPageInputObserver(): void {
@@ -26,7 +26,7 @@ export function installPageInputObserver(): void {
  * installs the observer if `main.tsx` did not, as in a test that mounts the
  * app alone; installed that late, it misses the keys the engine consumes.
  */
-export function onPageInput(listener: () => void): () => void {
+export function onPageInput(listener: (event: Event) => void): () => void {
   installPageInputObserver();
   listeners.add(listener);
   return () => void listeners.delete(listener);

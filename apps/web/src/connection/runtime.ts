@@ -53,25 +53,30 @@ type ConnectionLayerSource =
   | typeof BackgroundActivityReporter.layerObserver
   | typeof BackgroundActivityReporter.layer;
 
-const layerProvidedClientConnection = layerSnapshotLoader.pipe(
-  Layer.provideMerge(
-    Connection.layerWithOptions({
-      ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
-      pingInterval: "10 seconds",
-    }),
-  ),
-  Layer.provideMerge(
-    Layer.mergeAll(
-      Runtime.layer,
-      layerProvidedConnectionPlatform,
-      BackgroundActivityReporter.layerObserver,
+export function makeWebConnectionLayer(options?: {
+  readonly driverLayer?: Connection.ConnectionLayerOptions["driverLayer"];
+}) {
+  const layerProvidedClientConnection = layerSnapshotLoader.pipe(
+    Layer.provideMerge(
+      Connection.layerWithOptions({
+        ...WEB_SERVER_CONFIG_SUBSCRIPTION_OPTIONS,
+        pingInterval: "10 seconds",
+        ...(options?.driverLayer === undefined ? {} : { driverLayer: options.driverLayer }),
+      }),
     ),
-  ),
-);
+    Layer.provideMerge(
+      Layer.mergeAll(
+        Runtime.layer,
+        layerProvidedConnectionPlatform,
+        BackgroundActivityReporter.layerObserver,
+      ),
+    ),
+  );
 
-const layerConnection = BackgroundActivityReporter.layer.pipe(
-  Layer.provideMerge(layerProvidedClientConnection),
-);
+  return BackgroundActivityReporter.layer.pipe(Layer.provideMerge(layerProvidedClientConnection));
+}
+
+const layerConnection = makeWebConnectionLayer();
 
 /**
  * A guest has no session here. Building the connection would open the page origin's environment

@@ -9,6 +9,7 @@ import { AppAtomRegistryProvider } from "./rpc/atomRegistry";
 import { I18nProvider } from "./i18n/I18nProvider";
 // Mesura: client zones resolve agent snoozes on every host.
 import { ClientTimeZoneReporter } from "./state/reportClientTimeZone";
+import { StableUpdateRuntime } from "./stableUpdates/StableUpdateRuntime";
 import type { AppRouter } from "./router";
 
 // Keep webviews outside the router but inside its atom registry so route changes preserve them.
@@ -24,6 +25,7 @@ export function AppRoot({ router }: { readonly router: AppRouter }) {
         {/* Mesura: while the developer is at this client, the host holds phone pushes. */}
         <PresenceReporter />
         <ClientTimeZoneReporter />
+        <StableUpdateRuntime />
         <QuitHoldOverlay />
       </AppAtomRegistryProvider>
     </I18nProvider>

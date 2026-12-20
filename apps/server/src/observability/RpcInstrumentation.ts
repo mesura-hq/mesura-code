@@ -349,6 +349,8 @@ const RPC_AGGREGATES = {
   [STABLE_UPDATES_WS_METHODS.status]: "server",
   [STABLE_UPDATES_WS_METHODS.cancel]: "server",
   [STABLE_UPDATES_WS_METHODS.retry]: "server",
+  [STABLE_UPDATES_WS_METHODS.retryLocalTurn]: "server",
+  [STABLE_UPDATES_WS_METHODS.stopSupervisor]: "server",
   [STABLE_UPDATES_WS_METHODS.reportClientWork]: "server",
 } as const satisfies Readonly<Record<WsRpcMethod, string>>;
 

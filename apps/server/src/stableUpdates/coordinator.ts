@@ -3,8 +3,10 @@ import * as NodeCrypto from "node:crypto";
 import * as NodeOS from "node:os";
 
 import {
+  CommandId,
   EnvironmentId,
   ORCHESTRATION_PROTOCOL_VERSION,
+  ProviderInstanceId,
   type AuthSessionId,
   type RunId,
   STABLE_UPDATE_BLOCKER_WAIT_MS,
@@ -17,9 +19,14 @@ import {
   type StableUpdateAttempt,
   type StableUpdateBuildPriority,
   StableUpdateCoordinatorError,
+  type StableUpdateHostPhase,
+  type StableUpdateInstallerReceiptContract,
+  type StableUpdateInventoryContract,
+  type StableUpdateLiveBlocker,
   type StableUpdatePullRequest,
   type StableUpdatePullRequestInterval,
   type StableUpdateStatusSnapshot,
+  type StableUpdateSupervisorReport,
   type ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -42,12 +49,14 @@ import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import { HttpClient } from "effect/http";
 
 import { prepareStableRevision } from "../../../../scripts/mesura-channel/stable/prepare.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
+import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";
@@ -77,26 +86,33 @@ import {
   type StableUpdateInstallerRequest,
 } from "./distribution.ts";
 import { cancelServerStableUpdateCut, type StableUpdateHandoffError } from "./handoff.ts";
+import * as Audit from "./audit.ts";
 import {
   buildStatusSnapshot,
   collectRetainedRevisions,
+  computeVerifiedReceiptInterruptionMs,
   findActiveAttempt,
+  findLatestAttempt,
   isHostTerminal,
   loadCoordinatorState,
   saveCoordinatorState,
   toPublicAttempt,
   toPublicHistory,
+  type AttemptProjectionOverrides,
   type StoredCoordinatorState,
   type StoredHostAttemptRecord,
   type StoredPreparedRevision,
   type StoredStableUpdateAttempt,
 } from "./history.ts";
+import * as Inventory from "./inventory.ts";
 import type { StableUpdateError } from "./inventory.ts";
 import { StableUpdateSupervisorPeerBridge } from "./supervisor.ts";
-import type {
-  SupervisorPeerAuditDescriptor,
-  SupervisorPeerHostEvidence,
-  SupervisorPortError,
+import {
+  StableUpdateRepairConfirmRegistry,
+  type StopSupervisorAuditOutcome,
+  type SupervisorPeerAuditDescriptor,
+  type SupervisorPeerHostEvidence,
+  type SupervisorPortError,
 } from "./supervisorTools.ts";
 import { makeCoordinatorSupervisorPeerBridge, makePeerStableUpdateClient } from "./transport.ts";
 import { StableUpdateWorkEvidence } from "./workEvidence.ts";
@@ -176,6 +192,7 @@ export interface StableUpdateCoordinatorOptions {
   readonly cancelHostCut?: (input: {
     readonly environmentId: string;
     readonly updateId: string;
+    readonly requireActive?: boolean;
   }) => PortEffect<void>;
   readonly retryHostTurn?: (input: {
     readonly environmentId: string;
@@ -183,6 +200,26 @@ export interface StableUpdateCoordinatorOptions {
     readonly threadId: ThreadId;
     readonly originalRunId?: RunId;
   }) => PortEffect<void>;
+  /** Optional Phase 5 hook to project the latest supervisor audit report for an attempt. */
+  readonly readSupervisorReport?: (
+    updateId: string,
+  ) => PortEffect<StableUpdateSupervisorReport | undefined>;
+  /** Optional lightweight supervisor change token covering all audits & action outcomes. */
+  readonly readSupervisorHistoryRevision?: () => PortEffect<string | undefined>;
+  /** Optional Phase 5 hook to stop an active/pending supervisor audit by exact updateId. */
+  readonly stopSupervisor?: (updateId: string) => PortEffect<StopSupervisorAuditOutcome>;
+  /** Optional Phase 5 hook to project live pre-cut phase & blocker deadline for an active attempt. */
+  readonly readHostLiveDetail?: (
+    environmentId: string,
+    updateId: string,
+  ) => PortEffect<
+    | {
+        readonly phase?: StableUpdateHostPhase;
+        readonly blocker?: StableUpdateLiveBlocker;
+        readonly waitExpiresAt?: string;
+      }
+    | undefined
+  >;
   readonly verifyDownloadedLocally?: boolean;
   readonly platform?: string;
   readonly arch?: string;
@@ -199,6 +236,9 @@ export interface StableUpdateCoordinatorService {
   }) => Effect.Effect<StableUpdateAttempt, StableUpdateCoordinatorError>;
   readonly history: Effect.Effect<ReadonlyArray<StableUpdateAttempt>, StableUpdateCoordinatorError>;
   readonly status: Effect.Effect<StableUpdateStatusSnapshot, StableUpdateCoordinatorError>;
+  readonly readStatus?: (options?: {
+    readonly refreshPeer?: boolean;
+  }) => Effect.Effect<StableUpdateStatusSnapshot, StableUpdateCoordinatorError>;
   readonly cancel: (input: {
     readonly updateId: string;
     readonly environmentId?: string;
@@ -211,6 +251,10 @@ export interface StableUpdateCoordinatorService {
     readonly originalRunId?: RunId;
     readonly actor: StableUpdateAuthorizationActor;
   }) => Effect.Effect<StableUpdateAttempt, StableUpdateCoordinatorError>;
+  readonly stopSupervisor?: (input: {
+    readonly updateId: string;
+    readonly actor: StableUpdateAuthorizationActor;
+  }) => Effect.Effect<StableUpdateSupervisorReport, StableUpdateCoordinatorError>;
   readonly readPeerEvidence: (
     updateId: string,
   ) => Effect.Effect<SupervisorPeerHostEvidence | undefined, StableUpdateCoordinatorError>;
@@ -342,6 +386,59 @@ function invalidateHostDownload(
   };
 }
 
+function sameInventory(
+  left: StableUpdateInventoryContract,
+  right: StableUpdateInventoryContract,
+): boolean {
+  if (
+    left.environmentId !== right.environmentId ||
+    left.updateId !== right.updateId ||
+    left.packageId !== right.packageId ||
+    left.status !== right.status ||
+    left.blockers.length !== right.blockers.length ||
+    left.turns.length !== right.turns.length
+  ) {
+    return false;
+  }
+  for (let index = 0; index < left.blockers.length; index += 1) {
+    const a = left.blockers[index];
+    const b = right.blockers[index];
+    if (a === undefined || b === undefined || a.kind !== b.kind || a.threadId !== b.threadId) {
+      return false;
+    }
+  }
+  for (let index = 0; index < left.turns.length; index += 1) {
+    const a = left.turns[index];
+    const b = right.turns[index];
+    if (
+      a === undefined ||
+      b === undefined ||
+      a.threadId !== b.threadId ||
+      a.originalRunId !== b.originalRunId ||
+      a.continuationRunId !== b.continuationRunId ||
+      a.outcome !== b.outcome
+    ) {
+      return false;
+    }
+  }
+  return true;
+}
+
+function sameInstallerReceipt(
+  left: StableUpdateInstallerReceiptContract | undefined,
+  right: StableUpdateInstallerReceiptContract,
+): boolean {
+  if (left === undefined) return false;
+  return (
+    left.requestedRevision === right.requestedRevision &&
+    left.installedRevision === right.installedRevision &&
+    left.installation === right.installation &&
+    left.startedAt === right.startedAt &&
+    left.finishedAt === right.finishedAt &&
+    sameInventory(left.inventory, right.inventory)
+  );
+}
+
 function samePeerEvidence(
   left: SupervisorPeerHostEvidence | undefined,
   right: SupervisorPeerHostEvidence,
@@ -350,9 +447,63 @@ function samePeerEvidence(
   return (
     left.revision === right.revision &&
     left.installation === right.installation &&
-    JSON.stringify(left.inventory) === JSON.stringify(right.inventory)
+    sameInventory(left.inventory, right.inventory)
   );
 }
+
+function hasNewerAuthoritativeInstallation(
+  attempts: ReadonlyArray<StoredStableUpdateAttempt>,
+  updateId: string,
+  environmentId: string,
+): boolean {
+  const index = attempts.findIndex((entry) => entry.updateId === updateId);
+  if (index < 0) return false;
+  for (let i = index + 1; i < attempts.length; i += 1) {
+    const laterHost = attempts[i]?.hosts.find((host) => host.environmentId === environmentId);
+    if (
+      laterHost !== undefined &&
+      (laterHost.status === "committed" || laterHost.status === "rolled-back")
+    ) {
+      return true;
+    }
+  }
+  return false;
+}
+
+function digestSupervisorReport(report: StableUpdateSupervisorReport | undefined): string {
+  if (report === undefined) return "";
+  const hash = NodeCrypto.createHash("sha256");
+  hash.update(`${report.updateId}:${report.status}:${report.activeRunId ?? ""}\n`);
+  for (const host of report.hosts) {
+    hash.update(
+      `h:${host.environmentId}:${host.revision ?? ""}:${host.installation ?? ""}:${host.review}\n`,
+    );
+  }
+  for (const action of report.actions) {
+    hash.update(
+      `a:${action.actionId}:${action.requestId}:${action.outcome}:${action.updatedAt}:${action.target.environmentId}:${action.target.threadId}:${action.target.originalRunId}\n`,
+    );
+  }
+  for (const finding of report.findings) {
+    hash.update(`f:${finding}\n`);
+  }
+  return hash.digest("hex").slice(0, 12);
+}
+
+const REMOTE_HOST_ONLINE_STATUS_CACHE_MS = 10_000;
+const REMOTE_HOST_OFFLINE_STATUS_CACHE_MS = 30_000;
+const REMOTE_HOST_STATUS_TIMEOUT_MS = 10_000;
+
+interface CachedHostObservation {
+  readonly seq: number;
+  readonly observedAtMs: number;
+  readonly failed: boolean;
+  readonly observation?: StableUpdateHostObservation;
+}
+
+type HostObservationResult =
+  | { readonly _tag: "Success"; readonly success: StableUpdateHostObservation }
+  | { readonly _tag: "Failure" };
 
 type PreparedEnsureResult =
   | { readonly ok: true; readonly prepared: StoredPreparedRevision }
@@ -373,10 +524,12 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
   const blockerWaitTimeoutMs = options.blockerWaitTimeoutMs ?? STABLE_UPDATE_BLOCKER_WAIT_MS;
   const verifyDownloadedLocally = options.verifyDownloadedLocally ?? true;
 
+  const coordinatorScope = yield* Effect.scope;
   const initialState = yield* loadCoordinatorState(options.stateDirectory).pipe(
     Effect.mapError((error) => toCoordinatorError("state-load-failed", error)),
   );
   const stateRef = yield* Ref.make<StoredCoordinatorState>(initialState);
+  const historyStateSeqRef = yield* Ref.make(0);
   const stateLock = Semaphore.makeUnsafe(1);
   const peerReturnedPubSub = yield* PubSub.unbounded<string>();
 
@@ -385,6 +538,137 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
   const inFlightBuildsRef = yield* Ref.make<
     ReadonlyMap<string, Deferred.Deferred<PreparedEnsureResult, StableUpdateCoordinatorError>>
   >(new Map());
+  const observationSeqRef = yield* Ref.make(0);
+  const hostObservationCacheRef = yield* Ref.make<ReadonlyMap<string, CachedHostObservation>>(
+    new Map(),
+  );
+  const inFlightPeerReadRef = yield* Ref.make<Deferred.Deferred<HostObservationResult> | undefined>(
+    undefined,
+  );
+  const recordHostObservation = (
+    environmentId: string,
+    seq: number,
+    result: HostObservationResult,
+  ) =>
+    Clock.currentTimeMillis.pipe(
+      Effect.flatMap((observedAtMs) =>
+        Ref.update(hostObservationCacheRef, (cache) => {
+          const existing = cache.get(environmentId);
+          if (existing !== undefined && existing.seq > seq) {
+            return cache;
+          }
+          const next = new Map(cache);
+          next.set(
+            environmentId,
+            result._tag === "Success"
+              ? { seq, observedAtMs, failed: false, observation: result.success }
+              : { seq, observedAtMs, failed: true },
+          );
+          return next;
+        }),
+      ),
+    );
+  const readHostObserved = (environmentId: string) =>
+    Ref.updateAndGet(observationSeqRef, (seq) => seq + 1).pipe(
+      Effect.flatMap((seq) =>
+        Effect.result(options.readHost(environmentId)).pipe(
+          Effect.map((result): HostObservationResult =>
+            result._tag === "Success"
+              ? { _tag: "Success", success: result.success }
+              : { _tag: "Failure" },
+          ),
+          Effect.tap((result) => recordHostObservation(environmentId, seq, result)),
+        ),
+      ),
+    );
+  const startSharedPeerRefresh = Effect.fn("StableUpdates.coordinator.startSharedPeerRefresh")(
+    function* (environmentId: string) {
+      const created = yield* Deferred.make<HostObservationResult>();
+      const [owner, deferred] = yield* Ref.modify(
+        inFlightPeerReadRef,
+        (
+          existing,
+        ): readonly [
+          readonly [boolean, Deferred.Deferred<HostObservationResult>],
+          Deferred.Deferred<HostObservationResult>,
+        ] => {
+          if (existing !== undefined) {
+            return [[false, existing], existing];
+          }
+          return [[true, created], created];
+        },
+      );
+      if (!owner) {
+        return deferred;
+      }
+      const seq = yield* Ref.updateAndGet(observationSeqRef, (n) => n + 1);
+      yield* Effect.result(options.readHost(environmentId)).pipe(
+        Effect.timeoutOption(Duration.millis(REMOTE_HOST_STATUS_TIMEOUT_MS)),
+        Effect.map((timed): HostObservationResult => {
+          if (timed._tag === "None") return { _tag: "Failure" };
+          return timed.value._tag === "Success"
+            ? { _tag: "Success", success: timed.value.success }
+            : { _tag: "Failure" };
+        }),
+        Effect.tap((result) => recordHostObservation(environmentId, seq, result)),
+        Effect.tap((result) => Deferred.succeed(created, result)),
+        Effect.onInterrupt(() =>
+          Deferred.succeed(created, { _tag: "Failure" }).pipe(Effect.asVoid),
+        ),
+        Effect.ensuring(
+          Ref.update(inFlightPeerReadRef, (current) => (current === created ? undefined : current)),
+        ),
+        Effect.ignore,
+        Effect.forkIn(coordinatorScope),
+      );
+      return created;
+    },
+  );
+  const readHostForStatus = Effect.fn("StableUpdates.coordinator.readHostForStatus")(function* (
+    environmentId: string,
+    refreshPeer = false,
+  ): Effect.fn.Return<HostObservationResult> {
+    if (environmentId === options.hosts.vigilia) {
+      return yield* readHostObserved(environmentId);
+    }
+    const [nowMs, cache] = yield* Effect.all([
+      Clock.currentTimeMillis,
+      Ref.get(hostObservationCacheRef),
+    ]);
+    const cached = cache.get(environmentId);
+    if (!refreshPeer && cached !== undefined) {
+      const ttlMs =
+        cached.failed || cached.observation?.connection === "offline"
+          ? REMOTE_HOST_OFFLINE_STATUS_CACHE_MS
+          : REMOTE_HOST_ONLINE_STATUS_CACHE_MS;
+      if (nowMs - cached.observedAtMs < ttlMs) {
+        return cached.failed || cached.observation === undefined
+          ? ({ _tag: "Failure" } as const)
+          : ({ _tag: "Success", success: cached.observation } as const);
+      }
+    }
+    const deferred = yield* startSharedPeerRefresh(environmentId);
+    // Allow fast/synchronous peer reads to settle immediately, while slow HTTP reads return
+    // promptly with cached or unknown peer status so Vigilia discovery is never blocked.
+    yield* Effect.yieldNow;
+    const polled = yield* Deferred.poll(deferred);
+    if (polled._tag === "Some") {
+      return yield* polled.value;
+    }
+    if (!refreshPeer && cached !== undefined) {
+      return cached.failed || cached.observation === undefined
+        ? ({ _tag: "Failure" } as const)
+        : ({ _tag: "Success", success: cached.observation } as const);
+    }
+    return {
+      _tag: "Success" as const,
+      success: {
+        installedRevision: "",
+        connection: "unknown" as const,
+        work: undefined,
+      },
+    };
+  });
   // Per-host semaphores serialize slow operations on ONE host without blocking the OTHER host or
   // blocking short state transitions like clicks and cancellations.
   const hostLocks = new Map<string, Semaphore.Semaphore>([
@@ -415,6 +699,9 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
             Effect.mapError((error) => toCoordinatorError("state-save-failed", error)),
           );
           yield* Ref.set(stateRef, next);
+          if (next.attempts !== current.attempts) {
+            yield* Ref.update(historyStateSeqRef, (seq) => seq + 1);
+          }
         }
         return value;
       }),
@@ -748,14 +1035,16 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
         host.status === "pending" &&
         (host.handoffState === "handed-off" || host.handoffState === "dispatching") &&
         host.handedOffPackageId !== undefined;
-      const isLaptopEvidenceRefresh =
-        host.environmentId === options.hosts.laptop &&
+      const isEvidenceRefresh =
         (host.status === "committed" || host.status === "rolled-back") &&
         host.handedOffPackageId !== undefined &&
-        (host.peerEvidence === undefined ||
-          host.peerEvidence.installation === undefined ||
-          host.peerEvidence.inventory.turns.some((turn) => turn.outcome === "pending"));
-      if (!isInitialConsume && !isLaptopEvidenceRefresh) {
+        (host.receipt === undefined ||
+          host.receipt.inventory.turns.some((turn) => turn.outcome === "pending") ||
+          (host.environmentId === options.hosts.laptop &&
+            (host.peerEvidence === undefined ||
+              host.peerEvidence.installation === undefined ||
+              host.peerEvidence.inventory.turns.some((turn) => turn.outcome === "pending"))));
+      if (!isInitialConsume && !isEvidenceRefresh) {
         return undefined;
       }
 
@@ -795,11 +1084,11 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
             }
           : host.peerEvidence;
 
-      if (
-        isLaptopEvidenceRefresh &&
-        peerEvidence !== undefined &&
-        samePeerEvidence(host.peerEvidence, peerEvidence)
-      ) {
+      const receiptUnchanged = sameInstallerReceipt(host.receipt, receipt);
+      const peerEvidenceUnchanged =
+        host.environmentId !== options.hosts.laptop ||
+        (peerEvidence !== undefined && samePeerEvidence(host.peerEvidence, peerEvidence));
+      if (isEvidenceRefresh && receiptUnchanged && peerEvidenceUnchanged) {
         return undefined;
       }
 
@@ -939,25 +1228,35 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
                   if (att === undefined || h === undefined || isHostTerminal(h.status)) {
                     return Effect.succeed([latest, undefined] as const);
                   }
+                  const receiptContract: StableUpdateInstallerReceiptContract =
+                    receiptUpdate.receipt;
+                  const interruptionMs = computeVerifiedReceiptInterruptionMs(receiptContract);
                   const completed: StoredHostAttemptRecord = {
                     ...h,
-                    installedRevision: receiptUpdate.receipt.installedRevision,
-                    status: receiptUpdate.receipt.installation,
+                    installedRevision: receiptContract.installedRevision,
+                    status: receiptContract.installation,
                     handoffState: "handed-off",
-                    ...(receiptUpdate.receipt.startedAt === undefined
+                    ...(receiptContract.startedAt === undefined
                       ? {}
-                      : { startedAt: receiptUpdate.receipt.startedAt }),
-                    finishedAt: receiptUpdate.receipt.finishedAt,
+                      : { startedAt: receiptContract.startedAt }),
+                    finishedAt: receiptContract.finishedAt,
                     ...(receiptUpdate.peerEvidence === undefined
                       ? {}
                       : { peerEvidence: receiptUpdate.peerEvidence }),
+                    receipt: receiptContract,
+                    ...(interruptionMs === undefined ? {} : { interruptionMs }),
                   };
+                  if (interruptionMs === undefined) {
+                    delete (completed as { interruptionMs?: unknown }).interruptionMs;
+                  }
                   delete (completed as { pendingReason?: unknown }).pendingReason;
-                  let next = withKnownHostRevision(
-                    latest,
-                    hostId,
-                    receiptUpdate.receipt.installedRevision,
-                  );
+                  let next = hasNewerAuthoritativeInstallation(latest.attempts, attemptId, hostId)
+                    ? latest
+                    : withKnownHostRevision(
+                        latest,
+                        hostId,
+                        receiptUpdate.receipt.installedRevision,
+                      );
                   next = {
                     ...next,
                     attempts: updateAttemptInList(
@@ -1093,7 +1392,7 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
         }
 
         // Read live host observation OUTSIDE stateLock.
-        const hostObsResult = yield* Effect.result(options.readHost(hostId));
+        const hostObsResult = yield* readHostObserved(hostId);
         const hostObs: StableUpdateHostObservation =
           hostObsResult._tag === "Success"
             ? hostObsResult.success
@@ -1731,10 +2030,7 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
 
       if (shouldCheckBackgroundBuild) {
         const [vigiliaObs, laptopObs] = yield* Effect.all(
-          [
-            Effect.result(options.readHost(options.hosts.vigilia)),
-            Effect.result(options.readHost(options.hosts.laptop)),
-          ],
+          [readHostObserved(options.hosts.vigilia), readHostObserved(options.hosts.laptop)],
           { concurrency: 2 },
         );
         yield* mutateState((state) => {
@@ -1814,6 +2110,8 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
               attempts = updateAttemptInList(attempts, updateHostInAttempt(att, flagged));
               continue;
             }
+            const receiptContract: StableUpdateInstallerReceiptContract = update.receipt;
+            const interruptionMs = computeVerifiedReceiptInterruptionMs(receiptContract);
             const nextHost: StoredHostAttemptRecord = update.isInitialConsume
               ? {
                   environmentId: h.environmentId,
@@ -1822,8 +2120,8 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
                   ...(h.cutPreviousRevision === undefined
                     ? {}
                     : { cutPreviousRevision: h.cutPreviousRevision }),
-                  installedRevision: update.receipt.installedRevision,
-                  status: update.receipt.installation,
+                  installedRevision: receiptContract.installedRevision,
+                  status: receiptContract.installation,
                   handoffState: "handed-off",
                   ...(h.handedOffPackageId === undefined
                     ? {}
@@ -1838,22 +2136,35 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
                   ...(h.expectedManifestSha256 === undefined
                     ? {}
                     : { expectedManifestSha256: h.expectedManifestSha256 }),
-                  ...(update.receipt.startedAt === undefined
-                    ? {}
-                    : { startedAt: update.receipt.startedAt }),
-                  finishedAt: update.receipt.finishedAt,
+                  ...(receiptContract.startedAt === undefined
+                    ? h.startedAt === undefined
+                      ? {}
+                      : { startedAt: h.startedAt }
+                    : { startedAt: receiptContract.startedAt }),
+                  finishedAt: receiptContract.finishedAt,
                   pullRequests: h.pullRequests,
                   ...(update.peerEvidence === undefined
                     ? {}
                     : { peerEvidence: update.peerEvidence }),
+                  receipt: receiptContract,
+                  ...(interruptionMs === undefined ? {} : { interruptionMs }),
                 }
               : {
                   ...h,
                   ...(update.peerEvidence === undefined
                     ? {}
                     : { peerEvidence: update.peerEvidence }),
+                  receipt: receiptContract,
+                  ...(interruptionMs === undefined ? {} : { interruptionMs }),
                 };
-            if (isValidRevision(nextHost.installedRevision)) {
+            if (interruptionMs === undefined) {
+              delete (nextHost as { interruptionMs?: unknown }).interruptionMs;
+            }
+            if (
+              update.isInitialConsume &&
+              isValidRevision(nextHost.installedRevision) &&
+              !hasNewerAuthoritativeInstallation(attempts, att.updateId, nextHost.environmentId)
+            ) {
               knownHostRevisions[nextHost.environmentId] = nextHost.installedRevision;
             }
             attempts = updateAttemptInList(attempts, updateHostInAttempt(att, nextHost));
@@ -1995,7 +2306,7 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
         ) {
           yield* getHostLock(options.hosts.laptop).withPermit(
             Effect.gen(function* () {
-              const laptopObsResult = yield* Effect.result(options.readHost(options.hosts.laptop));
+              const laptopObsResult = yield* readHostObserved(options.hosts.laptop);
               if (laptopObsResult._tag === "Success") {
                 yield* mutateState((latest) => {
                   let updated = withKnownHostRevision(
@@ -2287,7 +2598,7 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
   }): Effect.fn.Return<StableUpdateAttempt, StableUpdateCoordinatorError> {
     yield* assertInteractiveUserActor(input.actor);
 
-    const eligibleHostIds = yield* mutateState((state) => {
+    const { notStartedTargets, dispatchingTargets } = yield* mutateState((state) => {
       const attempt = state.attempts.find((entry) => entry.updateId === input.updateId);
       if (attempt === undefined) {
         return Effect.fail(
@@ -2297,7 +2608,8 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
           }),
         );
       }
-      const targeted: Array<string> = [];
+      const notStarted: Array<string> = [];
+      const dispatching: Array<string> = [];
       let updatedAttempt = attempt;
       for (const host of attempt.hosts) {
         if (input.environmentId !== undefined && host.environmentId !== input.environmentId) {
@@ -2307,7 +2619,7 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
           (host.status === "pending" && host.handoffState === "not-started") ||
           host.status === "deferred"
         ) {
-          targeted.push(host.environmentId);
+          notStarted.push(host.environmentId);
           const pendingCancelHost: StoredHostAttemptRecord = {
             ...host,
             status: "pending",
@@ -2315,9 +2627,19 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
             cancelPending: true,
           };
           updatedAttempt = updateHostInAttempt(updatedAttempt, pendingCancelHost);
+        } else if (
+          options.cancelHostCut !== undefined &&
+          host.status === "pending" &&
+          host.handoffState === "dispatching" &&
+          host.pendingReason === "handoff-in-flight" &&
+          host.cancelPending !== true
+        ) {
+          // A draining host in `dispatching` competes atomically against `sealCut` on the host.
+          // Never mark `cancelPending` or `cancelled` before the host confirms cancellation.
+          dispatching.push(host.environmentId);
         }
       }
-      if (targeted.length === 0) {
+      if (notStarted.length === 0 && dispatching.length === 0) {
         return Effect.fail(
           new StableUpdateCoordinatorError({
             reason: "cancel-not-allowed",
@@ -2326,14 +2648,16 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
         );
       }
       return Effect.succeed([
-        { ...state, attempts: updateAttemptInList(state.attempts, updatedAttempt) },
-        targeted,
+        notStarted.length === 0
+          ? state
+          : { ...state, attempts: updateAttemptInList(state.attempts, updatedAttempt) },
+        { notStartedTargets: notStarted, dispatchingTargets: dispatching },
       ] as const);
     });
 
     // Deliver remote/local cancellation confirmations OUTSIDE `stateLock`!
     const confirmedHostIds: Array<string> = [];
-    for (const hostId of eligibleHostIds) {
+    for (const hostId of notStartedTargets) {
       if (options.cancelHostCut === undefined) {
         confirmedHostIds.push(hostId);
         continue;
@@ -2344,6 +2668,26 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
       if (res._tag === "Success") {
         confirmedHostIds.push(hostId);
       }
+    }
+    for (const hostId of dispatchingTargets) {
+      if (options.cancelHostCut === undefined) continue;
+      const res = yield* Effect.result(
+        options.cancelHostCut({
+          environmentId: hostId,
+          updateId: input.updateId,
+          requireActive: true,
+        }),
+      );
+      if (res._tag === "Success") {
+        confirmedHostIds.push(hostId);
+      }
+    }
+
+    if (notStartedTargets.length === 0 && confirmedHostIds.length === 0) {
+      return yield* new StableUpdateCoordinatorError({
+        reason: "cancel-not-allowed",
+        message: `Stable update ${input.updateId} could not be cancelled before cut for the requested host(s).`,
+      });
     }
 
     const finalAttempt = yield* mutateState((latest) => {
@@ -2434,6 +2778,34 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
           ...(input.originalRunId === undefined ? {} : { originalRunId: input.originalRunId }),
         })
         .pipe(Effect.mapError((cause) => toCoordinatorError("retry-turn-failed", cause)));
+      const refreshed = yield* fetchValidatedReceiptUpdate(attempt, host);
+      if (refreshed !== undefined && refreshed.kind === "valid") {
+        const updatedAttempt = yield* mutateState((latest) => {
+          const att = latest.attempts.find((e) => e.updateId === input.updateId);
+          const h = att?.hosts.find((e) => e.environmentId === input.environmentId);
+          if (att === undefined || h === undefined) {
+            return Effect.succeed([latest, attempt] as const);
+          }
+          const interruptionMs = computeVerifiedReceiptInterruptionMs(refreshed.receipt);
+          const nextHost: StoredHostAttemptRecord = {
+            ...h,
+            ...(refreshed.peerEvidence === undefined
+              ? {}
+              : { peerEvidence: refreshed.peerEvidence }),
+            receipt: refreshed.receipt,
+            ...(interruptionMs === undefined ? {} : { interruptionMs }),
+          };
+          if (interruptionMs === undefined) {
+            delete (nextHost as { interruptionMs?: unknown }).interruptionMs;
+          }
+          const nextAtt = updateHostInAttempt(att, nextHost);
+          return Effect.succeed([
+            { ...latest, attempts: updateAttemptInList(latest.attempts, nextAtt) },
+            nextAtt,
+          ] as const);
+        });
+        return toPublicAttempt(updatedAttempt);
+      }
       return toPublicAttempt(attempt);
     }
 
@@ -2448,27 +2820,36 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
           if (att === undefined || h === undefined) {
             return Effect.succeed([latest, [attempt, undefined] as const] as const);
           }
+          const receiptContract: StableUpdateInstallerReceiptContract = receiptUpdate.receipt;
+          const interruptionMs = computeVerifiedReceiptInterruptionMs(receiptContract);
           const completed: StoredHostAttemptRecord = {
             ...h,
             previousRevision: h.cutPreviousRevision ?? h.previousRevision,
-            installedRevision: receiptUpdate.receipt.installedRevision,
-            status: receiptUpdate.receipt.installation,
+            installedRevision: receiptContract.installedRevision,
+            status: receiptContract.installation,
             handoffState: "handed-off",
-            ...(receiptUpdate.receipt.startedAt === undefined
+            ...(receiptContract.startedAt === undefined
               ? {}
-              : { startedAt: receiptUpdate.receipt.startedAt }),
-            finishedAt: receiptUpdate.receipt.finishedAt,
+              : { startedAt: receiptContract.startedAt }),
+            finishedAt: receiptContract.finishedAt,
             ...(receiptUpdate.peerEvidence === undefined
               ? {}
               : { peerEvidence: receiptUpdate.peerEvidence }),
+            receipt: receiptContract,
+            ...(interruptionMs === undefined ? {} : { interruptionMs }),
           };
+          if (interruptionMs === undefined) {
+            delete (completed as { interruptionMs?: unknown }).interruptionMs;
+          }
           delete (completed as { pendingReason?: unknown }).pendingReason;
           const nextAtt = updateHostInAttempt(att, completed);
-          let next = withKnownHostRevision(
-            latest,
+          let next = hasNewerAuthoritativeInstallation(
+            latest.attempts,
+            att.updateId,
             completed.environmentId,
-            completed.installedRevision,
-          );
+          )
+            ? latest
+            : withKnownHostRevision(latest, completed.environmentId, completed.installedRevision);
           next = { ...next, attempts: updateAttemptInList(next.attempts, nextAtt) };
           return Effect.succeed([
             next,
@@ -2658,42 +3039,179 @@ export const makeStableUpdateCoordinator = Effect.fn("StableUpdates.makeCoordina
     }),
   );
 
+  const readSupervisorOverrides = Effect.fn("StableUpdates.coordinator.readSupervisorOverrides")(
+    function* (updateId: string): Effect.fn.Return<AttemptProjectionOverrides | undefined> {
+      if (options.readSupervisorReport === undefined) {
+        return undefined;
+      }
+      const supervisor = yield* Effect.result(options.readSupervisorReport(updateId)).pipe(
+        Effect.map((result) => (result._tag === "Success" ? result.success : undefined)),
+      );
+      return supervisor === undefined ? undefined : { supervisor };
+    },
+  );
+
+  const stopSupervisor = Effect.fn("StableUpdates.coordinator.stopSupervisor")(function* (input: {
+    readonly updateId: string;
+    readonly actor: StableUpdateAuthorizationActor;
+  }): Effect.fn.Return<StableUpdateSupervisorReport, StableUpdateCoordinatorError> {
+    yield* assertInteractiveUserActor(input.actor);
+    if (options.stopSupervisor === undefined) {
+      return yield* new StableUpdateCoordinatorError({
+        reason: "supervisor-unavailable",
+        message: "Stable update supervisor stop is unavailable on this host.",
+      });
+    }
+    const outcome = yield* options
+      .stopSupervisor(input.updateId)
+      .pipe(Effect.mapError((cause) => toCoordinatorError("stop-supervisor-failed", cause)));
+    if (outcome.kind === "not-found") {
+      return yield* new StableUpdateCoordinatorError({
+        reason: "audit-not-found",
+        message: `No supervisor audit exists for update ${input.updateId}.`,
+      });
+    }
+    if (outcome.kind === "already-reviewed") {
+      return yield* new StableUpdateCoordinatorError({
+        reason: "audit-not-stoppable",
+        message: `Supervisor audit for update ${input.updateId} already finished.`,
+      });
+    }
+    return outcome.report;
+  });
+
+  const readStatus = Effect.fn("StableUpdates.coordinator.status")(function* (statusOptions?: {
+    readonly refreshPeer?: boolean;
+  }) {
+    const state = yield* Ref.get(stateRef);
+    const historyStateSeq = yield* Ref.get(historyStateSeqRef);
+    const active = findActiveAttempt(state);
+    const latest = findLatestAttempt(state);
+    const latestDistinct =
+      latest !== undefined && (active === undefined || latest.updateId !== active.updateId)
+        ? latest
+        : undefined;
+    const inFlightBuilds = yield* Ref.get(inFlightBuildsRef);
+    const preparingRevision =
+      active !== undefined && inFlightBuilds.has(active.revision) ? active.revision : undefined;
+    const activeAttemptOverrides =
+      active === undefined ? undefined : yield* readSupervisorOverrides(active.updateId);
+    const latestAttemptOverrides =
+      latestDistinct === undefined
+        ? undefined
+        : yield* readSupervisorOverrides(latestDistinct.updateId);
+    const supervisorHistoryToken =
+      options.readSupervisorHistoryRevision !== undefined
+        ? yield* Effect.result(options.readSupervisorHistoryRevision()).pipe(
+            Effect.map((result) => (result._tag === "Success" ? result.success : undefined)),
+          )
+        : undefined;
+    const historyRevision =
+      supervisorHistoryToken !== undefined
+        ? `v1:${historyStateSeq}:${supervisorHistoryToken}`
+        : `v1:${historyStateSeq}:${digestSupervisorReport(activeAttemptOverrides?.supervisor)}:${digestSupervisorReport(latestAttemptOverrides?.supervisor)}`;
+    const hostObservations = yield* Effect.forEach(
+      [options.hosts.vigilia, options.hosts.laptop],
+      (environmentId) =>
+        Effect.gen(function* () {
+          const result = yield* readHostForStatus(
+            environmentId,
+            statusOptions?.refreshPeer === true && environmentId !== options.hosts.vigilia,
+          );
+          const explicitLiveDetail =
+            active === undefined || options.readHostLiveDetail === undefined
+              ? undefined
+              : yield* Effect.result(
+                  options.readHostLiveDetail(environmentId, active.updateId),
+                ).pipe(
+                  Effect.map((detailResult) =>
+                    detailResult._tag === "Success" ? detailResult.success : undefined,
+                  ),
+                );
+          const peerActiveDetail =
+            explicitLiveDetail === undefined &&
+            active !== undefined &&
+            result._tag === "Success" &&
+            result.success.activeAttempt?.updateId === active.updateId
+              ? {
+                  phase: result.success.activeAttempt.phase,
+                  ...(result.success.activeAttempt.blocker === undefined
+                    ? {}
+                    : { blocker: result.success.activeAttempt.blocker }),
+                  ...(result.success.activeAttempt.waitExpiresAt === undefined
+                    ? {}
+                    : { waitExpiresAt: result.success.activeAttempt.waitExpiresAt }),
+                }
+              : undefined;
+          const liveDetail = explicitLiveDetail ?? peerActiveDetail;
+          return {
+            environmentId,
+            role: hostRoleFor(environmentId),
+            ...(result._tag === "Success"
+              ? {
+                  ...(isValidRevision(result.success.installedRevision)
+                    ? { installedRevision: result.success.installedRevision }
+                    : state.knownHostRevisions[environmentId] !== undefined
+                      ? { installedRevision: state.knownHostRevisions[environmentId] }
+                      : {}),
+                  connection: result.success.connection,
+                }
+              : {
+                  ...(state.knownHostRevisions[environmentId] !== undefined
+                    ? { installedRevision: state.knownHostRevisions[environmentId] }
+                    : {}),
+                  connection: "offline" as const,
+                }),
+            ...(liveDetail?.phase === undefined ? {} : { phase: liveDetail.phase }),
+            ...(liveDetail?.blocker === undefined ? {} : { blocker: liveDetail.blocker }),
+            ...(liveDetail?.waitExpiresAt === undefined
+              ? {}
+              : { waitExpiresAt: liveDetail.waitExpiresAt }),
+          };
+        }),
+      { concurrency: 2 },
+    );
+    return buildStatusSnapshot({
+      state,
+      quietPeriodMs,
+      blockerWaitTimeoutMs,
+      historyRevision,
+      allowCancelDraining: options.cancelHostCut !== undefined,
+      ...(preparingRevision === undefined ? {} : { preparingRevision }),
+      ...(activeAttemptOverrides === undefined ? {} : { activeAttemptOverrides }),
+      ...(latestAttemptOverrides === undefined ? {} : { latestAttemptOverrides }),
+      hostObservations,
+    });
+  });
+
   return {
     reconcile,
     authorize,
-    history: Ref.get(stateRef).pipe(Effect.map(toPublicHistory)),
-    status: Effect.gen(function* () {
+    history: Effect.gen(function* () {
       const state = yield* Ref.get(stateRef);
-      const hostObservations = yield* Effect.forEach(
-        [options.hosts.vigilia, options.hosts.laptop],
-        (environmentId) =>
-          Effect.result(options.readHost(environmentId)).pipe(
-            Effect.map((result) => ({
-              environmentId,
-              role: hostRoleFor(environmentId),
-              ...(result._tag === "Success"
-                ? {
-                    ...(isValidRevision(result.success.installedRevision)
-                      ? { installedRevision: result.success.installedRevision }
-                      : state.knownHostRevisions[environmentId] !== undefined
-                        ? { installedRevision: state.knownHostRevisions[environmentId] }
-                        : {}),
-                    connection: result.success.connection,
-                  }
-                : {
-                    ...(state.knownHostRevisions[environmentId] !== undefined
-                      ? { installedRevision: state.knownHostRevisions[environmentId] }
-                      : {}),
-                    connection: "offline" as const,
-                  }),
-            })),
-          ),
-        { concurrency: 2 },
-      );
-      return buildStatusSnapshot({ state, quietPeriodMs, hostObservations });
+      const attemptOverrides = new Map<string, AttemptProjectionOverrides>();
+      if (options.readSupervisorReport !== undefined && state.attempts.length > 0) {
+        const entries = yield* Effect.forEach(
+          state.attempts,
+          (attempt) =>
+            readSupervisorOverrides(attempt.updateId).pipe(
+              Effect.map((overrides) => [attempt.updateId, overrides] as const),
+            ),
+          { concurrency: 4 },
+        );
+        for (const [updateId, overrides] of entries) {
+          if (overrides !== undefined) {
+            attemptOverrides.set(updateId, overrides);
+          }
+        }
+      }
+      return toPublicHistory(state, attemptOverrides.size === 0 ? undefined : attemptOverrides);
     }),
+    status: readStatus(),
+    readStatus,
     cancel,
     retry,
+    stopSupervisor,
     readPeerEvidence: (updateId) =>
       Ref.get(stateRef).pipe(
         Effect.map((state) => {
@@ -2739,6 +3257,9 @@ export const layerStableUpdateCoordinatorAndPeerBridge: Layer.Layer<
     const httpClient = yield* HttpClient.HttpClient;
     const terminalManager = yield* Effect.serviceOption(TerminalManager.TerminalManager);
     const workEvidence = yield* Effect.serviceOption(StableUpdateWorkEvidence);
+    const sqlClient = yield* Effect.serviceOption(SqlClient.SqlClient);
+    const confirmRegistry = yield* Effect.serviceOption(StableUpdateRepairConfirmRegistry);
+    const orchestrator = yield* Effect.serviceOption(Orchestrator.OrchestratorV2);
 
     const vigiliaEnvironmentId = yield* serverEnvironment.getEnvironmentId;
     const configuredLaptopId = env[STABLE_UPDATE_LAPTOP_ENV_ID]?.trim() ?? "";
@@ -2972,14 +3493,28 @@ export const layerStableUpdateCoordinatorAndPeerBridge: Layer.Layer<
               ...(checksAuthToken === undefined ? {} : { authToken: checksAuthToken }),
             })
           : Effect.undefined,
-      cancelHostCut: ({ environmentId, updateId }) =>
+      cancelHostCut: ({ environmentId, updateId, requireActive }) =>
         environmentId === vigiliaEnvironmentId
           ? cancelServerStableUpdateCut({
               lifecycle: recovery.stableUpdates,
               environmentId,
               attemptId: updateId,
-            })
-          : peerClient.cancelCut({ environmentId, updateId }),
+            }).pipe(
+              Effect.catchIf(
+                (error) =>
+                  requireActive !== true &&
+                  typeof error === "object" &&
+                  error !== null &&
+                  "_tag" in error &&
+                  error._tag === "StableUpdateNotFoundError",
+                () => Effect.void,
+              ),
+            )
+          : peerClient.cancelCut({
+              environmentId,
+              updateId,
+              ...(requireActive === true ? { requireActive: true } : {}),
+            }),
       retryHostTurn: ({ environmentId, updateId, threadId, originalRunId }) =>
         environmentId === vigiliaEnvironmentId && originalRunId !== undefined
           ? recovery.stableUpdates.retryTurn(
@@ -2992,6 +3527,122 @@ export const layerStableUpdateCoordinatorAndPeerBridge: Layer.Layer<
                 message: "Remote turn retry must go through authorized supervisor repair.",
               }),
             ),
+      readSupervisorReport: (updateId) =>
+        sqlClient._tag === "Some"
+          ? Audit.buildAuditReport(sqlClient.value, updateId).pipe(
+              Effect.orElseSucceed(() => undefined),
+            )
+          : Effect.undefined,
+      readSupervisorHistoryRevision: () =>
+        sqlClient._tag === "Some"
+          ? Audit.readSupervisorHistoryToken(sqlClient.value).pipe(
+              Effect.orElseSucceed(() => undefined),
+            )
+          : Effect.undefined,
+      stopSupervisor: Effect.fn("StableUpdates.coordinator.stopSupervisor")(function* (
+        updateId: string,
+      ): Effect.fn.Return<StopSupervisorAuditOutcome, StableUpdateCoordinatorError> {
+        if (confirmRegistry._tag === "Some" && confirmRegistry.value.stop !== undefined) {
+          const liveRes = yield* Effect.result(confirmRegistry.value.stop(updateId));
+          if (liveRes._tag === "Success") {
+            return liveRes.success;
+          }
+          if (liveRes.failure.reason !== "supervisor_unavailable") {
+            return yield* toCoordinatorError("stop-supervisor-failed", liveRes.failure);
+          }
+        }
+        // Fallback before the live supervisor fiber finishes booting: persist durable Stop
+        // directly on SQLite and interrupt any existing run without inventing a run ID.
+        if (sqlClient._tag === "None") {
+          return yield* new StableUpdateCoordinatorError({
+            reason: "supervisor-unavailable",
+            message: "Stable update supervisor storage is unavailable on this host.",
+          });
+        }
+        const sql = sqlClient.value;
+        const existing = yield* Audit.readAudit(sql, updateId).pipe(
+          Effect.mapError((cause) => toCoordinatorError("stop-supervisor-failed", cause)),
+        );
+        if (existing === undefined) {
+          return { kind: "not-found" as const };
+        }
+        if (existing.status === "reviewed") {
+          const report = yield* Audit.buildAuditReport(sql, updateId).pipe(
+            Effect.mapError((cause) => toCoordinatorError("stop-supervisor-failed", cause)),
+          );
+          return report === undefined
+            ? { kind: "not-found" as const }
+            : { kind: "already-reviewed" as const, report };
+        }
+        if (existing.status !== "stopped") {
+          const nowIso = DateTime.formatIso(yield* DateTime.now);
+          yield* Audit.transitionAuditStopped(sql, {
+            updateId,
+            nowIso,
+            buildPendingSettlement: (current) => ({
+              runId: current.activeRunId,
+              driver: "codex",
+              modelSelection: {
+                instanceId: ProviderInstanceId.make("codex"),
+                model: "gpt-6.2-sol",
+              },
+              status: "interrupted",
+              summaryText: `Stable update audit ${current.updateId} (stopped).`,
+            }),
+          }).pipe(Effect.mapError((cause) => toCoordinatorError("stop-supervisor-failed", cause)));
+          if (existing.activeRunId !== null && orchestrator._tag === "Some") {
+            yield* orchestrator.value
+              .dispatch({
+                type: "run.interrupt",
+                commandId: CommandId.make(
+                  `stable-update-supervisor:stop:${updateId}:${existing.activeRunId}`,
+                ),
+                threadId: existing.threadId,
+                runId: existing.activeRunId,
+                reason: "User stopped stable update supervisor review",
+              })
+              .pipe(Effect.ignore);
+          }
+        }
+        const stoppedReport = yield* Audit.buildAuditReport(sql, updateId).pipe(
+          Effect.mapError((cause) => toCoordinatorError("stop-supervisor-failed", cause)),
+        );
+        return stoppedReport === undefined
+          ? { kind: "not-found" as const }
+          : { kind: "stopped" as const, report: stoppedReport };
+      }),
+      readHostLiveDetail: (environmentId, updateId) =>
+        environmentId === vigiliaEnvironmentId && sqlClient._tag === "Some"
+          ? Inventory.readAttempt(sqlClient.value, {
+              environmentId: vigiliaEnvironmentId,
+              updateId,
+            }).pipe(
+              Effect.map((stored) => {
+                if (stored === undefined) return undefined;
+                if (stored.status === "draining") {
+                  const firstBlocker = stored.blockers[0];
+                  return {
+                    phase: "waiting" as const,
+                    waitExpiresAt: stored.deadlineAt,
+                    ...(firstBlocker === undefined
+                      ? {}
+                      : {
+                          blocker: {
+                            kind: firstBlocker.kind,
+                            threadId: firstBlocker.threadId,
+                            expiresAt: stored.deadlineAt,
+                          },
+                        }),
+                  };
+                }
+                if (stored.status === "cut" || stored.status === "recovering") {
+                  return { phase: "cut" as const };
+                }
+                return undefined;
+              }),
+              Effect.orElseSucceed(() => undefined),
+            )
+          : Effect.undefined,
     }).pipe(Effect.orDie);
 
     // Run durable server-owned reconciliation in the background after startup so a browser

@@ -3,8 +3,11 @@ import * as Exit from "effect/Exit";
 import * as Schema from "effect/Schema";
 
 import { AssetCreateUrlResult, AttachmentCreateUploadUrlResult } from "./assets.ts";
+import { AuthEnvironmentMaintainScope } from "./auth.ts";
+import { clientRpcRequiredScopes } from "./clientRpcPermissions.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS, WsRpcGroup } from "./rpc.ts";
+import { STABLE_UPDATES_WS_METHODS } from "./stableUpdates.ts";
 
 describe("WebSocket RPC contracts", () => {
   it("only accepts asset and upload URLs on their own server routes", () => {
@@ -78,5 +81,24 @@ describe("WebSocket RPC contracts", () => {
 
     expect(Exit.isSuccess(decode({ ...request, path: null }))).toBe(true);
     expect(Exit.isFailure(decode({ ...request, path: "/repo/.git/hooks" }))).toBe(true);
+  });
+
+  it("guards all mutating stable update RPCs including retryLocalTurn with maintain scope", () => {
+    for (const method of [
+      STABLE_UPDATES_WS_METHODS.authorize,
+      STABLE_UPDATES_WS_METHODS.cancel,
+      STABLE_UPDATES_WS_METHODS.retry,
+      STABLE_UPDATES_WS_METHODS.retryLocalTurn,
+      STABLE_UPDATES_WS_METHODS.stopSupervisor,
+    ]) {
+      expect(clientRpcRequiredScopes(method, undefined)).toEqual([AuthEnvironmentMaintainScope]);
+    }
+    for (const method of [
+      STABLE_UPDATES_WS_METHODS.status,
+      STABLE_UPDATES_WS_METHODS.history,
+      STABLE_UPDATES_WS_METHODS.reportClientWork,
+    ]) {
+      expect(clientRpcRequiredScopes(method, undefined)).toEqual([]);
+    }
   });
 });

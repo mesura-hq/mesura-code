@@ -549,6 +549,32 @@ export const findActiveCutAttempt = Effect.fn("StableUpdates.findActiveCutAttemp
   return yield* decodeAttemptRow(row).pipe(Effect.mapError(mapSqlError("decode-attempt")));
 });
 
+export const findLatestActiveHostAttempt = Effect.fn("StableUpdates.findLatestActiveHostAttempt")(
+  function* (sql: SqlClient.SqlClient, environmentId: string) {
+    const rows = yield* sql<AttemptRow>`
+      SELECT
+        environment_id,
+        update_id,
+        package_id,
+        status,
+        started_at,
+        deadline_at,
+        updated_at,
+        blockers_json,
+        processes_json,
+        session_roster_json
+      FROM mesura_stable_update_attempts
+      WHERE environment_id = ${environmentId}
+        AND status IN ('draining', 'cut', 'recovering')
+      ORDER BY updated_at DESC
+      LIMIT 1
+    `.pipe(NodeSqliteClient.readOnly, Effect.mapError(mapSqlError("find-latest-active-host")));
+    const row = rows[0];
+    if (row === undefined) return undefined;
+    return yield* decodeAttemptRow(row).pipe(Effect.mapError(mapSqlError("decode-attempt")));
+  },
+);
+
 export const findLatestRecoveringAttempt = Effect.fn("StableUpdates.findLatestRecoveringAttempt")(
   function* (sql: SqlClient.SqlClient) {
     const rows = yield* sql<AttemptRow>`

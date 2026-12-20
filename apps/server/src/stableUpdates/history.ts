@@ -3,6 +3,7 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import {
+  STABLE_UPDATE_BLOCKER_WAIT_MS,
   STABLE_UPDATE_QUIET_PERIOD_MS,
   type StableUpdateAttempt,
   type StableUpdateBuildPriority,
@@ -11,8 +12,12 @@ import {
   type StableUpdateHostHistory,
   type StableUpdateHostLiveStatus,
   type StableUpdateHostPendingReason,
+  type StableUpdateHostPhase,
+  type StableUpdateInstallerReceiptContract,
+  type StableUpdateLiveBlocker,
   type StableUpdatePullRequestInterval,
   type StableUpdateStatusSnapshot,
+  type StableUpdateSupervisorReport,
 } from "@t3tools/contracts";
 import type { StableUpdateHostRole } from "@t3tools/shared/stableUpdateInstaller";
 import { replaceFileDurably } from "@t3tools/shared/stableUpdateSnapshot";
@@ -79,6 +84,8 @@ export interface StoredHostAttemptRecord {
   readonly finishedAt?: string;
   readonly pullRequests: StableUpdatePullRequestInterval;
   readonly peerEvidence?: SupervisorPeerHostEvidence;
+  readonly receipt?: StableUpdateInstallerReceiptContract;
+  readonly interruptionMs?: number;
 }
 
 export interface StoredStableUpdateAttempt {
@@ -249,6 +256,12 @@ export function findActiveAttempt(
   return undefined;
 }
 
+export function findLatestAttempt(
+  state: StoredCoordinatorState,
+): StoredStableUpdateAttempt | undefined {
+  return state.attempts.length > 0 ? state.attempts[state.attempts.length - 1] : undefined;
+}
+
 export function collectRetainedRevisions(state: StoredCoordinatorState): ReadonlySet<string> {
   const retained = new Set<string>();
   for (const attempt of state.attempts) {
@@ -262,7 +275,47 @@ export function collectRetainedRevisions(state: StoredCoordinatorState): Readonl
   return retained;
 }
 
-export function toPublicHostHistory(host: StoredHostAttemptRecord): StableUpdateHostHistory {
+export function computeInterruptionMs(
+  startedAt: string | undefined,
+  finishedAt: string | undefined,
+): number | undefined {
+  if (startedAt === undefined || finishedAt === undefined) return undefined;
+  const startMs = Date.parse(startedAt);
+  const finishMs = Date.parse(finishedAt);
+  if (!Number.isFinite(startMs) || !Number.isFinite(finishMs) || finishMs < startMs) {
+    return undefined;
+  }
+  return finishMs - startMs;
+}
+
+/**
+ * Computes host interruption strictly from verified installer cut (`startedAt`) and readiness
+ * (`readyAt`, or `finishedAt` for legacy receipts without an explicit `readyAt: null` marker).
+ * Never infers downtime from coordinator dispatch timestamps (`host.startedAt`).
+ */
+export function computeVerifiedReceiptInterruptionMs(
+  receipt: StableUpdateInstallerReceiptContract | undefined,
+): number | undefined {
+  if (receipt === undefined) return undefined;
+  const readyAt = receipt.readyAt === null ? undefined : (receipt.readyAt ?? receipt.finishedAt);
+  return computeInterruptionMs(receipt.startedAt, readyAt);
+}
+
+export interface HostProjectionOverrides {
+  readonly receipt?: StableUpdateInstallerReceiptContract;
+  readonly interruptionMs?: number;
+  readonly canCancel?: boolean;
+}
+
+export interface AttemptProjectionOverrides {
+  readonly supervisor?: StableUpdateSupervisorReport;
+  readonly hostOverrides?: ReadonlyMap<string, HostProjectionOverrides>;
+}
+
+export function toPublicHostHistory(
+  host: StoredHostAttemptRecord,
+  overrides?: HostProjectionOverrides,
+): StableUpdateHostHistory {
   const retryAvailable =
     host.cancelPending !== true &&
     (host.status === "deferred" ||
@@ -272,9 +325,15 @@ export function toPublicHostHistory(host: StoredHostAttemptRecord): StableUpdate
           host.pendingReason === "draft" ||
           host.pendingReason === "terminal")));
   const canCancel =
-    host.cancelPending !== true &&
-    ((host.status === "pending" && host.handoffState === "not-started") ||
-      host.status === "deferred");
+    overrides?.canCancel ??
+    (host.cancelPending !== true &&
+      ((host.status === "pending" && host.handoffState === "not-started") ||
+        host.status === "deferred"));
+  const receipt = overrides?.receipt ?? host.receipt;
+  const verifiedReceiptInterruptionMs = computeVerifiedReceiptInterruptionMs(receipt);
+  const interruptionMs =
+    overrides?.interruptionMs ??
+    (receipt !== undefined ? verifiedReceiptInterruptionMs : host.interruptionMs);
   return {
     environmentId: host.environmentId,
     role: host.role,
@@ -291,35 +350,63 @@ export function toPublicHostHistory(host: StoredHostAttemptRecord): StableUpdate
       complete: host.pullRequests.complete,
       entries: [...host.pullRequests.entries],
     },
+    ...(receipt === undefined ? {} : { receipt }),
+    ...(interruptionMs === undefined ? {} : { interruptionMs }),
   };
 }
 
-export function toPublicAttempt(attempt: StoredStableUpdateAttempt): StableUpdateAttempt {
+export function toPublicAttempt(
+  attempt: StoredStableUpdateAttempt,
+  overrides?: AttemptProjectionOverrides,
+): StableUpdateAttempt {
   return {
     updateId: attempt.updateId,
     revision: attempt.revision,
+    ...(attempt.idempotencyKey === undefined ? {} : { idempotencyKey: attempt.idempotencyKey }),
     authorizedAt: attempt.authorizedAt,
     authorizedBySessionId: attempt.authorizedBySessionId,
     authorizedBySurface: attempt.authorizedBySurface,
-    hosts: attempt.hosts.map(toPublicHostHistory),
+    hosts: attempt.hosts.map((host) =>
+      toPublicHostHistory(host, overrides?.hostOverrides?.get(host.environmentId)),
+    ),
+    ...(overrides?.supervisor === undefined ? {} : { supervisor: overrides.supervisor }),
   };
 }
 
-export function toPublicHistory(state: StoredCoordinatorState): ReadonlyArray<StableUpdateAttempt> {
-  return [...state.attempts].reverse().map(toPublicAttempt);
+export function toPublicHistory(
+  state: StoredCoordinatorState,
+  attemptOverrides?: ReadonlyMap<string, AttemptProjectionOverrides>,
+): ReadonlyArray<StableUpdateAttempt> {
+  return [...state.attempts]
+    .reverse()
+    .map((attempt) => toPublicAttempt(attempt, attemptOverrides?.get(attempt.updateId)));
 }
 
 export function buildStatusSnapshot(input: {
   readonly state: StoredCoordinatorState;
   readonly quietPeriodMs?: number;
+  readonly blockerWaitTimeoutMs?: number;
+  readonly preparingRevision?: string;
+  readonly historyRevision?: string;
+  readonly allowCancelDraining?: boolean;
+  readonly activeAttemptOverrides?: AttemptProjectionOverrides;
+  readonly latestAttemptOverrides?: AttemptProjectionOverrides;
   readonly hostObservations: ReadonlyArray<{
     readonly environmentId: string;
     readonly role: StableUpdateHostRole;
     readonly installedRevision?: string;
     readonly connection: StableUpdateConnectionKind;
+    readonly phase?: StableUpdateHostPhase;
+    readonly blocker?: StableUpdateLiveBlocker;
+    readonly waitExpiresAt?: string;
   }>;
 }): StableUpdateStatusSnapshot {
   const active = findActiveAttempt(input.state);
+  const latest = findLatestAttempt(input.state);
+  const blockerWaitTimeoutMs = input.blockerWaitTimeoutMs ?? STABLE_UPDATE_BLOCKER_WAIT_MS;
+  const activeHostOverrides = new Map<string, HostProjectionOverrides>(
+    input.activeAttemptOverrides?.hostOverrides ?? [],
+  );
   const hosts: Array<StableUpdateHostLiveStatus> = input.hostObservations.map((observed) => {
     const preloaded = Object.keys(input.state.downloads[observed.environmentId] ?? {});
     const activeHost = active?.hosts.find(
@@ -334,6 +421,68 @@ export function buildStatusSnapshot(input: {
           : observed.connection === "unknown"
             ? "unknown-network"
             : undefined);
+    const isActiveNonTerminal =
+      active !== undefined && activeHost !== undefined && !isHostTerminal(activeHost.status);
+    const waitExpiresAt = !isActiveNonTerminal
+      ? undefined
+      : (observed.waitExpiresAt ??
+        observed.blocker?.expiresAt ??
+        (activeHost.blockerWaitStartedAtMs !== undefined
+          ? DateTime.formatIso(
+              DateTime.makeUnsafe(activeHost.blockerWaitStartedAtMs + blockerWaitTimeoutMs),
+            )
+          : undefined));
+    let phase = isActiveNonTerminal ? observed.phase : undefined;
+    if (phase === undefined && isActiveNonTerminal) {
+      if (activeHost.handoffState === "handed-off") {
+        phase = observed.connection === "offline" ? "reconnecting" : "cut";
+      } else if (activeHost.handoffState === "dispatching") {
+        phase =
+          activeHost.pendingReason === "uncertain-handoff"
+            ? "waiting"
+            : observed.connection === "offline"
+              ? "reconnecting"
+              : "waiting";
+      } else if (
+        activeHost.status === "pending" &&
+        (activeHost.blockerWaitStartedAtMs !== undefined ||
+          activeHost.pendingReason === "verification-failed" ||
+          activeHost.pendingReason === "incompatible" ||
+          activeHost.pendingReason === "offline" ||
+          activeHost.pendingReason === "metered" ||
+          activeHost.pendingReason === "unknown-network" ||
+          activeHost.pendingReason === "uncertain-handoff" ||
+          activeHost.pendingReason === "cancelling" ||
+          activeHost.pendingReason === "draft" ||
+          activeHost.pendingReason === "terminal" ||
+          activeHost.pendingReason === "active-use")
+      ) {
+        phase = "waiting";
+      } else if (
+        activeHost.status === "pending" &&
+        activeHost.handoffState === "not-started" &&
+        (input.preparingRevision === active.revision ||
+          input.state.preparedRevisions[active.revision] === undefined)
+      ) {
+        phase = "preparing";
+      }
+    }
+    if (
+      isActiveNonTerminal &&
+      input.allowCancelDraining === true &&
+      activeHost.status === "pending" &&
+      activeHost.handoffState === "dispatching" &&
+      activeHost.pendingReason === "handoff-in-flight" &&
+      activeHost.cancelPending !== true &&
+      observed.phase === "waiting"
+    ) {
+      const priorOverride = activeHostOverrides.get(observed.environmentId);
+      activeHostOverrides.set(observed.environmentId, {
+        ...priorOverride,
+        canCancel: true,
+      });
+    }
+    const blocker = isActiveNonTerminal ? observed.blocker : undefined;
     return {
       environmentId: observed.environmentId,
       role: observed.role,
@@ -343,8 +492,23 @@ export function buildStatusSnapshot(input: {
       connection: observed.connection,
       preloadedRevisions: preloaded,
       ...(pendingReason === undefined ? {} : { pendingReason }),
+      ...(phase === undefined ? {} : { phase }),
+      ...(blocker === undefined ? {} : { blocker }),
+      ...(waitExpiresAt === undefined ? {} : { waitExpiresAt }),
     };
   });
+
+  const latestDistinct =
+    latest !== undefined && (active === undefined || latest.updateId !== active.updateId)
+      ? latest
+      : undefined;
+  const mergedActiveOverrides: AttemptProjectionOverrides | undefined =
+    input.activeAttemptOverrides === undefined && activeHostOverrides.size === 0
+      ? undefined
+      : {
+          ...input.activeAttemptOverrides,
+          ...(activeHostOverrides.size === 0 ? {} : { hostOverrides: activeHostOverrides }),
+        };
 
   return {
     ...(input.state.observedMain === undefined
@@ -355,7 +519,13 @@ export function buildStatusSnapshot(input: {
         }),
     quietPeriodMs: input.quietPeriodMs ?? STABLE_UPDATE_QUIET_PERIOD_MS,
     preparedRevisions: Object.keys(input.state.preparedRevisions),
-    ...(active === undefined ? {} : { activeAttempt: toPublicAttempt(active) }),
+    ...(active === undefined
+      ? {}
+      : { activeAttempt: toPublicAttempt(active, mergedActiveOverrides) }),
+    ...(latestDistinct === undefined
+      ? {}
+      : { latestAttempt: toPublicAttempt(latestDistinct, input.latestAttemptOverrides) }),
+    ...(input.historyRevision === undefined ? {} : { historyRevision: input.historyRevision }),
     hosts,
   };
 }

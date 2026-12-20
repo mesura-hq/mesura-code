@@ -44,6 +44,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import {
   HttpClient,
@@ -76,6 +77,7 @@ import {
   type StableUpdateInstallerRequest,
 } from "./distribution.ts";
 import { cancelServerStableUpdateCut, prepareServerStableUpdateCut } from "./handoff.ts";
+import * as Inventory from "./inventory.ts";
 import {
   StableUpdateRepairConfirmRegistry,
   SupervisorPortError,
@@ -741,6 +743,35 @@ export function makePeerStableUpdateRoutes(hooks?: PeerStableUpdateLocalHooks) {
         : Effect.promise(() => readSelectedRevisionFile(ctx.config.baseDir, ""));
       const connection = yield* readCurrentConnection(ctx.role);
       const workSnapshot = yield* readCurrentWorkSnapshot();
+      const sqlClient = yield* Effect.serviceOption(SqlClient.SqlClient);
+      const activePhase1 =
+        sqlClient._tag === "Some"
+          ? yield* Inventory.findLatestActiveHostAttempt(sqlClient.value, ctx.environmentId).pipe(
+              Effect.orElseSucceed(() => undefined),
+            )
+          : undefined;
+      const activeAttempt =
+        activePhase1 === undefined
+          ? undefined
+          : activePhase1.status === "draining"
+            ? {
+                updateId: activePhase1.updateId,
+                phase: "waiting" as const,
+                waitExpiresAt: activePhase1.deadlineAt,
+                ...(activePhase1.blockers[0] === undefined
+                  ? {}
+                  : {
+                      blocker: {
+                        kind: activePhase1.blockers[0].kind,
+                        threadId: activePhase1.blockers[0].threadId,
+                        expiresAt: activePhase1.deadlineAt,
+                      },
+                    }),
+              }
+            : {
+                updateId: activePhase1.updateId,
+                phase: "cut" as const,
+              };
       return HttpServerResponse.jsonUnsafe(
         {
           environmentId: ctx.environmentId,
@@ -750,6 +781,7 @@ export function makePeerStableUpdateRoutes(hooks?: PeerStableUpdateLocalHooks) {
           supportedProtocolVersions: [ORCHESTRATION_PROTOCOL_VERSION],
           connection,
           ...(workSnapshot === undefined ? {} : { work: workSnapshot.work }),
+          ...(activeAttempt === undefined ? {} : { activeAttempt }),
         },
         { headers: NO_STORE },
       );
@@ -1332,11 +1364,16 @@ export function makePeerStableUpdateRoutes(hooks?: PeerStableUpdateLocalHooks) {
         return refusal(403, "environment_mismatch");
       }
       const updateId = body.updateId.trim();
+      const requireActive = body.requireActive === true;
 
       if (hooks?.cancelCut !== undefined) {
         const result = yield* hooks.cancelCut(updateId);
-        if (result.status === "already-cut") {
-          return refusal(409, "cancel_not_allowed", "already_cut");
+        if (result.status === "already-cut" || (requireActive && result.status === "not-found")) {
+          return refusal(
+            409,
+            "cancel_not_allowed",
+            result.status === "already-cut" ? "already_cut" : "not_draining",
+          );
         }
         yield* Effect.promise(() => clearHostAttemptClaim(ctx.config.baseDir, updateId));
         return HttpServerResponse.jsonUnsafe(
@@ -1356,6 +1393,9 @@ export function makePeerStableUpdateRoutes(hooks?: PeerStableUpdateLocalHooks) {
         .read({ environmentId: ctx.environmentId, updateId })
         .pipe(Effect.orElseSucceed(() => undefined));
       if (existing === undefined) {
+        if (requireActive) {
+          return refusal(409, "cancel_not_allowed", "not_draining");
+        }
         yield* Effect.promise(() => clearHostAttemptClaim(ctx.config.baseDir, updateId));
         return HttpServerResponse.jsonUnsafe(
           { ok: true, status: "not-found", admissionReopened: true },
@@ -1895,6 +1935,9 @@ export function makePeerStableUpdateClient(deps: {
         : { supportedProtocolVersions: decoded.value.supportedProtocolVersions }),
       connection: decoded.value.connection,
       work: decoded.value.work,
+      ...(decoded.value.activeAttempt === undefined
+        ? {}
+        : { activeAttempt: decoded.value.activeAttempt }),
     };
   });
 
@@ -2141,6 +2184,7 @@ export function makePeerStableUpdateClient(deps: {
   const cancelCut = Effect.fn("StableUpdates.peerClient.cancelCut")(function* (input: {
     readonly environmentId: string;
     readonly updateId: string;
+    readonly requireActive?: boolean;
   }): Effect.fn.Return<void, SupervisorPortError> {
     const resolved = yield* resolveLink(input.environmentId, "cancel");
     const req = HttpClientRequest.post(`${resolved.url}${STABLE_UPDATE_PEER_ROUTES.cancel}`).pipe(
@@ -2148,6 +2192,7 @@ export function makePeerStableUpdateClient(deps: {
       HttpClientRequest.bodyJsonUnsafe({
         updateId: input.updateId,
         expectedEnvironmentId: input.environmentId,
+        ...(input.requireActive === true ? { requireActive: true } : {}),
       }),
     );
     const res = yield* deps.httpClient.execute(req).pipe(
@@ -2239,6 +2284,7 @@ export function makePeerStableUpdateClient(deps: {
       installation: rawReceipt.installation,
       ...(rawReceipt.startedAt === undefined ? {} : { startedAt: rawReceipt.startedAt }),
       finishedAt: rawReceipt.finishedAt,
+      ...(rawReceipt.readyAt === undefined ? {} : { readyAt: rawReceipt.readyAt }),
       inventory: {
         environmentId: rawReceipt.inventory.environmentId,
         updateId: rawReceipt.inventory.updateId,

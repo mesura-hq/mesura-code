@@ -4,6 +4,15 @@ Clients and servers can run on different machines and must share a compatible or
 
 Mesura Code publishes no npm package or release archive. Install a matching Mesura Code build on the host. The `t3` package on npm and T3 Code release downloads belong to upstream T3 Code; they do not update this fork.
 
+## Stable updates for Vigilia and Laptop
+
+When a Vigilia stable-update coordinator is connected, the sidebar shows a single **Update** (**Actualizar** in Spanish) button to the right of **Hosts**.
+
+- **One pinned revision**: Clicking the button authorizes the exact displayed revision of `main` for both Vigilia and the paired laptop. Later merges wait for the next explicit click. Sessions without update permission cannot start, cancel, or retry an update.
+- **Progress and safe cancellation**: The sidebar status card distinguishes preparation, waiting with the blocking cause, cutover restart, reconnection, rollback, and five-minute deferral. You can cancel while the cutover has not started. Your composer drafts stay saved across reloads.
+- **Offline laptop and five-minute deferral**: If the laptop is offline, Vigilia can still update. If a pre-cut blocker remains after five minutes, the host keeps the current version active, keeps the prepared package, and waits for a manual **Retry update**.
+- **History and verified recovery**: Open **Settings → About → Update history** to inspect each host's previous and installed revision, per-host pull requests with full titles and links, measured interruption time, per-turn recovery counts (`resumed`, `completed`, `pending`), and supervisor review status. Expand **Show details** to open individual threads, stop an active supervisor review, or retry a pending turn. Unreported measurements or missing recovery reports stay marked unavailable.
+
 ## Switch between Stable and Nightly
 
 In the desktop app, change **Settings → About → Update track** to switch connected machines together.

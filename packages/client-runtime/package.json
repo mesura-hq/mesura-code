@@ -919,6 +919,10 @@
     "./pull-request-references": {
       "types": "./src/pullRequestReferences.ts",
       "default": "./src/pullRequestReferences.ts"
+    },
+    "./stable-updates": {
+      "types": "./src/stableUpdates/index.ts",
+      "default": "./src/stableUpdates/index.ts"
     }
   },
   "scripts": {

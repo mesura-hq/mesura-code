@@ -11,6 +11,7 @@ import {
   StableUpdateHostPendingReason,
   type StableUpdateConnectionKind,
   type StableUpdateInstallationOutcome,
+  type StableUpdatePeerLiveAttempt,
   type StableUpdatePullRequest,
   type StableUpdatePullRequestInterval,
   type TerminalSummary,
@@ -150,6 +151,7 @@ export interface StableUpdateHostObservation {
   readonly supportedProtocolVersions?: ReadonlyArray<number>;
   readonly connection: StableUpdateConnectionKind;
   readonly work: StableUpdateWorkState | undefined;
+  readonly activeAttempt?: StableUpdatePeerLiveAttempt;
 }
 
 export interface StableUpdateInstallerRequest {
@@ -168,6 +170,7 @@ export interface StableUpdateInstallerReceipt {
   readonly installation: StableUpdateInstallationOutcome;
   readonly startedAt?: string;
   readonly finishedAt: string;
+  readonly readyAt?: string | null;
   readonly inventory: StableUpdateInventory;
 }
 
@@ -1198,7 +1201,9 @@ export const readLocalHostInstallationReceipt = Effect.fn(
       ? attempt.targetRevision
       : attempt.previousRevision ||
         (yield* Effect.promise(() => readSelectedRevisionFile(input.baseDir)));
-  const rawFinishedAt = attempt.readyAt ?? attempt.updatedAt;
+  const hasVerifiedReadyAt =
+    attempt.readyAt !== undefined && Number.isFinite(Date.parse(attempt.readyAt));
+  const rawFinishedAt = hasVerifiedReadyAt ? attempt.readyAt! : attempt.updatedAt;
   const finishedMs = Date.parse(rawFinishedAt);
   const rawStartedAt = attempt.startedAt;
   const startedMs = rawStartedAt !== undefined ? Date.parse(rawStartedAt) : Number.NaN;
@@ -1215,6 +1220,7 @@ export const readLocalHostInstallationReceipt = Effect.fn(
     installation: attempt.phase,
     ...(startedAt === undefined ? {} : { startedAt }),
     finishedAt: rawFinishedAt,
+    readyAt: hasVerifiedReadyAt ? attempt.readyAt! : null,
     inventory,
   };
 });
