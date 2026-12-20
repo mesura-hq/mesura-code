@@ -1,3 +1,4 @@
+// Entry point for stable trial validation: the server's ServerRuntimeStartup layer.
 import { assert, it } from "@effect/vitest";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
@@ -13,6 +14,7 @@ import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import { HttpServer } from "effect/http";
 import * as NetAddress from "effect/net/NetAddress";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Exit from "effect/Exit";
@@ -50,15 +52,41 @@ import * as ServerLifecycleEvents from "./serverLifecycleEvents.ts";
 import * as ServerSettings from "./serverSettings.ts";
 import * as ServerSecretStore from "./auth/ServerSecretStore.ts";
 import * as AnalyticsService from "./telemetry/AnalyticsService.ts";
+import { Provider, Thread } from "./orchestration-v2/story/Story.ts";
+import {
+  allExited,
+  attempt,
+  makeDatabase,
+  makeRuntime,
+  nodeLayer,
+  packageId,
+  previousOwner,
+  previousProcess,
+} from "./orchestration-v2/story/StableUpdate.testkit.ts";
 
-it.effect.each([
+const bootstrapScenarios = [
   "disabled-codex",
   "disabled-default",
   "launch-failure",
   "project-failure",
   "project-refused",
-] as const)("keeps bootstrap launch failures separate from project failures: %s", (scenario) =>
+] as const;
+
+const startupFixture = (
+  scenario: (typeof bootstrapScenarios)[number] | "stable-trial" | "service-launcher-update",
+  trialRuntime?: Pick<Effect.Success<ReturnType<typeof makeRuntime>>, "recovery" | "worker">,
+  recoveryOverride?: Partial<ProviderRuntimeRecovery.ProviderRuntimeRecoveryService["Service"]>,
+  orderLog?: Array<string>,
+) =>
   Effect.gen(function* () {
+    const stableTrial = scenario === "stable-trial";
+    const serviceLauncherUpdate = scenario === "service-launcher-update";
+    const managedTrial = stableTrial || serviceLauncherUpdate;
+    const prepared = yield* Deferred.make<void>();
+    const confirm = yield* Deferred.make<void>();
+    const activation = yield* Deferred.make<void>();
+    const delegatedDispatch = yield* Deferred.make<void>();
+    const workerStarted = yield* Deferred.make<void>();
     const projectId = ProjectId.make("bootstrap-project");
     const instanceId = ProviderInstanceId.make(
       scenario === "disabled-default" ? "custom" : "codex",
@@ -106,25 +134,46 @@ it.effect.each([
         devUrl: undefined,
         noBrowser: true,
         startupPresentation: "browser",
-        autoBootstrapProjectFromCwd: true,
+        autoBootstrapProjectFromCwd: !stableTrial,
       }),
       Layer.mock(Keybindings.Keybindings)({ start: Effect.void }),
       Layer.mock(DirectEndpoints.DirectEndpoints)({}),
       Layer.mock(LegacyV1ThreadImporter.LegacyV1ThreadImporter)({
         pendingThreadCount: Effect.succeed(0),
-        reconcileShells: Effect.succeed(imports),
+        reconcileShells: Effect.sync(() => {
+          orderLog?.push("importLegacyShells");
+          return imports;
+        }),
         importPendingTranscripts: Effect.succeed(imports),
       }),
       Layer.mock(ProviderRuntimeRecovery.ProviderRuntimeRecoveryService)({
-        recover: Effect.succeed(recovery),
-        prepareForShutdown: Effect.void,
-        reconcile: () => Effect.succeed(recovery),
-        stableUpdates: ProviderRuntimeRecovery.unavailableStableUpdates,
+        recover:
+          recoveryOverride?.recover ??
+          Effect.sync(() => {
+            orderLog?.push("recover");
+            return recovery;
+          }),
+        prepareForShutdown: recoveryOverride?.prepareForShutdown ?? Effect.void,
+        reconcile: recoveryOverride?.reconcile ?? (() => Effect.succeed(recovery)),
+        stableUpdates:
+          recoveryOverride?.stableUpdates ??
+          trialRuntime?.recovery.stableUpdates ??
+          ProviderRuntimeRecovery.unavailableStableUpdates,
       }),
-      Layer.mock(Orchestrator.OrchestratorV2)({ recoverDelegatedTasks: Effect.void }),
+      Layer.mock(Orchestrator.OrchestratorV2)({
+        recoverDelegatedTasks: stableTrial
+          ? Deferred.succeed(delegatedDispatch, undefined).pipe(Effect.asVoid)
+          : Effect.void,
+      }),
       Layer.mock(ProviderSessionManager.ProviderSessionManagerV2)({ shutdown: Effect.void }),
       Layer.mock(AgentAwarenessRelay.AgentAwarenessRelay)({ start: () => Effect.void }),
-      Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({ runOnce: () => Effect.never }),
+      Layer.mock(EffectWorker.OrchestrationEffectWorkerV2)({
+        ...trialRuntime?.worker,
+        runOnce: (input) =>
+          Deferred.succeed(workerStarted, undefined).pipe(
+            Effect.andThen(trialRuntime?.worker.runOnce(input) ?? Effect.never),
+          ),
+      }),
       Layer.mock(ServerLifecycleEvents.ServerLifecycleEvents)({
         publish: (event) =>
           Effect.sync(() => {
@@ -211,9 +260,19 @@ it.effect.each([
         },
       }),
       Layer.mock(ServiceLauncherClient.ServiceLauncherClient)({
-        managed: false,
-        protocol: undefined,
-        prepareTrial: () => Effect.undefined,
+        managed: managedTrial,
+        stableTrial,
+        protocol: serviceLauncherUpdate ? 4 : undefined,
+        prepareTrial: () =>
+          managedTrial
+            ? Effect.sync(() => {
+                orderLog?.push("prepareTrial");
+              }).pipe(
+                Effect.andThen(Deferred.succeed(prepared, undefined)),
+                Effect.andThen(Deferred.await(confirm)),
+                Effect.andThen(Effect.undefined),
+              )
+            : Effect.undefined,
       }),
       Layer.mock(GitVcsDriver.GitVcsDriver)({}),
       Layer.mock(GitWorkflowService.GitWorkflowService)({}),
@@ -227,34 +286,194 @@ it.effect.each([
         address: NetAddress.inetAddressFromIpStringUnsafe("127.0.0.1", 3773),
       }),
     );
-    yield* Effect.gen(function* () {
-      const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
-      yield* startup.markHttpListening;
-      const ready = yield* Effect.exit(startup.awaitCommandReady);
-      assert.equal(Exit.isSuccess(ready), scenario !== "project-failure");
-      const welcome = events.find((event) => event.type === "welcome");
-      if (scenario === "project-failure") {
-        assert.isUndefined(welcome);
-      } else {
-        assert.isDefined(welcome);
-        if (welcome?.type === "welcome") {
-          assert.equal(
-            welcome.payload.bootstrapProjectId,
-            scenario === "project-refused" ? undefined : projectId,
-          );
-          assert.isUndefined(welcome.payload.bootstrapThreadId);
-          // The web first-run gate needs this to open the Welcome page on a new install.
-          assert.equal(
-            welcome.payload.bootstrapProjectCreated,
-            scenario === "project-refused" ? undefined : true,
-          );
+    return {
+      prepared,
+      confirm,
+      delegatedDispatch,
+      workerStarted,
+      events,
+      projectId,
+      layer: ServerRuntimeStartup.layerWithOptions(
+        stableTrial
+          ? { activate: Deferred.succeed(activation, undefined).pipe(Effect.asVoid) }
+          : {},
+      ).pipe(
+        Layer.provide(
+          Layer.succeed(ServerActivation, stableTrial ? Deferred.await(activation) : Effect.never),
+        ),
+        Layer.provide(dependencies),
+      ),
+    };
+  });
+
+it.effect.each(bootstrapScenarios)(
+  "keeps bootstrap launch failures separate from project failures: %s",
+  (scenario) =>
+    Effect.gen(function* () {
+      const { layer, events, projectId } = yield* startupFixture(scenario);
+      yield* Effect.gen(function* () {
+        const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+        yield* startup.markHttpListening;
+        const ready = yield* Effect.exit(startup.awaitCommandReady);
+        assert.equal(Exit.isSuccess(ready), scenario !== "project-failure");
+        const welcome = events.find((event) => event.type === "welcome");
+        if (scenario === "project-failure") {
+          assert.isUndefined(welcome);
+        } else {
+          assert.isDefined(welcome);
+          if (welcome?.type === "welcome") {
+            assert.equal(
+              welcome.payload.bootstrapProjectId,
+              scenario === "project-refused" ? undefined : projectId,
+            );
+            assert.isUndefined(welcome.payload.bootstrapThreadId);
+            // The web first-run gate needs this to open the Welcome page on a new install.
+            assert.equal(
+              welcome.payload.bootstrapProjectCreated,
+              scenario === "project-refused" ? undefined : true,
+            );
+          }
         }
-      }
-    }).pipe(
-      Effect.provide(ServerRuntimeStartup.layerWithOptions().pipe(Layer.provide(dependencies))),
-      Effect.provideService(ServerActivation, Effect.never),
-    );
-  }),
+      }).pipe(Effect.provide(layer));
+    }),
+);
+
+it.effect(
+  "stable candidate startup holds user writes and delegated dispatch until durable confirmation",
+  () =>
+    Effect.gen(function* () {
+      const database = yield* makeDatabase;
+      const thread = Thread.ref("phase-two-trial-parked-continuation");
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const runtime = yield* makeRuntime(database, "phase-two-before-cut");
+          const run = yield* runtime.start(thread);
+          yield* runtime.emit(Provider.turnRunning(thread));
+          const updates = runtime.recovery.stableUpdates;
+          yield* updates.begin({ ...attempt, packageId });
+          yield* updates.sealCut(attempt, [
+            { owner: previousOwner, process: previousProcess, sessionIds: [run.providerSessionId] },
+          ]);
+          yield* runtime.recovery.prepareForShutdown;
+          yield* runtime.recovery.reconcile("shutdown");
+        }),
+      );
+      const resumed = yield* Deferred.make<void>();
+      const candidate = yield* makeRuntime(database, "phase-two-trial", {
+        onStartTurn: () => Deferred.succeed(resumed, undefined).pipe(Effect.asVoid),
+      });
+      const updates = candidate.recovery.stableUpdates;
+      const fixture = yield* startupFixture("stable-trial", candidate);
+      yield* Effect.gen(function* () {
+        const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+        const write = yield* Deferred.make<void>();
+        const command = yield* startup
+          .enqueueCommand(Deferred.succeed(write, undefined))
+          .pipe(Effect.forkChild({ startImmediately: true }));
+        yield* startup.markHttpListening;
+        yield* Deferred.await(fixture.prepared);
+
+        assert.isFalse(yield* Deferred.isDone(write), "candidate accepted a user write");
+        assert.isFalse(
+          yield* Deferred.isDone(fixture.workerStarted),
+          "candidate started the worker",
+        );
+        assert.isFalse(
+          yield* Deferred.isDone(resumed),
+          "candidate resumed an interrupted provider turn",
+        );
+        assert.equal((yield* updates.read(attempt)).status, "cut");
+        assert.isFalse(
+          yield* Deferred.isDone(fixture.delegatedDispatch),
+          "candidate entered delegated completion delivery before durable confirmation",
+        );
+
+        yield* Deferred.succeed(fixture.confirm, undefined);
+        yield* Fiber.join(command);
+        yield* Deferred.await(fixture.workerStarted);
+        yield* Deferred.await(fixture.delegatedDispatch);
+        yield* updates.recover(attempt, allExited);
+        yield* Deferred.await(resumed);
+      }).pipe(Effect.provide(fixture.layer));
+    }).pipe(Effect.provide(nodeLayer)),
+);
+
+it.effect(
+  "aborted managed trial keeps Phase 1 recovery parked and skips shutdown reconciliation",
+  () =>
+    Effect.gen(function* () {
+      const database = yield* makeDatabase;
+      const thread = Thread.ref("phase-two-aborted-trial-thread");
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const runtime = yield* makeRuntime(database, "phase-two-abort-before-cut");
+          const run = yield* runtime.start(thread);
+          yield* runtime.emit(Provider.turnRunning(thread));
+          const updates = runtime.recovery.stableUpdates;
+          yield* updates.begin({ ...attempt, packageId });
+          yield* updates.sealCut(attempt, [
+            { owner: previousOwner, process: previousProcess, sessionIds: [run.providerSessionId] },
+          ]);
+          yield* runtime.recovery.prepareForShutdown;
+          yield* runtime.recovery.reconcile("shutdown");
+        }),
+      );
+
+      let recoverCalled = false;
+      let shutdownReconcileCalled = false;
+      const candidate = yield* makeRuntime(database, "phase-two-abort-trial");
+      const fixture = yield* startupFixture("stable-trial", candidate, {
+        recover: Effect.sync(() => {
+          recoverCalled = true;
+        }).pipe(Effect.andThen(candidate.recovery.recover)),
+        prepareForShutdown: candidate.recovery.prepareForShutdown,
+        reconcile: (trigger) =>
+          Effect.sync(() => {
+            if (trigger === "shutdown") shutdownReconcileCalled = true;
+          }).pipe(Effect.andThen(candidate.recovery.reconcile(trigger))),
+      });
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+          yield* startup.markHttpListening;
+          yield* Deferred.await(fixture.prepared);
+          assert.isFalse(recoverCalled, "real Phase 1 recover ran before confirmation");
+          assert.equal((yield* candidate.recovery.stableUpdates.read(attempt)).status, "cut");
+        }).pipe(Effect.provide(fixture.layer)),
+      );
+
+      assert.isFalse(recoverCalled, "real Phase 1 recover ran during trial abort");
+      assert.isFalse(
+        shutdownReconcileCalled,
+        "shutdown reconciliation ran on an unconfirmed aborted trial",
+      );
+      assert.equal((yield* candidate.recovery.stableUpdates.read(attempt)).status, "cut");
+    }).pipe(Effect.provide(nodeLayer)),
+);
+
+it.effect(
+  "P1-9: ordinary managed service-launcher updates still run legacy import and recovery before prepareTrial",
+  () =>
+    Effect.gen(function* () {
+      const order: Array<string> = [];
+      const fixture = yield* startupFixture("service-launcher-update", undefined, undefined, order);
+
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const startup = yield* ServerRuntimeStartup.ServerRuntimeStartup;
+          yield* startup.markHttpListening;
+          yield* Deferred.await(fixture.prepared);
+          assert.deepStrictEqual(
+            order,
+            ["importLegacyShells", "recover", "prepareTrial"],
+            "service launcher updates must not commit before legacy import and recovery finish",
+          );
+          yield* Deferred.succeed(fixture.confirm, undefined);
+          yield* startup.awaitCommandReady;
+        }).pipe(Effect.provide(fixture.layer)),
+      );
+    }),
 );
 
 it.effect("queues commands until startup signals readiness", () =>

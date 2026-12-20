@@ -8,6 +8,7 @@ import * as NodePath from "node:path";
 import { assert, expect, it } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
@@ -17,9 +18,11 @@ import * as Schema from "effect/Schema";
 
 import {
   DesktopBackendBootstrap,
+  PortSchema,
   type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
 } from "@t3tools/contracts";
 import * as NetService from "@t3tools/shared/Net";
+import { STABLE_UPDATE_TRIAL_CONTEXT_ENV } from "@t3tools/shared/stableUpdateInstaller";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";
 import * as OtelEnvironment from "@t3tools/shared/otelEnvironment";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -42,6 +45,7 @@ const deriveExplicitServerPaths = (baseDir: string, devUrl: URL | undefined) =>
 
 const encodeDesktopBootstrap = Schema.encodeEffect(Schema.fromJsonString(DesktopBackendBootstrap));
 const encodeUnknownJson = Schema.encodeEffect(Schema.fromJsonString(Schema.Unknown));
+const decodePort = Schema.decodeResult(PortSchema);
 
 const makeDesktopBootstrap = (
   overrides: Partial<DesktopBackendBootstrapValue> = {},
@@ -630,5 +634,79 @@ it.layer(NodeServices.layer)("cli config resolution", (it) => {
         privateNetworkOnly: undefined,
       });
     }),
+  );
+
+  it.effect(
+    "P2-1 & P0-3: stable-update trials bind port 0 on loopback directly while preserving PortSchema and rejecting lost IPC",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const baseDir = yield* fs.makeTempDirectoryScoped({ prefix: "t3-cli-stable-trial-" });
+        const trialContext = JSON.stringify({
+          attemptId: "trial-port-zero",
+          revision: "b".repeat(40),
+          fromRevision: "a".repeat(40),
+          role: "desktop",
+          baseDir,
+          nonce: "nonce-trial-port-zero",
+        });
+
+        // Public CLI port schema must continue rejecting port 0.
+        expect(Result.isFailure(decodePort(0))).toBe(true);
+
+        // Connected stable-update trial binds ephemeral port 0 on 127.0.0.1 without opening LAN/0.0.0.0.
+        const trialConfig = yield* resolveServerConfig(
+          {
+            ...minimalWebFlags(baseDir),
+            mode: Option.some("desktop" as const),
+            port: Option.none(),
+            host: Option.none(),
+          },
+          Option.none(),
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+              NetService.layer,
+            ),
+          ),
+          Effect.provideService(HostProcess.Environment, {
+            [STABLE_UPDATE_TRIAL_CONTEXT_ENV]: trialContext,
+          }),
+          Effect.provideService(ServiceLauncherHostProcess, {
+            connected: true,
+            send: () => true,
+            on: () => undefined,
+            off: () => undefined,
+          }),
+        );
+        expect(trialConfig.port).toBe(0);
+        expect(trialConfig.host).toBe("127.0.0.1");
+        expect(trialConfig.privateNetworkOnly).toBeUndefined();
+
+        // Disconnected stable-update trial must fail closed during config resolution, never fall back to unmanaged.
+        const lostIpcExit = yield* resolveServerConfig(
+          { ...minimalWebFlags(baseDir), port: Option.none(), host: Option.none() },
+          Option.none(),
+        ).pipe(
+          Effect.provide(
+            Layer.mergeAll(
+              ConfigProvider.layer(ConfigProvider.fromEnv({ env: {} })),
+              NetService.layer,
+            ),
+          ),
+          Effect.provideService(HostProcess.Environment, {
+            [STABLE_UPDATE_TRIAL_CONTEXT_ENV]: trialContext,
+          }),
+          Effect.provideService(ServiceLauncherHostProcess, {
+            connected: false,
+            send: () => false,
+            on: () => undefined,
+            off: () => undefined,
+          }),
+          Effect.exit,
+        );
+        expect(Exit.isFailure(lostIpcExit)).toBe(true);
+      }),
   );
 });

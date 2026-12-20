@@ -26,6 +26,7 @@ import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import { withSharedUrlSchemeOwnership } from "./mesuraChannel.ts";
 import * as DesktopWebLinks from "./DesktopWebLinks.ts";
+import { handlePendingDesktopStableUpdateBeforeSingleInstanceLock } from "../updates/StableUpdateDesktopBridge.ts";
 
 declare const __T3CODE_BUILD_CLERK_PUBLISHABLE_KEY__: string | undefined;
 
@@ -113,6 +114,20 @@ export const make = Effect.gen(function* () {
   // Must not yield: the bridge registers a scheme Electron rejects once ready.
   const userDataPath = yield* DesktopUserData.resolveUserDataPath(environment);
   yield* electronApp.setPath("userData", userDataPath);
+
+  // Hand off any pending Linux stable-update recovery BEFORE taking Chromium's single-instance
+  // lock so the replacement AppImage launched by the detached worker can acquire the lock cleanly.
+  const processEnv = yield* HostProcess.Environment;
+  if (
+    handlePendingDesktopStableUpdateBeforeSingleInstanceLock({
+      environment,
+      env: processEnv,
+      workerDirname: __dirname,
+    }) === "yield-and-quit"
+  ) {
+    yield* electronApp.quit;
+    return yield* Effect.interrupt;
+  }
 
   // Clerk skips the profile lock on macOS. Interrupt before runtime construction because quit is asynchronous.
   if (!(yield* electronApp.requestSingleInstanceLock)) {

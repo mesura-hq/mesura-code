@@ -73,6 +73,11 @@ import * as DesktopTelemetryPublisher from "./telemetry/DesktopTelemetryPublishe
 import * as DesktopRendererHistory from "./telemetry/DesktopRendererHistory.ts";
 import * as DesktopUpdatePolicy from "./updates/DesktopUpdatePolicy.ts";
 import * as DesktopUpdates from "./updates/DesktopUpdates.ts";
+import {
+  classifyDesktopTrialLaunch,
+  resolvePackagedServerEntryPath,
+  runDesktopAppImageTrial,
+} from "./updates/StableUpdateAppImageTrial.ts";
 import * as BrowserImport from "./preview/BrowserImport/BrowserImport.ts";
 import * as LinuxBrowserSecret from "./preview/BrowserImport/LinuxBrowserSecret.ts";
 import * as AppleSpeech from "./speech/AppleSpeech.ts";
@@ -93,6 +98,35 @@ if (process.argv.includes("--version")) {
     if (!(error instanceof Error) || !("code" in error) || error.code !== "EPIPE") throw error;
   }
   Electron.app.exit(0);
+}
+
+const desktopTrialLaunchMode = classifyDesktopTrialLaunch({
+  argv: process.argv,
+  env: process.env,
+  ipcConnected: process.connected && process.send !== undefined,
+});
+if (desktopTrialLaunchMode === "reject-gui-trial") {
+  process.stderr.write(
+    "Refusing to run an ordinary Electron GUI launch in stable-update trial mode.\n",
+  );
+  Electron.app.exit(2);
+}
+if (desktopTrialLaunchMode === "run-headless-trial") {
+  const serverEntryPath = resolvePackagedServerEntryPath({
+    isPackaged: Electron.app.isPackaged,
+    appPath: Electron.app.getAppPath(),
+    resourcesPath: process.resourcesPath,
+    dirname: __dirname,
+  });
+  if (serverEntryPath === undefined) {
+    process.stderr.write("Missing packaged server entry for desktop stable-update trial.\n");
+    Electron.app.exit(2);
+  } else {
+    void runDesktopAppImageTrial({ serverEntryPath }).then(
+      (code) => Electron.app.exit(code),
+      () => Electron.app.exit(1),
+    );
+  }
 }
 
 const layerDesktopEnvironment = Layer.unwrap(
@@ -265,4 +299,6 @@ const layerDesktopRuntime = layerDesktopClerk.pipe(
   Layer.provideMerge(DesktopPreReadyPlatform.layer),
 );
 
-DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), NodeRuntime.runMain);
+if (desktopTrialLaunchMode === "normal") {
+  DesktopApp.program.pipe(Effect.provide(layerDesktopRuntime), NodeRuntime.runMain);
+}

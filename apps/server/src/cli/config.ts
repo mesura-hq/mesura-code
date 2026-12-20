@@ -1,5 +1,7 @@
 import * as NetService from "@t3tools/shared/Net";
 import { isWildcardHost, normalizeHostname } from "@t3tools/shared/hostClassification";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { STABLE_UPDATE_TRIAL_CONTEXT_ENV } from "@t3tools/shared/stableUpdateInstaller";
 import {
   OtlpHeadersFromString,
   OtlpProtocol,
@@ -447,18 +449,25 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
   // Private networks only, so clients learn a LAN address and prefer it over
   // T3 Connect. `t3 service install` writes T3CODE_LAN=false for a new
   // service; one installed before T3CODE_LAN existed keeps listening.
+  const processEnv = yield* HostProcess.Environment;
+  const hasStableTrialEnv = (processEnv[STABLE_UPDATE_TRIAL_CONTEXT_ENV]?.trim().length ?? 0) > 0;
+  const launcherMode = hasStableTrialEnv
+    ? yield* resolveServiceLauncherMode()
+    : yield* resolveServiceLauncherMode().pipe(
+        Effect.orElseSucceed(() => ({ managed: false, stableTrial: false })),
+      );
   const lan = resolveOptionPrecedence(normalizedFlags.lan, Option.fromUndefinedOr(env.lan));
   const privateNetworkOnly =
     Option.isNone(explicitHost) &&
     mode === "web" &&
-    (Option.isSome(lan)
-      ? lan.value
-      : yield* resolveServiceLauncherMode().pipe(
-          Effect.map((launcher) => launcher.managed),
-          Effect.orElseSucceed(() => false),
-        ));
+    !launcherMode.stableTrial &&
+    (Option.isSome(lan) ? lan.value : launcherMode.managed);
   const host = Option.getOrElse(explicitHost, () =>
-    privateNetworkOnly ? "0.0.0.0" : mode === "desktop" ? "127.0.0.1" : undefined,
+    privateNetworkOnly
+      ? "0.0.0.0"
+      : mode === "desktop" || launcherMode.stableTrial
+        ? "127.0.0.1"
+        : undefined,
   );
   const port = yield* Option.match(
     resolveOptionPrecedence(
@@ -469,6 +478,9 @@ export const resolveServerConfig = Effect.fn("config.resolveServerConfig")(funct
     {
       onSome: (value) => Effect.succeed(value),
       onNone: () => {
+        if (launcherMode.stableTrial) {
+          return Effect.succeed(0);
+        }
         if (mode === "desktop") {
           return Effect.succeed(ServerConfig.DEFAULT_PORT);
         }

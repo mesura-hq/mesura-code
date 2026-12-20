@@ -47,6 +47,17 @@ import {
   legacyOwnerStartedBeforeRecord,
   legacyOwnerStartTimeCommand,
 } from "./legacyServerOwner.ts";
+import {
+  recoverPendingVigiliaStableUpdate,
+  resolveVigiliaStableActiveSpawn,
+  runStableUpdate,
+} from "./stableUpdates/activation.ts";
+import {
+  STABLE_UPDATE_REVISION_ENV,
+  STABLE_UPDATE_ROLE_ENV,
+} from "@t3tools/shared/stableUpdateInstaller";
+
+export { runStableUpdate };
 
 const HANDOFF_DELAY_MS = 2_000;
 /**
@@ -1301,7 +1312,11 @@ export class Launcher {
       )
     )
       return;
-    if (!(await runtimeExists(this.#baseDir, version))) {
+    const stableSpawn =
+      role === "active" && update?.status !== "pending"
+        ? await resolveVigiliaStableActiveSpawn(this.#baseDir)
+        : undefined;
+    if (stableSpawn === undefined && !(await runtimeExists(this.#baseDir, version))) {
       throw new Error(`Selected t3@${version} runtime is missing or incomplete.`);
     }
     if (this.#stopping) return;
@@ -1311,11 +1326,23 @@ export class Launcher {
       childVersion: version,
       ...(update === undefined ? {} : { update }),
     };
-    const spawnArguments = runtimeSpawnArguments(paths);
+    const spawnArguments =
+      stableSpawn !== undefined
+        ? { command: stableSpawn.command, args: [...stableSpawn.args] }
+        : runtimeSpawnArguments(paths);
+    const childEnv: NodeJS.ProcessEnv =
+      stableSpawn !== undefined
+        ? {
+            ...this.#environment,
+            T3CODE_HOME: this.#baseDir,
+            [STABLE_UPDATE_REVISION_ENV]: stableSpawn.revision,
+            [STABLE_UPDATE_ROLE_ENV]: "vigilia",
+          }
+        : { ...this.#environment, [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify(context) };
     const appendStdout = this.#output === undefined && isRegularFile(1);
     const appendStderr = this.#output === undefined && isRegularFile(2);
     const child = NodeChildProcess.spawn(spawnArguments.command, spawnArguments.args, {
-      env: { ...this.#environment, [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify(context) },
+      env: childEnv,
       stdio:
         this.#output === undefined
           ? ["inherit", appendStdout ? "pipe" : "inherit", appendStderr ? "pipe" : "inherit", "ipc"]
@@ -1691,7 +1718,11 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
       ...(options.serviceUnit === undefined ? {} : { [SERVICE_UNIT_ENV]: options.serviceUnit }),
     };
     const environment = await readServiceEnvironment(baseDir, managerEnvironment);
+    const recoveredStableUpdate = await recoverPendingVigiliaStableUpdate(baseDir);
     const statePath = NodePath.join(baseDir, "runtime", SERVICE_STATE_FILE);
+    if (recoveredStableUpdate !== undefined && !(await pathExists(statePath))) {
+      return;
+    }
     const serviceUnit = await serviceUnitFromEnvironment(managerEnvironment);
     const contents =
       (await readStateContents(statePath)) ??

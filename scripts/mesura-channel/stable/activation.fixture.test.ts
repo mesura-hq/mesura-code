@@ -1,0 +1,24 @@
+// oxlint-disable effecttsgo/node-builtin-import -- Verifies the fixture's real WAL and copied main file.
+import * as NodeFS from "node:fs";
+import * as NodeOS from "node:os";
+import * as NodePath from "node:path";
+import * as NodeSqlite from "node:sqlite";
+import { expect, it } from "vite-plus/test";
+
+import { leaveCommittedWalWrite, sidecarSuffixes } from "./activation.fixture.ts";
+import { installation } from "./activation.testkit.ts";
+
+it("stable activation fixture leaves a committed row exclusively in each SQLite WAL", () => {
+  using root = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "mesura-stable-wal-"));
+  const fixture = installation(root.path, "vigilia");
+  leaveCommittedWalWrite(root.path, fixture.paths.databases);
+
+  for (const [index, path] of fixture.paths.databases.entries()) {
+    for (const suffix of sidecarSuffixes) expect(NodeFS.existsSync(path + suffix)).toBe(true);
+    const mainOnly = NodePath.join(root.path, `main-only-${index}.sqlite`);
+    NodeFS.copyFileSync(path, mainOnly);
+    using db = new NodeSqlite.DatabaseSync(mainOnly, { readOnly: true });
+    expect(db.prepare("SELECT event FROM events").all()).toEqual([{ event: "before attempt" }]);
+  }
+  fixture.expectDatabases(["before attempt", "last before cut"]);
+});

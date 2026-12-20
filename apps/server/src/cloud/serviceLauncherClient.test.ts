@@ -3,7 +3,9 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import { assert, expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { STABLE_UPDATE_TRIAL_CONTEXT_ENV } from "@t3tools/shared/stableUpdateInstaller";
 import * as Effect from "effect/Effect";
+import * as Exit from "effect/Exit";
 import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
@@ -373,3 +375,82 @@ it.layer(NodeServices.layer)("legacy launcher log", (it) => {
     }),
   );
 });
+
+it.effect("holds local stable-update trials at prepareTrial until committed or stopped", () =>
+  Effect.gen(function* () {
+    const trialContext = JSON.stringify({
+      attemptId: "stable-trial-ipc-1",
+      revision: "b".repeat(40),
+      fromRevision: "a".repeat(40),
+      role: "vigilia",
+    });
+
+    const commitHost = new FakeLauncherProcess(undefined, true);
+    commitHost.env[SERVICE_LAUNCHER_CONTEXT_ENV] = undefined;
+    commitHost.env[STABLE_UPDATE_TRIAL_CONTEXT_ENV] = trialContext;
+    const commitPrepared = yield* Deferred.make<void>();
+    const origCommitSend = commitHost.send;
+    commitHost.send = (message, callback) => {
+      Deferred.doneUnsafe(commitPrepared, Effect.void);
+      return origCommitSend(message, callback);
+    };
+    const commitClient = yield* makeClient(commitHost, "0.1.15");
+    assert.isTrue(commitClient.managed);
+    const commitFiber = yield* Effect.forkChild(
+      commitClient.prepareTrial({ baseDir: "/tmp/unused" }),
+      {
+        startImmediately: true,
+      },
+    );
+    yield* Deferred.await(commitPrepared);
+    expect(commitHost.sent).toEqual([{ type: "prepared", updateId: "stable-trial-ipc-1" }]);
+    commitHost.emit({ type: "committed", updateId: "stable-trial-ipc-1" });
+    assert.isUndefined(yield* Fiber.join(commitFiber));
+
+    const stopHost = new FakeLauncherProcess(undefined, true);
+    stopHost.env[SERVICE_LAUNCHER_CONTEXT_ENV] = undefined;
+    stopHost.env[STABLE_UPDATE_TRIAL_CONTEXT_ENV] = trialContext;
+    const stopPrepared = yield* Deferred.make<void>();
+    const origStopSend = stopHost.send;
+    stopHost.send = (message, callback) => {
+      Deferred.doneUnsafe(stopPrepared, Effect.void);
+      return origStopSend(message, callback);
+    };
+    const stopClient = yield* makeClient(stopHost, "0.1.15");
+    const stopFiber = yield* Effect.forkChild(stopClient.prepareTrial({ baseDir: "/tmp/unused" }), {
+      startImmediately: true,
+    });
+    yield* Deferred.await(stopPrepared);
+    stopHost.emit({ type: "stop" });
+    const stopExit = yield* Fiber.await(stopFiber);
+    assert.isTrue(Exit.isFailure(stopExit));
+  }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "P0-3: aborts instead of running unmanaged when stable-update trial context loses IPC",
+  () =>
+    Effect.gen(function* () {
+      const trialContext = JSON.stringify({
+        attemptId: "stable-trial-lost-ipc",
+        revision: "b".repeat(40),
+        fromRevision: "a".repeat(40),
+        role: "vigilia",
+        baseDir: "/tmp/unused",
+        nonce: "nonce-lost-ipc",
+      });
+      const disconnectedHost = new FakeLauncherProcess(undefined, false);
+      disconnectedHost.env[SERVICE_LAUNCHER_CONTEXT_ENV] = undefined;
+      disconnectedHost.env[STABLE_UPDATE_TRIAL_CONTEXT_ENV] = trialContext;
+
+      const modeExit = yield* ServiceLauncherClient.resolveServiceLauncherMode().pipe(
+        Effect.provideService(ServiceLauncherClient.ServiceLauncherHostProcess, disconnectedHost),
+        Effect.provideService(HostProcess.Environment, disconnectedHost.env),
+        Effect.exit,
+      );
+      assert.isTrue(Exit.isFailure(modeExit), "lost trial IPC must not resolve as unmanaged");
+
+      const clientExit = yield* makeClient(disconnectedHost, "0.1.15").pipe(Effect.exit);
+      assert.isTrue(Exit.isFailure(clientExit), "lost trial IPC must abort client startup");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);

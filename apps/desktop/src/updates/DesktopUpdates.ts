@@ -46,6 +46,19 @@ import {
   normalizeDesktopUpdateReleaseNotes,
   releaseNotesOfOfferedVersion,
 } from "./releaseNotes.ts";
+import {
+  activateLocalStableUpdate,
+  handoffLocalStableUpdate,
+  recoverPendingLocalStableUpdate,
+} from "./StableUpdateDesktopBridge.ts";
+import { runStableUpdate } from "./StableUpdateLauncher.ts";
+
+export {
+  activateLocalStableUpdate,
+  handoffLocalStableUpdate,
+  recoverPendingLocalStableUpdate,
+  runStableUpdate,
+};
 import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { compareSemverVersions } from "@t3tools/shared/semver";
 import {
@@ -1417,6 +1430,23 @@ export const make = Effect.gen(function* () {
 
       const appUpdateYmlConfig = yield* readAppUpdateYml;
       yield* Ref.set(appUpdateYmlConfigRef, appUpdateYmlConfig);
+
+      // Finish any interrupted local stable update before startup opens the local backend.
+      // Never swallow a recovery failure: opening an ordinary backend past an incomplete restore
+      // risks corrupting or diverging live SQLite databases.
+      yield* recoverPendingLocalStableUpdate({
+        installArtifactPath: Option.getOrUndefined(config.appImagePath),
+      }).pipe(
+        Effect.provideService(DesktopEnvironment.DesktopEnvironment, environment),
+        Effect.tapCause((cause) =>
+          logUpdaterError(
+            "Failed to recover a pending local stable update; refusing to open ordinary backend.",
+            {
+              cause: describeUpdateErrorCause(cause),
+            },
+          ),
+        ),
+      );
 
       const notAppliedInstall = yield* readNotAppliedInstall;
       if (Option.isSome(notAppliedInstall.version)) {
