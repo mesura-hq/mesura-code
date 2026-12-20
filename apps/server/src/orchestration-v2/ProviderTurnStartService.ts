@@ -38,7 +38,10 @@ import * as Path from "effect/Path";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 import * as Semaphore from "effect/Semaphore";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as EffectAcpErrors from "effect-acp/errors";
+// Mesura: persist prompt delivery intent before provider send for safe stable-update recovery.
+import * as StableUpdateDeliveryIntent from "../stableUpdates/deliveryIntent.ts";
 
 import * as ServerConfig from "../config.ts";
 import {
@@ -463,6 +466,7 @@ export const layer: Layer.Layer<
   ProviderTurnStartServiceV2,
   Effect.gen(function* () {
     const eventSink = yield* EventSink.EventSinkV2;
+    const stableUpdateSql = yield* Effect.serviceOption(SqlClient.SqlClient);
     const turnAnalytics = yield* ProviderUsageAnalytics.ProviderTurnAnalytics;
     const contextHandoffService = yield* ContextHandoffService.ContextHandoffServiceV2;
     const idAllocator = yield* IdAllocator.IdAllocatorV2;
@@ -2996,6 +3000,57 @@ export const layer: Layer.Layer<
         deliveredItemIds,
         retryHandoff,
       };
+      const wrapProviderSend = <A, E>(
+        op: Effect.Effect<A, E>,
+      ): Effect.Effect<A, E | ProviderAdapter.ProviderAdapterTurnStartError> =>
+        Option.isNone(stableUpdateSql)
+          ? op
+          : StableUpdateDeliveryIntent.recordDeliverySending(stableUpdateSql.value, {
+              runId: run.id,
+              attemptId: attempt.id,
+              threadId: projection.thread.id,
+            }).pipe(
+              Effect.mapError(
+                (cause) =>
+                  new ProviderAdapter.ProviderAdapterTurnStartError({
+                    driver: session.driver,
+                    threadId: projection.thread.id,
+                    providerThreadId: providerThread.id,
+                    runId: run.id,
+                    refusedBeforePrompt: true,
+                    cause,
+                  }),
+              ),
+              Effect.andThen(op),
+              Effect.tapError((error) =>
+                (refusedBeforePrompt(error) || nativeSessionLoadFailed(error)) &&
+                !outcomeUnknown(error)
+                  ? StableUpdateDeliveryIntent.recordDeliveryConfirmedRefused(
+                      stableUpdateSql.value,
+                      { runId: run.id, attemptId: attempt.id },
+                    ).pipe(Effect.ignore)
+                  : Effect.void,
+              ),
+              Effect.tap(() =>
+                StableUpdateDeliveryIntent.recordDeliveryAccepted(stableUpdateSql.value, {
+                  runId: run.id,
+                  attemptId: attempt.id,
+                }).pipe(Effect.ignore),
+              ),
+            );
+      const trackedSession: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+        ...session,
+        startTurn: (turnInput) => wrapProviderSend(session.startTurn(turnInput)),
+        ...(session.resumeTurn === undefined
+          ? {}
+          : { resumeTurn: (resumeInput) => wrapProviderSend(session.resumeTurn!(resumeInput)) }),
+        ...(session.compactThread === undefined
+          ? {}
+          : {
+              compactThread: (compactInput) =>
+                wrapProviderSend(session.compactThread!(compactInput)),
+            }),
+      };
       const startWithHandoffs = Effect.fn("ProviderTurnStartService.startWithHandoffs")(
         function* (turnInput: Parameters<typeof session.startTurn>[0], compact = false) {
           const { providerThread: targetThread, retryHandoff } = deliveryTarget;
@@ -3019,7 +3074,7 @@ export const layer: Layer.Layer<
             persist: persistHandoff,
           });
           if (!(yield* isCurrentAttemptInStatus("running"))) return;
-          const start = compact ? session.compactThread! : session.startTurn;
+          const start = compact ? trackedSession.compactThread! : trackedSession.startTurn;
           // Like history, the side chat context waits for a turn that sends a prompt.
           const sideChatContext =
             sideChatHandoff === undefined || compact || slashCommand
@@ -3056,7 +3111,10 @@ export const layer: Layer.Layer<
           const text = slashCommand ? userText : withInlineContext(context, requestText);
           const operation =
             turnInput.resume && !prompted
-              ? (session.resumeTurn?.({ ...resumeInput, messageId: resumeMessage.messageId }) ??
+              ? (trackedSession.resumeTurn?.({
+                  ...resumeInput,
+                  messageId: resumeMessage.messageId,
+                }) ??
                 Effect.fail(
                   new ProviderAdapter.ProviderResumeUnsupportedError({
                     driver: session.driver,
@@ -3256,8 +3314,8 @@ export const layer: Layer.Layer<
         ),
       );
       const deliverySession = carriesPendingContext
-        ? makeDeliverySession(session, startWithHandoffs)
-        : session;
+        ? makeDeliverySession(trackedSession, startWithHandoffs)
+        : trackedSession;
       return runExecution.startRootRun({
         commandId: CommandId.make(`command:effect:provider-turn.start:${run.id}`),
         appThread: projection.thread,

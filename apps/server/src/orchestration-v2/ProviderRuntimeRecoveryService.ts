@@ -18,12 +18,23 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as Scope from "effect/Scope";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as EventSink from "./EventSink.ts";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
+import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import * as ProviderSessionManager from "./ProviderSessionManager.ts";
+import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
+import * as ProviderProcesses from "../process/providerProcesses.ts";
 import * as ServerSettings from "../serverSettings.ts";
+// Mesura: durable stable-update cut lifecycle, inventory and verified recovery.
+import * as StableUpdateAdmission from "../stableUpdates/admission.ts";
+import * as StableUpdateDeliveryIntent from "../stableUpdates/deliveryIntent.ts";
+import * as StableUpdateInventory from "../stableUpdates/inventory.ts";
+import * as StableUpdateRecovery from "../stableUpdates/recovery.ts";
 import {
   restartContinuationBlocked,
   restartContinuationRun,
@@ -77,6 +88,51 @@ export interface ProviderRuntimeReconciliationSummary {
   readonly requeuedEffects: number;
 }
 
+export const unavailableStableUpdates: StableUpdateInventory.StableUpdateLifecycle = {
+  begin: () =>
+    Effect.fail(
+      new StableUpdateInventory.StableUpdatePersistenceError({
+        operation: "begin",
+        cause: "SqlClient is not available",
+      }),
+    ),
+  read: () =>
+    Effect.fail(
+      new StableUpdateInventory.StableUpdatePersistenceError({
+        operation: "read",
+        cause: "SqlClient is not available",
+      }),
+    ),
+  cancel: () =>
+    Effect.fail(
+      new StableUpdateInventory.StableUpdatePersistenceError({
+        operation: "cancel",
+        cause: "SqlClient is not available",
+      }),
+    ),
+  sealCut: () =>
+    Effect.fail(
+      new StableUpdateInventory.StableUpdatePersistenceError({
+        operation: "sealCut",
+        cause: "SqlClient is not available",
+      }),
+    ),
+  recover: () =>
+    Effect.fail(
+      new StableUpdateInventory.StableUpdatePersistenceError({
+        operation: "recover",
+        cause: "SqlClient is not available",
+      }),
+    ),
+  retryTurn: () =>
+    Effect.fail(
+      new StableUpdateInventory.StableUpdatePersistenceError({
+        operation: "retryTurn",
+        cause: "SqlClient is not available",
+      }),
+    ),
+};
+
 export class ProviderRuntimeRecoveryService extends Context.Service<
   ProviderRuntimeRecoveryService,
   {
@@ -85,6 +141,7 @@ export class ProviderRuntimeRecoveryService extends Context.Service<
     ) => Effect.Effect<ProviderRuntimeReconciliationSummary, ProviderRuntimeRecoveryError>;
     readonly prepareForShutdown: Effect.Effect<void, ProviderRuntimeRecoveryError>;
     readonly recover: Effect.Effect<ProviderRuntimeRecoverySummary, ProviderRuntimeRecoveryError>;
+    readonly stableUpdates: StableUpdateInventory.StableUpdateLifecycle;
   }
 >()("t3/orchestration-v2/ProviderRuntimeRecoveryService") {}
 
@@ -182,6 +239,16 @@ export const make = Effect.gen(function* () {
   const eventSink = yield* EventSink.EventSinkV2;
   const ids = yield* IdAllocator.IdAllocatorV2;
   const outbox = yield* EffectOutbox.EffectOutboxV2;
+  const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+  const sessionManager = yield* Effect.serviceOption(
+    ProviderSessionManager.ProviderSessionManagerV2,
+  );
+  const threadCommandExecutor = yield* Effect.serviceOption(
+    ThreadCommandExecutor.ThreadCommandExecutor,
+  );
+  const orchestrator = yield* Effect.serviceOption(Orchestrator.OrchestratorV2);
+  const providerProcesses = yield* ProviderProcesses.ProviderProcesses;
+  const scope = yield* Effect.serviceOption(Scope.Scope);
   type RecoverySession = ProjectionStore.ProjectionRuntimeRecoveryState["providerSessions"][number];
   /** Shared sessions stop on their first recovered thread; later threads still decide wakes from pre-recovery liveness. */
   const sessionsLiveAtStart = (
@@ -261,6 +328,7 @@ export const make = Effect.gen(function* () {
       trigger: "startup" | "shutdown",
       continueAfterRestart: boolean,
       stoppedThisPass: ReadonlyMap<string, RecoverySession> = new Map(),
+      preserveDeferredQueueWake = false,
     ) {
       const now = yield* DateTime.now;
       const projection = yield* rewindUnacceptedRuns(stored);
@@ -464,6 +532,14 @@ export const make = Effect.gen(function* () {
       const resends: Array<EffectOutbox.PendingOrchestrationEffectV2> = [];
       for (const run of unattendedRuns) {
         if (
+          Option.isSome(sql) &&
+          (yield* StableUpdateDeliveryIntent.hasAttemptedDelivery(sql.value, run.id).pipe(
+            Effect.orElseSucceed(() => true),
+          ))
+        ) {
+          continue;
+        }
+        if (
           restartContinuationBlocked(projection, run, now, false) ||
           (yield* restartStopRequested(projections.getThreadRecords, projection.thread, run).pipe(
             Effect.mapError(
@@ -583,6 +659,7 @@ export const make = Effect.gen(function* () {
         });
       }
       runs = runs.filter((run) => !keptRuns.some((kept) => kept.id === run.id));
+      const hadInterruptedRun = runs.length > 0;
       const heldRuns = [
         ...retryableRuns,
         ...queuedRunsInDeliveryOrder({ runs: queuedRuns, messages: queuedMessages }),
@@ -592,7 +669,14 @@ export const make = Effect.gen(function* () {
           runs.push(run);
           continue;
         }
-        if (run.queueHeld === true && retryableRuns.length === 0) continue;
+        // Preserve queued runs whose run-end wake was deferred by a stable-update cut so the
+        // post-reconciliation wake flush can apply normal queue selection and hold rules.
+        if (
+          (run.queueHeld === true || (preserveDeferredQueueWake && !hadInterruptedRun)) &&
+          retryableRuns.length === 0
+        ) {
+          continue;
+        }
         events.push({
           id: yield* allocateEventId(),
           type: "run.updated",
@@ -1116,10 +1200,20 @@ export const make = Effect.gen(function* () {
     },
   );
 
-  const reconcile = Effect.fn("ProviderRuntimeRecoveryService.reconcile")(function* (
+  const reconcileWithExclusions = Effect.fn("ProviderRuntimeRecoveryService.reconcile")(function* (
     trigger: "startup" | "shutdown",
+    excludeContinuationThreadIds?: ReadonlySet<ThreadId>,
   ) {
     const continueAfterRestart = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
+    const deferredWakeThreadIds = Option.isSome(sql)
+      ? new Set(
+          (yield* StableUpdateAdmission.listDeferredQueueWakes(sql.value).pipe(
+            Effect.orElseSucceed(
+              () => [] as ReadonlyArray<StableUpdateAdmission.DeferredQueueWakeEntry>,
+            ),
+          )).map((wake) => wake.threadId),
+        )
+      : undefined;
     const threadIds = yield* projections
       .getRecoveryThreadIds("runtime")
       .pipe(
@@ -1151,10 +1245,17 @@ export const make = Effect.gen(function* () {
             ),
           );
           const enabled =
+            excludeContinuationThreadIds?.has(projection.thread.id) !== true &&
             continueAfterRestart !== null &&
             resolveProjectSettings(continueAfterRestart, projection.thread.projectId).settings
               .continueThreadsAfterServerUpdate;
-          const result = yield* reconcileProjection(projection, trigger, enabled, stoppedThisPass);
+          const result = yield* reconcileProjection(
+            projection,
+            trigger,
+            enabled,
+            stoppedThisPass,
+            deferredWakeThreadIds?.has(projection.thread.id) === true,
+          );
           for (const session of projection.providerSessions) {
             if (session.status !== "stopped" && session.status !== "error") {
               stoppedThisPass.set(session.id, session);
@@ -1201,6 +1302,47 @@ export const make = Effect.gen(function* () {
       retiredEffects: retiredEffects + outboxReconciliation.cancelled,
       requeuedEffects: outboxReconciliation.requeued,
     } satisfies ProviderRuntimeReconciliationSummary;
+  });
+
+  const stableUpdateController = Option.isSome(sql)
+    ? yield* StableUpdateRecovery.makeStableUpdateController({
+        sql: sql.value,
+        settings,
+        projections,
+        eventSink,
+        ids,
+        outbox,
+        sessionManager,
+        threadCommandExecutor,
+        wakeDeferredQueuedRun: Option.isSome(orchestrator)
+          ? orchestrator.value.wakeDeferredQueuedRun
+          : undefined,
+        providerProcesses,
+        scope,
+        emptyReconcileSummary: {
+          terminalizedRuns: 0,
+          stoppedSessions: 0,
+          closedRequests: 0,
+          retiredEffects: 0,
+          requeuedEffects: 0,
+        },
+        reconcileStartup: (excludeContinuationThreadIds) =>
+          reconcileWithExclusions("startup", excludeContinuationThreadIds),
+      })
+    : undefined;
+
+  const reconcile = Effect.fn("ProviderRuntimeRecoveryService.reconcile")(function* (
+    trigger: "startup" | "shutdown",
+  ) {
+    const summary = yield* reconcileWithExclusions(trigger);
+    if (trigger === "shutdown" && stableUpdateController !== undefined) {
+      yield* stableUpdateController.reconcileActiveCutOnShutdown.pipe(
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Failed to reconcile active stable update cut on shutdown", { cause }),
+        ),
+      );
+    }
+    return summary;
   });
 
   const prepareForShutdown = Effect.gen(function* () {
@@ -1267,10 +1409,24 @@ export const make = Effect.gen(function* () {
   );
 
   const recover = Effect.gen(function* () {
+    if (stableUpdateController !== undefined) {
+      return (yield* stableUpdateController.recoverActiveCutOnStartup.pipe(
+        Effect.mapError((cause) =>
+          isProviderRuntimeRecoveryError(cause)
+            ? cause
+            : new ProviderRuntimeRecoveryError({ operation: "reconcile", cause }),
+        ),
+      )) satisfies ProviderRuntimeRecoverySummary;
+    }
     return (yield* reconcile("startup")) satisfies ProviderRuntimeRecoverySummary;
   });
 
-  return ProviderRuntimeRecoveryService.of({ reconcile, prepareForShutdown, recover });
+  return ProviderRuntimeRecoveryService.of({
+    reconcile,
+    prepareForShutdown,
+    recover,
+    stableUpdates: stableUpdateController?.lifecycle ?? unavailableStableUpdates,
+  });
 });
 
 export const layer = Layer.effect(ProviderRuntimeRecoveryService, make);

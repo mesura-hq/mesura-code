@@ -166,6 +166,80 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
     ON mesura_client_failures(recorded_at)`,
   `CREATE INDEX IF NOT EXISTS idx_mesura_client_failures_thread_recorded
     ON mesura_client_failures(thread_id, recorded_at)`,
+  // Stable update cut state, inventory, and process-ownership blocks (`stableUpdates/`).
+  `CREATE TABLE IF NOT EXISTS mesura_stable_update_attempts (
+    environment_id TEXT NOT NULL,
+    update_id TEXT NOT NULL,
+    package_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    started_at TEXT NOT NULL,
+    deadline_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    blockers_json TEXT NOT NULL,
+    processes_json TEXT NOT NULL,
+    session_roster_json TEXT NOT NULL DEFAULT '[]',
+    PRIMARY KEY (environment_id, update_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_stable_update_attempts_status
+    ON mesura_stable_update_attempts(status, deadline_at)`,
+  `CREATE UNIQUE INDEX IF NOT EXISTS idx_mesura_stable_update_single_active_cut
+    ON mesura_stable_update_attempts((1))
+    WHERE status IN ('draining', 'cut')`,
+  `CREATE TABLE IF NOT EXISTS mesura_stable_update_turns (
+    environment_id TEXT NOT NULL,
+    update_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    original_run_id TEXT NOT NULL,
+    provider_session_id TEXT,
+    continuation_run_id TEXT,
+    outcome TEXT NOT NULL,
+    blocked_reason TEXT,
+    intervention_reason TEXT,
+    originally_unstarted INTEGER NOT NULL DEFAULT 0,
+    auto_deliver_original INTEGER NOT NULL DEFAULT 0,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (environment_id, update_id, thread_id, original_run_id)
+  )`,
+  `CREATE TABLE IF NOT EXISTS mesura_stable_update_blocked_threads (
+    thread_id TEXT PRIMARY KEY NOT NULL,
+    environment_id TEXT NOT NULL,
+    update_id TEXT NOT NULL,
+    provider_session_id TEXT,
+    reason TEXT NOT NULL,
+    blocked_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_stable_update_blocked_attempt
+    ON mesura_stable_update_blocked_threads(environment_id, update_id)`,
+  // Durable provider-prompt delivery intent so recovery distinguishes unclaimed starts,
+  // confirmed refusals before prompt, and attempted deliveries with unknown outcome.
+  `CREATE TABLE IF NOT EXISTS mesura_stable_update_delivery_intents (
+    run_id TEXT NOT NULL,
+    attempt_id TEXT NOT NULL,
+    thread_id TEXT NOT NULL,
+    status TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (run_id, attempt_id)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_stable_update_delivery_intents_run
+    ON mesura_stable_update_delivery_intents(run_id, status)`,
+  // Durable queue wakeups deferred while a stable-update cut paused run-end transitions.
+  `CREATE TABLE IF NOT EXISTS mesura_stable_update_deferred_queue_wakes (
+    thread_id TEXT PRIMARY KEY NOT NULL,
+    failed_run_id TEXT,
+    ended_run_id TEXT,
+    environment_id TEXT,
+    update_id TEXT,
+    created_at TEXT NOT NULL
+  )`,
+  // Durable gated scheduled task occurrences tracked across a stable-update cut.
+  `CREATE TABLE IF NOT EXISTS mesura_stable_update_scheduled_gates (
+    task_id TEXT NOT NULL,
+    slot_at TEXT NOT NULL,
+    thread_id TEXT,
+    state TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (task_id, slot_at)
+  )`,
 ];
 
 const SCHEMA_OBJECT_NAMES = MESURA_SCHEMA_STATEMENTS.flatMap((statement) => {

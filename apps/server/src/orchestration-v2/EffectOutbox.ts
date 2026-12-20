@@ -32,6 +32,8 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import { forkParked } from "../serverActivation.ts";
+// Mesura: hold execution-start effects while a stable-update cut or session block is active.
+import * as StableUpdateAdmission from "../stableUpdates/admission.ts";
 
 export const OrchestrationEffectRequestV2 = Schema.Union([
   Schema.Struct({
@@ -358,6 +360,7 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
       availableBefore?: string,
       excludeRestartContinuations = false,
       maxRunningTitleGenerations?: number,
+      stableUpdateNowIso?: string,
     ) =>
       sql`
         ${
@@ -379,6 +382,11 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                   excludeRestartContinuations
                     ? sql`active.effect_type != 'provider-runtime.continue'`
                     : sql`1 = 1`
+                }
+                AND ${
+                  stableUpdateNowIso === undefined
+                    ? sql`1 = 1`
+                    : sql`NOT ${StableUpdateAdmission.outboxEffectHeldByStableUpdate(sql, "active", stableUpdateNowIso)}`
                 }
               )
             )
@@ -667,8 +675,10 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
                 nowIso,
                 excludeRestartContinuations,
                 maxRunningTitleGenerations,
+                nowIso,
               )}
                 AND ${excludeRestartContinuations ? sql`candidate.effect_type != 'provider-runtime.continue'` : sql`1 = 1`}
+                AND NOT ${StableUpdateAdmission.outboxEffectHeldByStableUpdate(sql, "candidate", nowIso)}
               ORDER BY candidate.available_at ASC, candidate.created_at ASC, candidate.effect_id ASC
               LIMIT 1
             )
@@ -704,13 +714,67 @@ export const layer: Layer.Layer<EffectOutboxV2, never, SqlClient.SqlClient> = La
         function* ({
           maxRunningTitleGenerations,
         }: { readonly maxRunningTitleGenerations?: number } = {}) {
-          const rows = yield* sql<{ readonly available_at: string | null }>`
-            SELECT MIN(candidate.available_at) AS available_at
-            FROM orchestration_v2_effect_outbox AS candidate
-            WHERE ${claimableCandidatePredicate(undefined, false, maxRunningTitleGenerations)}
-          `.pipe(NodeSqliteClient.readOnly, Effect.withTracerEnabled(false));
-          const availableAt = rows[0]?.available_at;
-          if (availableAt === undefined || availableAt === null) return Option.none();
+          const nowIso = DateTime.formatIso(yield* DateTime.now);
+          const holdState = yield* StableUpdateAdmission.readOutboxHoldState(sql, nowIso);
+          let availableAt: string | null = null;
+          if (
+            !holdState.hasCut &&
+            holdState.drainingDeadlineAt === null &&
+            !holdState.hasBlockedThreads
+          ) {
+            const rows = yield* sql<{ readonly available_at: string | null }>`
+              SELECT MIN(candidate.available_at) AS available_at
+              FROM orchestration_v2_effect_outbox AS candidate
+              WHERE ${claimableCandidatePredicate(undefined, false, maxRunningTitleGenerations)}
+            `.pipe(NodeSqliteClient.readOnly, Effect.withTracerEnabled(false));
+            availableAt = rows[0]?.available_at ?? null;
+          } else {
+            const cutOrDraining = holdState.hasCut || holdState.drainingDeadlineAt !== null;
+            const unheldPredicate = cutOrDraining
+              ? sql`candidate.effect_type NOT IN ${sql.in(StableUpdateAdmission.CUT_HELD_EFFECT_TYPES)}`
+              : sql`NOT (
+                  candidate.effect_type IN ${sql.in(StableUpdateAdmission.CUT_HELD_EFFECT_TYPES)}
+                  AND EXISTS (
+                    SELECT 1
+                    FROM mesura_stable_update_blocked_threads AS blocked
+                    WHERE blocked.thread_id = candidate.thread_id
+                  )
+                )`;
+            const unheldRows = yield* sql<{ readonly available_at: string | null }>`
+              SELECT MIN(candidate.available_at) AS available_at
+              FROM orchestration_v2_effect_outbox AS candidate
+              WHERE ${claimableCandidatePredicate(undefined, false, maxRunningTitleGenerations, nowIso)}
+                AND ${unheldPredicate}
+            `.pipe(NodeSqliteClient.readOnly, Effect.withTracerEnabled(false));
+            availableAt = unheldRows[0]?.available_at ?? null;
+
+            if (!holdState.hasCut && holdState.drainingDeadlineAt !== null) {
+              const heldRows = yield* sql<{ readonly available_at: string | null }>`
+                SELECT MIN(candidate.available_at) AS available_at
+                FROM orchestration_v2_effect_outbox AS candidate
+                WHERE ${claimableCandidatePredicate(undefined, false, maxRunningTitleGenerations, nowIso)}
+                  AND candidate.effect_type IN ${sql.in(StableUpdateAdmission.CUT_HELD_EFFECT_TYPES)}
+                  AND ${
+                    holdState.hasBlockedThreads
+                      ? sql`NOT EXISTS (
+                          SELECT 1
+                          FROM mesura_stable_update_blocked_threads AS blocked
+                          WHERE blocked.thread_id = candidate.thread_id
+                        )`
+                      : sql`1 = 1`
+                  }
+              `.pipe(NodeSqliteClient.readOnly, Effect.withTracerEnabled(false));
+              const heldAt = heldRows[0]?.available_at ?? null;
+              if (heldAt !== null) {
+                const effectiveHeldAt =
+                  heldAt > holdState.drainingDeadlineAt ? heldAt : holdState.drainingDeadlineAt;
+                if (availableAt === null || effectiveHeldAt < availableAt) {
+                  availableAt = effectiveHeldAt;
+                }
+              }
+            }
+          }
+          if (availableAt === null) return Option.none();
           const parsed = DateTime.make(availableAt);
           if (Option.isNone(parsed)) {
             return yield* new EffectOutboxError({

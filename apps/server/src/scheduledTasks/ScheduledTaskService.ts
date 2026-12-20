@@ -85,6 +85,7 @@ import {
   releaseWebhookReplay,
   decodePendingTask,
   encodePendingTask,
+  encodePendingRequest,
   decodePendingRequest,
   dedupeError,
 } from "./webhookDedupe.ts";
@@ -92,6 +93,8 @@ import { describeFailedWebhookFilter, findFailedWebhookFilter } from "./webhookF
 import { constantTimeEquals, verifyWebhookSignature } from "./webhookVerification.ts";
 import { withLocalTracing } from "@t3tools/shared/relayTracing";
 import { routineSpan } from "@t3tools/shared/observability";
+// Mesura: pause scheduled executions while a stable update cut or session block holds.
+import * as StableUpdateAdmission from "../stableUpdates/admission.ts";
 
 export const WEBHOOK_ROUTE_PREFIX = "/api/hooks";
 
@@ -1180,6 +1183,68 @@ export const layer = Layer.effect(
       return result.success.code === 0 ? "passed" : "skipped";
     });
 
+    const checkStableUpdateAdmission = Effect.fn("ScheduledTaskService.checkStableUpdateAdmission")(
+      function* (now: DateTime.DateTime, threadId: string | null, inTx = false) {
+        const cutClosed = yield* (
+          inTx
+            ? StableUpdateAdmission.isCutAdmissionClosedInTx(sql, now)
+            : StableUpdateAdmission.isCutAdmissionClosed(sql, now)
+        ).pipe(
+          Effect.map((closed) => ({ _tag: "ok" as const, closed })),
+          Effect.catchCause((cause) => Effect.succeed({ _tag: "error" as const, cause })),
+        );
+        if (cutClosed._tag === "error") {
+          return { _tag: "lookup_failed" as const, cause: cutClosed.cause };
+        }
+        if (cutClosed.closed) {
+          return { _tag: "cut_closed" as const };
+        }
+        if (threadId !== null) {
+          const blocked = yield* (
+            inTx
+              ? StableUpdateAdmission.readThreadBlockReasonInTx(sql, ThreadId.make(threadId))
+              : StableUpdateAdmission.readThreadBlockReason(sql, ThreadId.make(threadId))
+          ).pipe(
+            Effect.map((reason) => ({ _tag: "ok" as const, reason })),
+            Effect.catchCause((cause) => Effect.succeed({ _tag: "error" as const, cause })),
+          );
+          if (blocked._tag === "error") {
+            return { _tag: "lookup_failed" as const, cause: blocked.cause };
+          }
+          if (blocked.reason !== undefined) {
+            return { _tag: "thread_blocked" as const, reason: blocked.reason };
+          }
+        }
+        return { _tag: "admitted" as const };
+      },
+    );
+
+    const admissionErrorForTask = (
+      taskId: ScheduledTaskId,
+      decision: Exclude<
+        Effect.Success<ReturnType<typeof checkStableUpdateAdmission>>,
+        { readonly _tag: "admitted" }
+      >,
+    ) => {
+      switch (decision._tag) {
+        case "cut_closed":
+          return taskError(
+            "A stable update cut is in progress; new scheduled runs are temporarily paused.",
+            { taskId },
+          );
+        case "thread_blocked":
+          return taskError(
+            `Target thread is blocked after an unconfirmed provider exit (${decision.reason}).`,
+            { taskId },
+          );
+        case "lookup_failed":
+          return taskError("Could not check stable update admission.", {
+            taskId,
+            cause: decision.cause,
+          });
+      }
+    };
+
     const runTask = Effect.fn("ScheduledTaskService.runTask")(function* (
       task: ScheduledTask,
       trigger: "scheduled" | "manual" | "webhook",
@@ -1205,7 +1270,7 @@ export const layer = Layer.effect(
           if (trigger !== "scheduled") {
             return yield* taskError("Schedule task not found.", { taskId: task.id });
           }
-          return { task, threadId: null, dispatchFailed: false };
+          return { task, threadId: null, dispatchFailed: false, deferred: false };
         }
         if (
           webhook !== undefined &&
@@ -1217,6 +1282,7 @@ export const layer = Layer.effect(
             task: { ...active, lastRunStatus: "succeeded" as const },
             threadId: null,
             dispatchFailed: false,
+            deferred: false,
           };
         const parsedNextRunAt =
           active.nextRunAt === null ? Option.none() : DateTime.make(active.nextRunAt);
@@ -1229,8 +1295,24 @@ export const layer = Layer.effect(
             (slot !== undefined &&
               DateTime.toEpochMillis(slot) > DateTime.toEpochMillis(startedAt)))
         ) {
-          return { task: active, threadId: null, dispatchFailed: false };
+          return { task: active, threadId: null, dispatchFailed: false, deferred: false };
         }
+
+        // Check admission BEFORE running unfinished-occurrence bookkeeping or spawning a gate script.
+        const preAdmission = yield* checkStableUpdateAdmission(startedAt, active.threadId);
+        if (preAdmission._tag !== "admitted") {
+          if (preAdmission._tag === "lookup_failed") {
+            yield* Effect.logWarning("Deferring scheduled task because admission lookup failed", {
+              taskId: active.id,
+              cause: preAdmission.cause,
+            });
+          }
+          if (trigger === "manual") {
+            return yield* admissionErrorForTask(task.id, preAdmission);
+          }
+          return { task: active, threadId: null, dispatchFailed: false, deferred: true };
+        }
+
         // A thread that stays busy would otherwise collect one copy of the
         // prompt per interval. A failed read falls through to the normal send.
         const checksQueuedRun =
@@ -1250,20 +1332,66 @@ export const layer = Layer.effect(
                 : "previous occurrence still queued",
               occurrence === "held" ? HELD_OCCURRENCE_ERROR : undefined,
             );
-            return { task: active, threadId: null, dispatchFailed: false };
+            return { task: active, threadId: null, dispatchFailed: false, deferred: false };
           }
         }
         // Run now and webhook deliveries are explicit requests, so only timed runs check first.
-        if (trigger === "scheduled" && active.gateScript !== undefined) {
-          const gate = yield* checkGate(active, active.gateScript);
-          if (gate !== "passed") {
-            yield* rescheduleMissedRun(
-              active,
-              yield* localNow,
-              "gate script did not pass",
-              gate === "skipped" ? undefined : gate,
+        const gateSlotIso =
+          trigger === "scheduled" && active.gateScript !== undefined
+            ? iso(slot ?? (Option.isSome(parsedNextRunAt) ? parsedNextRunAt.value : startedAt))
+            : null;
+        if (trigger === "scheduled" && active.gateScript !== undefined && gateSlotIso !== null) {
+          const alreadyPassed = yield* StableUpdateAdmission.isScheduledGatePassed(
+            sql,
+            active.id,
+            gateSlotIso,
+          ).pipe(
+            Effect.map((passed) => ({ _tag: "ok" as const, passed })),
+            Effect.catchCause((cause) => Effect.succeed({ _tag: "error" as const, cause })),
+          );
+          if (alreadyPassed._tag === "error") {
+            yield* Effect.logWarning(
+              "Deferring gated scheduled task because gate tracking lookup failed",
+              { taskId: active.id, cause: alreadyPassed.cause },
             );
-            return { task: active, threadId: null, dispatchFailed: false };
+            return { task: active, threadId: null, dispatchFailed: false, deferred: true };
+          }
+          if (!alreadyPassed.passed) {
+            yield* StableUpdateAdmission.markScheduledGateRunning(sql, {
+              taskId: active.id,
+              slotAtIso: gateSlotIso,
+              threadId: active.threadId,
+              now: startedAt,
+            }).pipe(Effect.ignore);
+            const gate = yield* checkGate(active, active.gateScript).pipe(
+              Effect.onInterrupt(() =>
+                StableUpdateAdmission.clearScheduledGate(sql, active.id, gateSlotIso).pipe(
+                  Effect.ignore,
+                ),
+              ),
+              Effect.onError(() =>
+                StableUpdateAdmission.clearScheduledGate(sql, active.id, gateSlotIso).pipe(
+                  Effect.ignore,
+                ),
+              ),
+            );
+            if (gate !== "passed") {
+              yield* StableUpdateAdmission.clearScheduledGate(sql, active.id, gateSlotIso).pipe(
+                Effect.ignore,
+              );
+              yield* rescheduleMissedRun(
+                active,
+                yield* localNow,
+                "gate script did not pass",
+                gate === "skipped" ? undefined : gate,
+              );
+              return { task: active, threadId: null, dispatchFailed: false, deferred: false };
+            }
+            yield* StableUpdateAdmission.markScheduledGatePassed(sql, {
+              taskId: active.id,
+              slotAtIso: gateSlotIso,
+              now: yield* localNow,
+            }).pipe(Effect.ignore);
           }
         }
         // A pause or edit while the checks above awaited wins; the next poll reads the saved task.
@@ -1271,7 +1399,7 @@ export const layer = Layer.effect(
           (checksQueuedRun || (trigger === "scheduled" && active.gateScript !== undefined)) &&
           (yield* findTask(active.id))?.updatedAt !== active.updatedAt
         ) {
-          return { task: active, threadId: null, dispatchFailed: false };
+          return { task: active, threadId: null, dispatchFailed: false, deferred: false };
         }
         // Reject queued deliveries after pause, same-id recreation or trigger changes.
         if (webhook !== undefined) {
@@ -1286,6 +1414,20 @@ export const layer = Layer.effect(
                     ? "The task was paused before this delivery ran."
                     : null;
           if (reason !== null) return yield* new WebhookDeliverySkipped({ reason });
+        }
+
+        const postAdmission = yield* checkStableUpdateAdmission(yield* localNow, active.threadId);
+        if (postAdmission._tag !== "admitted") {
+          if (postAdmission._tag === "lookup_failed") {
+            yield* Effect.logWarning("Deferring scheduled task because admission lookup failed", {
+              taskId: active.id,
+              cause: postAdmission.cause,
+            });
+          }
+          if (trigger === "manual") {
+            return yield* admissionErrorForTask(task.id, postAdmission);
+          }
+          return { task: active, threadId: null, dispatchFailed: false, deferred: true };
         }
 
         if (webhook === undefined) yield* markRunning(active.id, startedAtIso);
@@ -1303,6 +1445,11 @@ export const layer = Layer.effect(
                 taskError("Could not start webhook run.", { taskId: task.id, cause }),
               ),
             );
+        if (gateSlotIso !== null) {
+          yield* StableUpdateAdmission.clearScheduledGate(sql, active.id, gateSlotIso).pipe(
+            Effect.ignore,
+          );
+        }
 
         yield* notifyChanged;
 
@@ -1469,7 +1616,7 @@ export const layer = Layer.effect(
           yield* watchRunOutcome(active.id, startedAtIso, threadId, messageId);
         }
         // The stored row can belong to a replacement, so report this dispatch separately.
-        return { task: recorded, threadId, dispatchFailed: !runSucceeded };
+        return { task: recorded, threadId, dispatchFailed: !runSucceeded, deferred: false };
       }).pipe(
         Effect.onError((cause) =>
           releaseStuckRun(task, startedAtIso, errorMessage(cause), webhook?.deliveryId),
@@ -1489,7 +1636,12 @@ export const layer = Layer.effect(
             ? run
             : trigger !== "scheduled"
               ? Effect.fail(taskError("Schedule task is already running.", { taskId: task.id }))
-              : Effect.succeed({ task, threadId: null, dispatchFailed: false }),
+              : Effect.succeed({
+                  task,
+                  threadId: null as ThreadId | null,
+                  dispatchFailed: false,
+                  deferred: false,
+                }),
         (reserved) =>
           reserved
             ? Ref.update(activeRuns, (active) => {
@@ -1544,6 +1696,17 @@ export const layer = Layer.effect(
     const runDueTasks = Effect.fn("ScheduledTaskService.runDueTasks", { attributes: routineSpan })(
       function* () {
         const now = yield* localNow;
+        const cutState = yield* StableUpdateAdmission.isCutAdmissionClosed(sql, now).pipe(
+          Effect.map((closed) => ({ _tag: "ok" as const, closed })),
+          Effect.catchCause((cause) =>
+            Effect.logWarning("Deferring due scheduled tasks because admission lookup failed", {
+              cause,
+            }).pipe(Effect.as({ _tag: "error" as const })),
+          ),
+        );
+        if (cutState._tag === "error" || cutState.closed) {
+          return;
+        }
         const nowMs = DateTime.toEpochMillis(now);
         if (yield* dueTasks.isIdle(nowMs)) return;
         const readVersion = yield* dueTasks.version;
@@ -2080,6 +2243,10 @@ export const layer = Layer.effect(
           taskId: input.id,
         });
       }
+      const manualAdmission = yield* checkStableUpdateAdmission(yield* localNow, task.threadId);
+      if (manualAdmission._tag !== "admitted") {
+        return yield* admissionErrorForTask(input.id, manualAdmission);
+      }
       return yield* runTask(task, "manual").pipe(
         Effect.mapError((cause) =>
           isScheduledTaskError(cause)
@@ -2393,6 +2560,7 @@ export const layer = Layer.effect(
       task: ScheduledTask,
       deliveryId: string,
       prompt: string,
+      deferImmediate?: () => Effect.Effect<void>,
     ) {
       const runOutcome = (outcome: "started" | "skipped" | "failed") =>
         Effect.all([
@@ -2401,22 +2569,27 @@ export const layer = Layer.effect(
         ]);
       const dispatched = yield* Ref.make(false);
       return yield* runTask(task, "webhook", { deliveryId, prompt, dispatched }).pipe(
-        Effect.flatMap(({ dispatchFailed }) =>
-          dispatchFailed
-            ? runOutcome("failed").pipe(
-                Effect.andThen(markDeliveryFailed(deliveryId, "The run failed to start.")),
-                Effect.andThen(releaseFailedDelivery(deliveryId)),
-              )
-            : runOutcome("started"),
-        ),
+        Effect.flatMap((result) => {
+          if (result.deferred) {
+            return (deferImmediate ? deferImmediate() : Effect.void).pipe(Effect.as(false));
+          }
+          return (
+            result.dispatchFailed
+              ? runOutcome("failed").pipe(
+                  Effect.andThen(markDeliveryFailed(deliveryId, "The run failed to start.")),
+                  Effect.andThen(releaseFailedDelivery(deliveryId)),
+                )
+              : runOutcome("started")
+          ).pipe(Effect.as(true));
+        }),
         Effect.catchTags({
           WebhookDeliverySkipped: (skipped) =>
             runOutcome("skipped").pipe(
               Effect.andThen(markDeliveryFailed(deliveryId, skipped.reason)),
               Effect.andThen(releaseFailedDelivery(deliveryId)),
+              Effect.as(true),
             ),
         }),
-        Effect.as(true),
         // Dispatch success owns the replay key even if later bookkeeping fails.
         Effect.catchCause((cause) =>
           Effect.gen(function* () {
@@ -2559,6 +2732,13 @@ export const layer = Layer.effect(
                 DELETE FROM scheduled_task_webhook_relay_deliveries
                 WHERE relay_delivery_id = ${request.relayDeliveryId}
               `.pipe(Effect.ignore, Effect.as(result));
+      // Reject new webhook deliveries while stable-update admission is closed or the target
+      // thread is blocked, BEFORE reserving a relay replay claim or writing delivery state.
+      const webhookAdmission = yield* checkStableUpdateAdmission(now, task.threadId);
+      if (webhookAdmission._tag !== "admitted") {
+        return yield* admissionErrorForTask(task.id, webhookAdmission);
+      }
+
       // From the claim until the run is forked nothing may interrupt: a
       // request dropped in between (the relay hangs up after its timeout)
       // would leave a claimed delivery that never runs, or a queue slot that
@@ -2727,6 +2907,10 @@ export const layer = Layer.effect(
               ? "run"
               : yield* admit(
                   Effect.gen(function* () {
+                    const txAdmission = yield* checkStableUpdateAdmission(now, task.threadId, true);
+                    if (txAdmission._tag !== "admitted") {
+                      return yield* admissionErrorForTask(task.id, txAdmission);
+                    }
                     const outcome = yield* acceptWebhookDedupe(
                       task,
                       request,
@@ -2818,6 +3002,10 @@ export const layer = Layer.effect(
           });
           const admitted = yield* admit(
             Effect.gen(function* () {
+              const txAdmission = yield* checkStableUpdateAdmission(now, task.threadId, true);
+              if (txAdmission._tag !== "admitted") {
+                return yield* admissionErrorForTask(task.id, txAdmission);
+              }
               const outcome = yield* acceptImmediateWebhookDedupe(
                 task,
                 request,
@@ -2857,7 +3045,36 @@ export const layer = Layer.effect(
           }
           yield* observe("accepted");
           const permit = yield* webhookPermit(task.id);
-          yield* runWebhookDelivery(task, deliveryId, rendered.prompt).pipe(
+          const deferImmediate = Effect.fn("ScheduledTaskService.deferImmediate")(
+            function* () {
+              const taskJson = yield* encodePendingTask(task);
+              const requestJson = yield* encodePendingRequest({
+                method: request.method,
+                path: request.path,
+                query: request.query,
+                headers: request.headers,
+                bodyText: request.bodyText,
+              });
+              yield* sql`
+              INSERT INTO scheduled_task_webhook_pending (
+                delivery_id, task_id, coalesce_key, due_at, state, task_json, request_json, delivery_ids_json
+              )
+              VALUES (
+                ${deliveryId}, ${task.id}, ${deliveryId}, ${DateTime.toEpochMillis(now)}, 'dispatching', ${taskJson}, ${requestJson}, json_array(${deliveryId})
+              )
+              ON CONFLICT (delivery_id) DO NOTHING
+            `;
+              yield* pendingWebhooks.invalidate;
+            },
+            Effect.catchCause((cause) =>
+              Effect.logWarning("Failed to persist deferred immediate webhook delivery", {
+                taskId: task.id,
+                deliveryId,
+                cause,
+              }),
+            ),
+          );
+          yield* runWebhookDelivery(task, deliveryId, rendered.prompt, deferImmediate).pipe(
             permit.withPermits(1),
             Effect.ensuring(release),
             // A relay-delivered webhook is traced to the relay; the run it starts is local work
@@ -2885,7 +3102,19 @@ export const layer = Layer.effect(
     const dispatchPending = Effect.fn("ScheduledTaskService.dispatchPendingWebhooks", {
       attributes: routineSpan,
     })(function* () {
-      const now = DateTime.toEpochMillis(yield* localNow);
+      const nowDateTime = yield* localNow;
+      const cutState = yield* StableUpdateAdmission.isCutAdmissionClosed(sql, nowDateTime).pipe(
+        Effect.map((closed) => ({ _tag: "ok" as const, closed })),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("Deferring pending webhook dispatch because admission lookup failed", {
+            cause,
+          }).pipe(Effect.as({ _tag: "error" as const })),
+        ),
+      );
+      if (cutState._tag === "error" || cutState.closed) {
+        return;
+      }
+      const now = DateTime.toEpochMillis(nowDateTime);
       if (yield* pendingWebhooks.isIdle(now)) return;
       const readVersion = yield* pendingWebhooks.version;
       yield* sql`UPDATE scheduled_task_webhook_pending SET state = 'dispatching' WHERE state = 'pending' AND due_at <= ${now}`;

@@ -364,7 +364,15 @@ const layerEffectWorkerProvided = EffectWorker.layer.pipe(
 );
 const layerProviderRuntimeRecoveryProvided = ProviderRuntimeRecoveryService.layer.pipe(
   Layer.provide(
-    Layer.mergeAll(layerEffectWorkerProvided, layerStores, layerEventSink, IdAllocator.layer),
+    Layer.mergeAll(
+      layerEffectWorkerProvided,
+      layerOrchestratorProvided,
+      layerProviderSessionManagerProvided,
+      ThreadCommandExecutor.layer,
+      layerStores,
+      layerEventSink,
+      IdAllocator.layer,
+    ),
   ),
 );
 

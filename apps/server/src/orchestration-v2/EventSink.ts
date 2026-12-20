@@ -237,6 +237,10 @@ export interface EventSinkV2Shape {
     };
     /** Like writeWithEffects' updateDelegatedCompletionOnly, for this run's run.updated only. */
     readonly updateDelegatedCompletionOnlyRunId?: RunId;
+    /** Runs on the writer connection after duplicate-receipt check; a string refusal rolls back. */
+    readonly checkAdmissionInTransaction?: (
+      sql: SqlClient.SqlClient,
+    ) => Effect.Effect<string | undefined, unknown>;
   }) => Effect.Effect<
     {
       readonly receipt: CommandReceiptStore.CommandReceiptV2;
@@ -897,6 +901,12 @@ const layerBase: Layer.Layer<
           if (!reserved) {
             const existing = yield* existingCommandResult(input.commandId);
             return { ...existing, committed: false as const, cancelledEffectIds: [] };
+          }
+          if (input.checkAdmissionInTransaction !== undefined) {
+            const refusal = yield* input.checkAdmissionInTransaction(sql);
+            if (refusal !== undefined) {
+              return yield* Effect.fail(refusal);
+            }
           }
 
           // Planning does not lock the source. Once deletion commits, maintenance
