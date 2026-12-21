@@ -920,7 +920,8 @@ export const make = Effect.gen(function* () {
     // A committed load replaces the page. A link that `will-navigate` cancels does not.
     window.webContents.on("did-navigate", closeThreadPopouts);
     // Mesura: Alt starts many chords on Linux (Hyprland binds, Alt+Enter), so a
-    // lone Alt tap opening the menu interrupts them. Only Windows keeps it.
+    // lone Alt tap opening the menu interrupts them. Only Windows keeps it, and
+    // the Linux app menu is reachable only through its accelerators.
     const altMenuTap =
       environment.platform !== "win32"
         ? undefined
@@ -954,8 +955,8 @@ export const make = Effect.gen(function* () {
     window.webContents.on("before-input-event", (event, input) => {
       // Mesura: on Linux Ctrl+Q is a page chord (close the focused tab or
       // terminal, like Super+Q on Hyprland), so the quit guard stands aside
-      // and the File menu's Quit carries no accelerator. Quit is the menu or
-      // the window manager there.
+      // and the File menu's Quit carries no accelerator. Quit is the window
+      // manager there: closing the last window quits.
       if (environment.platform !== "linux") quitShortcutHandler(event, input);
       if (window.isDestroyed()) return;
       altMenuTap?.onKey(input);
