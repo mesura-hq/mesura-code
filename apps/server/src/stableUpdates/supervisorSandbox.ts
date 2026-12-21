@@ -4,6 +4,7 @@ import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { LIVE_STATE_HOME_DIR_NAMES } from "@t3tools/shared/stateHome";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
@@ -79,8 +80,7 @@ const DEFAULT_SENSITIVE_HOME_ENTRIES: ReadonlyArray<string> = [
   ".codex",
   ".claude",
   ".gemini",
-  ".mesura-code",
-  ".t3",
+  ...LIVE_STATE_HOME_DIR_NAMES,
   ".ssh",
   ".gnupg",
   ".aws",

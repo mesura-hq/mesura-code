@@ -23,6 +23,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import type * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as Quiescence from "@t3tools/shared/Quiescence";
+import { LIVE_STATE_HOME_DIR_NAMES } from "@t3tools/shared/stateHome";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -272,8 +273,7 @@ function validateProbeIsolationRoot(
       return { ok: false, reason: "live-root-refused" };
     }
     for (const sub of [
-      ".mesura-code",
-      ".t3",
+      ...LIVE_STATE_HOME_DIR_NAMES,
       ".local/state/mesura-sync-v046-test",
       ".mesura-code-channel-dev",
       ".mesura-code-channel-lab",

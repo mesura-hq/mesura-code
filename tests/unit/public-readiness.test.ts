@@ -109,6 +109,49 @@ const protectedNamesIn = (letterRuns: Iterable<string>, names: ProtectedNames) =
   return found;
 };
 
+// A Mesura agent shares a name with a protected project. Recognize only the
+// feature's own references in app tests. Keep checking the rest of each file,
+// including paths and longer identifiers, against the same protected digests.
+const onlyReferencesAgent = (root: string, file: string, name: string): boolean => {
+  if (!/^apps\/(server|web)\/src\/.*\.test\.tsx?$/.test(file) || !/^[a-z]+$/.test(name))
+    return false;
+  const contract = NodePath.join(root, "packages/contracts/src", `${name}Thread.ts`);
+  const symbol = name.toUpperCase();
+  const prefix = `${symbol}_THREAD_PREFIX`;
+  if (
+    !NodeFS.existsSync(contract) ||
+    !NodeFS.readFileSync(contract, "utf8").includes(`export const ${prefix} = "mesura-${name}-";`)
+  ) {
+    return false;
+  }
+
+  const source = NodeFS.readFileSync(NodePath.join(root, file), "utf8");
+  const title = name[0]!.toUpperCase() + name.slice(1);
+  const productMarkers = [
+    prefix,
+    `OPEN_${symbol}_THREAD`,
+    `mesura-${name}-`,
+    `"./${name}Launch.ts"`,
+  ];
+  if (!productMarkers.some((marker) => source.includes(marker))) return false;
+
+  const references = [
+    String.raw`(?<![\w/\\.-])(?:${prefix}|${symbol}_AGENT_TITLE|OPEN_${symbol}_THREAD|Open${title}ThreadError|${title}Thread)\b`,
+    String.raw`(?<=[ (\[?:])(?:${name}|(?:idle|from)${title})(?=[ .,):\]])`,
+    String.raw`(?<![\w/\\.-])${title} (?:Agent|project|instructions)\b`,
+    String.raw`"\./(?:${title}Thread|${name}Launch)\.ts"`,
+    String.raw`"mesura-${name}-[a-z0-9]+"|"project:${name}"|"<mesura_${name}>"|"${symbol}_MEMORY\.md"`,
+  ];
+  if (file.endsWith(`/${title}Thread.test.ts`)) {
+    references.push(`title: "(?:${name}|${title})"`);
+  }
+  if (file.endsWith("/historyVisit.test.ts")) {
+    references.push(String.raw`path: "/${name}"|\$\{prefix\}/${name}\?dictate=`);
+  }
+  const remaining = source.replace(new RegExp(references.join("|"), "g"), "");
+  return !remaining.toLowerCase().includes(name);
+};
+
 /**
  * The tracked files, within the given paths, that carry one of the found names.
  * The recovered name appears only in this local failure message, never in the tree.
@@ -136,6 +179,7 @@ const filesNaming = (
     );
     assert.isAtMost(files.status ?? 2, 1, commandOutput(files));
     for (const file of (files.stdout ?? "").split("\n").filter(Boolean)) {
+      if (pathspecs === TEST_AND_FIXTURE_PATHS && onlyReferencesAgent(root, file, name)) continue;
       hits.push(`${file} (${name})`);
     }
   }
@@ -196,6 +240,39 @@ describe("client project names before publishing", () => {
 
   // The scan, end to end, on a throwaway repository with a made-up name, so the
   // proof carries no real client name into the tracked tree.
+  it("distinguishes a public agent contract from a client path in the same test", () => {
+    const name = "zqxwvut";
+    const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "agent-collision-"));
+    const testFile = "apps/server/src/agent.test.ts";
+    try {
+      expectSuccessfulCommand(run("git", ["init", "--quiet"], root));
+      NodeFS.mkdirSync(NodePath.join(root, "apps/server/src"), { recursive: true });
+      NodeFS.mkdirSync(NodePath.join(root, "packages/contracts/src"), { recursive: true });
+      NodeFS.writeFileSync(
+        NodePath.join(root, "packages/contracts/src/zqxwvutThread.ts"),
+        'export const ZQXWVUT_THREAD_PREFIX = "mesura-zqxwvut-";\n',
+      );
+      const path = NodePath.join(root, testFile);
+      const feature = 'const id = ZQXWVUT_THREAD_PREFIX + "test";\n';
+      NodeFS.writeFileSync(path, feature);
+      expectSuccessfulCommand(run("git", ["add", "."], root));
+      const names = new Map([[name, sha256(name)]]);
+      assert.deepEqual(filesNaming(root, names, TEST_AND_FIXTURE_PATHS), []);
+      for (const directory of [
+        "/srv/Zqxwvut/client",
+        "/srv/Zqxwvut Agent",
+        "/srv/PrefixZQXWVUTSuffix",
+      ]) {
+        NodeFS.writeFileSync(path, feature + `const directory = "${directory}";\n`);
+        assert.deepEqual(filesNaming(root, names, TEST_AND_FIXTURE_PATHS), [
+          `${testFile} (${name})`,
+        ]);
+      }
+    } finally {
+      NodeFS.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
   it(
     "catches a protected name embedded in a longer identifier, in any case",
     () => {

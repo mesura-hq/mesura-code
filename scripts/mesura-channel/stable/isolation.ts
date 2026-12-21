@@ -5,6 +5,10 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import {
+  INSTALLED_T3_CODE_HOME_DIR_NAME,
+  LIVE_STATE_HOME_DIR_NAMES,
+} from "../../../packages/shared/src/stateHome.ts";
 import { SIDE_BY_SIDE_CHANNELS } from "../config.ts";
 
 const REVISION_PATTERN = /^[0-9a-f]{40}$/u;
@@ -193,8 +197,7 @@ export function validateIsolationRoot(
       };
     }
     for (const forbiddenSubdir of [
-      ".mesura-code",
-      ".t3",
+      ...LIVE_STATE_HOME_DIR_NAMES,
       ".local/state/mesura-sync-v046-test",
       ...SIDE_BY_SIDE_CHANNELS.map((channel) => `.mesura-code-channel-${channel}`),
       ...SIDE_BY_SIDE_CHANNELS.map((channel) => `.mesura-code-${channel}`),
@@ -286,7 +289,7 @@ export function assertPathContainedInRoot(
   for (const segment of relSegments) {
     const lower = segment.toLowerCase();
     if (
-      lower === ".t3" ||
+      lower === INSTALLED_T3_CODE_HOME_DIR_NAME ||
       lower === ".mesura-code-channel-dev" ||
       lower === ".mesura-code-channel-lab" ||
       lower === ".mesura-code-dev" ||

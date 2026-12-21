@@ -12,6 +12,7 @@ import * as NodeSqlite from "node:sqlite";
 import * as NodeWorkerThreads from "node:worker_threads";
 
 import { compareSemverVersions, parseSemver } from "./semver.ts";
+import { INSTALLED_T3_CODE_HOME_DIR_NAME } from "./stateHome.ts";
 import {
   cloneFileReflink,
   createImmutableSnapshot,
@@ -484,7 +485,7 @@ function isForbiddenUpstreamLiveHome(candidate: string): boolean {
     homes.add(NodePath.resolve(NodeOS.homedir()));
   } catch {}
   for (const home of homes) {
-    const upstreamHome = NodePath.join(home, ".t3");
+    const upstreamHome = NodePath.join(home, INSTALLED_T3_CODE_HOME_DIR_NAME);
     if (resolved === upstreamHome || resolved.startsWith(`${upstreamHome}${NodePath.sep}`)) {
       return true;
     }
