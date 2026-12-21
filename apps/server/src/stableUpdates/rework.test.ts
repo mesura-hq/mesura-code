@@ -33,6 +33,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
 import * as Tracer from "effect/Tracer";
+import { vi } from "vite-plus/test";
 
 import * as CheckpointStore from "../checkpointing/CheckpointStore.ts";
 import * as ServerConfig from "../config.ts";
@@ -78,6 +79,7 @@ import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
 import * as VcsProcess from "../vcs/VcsProcess.ts";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
+import * as Admission from "./admission.ts";
 import * as OriginalRunDelivery from "./originalRunDelivery.ts";
 
 const beginInput = { ...attempt, packageId };
@@ -1377,6 +1379,33 @@ describe("Stable update rework Group 1: start eligibility, ownership, delivery s
   );
 });
 
+// A terminal event and an empty worker outbox can both precede the async run-end
+// reaction. Closing the fixture then cancelled the second wake before its INSERT.
+// Wait for each distinct thread's real write before simulating the next crash.
+const completeWithDeferredWakes = (runtime: ReworkRuntime, ...threads: [ThreadId, ...ThreadId[]]) =>
+  Effect.gen(function* () {
+    const outstanding = new Set(threads);
+    const written = yield* Deferred.make<void>();
+    // Exercise the ordering seen in CI even when the reactions normally finish first.
+    const drained = yield* Deferred.make<void>();
+    const record = Admission.recordDeferredQueueWake;
+    using _observeWrites = vi
+      .spyOn(Admission, "recordDeferredQueueWake")
+      .mockImplementation((sql, wake, now) =>
+        Effect.gen(function* () {
+          if (threads.length > 1 && wake.threadId === threads.at(-1))
+            yield* Deferred.await(drained);
+          yield* record(sql, wake, now);
+          outstanding.delete(wake.threadId);
+          if (outstanding.size === 0) yield* Deferred.succeed(written, undefined);
+        }),
+      );
+    for (const thread of threads) yield* runtime.emit(Provider.turnCompleted(thread));
+    yield* runtime.worker.drain();
+    yield* Deferred.succeed(drained, undefined);
+    yield* Deferred.await(written);
+  });
+
 describe("Stable update rework Group 2: transactional admission, queue wakeups, deadline expiry", () => {
   it.effect(
     "P1-1 validates admission inside the committing transaction and respects duplicate receipts",
@@ -1495,8 +1524,7 @@ describe("Stable update rework Group 2: transactional admission, queue wakeups, 
         yield* cancelUpdates.begin(beginInput);
 
         // Active turn finishes during draining -> run-end handler defers startNextQueuedRun.
-        yield* cancelRt.emit(Provider.turnCompleted(cancelThread));
-        yield* cancelRt.worker.drain();
+        yield* completeWithDeferredWakes(cancelRt, cancelThread);
         assert.lengthOf(
           cancelRt.providerCalls.filter(
             (call) => call.op === "startTurn" && call.threadId === cancelThread,
@@ -1528,8 +1556,7 @@ describe("Stable update rework Group 2: transactional admission, queue wakeups, 
 
         const expiryUpdates = expiryRt.recovery.stableUpdates;
         yield* expiryUpdates.begin(beginInput);
-        yield* expiryRt.emit(Provider.turnCompleted(expiryThread));
-        yield* expiryRt.worker.drain();
+        yield* completeWithDeferredWakes(expiryRt, expiryThread);
         assert.lengthOf(
           expiryRt.providerCalls.filter(
             (call) => call.op === "startTurn" && call.threadId === expiryThread,
@@ -1561,8 +1588,7 @@ describe("Stable update rework Group 2: transactional admission, queue wakeups, 
             yield* before.emit(Provider.turnRunning(startupThread));
             yield* before.send(Thread.queue(startupThread, "Follow-up after abandoned drain"));
             yield* before.recovery.stableUpdates.begin(beginInput);
-            yield* before.emit(Provider.turnCompleted(startupThread));
-            yield* before.worker.drain();
+            yield* completeWithDeferredWakes(before, startupThread);
             assert.lengthOf(
               before.providerCalls.filter(
                 (call) => call.op === "startTurn" && call.threadId === startupThread,
@@ -1757,8 +1783,7 @@ describe("Stable update rework Group 2: transactional admission, queue wakeups, 
             const sessionId = (yield* before.projection(directThread)).providerSessions[0]?.id;
             assert.isDefined(sessionId);
             yield* before.recovery.stableUpdates.begin(beginInput);
-            yield* before.emit(Provider.turnCompleted(directThread));
-            yield* before.worker.drain();
+            yield* completeWithDeferredWakes(before, directThread);
             yield* before.recovery.stableUpdates.sealCut(attempt, [
               { owner: previousOwner, process: previousProcess, sessionIds: [sessionId!] },
             ]);
@@ -1805,8 +1830,7 @@ describe("Stable update rework Group 2: transactional admission, queue wakeups, 
             yield* before.send(Thread.send(originalThread, "Pending original across restarts"));
 
             yield* before.recovery.stableUpdates.begin(beginInput);
-            yield* before.emit(Provider.turnCompleted(deferredThread));
-            yield* before.worker.drain();
+            yield* completeWithDeferredWakes(before, deferredThread);
             assert.lengthOf(
               before.providerCalls.filter(
                 (call) => call.op === "startTurn" && call.threadId === originalThread,
@@ -1921,9 +1945,7 @@ describe("Stable update rework Group 2: transactional admission, queue wakeups, 
               yield* before.send(Thread.queue(thread, followUp));
             }
             yield* before.recovery.stableUpdates.begin(beginInput);
-            yield* before.emit(Provider.turnCompleted(firstThread));
-            yield* before.emit(Provider.turnCompleted(secondThread));
-            yield* before.worker.drain();
+            yield* completeWithDeferredWakes(before, firstThread, secondThread);
           }),
         );
 
@@ -2020,9 +2042,7 @@ describe("Stable update rework Group 2: transactional admission, queue wakeups, 
           }
 
           yield* before.recovery.stableUpdates.begin(beginInput);
-          yield* before.emit(Provider.turnCompleted(firstThread));
-          yield* before.emit(Provider.turnCompleted(secondThread));
-          yield* before.worker.drain();
+          yield* completeWithDeferredWakes(before, firstThread, secondThread);
 
           for (const [thread] of pairs) {
             assert.lengthOf(
@@ -2902,8 +2922,7 @@ describe("Stable update rework Group 2: transactional admission, queue wakeups, 
 
             // (c) Newer cut defers cancelledCutThread, then explicit cancel promotes it unclaimed.
             yield* live.recovery.stableUpdates.begin({ ...cancelledAttempt, packageId });
-            yield* live.emit(Provider.turnCompleted(cancelledCutThread));
-            yield* live.worker.drain();
+            yield* completeWithDeferredWakes(live, cancelledCutThread);
             yield* live.recovery.stableUpdates.cancel(cancelledAttempt);
             assert.isTrue(
               (yield* live.projection(cancelledCutThread)).runs.some(
@@ -2914,8 +2933,7 @@ describe("Stable update rework Group 2: transactional admission, queue wakeups, 
 
             // (d) Newer cut defers expiredCutThread, then 5-minute expiry promotes it unclaimed.
             yield* live.recovery.stableUpdates.begin({ ...expiredAttempt, packageId });
-            yield* live.emit(Provider.turnCompleted(expiredCutThread));
-            yield* live.worker.drain();
+            yield* completeWithDeferredWakes(live, expiredCutThread);
             yield* TestClock.adjust("5 minutes");
             assert.equal(
               (yield* live.recovery.stableUpdates.read(expiredAttempt)).status,
@@ -2930,8 +2948,7 @@ describe("Stable update rework Group 2: transactional admission, queue wakeups, 
 
             // (e) Newer cut defers abandonedDrainThread and crashes before sealCut.
             yield* live.recovery.stableUpdates.begin({ ...abandonedAttempt, packageId });
-            yield* live.emit(Provider.turnCompleted(abandonedDrainThread));
-            yield* live.worker.drain();
+            yield* completeWithDeferredWakes(live, abandonedDrainThread);
             assert.equal(
               live.providerCalls.filter((call) => call.op === "startTurn").length,
               initialStarts,
