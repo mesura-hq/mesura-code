@@ -919,8 +919,10 @@ export const make = Effect.gen(function* () {
     };
     // A committed load replaces the page. A link that `will-navigate` cancels does not.
     window.webContents.on("did-navigate", closeThreadPopouts);
+    // Mesura: Alt starts many chords on Linux (Hyprland binds, Alt+Enter), so a
+    // lone Alt tap opening the menu interrupts them. Only Windows keeps it.
     const altMenuTap =
-      environment.platform === "darwin"
+      environment.platform !== "win32"
         ? undefined
         : makeAltMenuTap(() => {
             if (window.isDestroyed()) return;
