@@ -10,6 +10,7 @@ interface AltMenuKeyInput {
 
 // A hidden title bar also hides the menu bar Alt would reveal off macOS, so a lone Alt tap
 // opens the application menu instead. Any other key held with Alt, before or during, is a chord.
+// Mesura: DesktopWindow installs it on Windows only.
 export function makeAltMenuTap(open: () => void) {
   const held = new Set<string>();
   let armedCode: string | null = null;
