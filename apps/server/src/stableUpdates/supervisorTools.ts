@@ -24,7 +24,6 @@ import {
   type StableUpdateInstallationOutcome,
   type StableUpdateSupervisorInvestigationRequest,
   type StableUpdateSupervisorRepairTarget,
-  type StableUpdateSupervisorReport,
   ThreadId,
 } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
@@ -106,18 +105,19 @@ export class SupervisorRepairRefusedError extends Schema.TaggedError<SupervisorR
   }
 }
 
-export class SupervisorPortError extends Schema.TaggedError<SupervisorPortError>()(
-  "SupervisorPortError",
-  {
-    operation: Schema.String,
-    reason: Schema.String,
-    cause: Schema.optional(Schema.Defect()),
-  },
-) {
-  override get message(): string {
-    return `Supervisor port ${this.operation} failed: ${this.reason}`;
-  }
-}
+import {
+  SupervisorPortError,
+  type StopSupervisorAuditOutcome,
+  type SupervisorPeerAuditDescriptor,
+  type SupervisorPeerHostEvidence,
+} from "./supervisorTypes.ts";
+
+export {
+  SupervisorPortError,
+  type StopSupervisorAuditOutcome,
+  type SupervisorPeerAuditDescriptor,
+  type SupervisorPeerHostEvidence,
+};
 
 export class SupervisorInvestigationError extends Schema.TaggedError<SupervisorInvestigationError>()(
   "SupervisorInvestigationError",
@@ -138,22 +138,6 @@ export type SupervisorMcpError =
   | SupervisorInvestigationError
   | Audit.StableUpdateAuditPersistenceError;
 
-export interface SupervisorPeerHostEvidence {
-  readonly revision: string;
-  readonly installation?: StableUpdateInstallationOutcome;
-  readonly inventory: Inventory.StableUpdateInventory;
-  readonly findings: ReadonlyArray<string>;
-  readonly rawLog: string;
-}
-
-export interface SupervisorPeerAuditDescriptor {
-  readonly updateId: string;
-  readonly revision: string;
-  readonly attemptedRevision: string;
-  readonly previousRevision: string;
-  readonly installation: StableUpdateInstallationOutcome;
-}
-
 export interface SupervisorPeerRepairContext {
   readonly attemptId: string;
   readonly requestId: string;
@@ -173,11 +157,6 @@ export interface SupervisorPeerRepairConfirmRequest {
 export type SupervisorPeerRepairConfirmFn = (
   input: SupervisorPeerRepairConfirmRequest,
 ) => Effect.Effect<{ readonly authorized: boolean; readonly reason?: string }>;
-
-export type StopSupervisorAuditOutcome =
-  | { readonly kind: "stopped"; readonly report: StableUpdateSupervisorReport }
-  | { readonly kind: "already-reviewed"; readonly report: StableUpdateSupervisorReport }
-  | { readonly kind: "not-found" };
 
 export type SupervisorStopAuditFn = (
   updateId: string,

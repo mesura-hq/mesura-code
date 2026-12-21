@@ -15,6 +15,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { boundServiceLog, SERVICE_LOG_CHECK_INTERVAL_MS } from "../serviceLauncher.ts";
+import { verifyStableTrialMigrations } from "../stableUpdates/trialReadiness.ts";
 import { bootServiceUnitPath } from "./bootService.ts";
 import {
   generatedWindowsShimTarget,
@@ -47,6 +48,7 @@ export class ServiceLauncherClientError extends Schema.TaggedError<ServiceLaunch
       "send",
       "disconnect",
       "timeout",
+      "migrations-pending",
     ]),
     cause: Schema.optional(Schema.Defect()),
   },
@@ -65,6 +67,8 @@ export class ServiceLauncherClientError extends Schema.TaggedError<ServiceLaunch
         return "The service launcher disconnected before acknowledging the request.";
       case "timeout":
         return "The service launcher did not respond within 30 seconds.";
+      case "migrations-pending":
+        return "Required database migrations did not complete during the stable update trial.";
     }
   }
 }
@@ -132,6 +136,7 @@ export class ServiceLauncherClient extends Context.Service<
     /** Owned `t3` launchers move to the new runtime only when this start commits the trial. */
     readonly prepareTrial: (input: {
       readonly baseDir: string;
+      readonly dbPath?: string;
     }) => Effect.Effect<ServerSelfUpdateOutcome | undefined, ServiceLauncherClientError>;
   }
 >()("t3/cloud/serviceLauncherClient") {}
@@ -492,27 +497,43 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
     context?.update === undefined || context.update.status === "pending"
       ? undefined
       : context.update;
-  const prepareTrial = (input: { readonly baseDir: string }) =>
+  const prepareTrial = (input: { readonly baseDir: string; readonly dbPath?: string }) =>
     stableTrial !== undefined
-      ? exchange(
-          (stableTrial.nonce !== undefined
-            ? {
-                type: "prepared",
-                updateId: stableTrial.attemptId,
-                revision: stableTrial.revision,
-                role: stableTrial.role,
-                baseDir: input.baseDir,
-                nonce: stableTrial.nonce,
-              }
-            : { type: "prepared", updateId: stableTrial.attemptId }) as ServiceLauncherChildMessage,
-          (reply) =>
-            (reply.type === "committed" && reply.updateId === stableTrial.attemptId) ||
-            reply.type === "stop",
-        ).pipe(
-          Effect.flatMap((reply) =>
-            reply.type === "committed"
-              ? Effect.undefined
-              : Effect.fail(new ServiceLauncherClientError({ operation: "disconnect" })),
+      ? verifyStableTrialMigrations({
+          dbPath: input.dbPath ?? path.join(input.baseDir, "userdata", "statev2.sqlite"),
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ServiceLauncherClientError({
+                operation: "migrations-pending",
+                cause,
+              }),
+          ),
+          Effect.andThen(
+            exchange(
+              (stableTrial.nonce !== undefined
+                ? {
+                    type: "prepared",
+                    updateId: stableTrial.attemptId,
+                    revision: stableTrial.revision,
+                    role: stableTrial.role,
+                    baseDir: input.baseDir,
+                    nonce: stableTrial.nonce,
+                  }
+                : {
+                    type: "prepared",
+                    updateId: stableTrial.attemptId,
+                  }) as ServiceLauncherChildMessage,
+              (reply) =>
+                (reply.type === "committed" && reply.updateId === stableTrial.attemptId) ||
+                reply.type === "stop",
+            ).pipe(
+              Effect.flatMap((reply) =>
+                reply.type === "committed"
+                  ? Effect.undefined
+                  : Effect.fail(new ServiceLauncherClientError({ operation: "disconnect" })),
+              ),
+            ),
           ),
         )
       : pending !== undefined

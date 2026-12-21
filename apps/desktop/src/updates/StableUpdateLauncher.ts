@@ -17,6 +17,7 @@ import {
   readInstalledStableVersion,
   readSelectedRevisionFile,
   recoverInventoryViaRunningServer,
+  resolveExternalDesktopInstallArtifactPath,
   runStableUpdateMachine,
   runTrialCandidateProcess,
   STABLE_UPDATE_ACTIVE_CONTEXT_ENV,
@@ -66,6 +67,7 @@ export interface LinuxDesktopStableUpdateHostOptions {
   readonly trialCommand?: string;
   readonly trialArgs?: ReadonlyArray<string>;
   readonly trialEnv?: Readonly<NodeJS.ProcessEnv>;
+  readonly replaceEnv?: boolean;
   readonly trialTimeoutMs?: number;
   readonly activeCommand?: string;
   readonly activeArgs?: ReadonlyArray<string>;
@@ -113,6 +115,10 @@ export function createLinuxDesktopStableUpdateHost(
 ): StableUpdateHost {
   const databasePaths = options.databasePaths ?? defaultDatabasePaths(options.baseDir);
   const paths = stableUpdatePaths(options.baseDir, options.attemptId);
+  const externalInstallArtifactPath = resolveExternalDesktopInstallArtifactPath(
+    options.baseDir,
+    options.installArtifactPath,
+  );
 
   return {
     selectedRevision: () => readSelectedRevisionFile(options.baseDir),
@@ -120,8 +126,8 @@ export function createLinuxDesktopStableUpdateHost(
       readInstalledStableVersion(options.baseDir, options.installedVersion ?? packageJson.version),
     availableBytes: async () => {
       const stateFree = await readAvailableBytes(paths.root);
-      if (options.installArtifactPath === undefined) return stateFree;
-      const artifactFree = await readAvailableBytes(NodePath.dirname(options.installArtifactPath));
+      if (externalInstallArtifactPath === undefined) return stateFree;
+      const artifactFree = await readAvailableBytes(NodePath.dirname(externalInstallArtifactPath));
       return Math.min(stateFree, artifactFree);
     },
     checkMigration: (pkg) => checkSqliteMigrationReadiness(databasePaths, pkg),
@@ -172,13 +178,16 @@ export function createLinuxDesktopStableUpdateHost(
         fromRevision,
         role: "desktop",
         ...(options.trialEnv === undefined ? {} : { env: options.trialEnv }),
+        ...(options.replaceEnv === true ? { replaceEnv: true } : {}),
         ...(options.trialTimeoutMs === undefined ? {} : { timeoutMs: options.trialTimeoutMs }),
         ...(callbacks?.onSpawned === undefined ? {} : { onSpawned: callbacks.onSpawned }),
       });
     },
     startActive: async (revision, pkg, context) => {
-      const installArtifactPath =
-        options.installArtifactPath ?? context?.state.launchSpec?.installArtifactPath;
+      const installArtifactPath = resolveExternalDesktopInstallArtifactPath(
+        options.baseDir,
+        externalInstallArtifactPath ?? context?.state.launchSpec?.installArtifactPath,
+      );
       const mode =
         context?.mode ??
         (pkg !== undefined || revision === context?.state.targetRevision ? "target" : "rollback");
@@ -270,6 +279,7 @@ export function createLinuxDesktopStableUpdateHost(
           ...((options.activeEnv ?? options.trialEnv)
             ? { env: options.activeEnv ?? options.trialEnv }
             : {}),
+          ...(options.replaceEnv === true ? { replaceEnv: true } : {}),
           ...(options.activeReadyTimeoutMs === undefined
             ? {}
             : { timeoutMs: options.activeReadyTimeoutMs }),
@@ -326,6 +336,7 @@ export function createLinuxDesktopStableUpdateHost(
         ...((options.activeEnv ?? options.trialEnv)
           ? { env: options.activeEnv ?? options.trialEnv }
           : {}),
+        ...(options.replaceEnv === true ? { replaceEnv: true } : {}),
         ...(options.activeReadyTimeoutMs === undefined
           ? {}
           : { timeoutMs: options.activeReadyTimeoutMs }),
@@ -383,6 +394,7 @@ export interface DesktopStableUpdateInput {
   readonly trialCommand?: string;
   readonly trialArgs?: ReadonlyArray<string>;
   readonly trialEnv?: Readonly<NodeJS.ProcessEnv>;
+  readonly replaceEnv?: boolean;
   readonly trialTimeoutMs?: number;
   readonly activeCommand?: string;
   readonly activeArgs?: ReadonlyArray<string>;
@@ -423,6 +435,7 @@ export async function runStableUpdate(
     ...(input.trialCommand === undefined ? {} : { trialCommand: input.trialCommand }),
     ...(input.trialArgs === undefined ? {} : { trialArgs: input.trialArgs }),
     ...(input.trialEnv === undefined ? {} : { trialEnv: input.trialEnv }),
+    ...(input.replaceEnv === true ? { replaceEnv: true } : {}),
     ...(input.trialTimeoutMs === undefined ? {} : { trialTimeoutMs: input.trialTimeoutMs }),
     ...(input.activeCommand === undefined ? {} : { activeCommand: input.activeCommand }),
     ...(input.activeArgs === undefined ? {} : { activeArgs: input.activeArgs }),

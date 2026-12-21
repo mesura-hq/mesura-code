@@ -395,6 +395,69 @@ export function defaultDatabasePaths(baseDir: string): ReadonlyArray<string> {
   return STABLE_UPDATE_DEFAULT_DATABASES.map((name) => NodePath.join(userdata, name));
 }
 
+export const TRUSTED_COORDINATOR_BINDING_FILE_NAME = "trusted-coordinator.json" as const;
+
+export function trustedCoordinatorBindingPath(stateDir: string): string {
+  return NodePath.join(stateDir, "stable-updates", TRUSTED_COORDINATOR_BINDING_FILE_NAME);
+}
+
+function resolveWithExistingAncestor(targetPath: string): string {
+  const absolute = NodePath.resolve(targetPath);
+  try {
+    return NodeFS.realpathSync(absolute);
+  } catch {
+    const parent = NodePath.dirname(absolute);
+    if (parent === absolute) return absolute;
+    return NodePath.join(resolveWithExistingAncestor(parent), NodePath.basename(absolute));
+  }
+}
+
+function isContainedInDirectory(directory: string, candidate: string): boolean {
+  const rel = NodePath.relative(directory, candidate);
+  return rel === "" || (!rel.startsWith("..") && !NodePath.isAbsolute(rel));
+}
+
+/**
+ * Returns true when `candidatePath` lexically or through symlinks resolves inside
+ * `<baseDir>/runtime/stable-update` (such as `current/...` or `revisions/<rev>/...`).
+ * Managed revision directories are immutable and must never be overwritten as an external AppImage.
+ */
+export function isPathInsideStableUpdateManagedTree(
+  baseDir: string,
+  candidatePath: string,
+): boolean {
+  const trimmed = candidatePath.trim();
+  if (trimmed === "") return false;
+  const paths = stableUpdatePaths(baseDir);
+  const lexicalRoot = NodePath.resolve(paths.root);
+  const lexicalCandidate = NodePath.resolve(trimmed);
+  if (isContainedInDirectory(lexicalRoot, lexicalCandidate)) {
+    return true;
+  }
+  const realRoot = resolveWithExistingAncestor(lexicalRoot);
+  const realCandidate = resolveWithExistingAncestor(lexicalCandidate);
+  return isContainedInDirectory(realRoot, realCandidate);
+}
+
+/**
+ * Returns `candidatePath` only when it names an external desktop install artifact outside the
+ * immutable `<baseDir>/runtime/stable-update` tree. Returns `undefined` when launched from
+ * `runtime/stable-update/current` or `runtime/stable-update/revisions/<rev>` so activation
+ * updates the `current` symlink without mutating prior revision bytes.
+ */
+export function resolveExternalDesktopInstallArtifactPath(
+  baseDir: string,
+  candidatePath: string | undefined,
+): string | undefined {
+  if (typeof candidatePath !== "string") return undefined;
+  const trimmed = candidatePath.trim();
+  if (trimmed === "") return undefined;
+  if (isPathInsideStableUpdateManagedTree(baseDir, trimmed)) {
+    return undefined;
+  }
+  return trimmed;
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === "object" && value !== null && !Array.isArray(value);
 }
@@ -2971,6 +3034,7 @@ export async function runTrialCandidateProcess(input: {
   readonly fromRevision: string;
   readonly role: StableUpdateHostRole;
   readonly env?: Readonly<NodeJS.ProcessEnv>;
+  readonly replaceEnv?: boolean;
   readonly timeoutMs?: number;
   readonly graceMs?: number;
   readonly onSpawned?: (identity: VerifiedProcessIdentity) => Promise<void>;
@@ -2991,7 +3055,7 @@ export async function runTrialCandidateProcess(input: {
     nonce,
   };
   const childEnv: NodeJS.ProcessEnv = {
-    ...process.env,
+    ...(input.replaceEnv === true ? {} : process.env),
     ...input.env,
     T3CODE_HOME: input.baseDir,
     [STABLE_UPDATE_TRIAL_CONTEXT_ENV]: JSON.stringify(trialContext),
@@ -3040,18 +3104,6 @@ export async function runTrialCandidateProcess(input: {
       stdio: ["ignore", "pipe", "pipe", "ipc"],
     });
 
-    const childIdentity =
-      child.pid === undefined
-        ? undefined
-        : (() => {
-            const startTime = readLinuxProcessStartTime(child.pid);
-            return startTime === undefined ? undefined : { pid: child.pid, startTime };
-          })();
-
-    if (childIdentity !== undefined && input.onSpawned !== undefined) {
-      await input.onSpawned(childIdentity);
-    }
-
     let stderrTail = "";
     child.stderr?.on("data", (chunk: Buffer) => {
       stderrTail = `${stderrTail}${chunk.toString("utf8")}`.slice(-4_000);
@@ -3060,7 +3112,17 @@ export async function runTrialCandidateProcess(input: {
     let preparedReceived = false;
     let timedOut = false;
     let spawnError: Error | undefined;
+    let exitedEarly = false;
     let stopping = false;
+    let onChildSettled: (() => void) | undefined;
+
+    const childIdentity =
+      child.pid === undefined
+        ? undefined
+        : (() => {
+            const startTime = readLinuxProcessStartTime(child.pid);
+            return startTime === undefined ? undefined : { pid: child.pid, startTime };
+          })();
 
     const stopChildSafely = async (): Promise<void> => {
       if (stopping) return;
@@ -3090,6 +3152,35 @@ export async function runTrialCandidateProcess(input: {
 
     let stopPromise: Promise<void> | undefined;
 
+    // Attach IPC/error/exit listeners immediately after spawn so fast-exiting candidates cannot
+    // race past `await input.onSpawned(...)` and leave the trial waiter unsettled.
+    child.on("message", (raw: unknown) => {
+      if (!isRecord(raw) || raw.type !== "prepared") return;
+      if (
+        raw.updateId === input.attemptId &&
+        raw.revision === input.revision &&
+        raw.role === input.role &&
+        typeof raw.baseDir === "string" &&
+        normalizePathForCompare(raw.baseDir) === resolvedBaseDir &&
+        raw.nonce === nonce
+      ) {
+        preparedReceived = true;
+        stopPromise = stopChildSafely();
+      }
+    });
+    child.once("error", (error) => {
+      spawnError = error;
+      onChildSettled?.();
+    });
+    child.once("exit", () => {
+      exitedEarly = true;
+      onChildSettled?.();
+    });
+
+    if (childIdentity !== undefined && input.onSpawned !== undefined) {
+      await input.onSpawned(childIdentity);
+    }
+
     await new Promise<void>((resolve) => {
       let settled = false;
       const done = () => {
@@ -3105,26 +3196,15 @@ export async function runTrialCandidateProcess(input: {
       }, timeoutMs);
       timeout.unref();
 
-      child.on("message", (raw: unknown) => {
-        if (!isRecord(raw) || raw.type !== "prepared") return;
-        if (
-          raw.updateId === input.attemptId &&
-          raw.revision === input.revision &&
-          raw.role === input.role &&
-          typeof raw.baseDir === "string" &&
-          normalizePathForCompare(raw.baseDir) === resolvedBaseDir &&
-          raw.nonce === nonce
-        ) {
-          preparedReceived = true;
-          stopPromise = stopChildSafely();
-        }
-      });
-
-      child.once("error", (error) => {
-        spawnError = error;
+      onChildSettled = done;
+      if (
+        spawnError !== undefined ||
+        exitedEarly ||
+        child.exitCode !== null ||
+        child.signalCode !== null
+      ) {
         done();
-      });
-      child.once("exit", () => done());
+      }
     });
 
     if (stopPromise !== undefined) {
@@ -3256,6 +3336,7 @@ export async function startAndVerifyActiveProcess(input: {
   readonly role: StableUpdateHostRole;
   readonly mode?: "target" | "rollback";
   readonly env?: Readonly<NodeJS.ProcessEnv>;
+  readonly replaceEnv?: boolean;
   readonly timeoutMs?: number;
   readonly spawnProcess?: (spawnInput: {
     readonly command: string;
@@ -3311,7 +3392,7 @@ export async function startAndVerifyActiveProcess(input: {
     };
 
     const childEnv: NodeJS.ProcessEnv = {
-      ...process.env,
+      ...(input.replaceEnv === true ? {} : process.env),
       ...input.env,
       T3CODE_HOME: input.baseDir,
       [STABLE_UPDATE_ACTIVE_CONTEXT_ENV]: JSON.stringify(activeContext),
@@ -3424,8 +3505,7 @@ export async function startAndVerifyActiveProcess(input: {
       }, timeoutMs);
       timeout.unref();
 
-      child.once("error", (error) => finish(error));
-      child.once("exit", (code, signal) => {
+      const handleExit = (code: number | null, signal: NodeJS.Signals | null) => {
         // A process that exited cannot hold a live active runtime; reject if no live descendant exists.
         const parsed = tryReadReady();
         if (parsed !== undefined) {
@@ -3438,9 +3518,15 @@ export async function startAndVerifyActiveProcess(input: {
             ),
           );
         }
-      });
+      };
+
+      child.once("error", (error) => finish(error));
+      child.once("exit", handleExit);
 
       probe();
+      if (child.exitCode !== null || child.signalCode !== null) {
+        handleExit(child.exitCode, child.signalCode);
+      }
     });
 
     // Detach stderr listener and unref detached children so a live active child does not hold an

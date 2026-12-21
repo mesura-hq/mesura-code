@@ -25,7 +25,7 @@ import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 
-import type { SupervisorPeerHostEvidence } from "./supervisorTools.ts";
+import type { SupervisorPeerHostEvidence } from "./supervisorTypes.ts";
 
 export const COORDINATOR_STATE_FILE_NAME = "stable-update-coordinator.json";
 

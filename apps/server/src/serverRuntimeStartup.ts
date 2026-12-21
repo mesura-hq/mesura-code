@@ -546,7 +546,10 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
         "auxiliary-roots.parked",
         options?.awaitAuxiliaryParked ?? Effect.void,
       );
-      const outcome = yield* launcher.prepareTrial({ baseDir: serverConfig.baseDir });
+      const outcome = yield* launcher.prepareTrial({
+        baseDir: serverConfig.baseDir,
+        dbPath: serverConfig.dbPath,
+      });
       yield* Ref.set(trialConfirmed, true);
       return outcome;
     });

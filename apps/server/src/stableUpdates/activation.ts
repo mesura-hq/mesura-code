@@ -46,6 +46,7 @@ export interface VigiliaStableUpdateInput {
   readonly trialCommand?: string;
   readonly trialArgs?: ReadonlyArray<string>;
   readonly trialEnv?: Readonly<NodeJS.ProcessEnv>;
+  readonly replaceEnv?: boolean;
   readonly trialTimeoutMs?: number;
   readonly activeCommand?: string;
   readonly activeArgs?: ReadonlyArray<string>;
@@ -83,6 +84,7 @@ export async function runStableUpdate(
     ...(input.trialCommand === undefined ? {} : { trialCommand: input.trialCommand }),
     ...(input.trialArgs === undefined ? {} : { trialArgs: input.trialArgs }),
     ...(input.trialEnv === undefined ? {} : { trialEnv: input.trialEnv }),
+    ...(input.replaceEnv === true ? { replaceEnv: true } : {}),
     ...(input.trialTimeoutMs === undefined ? {} : { trialTimeoutMs: input.trialTimeoutMs }),
     ...(input.activeCommand === undefined ? {} : { activeCommand: input.activeCommand }),
     ...(input.activeArgs === undefined ? {} : { activeArgs: input.activeArgs }),

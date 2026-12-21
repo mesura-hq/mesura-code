@@ -10,8 +10,11 @@ import * as Deferred from "effect/Deferred";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ProcessRunner from "../processRunner.ts";
+import { hasPendingMigrations } from "../persistence/Migrations.ts";
+import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import { SERVICE_LOG_MAX_BYTES } from "../serviceLauncher.ts";
 import { BOOT_SERVICE_PLIST_FILE } from "./bootService.ts";
 import {
@@ -378,6 +381,15 @@ it.layer(NodeServices.layer)("legacy launcher log", (it) => {
 
 it.effect("holds local stable-update trials at prepareTrial until committed or stopped", () =>
   Effect.gen(function* () {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-stable-trial-ipc-" });
+    const baseDir = path.join(root, "home");
+    const dbPath = path.join(baseDir, "userdata", "statev2.sqlite");
+
+    // Seed a real migrated database so stable trial migration readiness succeeds.
+    yield* Effect.scoped(Effect.void.pipe(Effect.provide(SqlitePersistence.layerFromPath(dbPath))));
+
     const trialContext = JSON.stringify({
       attemptId: "stable-trial-ipc-1",
       revision: "b".repeat(40),
@@ -396,12 +408,9 @@ it.effect("holds local stable-update trials at prepareTrial until committed or s
     };
     const commitClient = yield* makeClient(commitHost, "0.1.15");
     assert.isTrue(commitClient.managed);
-    const commitFiber = yield* Effect.forkChild(
-      commitClient.prepareTrial({ baseDir: "/tmp/unused" }),
-      {
-        startImmediately: true,
-      },
-    );
+    const commitFiber = yield* Effect.forkChild(commitClient.prepareTrial({ baseDir, dbPath }), {
+      startImmediately: true,
+    });
     yield* Deferred.await(commitPrepared);
     expect(commitHost.sent).toEqual([{ type: "prepared", updateId: "stable-trial-ipc-1" }]);
     commitHost.emit({ type: "committed", updateId: "stable-trial-ipc-1" });
@@ -417,7 +426,7 @@ it.effect("holds local stable-update trials at prepareTrial until committed or s
       return origStopSend(message, callback);
     };
     const stopClient = yield* makeClient(stopHost, "0.1.15");
-    const stopFiber = yield* Effect.forkChild(stopClient.prepareTrial({ baseDir: "/tmp/unused" }), {
+    const stopFiber = yield* Effect.forkChild(stopClient.prepareTrial({ baseDir, dbPath }), {
       startImmediately: true,
     });
     yield* Deferred.await(stopPrepared);
@@ -452,5 +461,104 @@ it.effect(
 
       const clientExit = yield* makeClient(disconnectedHost, "0.1.15").pipe(Effect.exit);
       assert.isTrue(Exit.isFailure(clientExit), "lost trial IPC must abort client startup");
+    }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
+);
+
+it.effect(
+  "blocks stable-update trial prepared IPC when real SQLite migrations stay pending after a swallowed trigger abort",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-trial-mig-" });
+      const baseDir = path.join(root, "home");
+      const dbPath = path.join(baseDir, "userdata", "statev2.sqlite");
+
+      // 1. Run real SQLite migrations to build head, then roll back the latest ledger row and
+      //    install the same BEFORE INSERT RAISE(ABORT) trigger that Effect's Migrator swallows as Locked.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          const sql = yield* SqlClient.SqlClient;
+          yield* sql.unsafe(`
+            DELETE FROM effect_sql_migrations
+            WHERE migration_id = (SELECT MAX(migration_id) FROM effect_sql_migrations)
+          `);
+          yield* sql.unsafe(`
+            CREATE TRIGGER IF NOT EXISTS mesura_rehearsal_fail_migration
+            BEFORE INSERT ON effect_sql_migrations
+            BEGIN
+              SELECT RAISE(ABORT, 'rehearsal-injected-migration-failure');
+            END
+          `);
+        }).pipe(Effect.provide(SqlitePersistence.layerFromPath(dbPath))),
+      );
+
+      // 2. Re-open through the real SqlitePersistence.layerFromPath (same runner as server startup).
+      //    Effect's Migrator catches SQLITE_CONSTRAINT as Locked and returns [] without throwing,
+      //    leaving hasPendingMigrations() === true while the server's Sqlite layer stays live.
+      yield* Effect.scoped(
+        Effect.gen(function* () {
+          assert.isTrue(
+            yield* hasPendingMigrations(),
+            "real SQLite migration runner must leave pending migrations after swallowed trigger abort",
+          );
+
+          const trialContext = JSON.stringify({
+            attemptId: "stable-trial-swallowed-migration",
+            revision: "b".repeat(40),
+            fromRevision: "a".repeat(40),
+            role: "desktop",
+            baseDir,
+            nonce: "nonce-swallowed-migration",
+          });
+          const host = new FakeLauncherProcess(undefined, true);
+          host.env[SERVICE_LAUNCHER_CONTEXT_ENV] = undefined;
+          host.env[STABLE_UPDATE_TRIAL_CONTEXT_ENV] = trialContext;
+          const client = yield* makeClient(host, "0.1.15");
+
+          const prepareFiber = yield* Effect.forkChild(client.prepareTrial({ baseDir }), {
+            startImmediately: true,
+          });
+          // If the unfixed client erroneously sends "prepared", confirm it so the test fails
+          // immediately rather than hanging on the 30s timeout.
+          yield* Effect.yieldNow;
+          if (host.sent.some((msg) => msg.type === "prepared")) {
+            host.emit({ type: "committed", updateId: "stable-trial-swallowed-migration" });
+          }
+          const exit = yield* Fiber.await(prepareFiber);
+          assert.isTrue(
+            Exit.isFailure(exit),
+            "stable trial prepareTrial must fail when migrations remain pending",
+          );
+          const error = yield* client.prepareTrial({ baseDir, dbPath }).pipe(Effect.flip);
+          expect(error).toMatchObject({
+            _tag: "ServiceLauncherClientError",
+            operation: "migrations-pending",
+          });
+          expect(host.sent).toEqual([]);
+        }).pipe(Effect.provide(SqlitePersistence.layerFromPath(dbPath))),
+      );
+
+      // 3. A missing trial database must also be refused before emitting prepared IPC.
+      const missingBaseDir = path.join(root, "missing-home");
+      const missingHost = new FakeLauncherProcess(undefined, true);
+      missingHost.env[SERVICE_LAUNCHER_CONTEXT_ENV] = undefined;
+      missingHost.env[STABLE_UPDATE_TRIAL_CONTEXT_ENV] = JSON.stringify({
+        attemptId: "stable-trial-missing-db",
+        revision: "b".repeat(40),
+        fromRevision: "a".repeat(40),
+        role: "vigilia",
+        baseDir: missingBaseDir,
+        nonce: "nonce-missing-db",
+      });
+      const missingClient = yield* makeClient(missingHost, "0.1.15");
+      const missingError = yield* missingClient
+        .prepareTrial({ baseDir: missingBaseDir })
+        .pipe(Effect.flip);
+      expect(missingError).toMatchObject({
+        _tag: "ServiceLauncherClientError",
+        operation: "migrations-pending",
+      });
+      expect(missingHost.sent).toEqual([]);
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

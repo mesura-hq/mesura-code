@@ -32,6 +32,7 @@ import { selectCliRuntimeExternalDependencies } from "./lib/cli-external-package
 import { signWithJsign } from "./lib/windows-jsign.ts";
 import { windowsSystemTar } from "./lib/windows-tar.ts";
 import { resolveCatalogDependencies } from "./lib/resolve-catalog.ts";
+import { verifyLocalArchSystemLibatomic } from "./mesura-channel/stable/archLibatomic.ts";
 
 const BuildPlatform = Schema.Literals(["mac", "linux", "win"]);
 const BuildArch = Schema.Literals(["arm64", "x64"]);
@@ -592,6 +593,7 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
   readonly outputDir: string;
   readonly resourceMonitorDir: Option.Option<string>;
   readonly notarySubmissionFile: Option.Option<string>;
+  readonly useSystemLibatomic?: boolean;
 }) {
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -647,7 +649,17 @@ const buildCliArchive = Effect.fn("buildCliArchive")(function* (input: {
 
   const executablePath = path.join(contentDir, executableName);
   if (input.platform === "linux") {
-    yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+    if (input.useSystemLibatomic === true) {
+      // Mesura: same-machine local Arch Linux builds verify system libatomic via ldd + pacman without bundling.
+      yield* verifyLocalArchSystemLibatomic({
+        platform: input.platform,
+        targetKey,
+        hostKey,
+        executablePath,
+      });
+    } else {
+      yield* bundleLinuxLibatomic({ repoRoot, contentDir, executablePath });
+    }
   }
   if (input.platform === "linux" && input.arch === "arm64") {
     const bytes = yield* fs.readFile(executablePath);
@@ -730,6 +742,12 @@ const command = Command.make(
         "macOS: submit for notarization without waiting and write the submission id here. Publish only after await-notarization succeeds.",
       ),
       Flag.optional,
+    ),
+    useSystemLibatomic: Flag.Boolean("use-system-libatomic").pipe(
+      Flag.withDefault(false),
+      Flag.withDescription(
+        "Mesura local Arch Linux builds only: verify system libatomic via ldd and pacman without bundling it.",
+      ),
     ),
   },
   (input) => buildCliArchive(input).pipe(Effect.scoped),

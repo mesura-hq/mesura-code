@@ -32,6 +32,7 @@ import {
   readSelectedRevisionFile,
   STABLE_UPDATE_ROLE_ENV,
   stableUpdatePaths,
+  trustedCoordinatorBindingPath,
   verifyStablePackage,
   type StableUpdateHostRole,
   type StableUpdatePreflightEvidence,
@@ -94,7 +95,6 @@ const MAX_JSON_BODY_BYTES = 128 * 1024;
 const DEFAULT_MAX_PRELOAD_FILE_BYTES = 1024 * 1024 * 1024; // 1 GiB upper bound for AppImage artifacts.
 const DEFAULT_PRELOAD_INCOMING_TTL_MS = 60 * 60 * 1_000;
 const REPAIR_LEDGER_FILE_NAME = "peer-repair-ledger.json";
-const TRUSTED_COORDINATOR_BINDING_FILE_NAME = "trusted-coordinator.json";
 export const COORDINATOR_ENVIRONMENT_ID_HEADER = "x-mesura-coordinator-environment-id" as const;
 
 const decodeUnknownJson = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.Unknown));
@@ -216,9 +216,7 @@ function repairLedgerPath(stateDir: string): string {
   return NodePath.join(stateDir, "stable-updates", REPAIR_LEDGER_FILE_NAME);
 }
 
-export function trustedCoordinatorBindingPath(stateDir: string): string {
-  return NodePath.join(stateDir, "stable-updates", TRUSTED_COORDINATOR_BINDING_FILE_NAME);
-}
+export { trustedCoordinatorBindingPath };
 
 export const readTrustedCoordinatorBinding = Effect.fn(
   "StableUpdates.transport.readTrustedCoordinatorBinding",

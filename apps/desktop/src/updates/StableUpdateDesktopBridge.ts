@@ -12,6 +12,7 @@ import {
   isSqliteLockHeld,
   preflightStableUpdate,
   readCurrentProcessIdentity,
+  resolveExternalDesktopInstallArtifactPath,
   STABLE_UPDATE_ACTIVE_CONTEXT_ENV,
   stableUpdatePaths,
   verifyActiveStableUpdateLaunchBypassSync,
@@ -115,8 +116,10 @@ export function handlePendingDesktopStableUpdateBeforeSingleInstanceLock(input: 
   const entryPath = resolveDesktopStableUpdateWorkerPath(input.workerDirname);
   if (NodeFS.existsSync(entryPath) && paths.attemptDir !== undefined) {
     const { state } = pending;
-    const installArtifactPath =
-      state.launchSpec?.installArtifactPath ?? effectiveEnv.APPIMAGE?.trim() ?? undefined;
+    const installArtifactPath = resolveExternalDesktopInstallArtifactPath(
+      environment.baseDir,
+      state.launchSpec?.installArtifactPath ?? effectiveEnv.APPIMAGE?.trim(),
+    );
     const recoveryRequestFile = NodePath.join(paths.attemptDir, "recovery-request.json");
     const requestPayload = {
       action: "recover" as const,
@@ -274,13 +277,15 @@ export const handoffLocalStableUpdate = Effect.fn("desktop.stableUpdates.handoff
   const desktopState = yield* DesktopState.DesktopState;
   const runWithContext = Effect.runPromiseWith(yield* Effect.context<never>());
 
+  const installArtifactPath = resolveExternalDesktopInstallArtifactPath(
+    environment.baseDir,
+    input.installArtifactPath,
+  );
   const preflightHost = createLinuxDesktopStableUpdateHost({
     baseDir: environment.baseDir,
     attemptId: input.attemptId,
     ...(input.databasePaths === undefined ? {} : { databasePaths: input.databasePaths }),
-    ...(input.installArtifactPath === undefined
-      ? {}
-      : { installArtifactPath: input.installArtifactPath }),
+    ...(installArtifactPath === undefined ? {} : { installArtifactPath }),
     ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
     ...(input.phase1UpdateId === undefined ? {} : { phase1UpdateId: input.phase1UpdateId }),
     ...(input.preflightEvidence === undefined
@@ -335,9 +340,7 @@ export const handoffLocalStableUpdate = Effect.fn("desktop.stableUpdates.handoff
     packageDirectory: input.packageDirectory,
     handoffCoordinated: true,
     ...(input.databasePaths === undefined ? {} : { databasePaths: input.databasePaths }),
-    ...(input.installArtifactPath === undefined
-      ? {}
-      : { installArtifactPath: input.installArtifactPath }),
+    ...(installArtifactPath === undefined ? {} : { installArtifactPath }),
     ...(input.environmentId === undefined ? {} : { environmentId: input.environmentId }),
     ...(input.phase1UpdateId === undefined ? {} : { phase1UpdateId: input.phase1UpdateId }),
     ...(input.preflightEvidence === undefined
@@ -770,11 +773,10 @@ export const startDesktopStableUpdateHandoffBridge = Effect.fn(
         return;
       }
 
-      const installArtifactPath =
-        decoded.installArtifactPath ??
-        options?.installArtifactPath ??
-        process.env.APPIMAGE?.trim() ??
-        undefined;
+      const installArtifactPath = resolveExternalDesktopInstallArtifactPath(
+        environment.baseDir,
+        decoded.installArtifactPath ?? options?.installArtifactPath ?? process.env.APPIMAGE?.trim(),
+      );
 
       const preflightEvidence = {
         attemptId: decoded.preflightEvidence.attemptId,

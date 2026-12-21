@@ -3,11 +3,23 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
+import * as NodeServices from "@effect/platform-node/NodeServices";
+import { it as effectIt } from "@effect/vitest";
+import * as Effect from "effect/Effect";
+import * as Sink from "effect/Sink";
+import * as Stream from "effect/Stream";
+import { ChildProcess, ChildProcessSpawner } from "effect/process";
 import { expect, it } from "vite-plus/test";
 
 import { parseServiceLauncherArgs } from "../../../apps/server/src/cli/serviceLauncher.ts";
 import { verifyStablePackage } from "../../../packages/shared/src/stableUpdateInstaller.ts";
 import { CHANNEL_DEPLOY_WORKTREE } from "../config.ts";
+import {
+  isArchLinuxOsRelease,
+  isLocalArchLinuxHost,
+  parsePacmanOwnerOutput,
+  verifyLocalArchSystemLibatomic,
+} from "./archLibatomic.ts";
 import {
   STABLE_BUILD_LOCK,
   STABLE_BUILD_MEMORY,
@@ -856,4 +868,362 @@ fs.writeFileSync(
       entryPath: new URL("./prepare.ts", import.meta.url).pathname,
     }),
   ).toBe(true);
+});
+
+effectIt.layer(NodeServices.layer)("verifyLocalArchSystemLibatomic guard", (itEffect) => {
+  itEffect.effect(
+    "verifies local Arch Linux x64 via ldd + pacman without dpkg-query/patchelf and refuses Ubuntu, cross-arch, and unresolved libatomic",
+    () =>
+      Effect.gen(function* () {
+        expect(isArchLinuxOsRelease('NAME="Arch Linux"\nID=arch\n')).toBe(true);
+        expect(isArchLinuxOsRelease('NAME="Arch Linux"\nID="arch"\n')).toBe(true);
+        expect(isArchLinuxOsRelease('NAME="Ubuntu"\nID=ubuntu\n')).toBe(false);
+        expect(isArchLinuxOsRelease('NAME="EndeavourOS"\nID=endeavouros\nID_LIKE=arch\n')).toBe(
+          false,
+        );
+
+        expect(
+          parsePacmanOwnerOutput(
+            "/usr/lib/libatomic.so.1.2.0 is owned by libatomic 16.2.1+r23+gd564253eb6c8-1\n",
+          ),
+        ).toEqual({
+          packageName: "libatomic",
+          version: "16.2.1+r23+gd564253eb6c8-1",
+        });
+        expect(parsePacmanOwnerOutput("error: No package owns /tmp/fake.so")).toBeUndefined();
+
+        using tmp = NodeFS.mkdtempDisposableSync(
+          NodePath.join(NodeOS.tmpdir(), "mesura-arch-libatomic-"),
+        );
+        const archOsRelease = NodePath.join(tmp.path, "os-release-arch");
+        const ubuntuOsRelease = NodePath.join(tmp.path, "os-release-ubuntu");
+        const fakeLib = NodePath.join(tmp.path, "libatomic.so.1.2.0");
+        const fakeExe = NodePath.join(tmp.path, "t3");
+        NodeFS.writeFileSync(archOsRelease, 'NAME="Arch Linux"\nID=arch\n');
+        NodeFS.writeFileSync(ubuntuOsRelease, 'NAME="Ubuntu"\nID=ubuntu\n');
+        NodeFS.writeFileSync(fakeLib, "fake-lib");
+        NodeFS.writeFileSync(fakeExe, "fake-exe");
+
+        expect(
+          isLocalArchLinuxHost({ platform: "linux", arch: "x64", osReleasePath: archOsRelease }),
+        ).toBe(true);
+        expect(
+          isLocalArchLinuxHost({ platform: "linux", arch: "x64", osReleasePath: ubuntuOsRelease }),
+        ).toBe(false);
+        expect(
+          isLocalArchLinuxHost({ platform: "linux", arch: "arm64", osReleasePath: archOsRelease }),
+        ).toBe(false);
+
+        const makeSpawner = (
+          handler: (argv: ReadonlyArray<string>) => {
+            readonly exitCode: number;
+            readonly stdout?: string;
+          },
+        ) => {
+          const calls: Array<ReadonlyArray<string>> = [];
+          const spawner = ChildProcessSpawner.make((command) => {
+            const argv = ChildProcess.isStandardCommand(command)
+              ? [command.command, ...command.args.map(String)]
+              : [];
+            calls.push(argv);
+            const reply = handler(argv);
+            return Effect.succeed(
+              ChildProcessSpawner.makeHandle({
+                pid: ChildProcessSpawner.ProcessId(1),
+                exitCode: Effect.succeed(ChildProcessSpawner.ExitCode(reply.exitCode)),
+                exitStatus: Effect.succeed({
+                  _tag: "Exited",
+                  code: ChildProcessSpawner.ExitCode(reply.exitCode),
+                }),
+                isRunning: Effect.succeed(false),
+                kill: () => Effect.void,
+                unref: Effect.succeed(Effect.void),
+                stdin: Sink.drain,
+                stdout: reply.stdout
+                  ? Stream.make(new TextEncoder().encode(reply.stdout))
+                  : Stream.empty,
+                stderr: Stream.empty,
+                all: Stream.empty,
+                getInputFd: () => Sink.drain,
+                getOutputFd: () => Stream.empty,
+              }),
+            );
+          });
+          return { calls, spawner };
+        };
+
+        const okStub = makeSpawner((argv) => {
+          if (argv[0] === "ldd") {
+            return { exitCode: 0, stdout: `\tlibatomic.so.1 => ${fakeLib} (0x00007f)\n` };
+          }
+          if (argv[0] === "pacman" && argv[1] === "-Qo") {
+            return {
+              exitCode: 0,
+              stdout: `${fakeLib} is owned by libatomic 16.2.1+r23+gd564253eb6c8-1\n`,
+            };
+          }
+          return { exitCode: 1 };
+        });
+        const verified = yield* verifyLocalArchSystemLibatomic({
+          platform: "linux",
+          targetKey: "linux-x64",
+          hostKey: "linux-x64",
+          executablePath: fakeExe,
+          osReleasePath: archOsRelease,
+        }).pipe(Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, okStub.spawner));
+        expect(verified).toMatchObject({
+          source: fakeLib,
+          packageName: "libatomic",
+          version: "16.2.1+r23+gd564253eb6c8-1",
+        });
+        expect(okStub.calls.map((c) => c[0])).toEqual(["ldd", "pacman"]);
+        expect(okStub.calls.some((c) => c[0] === "dpkg-query" || c[0] === "patchelf")).toBe(false);
+
+        const ubuntuErr = yield* verifyLocalArchSystemLibatomic({
+          platform: "linux",
+          targetKey: "linux-x64",
+          hostKey: "linux-x64",
+          executablePath: fakeExe,
+          osReleasePath: ubuntuOsRelease,
+        }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, okStub.spawner),
+          Effect.flip,
+        );
+        expect(ubuntuErr).toMatchObject({
+          _tag: "CliArchiveArchLibatomicGuardError",
+          reason: "non-arch-host",
+        });
+
+        const crossErr = yield* verifyLocalArchSystemLibatomic({
+          platform: "linux",
+          targetKey: "linux-arm64",
+          hostKey: "linux-x64",
+          executablePath: fakeExe,
+          osReleasePath: archOsRelease,
+        }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, okStub.spawner),
+          Effect.flip,
+        );
+        expect(crossErr).toMatchObject({
+          _tag: "CliArchiveArchLibatomicGuardError",
+          reason: "cross-architecture-forbidden",
+        });
+
+        const missingLibStub = makeSpawner(() => ({
+          exitCode: 0,
+          stdout: "\tlibatomic.so.1 => not found\n",
+        }));
+        const unresolvedErr = yield* verifyLocalArchSystemLibatomic({
+          platform: "linux",
+          targetKey: "linux-x64",
+          hostKey: "linux-x64",
+          executablePath: fakeExe,
+          osReleasePath: archOsRelease,
+        }).pipe(
+          Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, missingLibStub.spawner),
+          Effect.flip,
+        );
+        expect(unresolvedErr).toMatchObject({
+          _tag: "CliArchiveArchLibatomicGuardError",
+          reason: "libatomic-unresolved",
+        });
+      }),
+  );
+});
+
+it("preserves unchanged portable defaults and carries --use-system-libatomic and explicit desktopGlibcBuildCeiling only when requested", async () => {
+  using tmp = NodeFS.mkdtempDisposableSync(NodePath.join(NodeOS.tmpdir(), "mesura-arch-prepare-"));
+
+  // Plan preserves unchanged default portable CLI args when useSystemLibatomic=false, includes
+  // --use-system-libatomic when true, never sets desktopGlibcBuildCeiling implicitly, and validates
+  // explicit desktopGlibcBuildCeiling values.
+  const portablePlan = planStablePreparation({
+    revision: revA,
+    priority: "background",
+    deployHome: "/fixture/vigilia",
+    trustedSource,
+    version: "1.2.3",
+    useSystemLibatomic: false,
+  });
+  expect(portablePlan.useSystemLibatomic).toBe(false);
+  expect(portablePlan.serverBuildArgs).not.toContain("--use-system-libatomic");
+  expect(portablePlan.desktopGlibcBuildCeiling).toBeUndefined();
+
+  const archPlan = planStablePreparation({
+    revision: revA,
+    priority: "background",
+    deployHome: "/fixture/vigilia",
+    trustedSource,
+    version: "1.2.3",
+    useSystemLibatomic: true,
+    desktopGlibcBuildCeiling: "2.44",
+  });
+  expect(archPlan.useSystemLibatomic).toBe(true);
+  expect(archPlan.serverBuildArgs).toContain("--use-system-libatomic");
+  expect(archPlan.desktopGlibcBuildCeiling).toBe("2.44");
+
+  expect(() =>
+    planStablePreparation({
+      revision: revA,
+      priority: "background",
+      deployHome: "/fixture/vigilia",
+      trustedSource,
+      desktopGlibcBuildCeiling: "invalid",
+    }),
+  ).toThrow(/desktopGlibcBuildCeiling/);
+
+  // Verify the worker passes --use-system-libatomic and explicit T3CODE_GLIBC_BUILD_CEILING only
+  // when configured in the plan.
+  const deployHome = NodePath.join(tmp.path, "home");
+  const repoDir = NodePath.join(tmp.path, "repo");
+  const worktreeDir = NodePath.join(tmp.path, "worktree");
+  const toolBinDir = NodePath.join(tmp.path, "bin");
+  const lockPath = NodePath.join(tmp.path, "prepare.lock");
+  const cliArgsLog = NodePath.join(tmp.path, "cli-args.json");
+  const desktopEnvLog = NodePath.join(tmp.path, "desktop-env.json");
+  NodeFS.mkdirSync(repoDir, { recursive: true });
+  NodeFS.mkdirSync(toolBinDir, { recursive: true });
+  runGit(repoDir, ["init", "-q", "-b", "main"]);
+  runGit(repoDir, ["remote", "add", "origin", `${trustedSource}.git`]);
+  NodeFS.mkdirSync(NodePath.join(repoDir, "scripts"), { recursive: true });
+  NodeFS.writeFileSync(
+    NodePath.join(repoDir, "apps/server/package.json").replace(/\/package\.json$/, "") &&
+      (() => {
+        NodeFS.mkdirSync(NodePath.join(repoDir, "apps/server"), { recursive: true });
+        return NodePath.join(repoDir, "apps/server/package.json");
+      })(),
+    `${JSON.stringify({ name: "t3", version: "4.0.0-arch" }, null, 2)}\n`,
+  );
+  NodeFS.writeFileSync(
+    NodePath.join(repoDir, "scripts/build-cli-archive.ts"),
+    `import * as cp from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+// Declares modern Phase 6 flag support: "use-system-libatomic"
+const args = process.argv.slice(2);
+fs.writeFileSync(${JSON.stringify(cliArgsLog)}, JSON.stringify(args));
+const outputDir = args[args.indexOf("--output-dir") + 1];
+const version = args[args.indexOf("--version") + 1];
+const stem = "t3-" + version + "-linux-x64";
+const stageRoot = fs.mkdtempSync(path.join(outputDir, "stage-"));
+const bundle = path.join(stageRoot, stem);
+fs.mkdirSync(bundle, { recursive: true });
+fs.writeFileSync(path.join(bundle, "t3"), "#!/bin/sh\\necho ok\\n", { mode: 0o755 });
+const tarRes = cp.spawnSync("tar", ["-czf", path.join(outputDir, stem + ".tar.gz"), "-C", stageRoot, stem]);
+if (tarRes.status !== 0) process.exit(1);
+fs.rmSync(stageRoot, { recursive: true, force: true });
+`,
+  );
+  NodeFS.writeFileSync(
+    NodePath.join(repoDir, "scripts/build-desktop-artifact.ts"),
+    `import * as fs from "node:fs";
+import * as path from "node:path";
+const args = process.argv.slice(2);
+fs.writeFileSync(${JSON.stringify(desktopEnvLog)}, JSON.stringify({ ceiling: process.env.T3CODE_GLIBC_BUILD_CEILING ?? null }));
+const outputDir = args[args.indexOf("--output-dir") + 1];
+fs.mkdirSync(outputDir, { recursive: true });
+fs.writeFileSync(path.join(outputDir, "Mesura-Code-4.0.0-arch.AppImage"), "#!/bin/sh\\necho ok\\n", { mode: 0o755 });
+`,
+  );
+  runGit(repoDir, ["add", "."]);
+  runGit(repoDir, ["commit", "-q", "-m", "feat: arch flags fixture"]);
+  const sha = runGit(repoDir, ["rev-parse", "HEAD"]);
+
+  await prepareStableRevision({
+    revision: sha,
+    priority: "interactive",
+    deployHome,
+    sourceRepository: repoDir,
+    trustedSource,
+    worktree: worktreeDir,
+    lockPath,
+    useWorkload: false,
+    useHostToolchain: false,
+    toolBinDir,
+    useSystemLibatomic: true,
+    desktopGlibcBuildCeiling: "2.44",
+  });
+  expect(JSON.parse(NodeFS.readFileSync(cliArgsLog, "utf8"))).toContain("--use-system-libatomic");
+  expect(JSON.parse(NodeFS.readFileSync(desktopEnvLog, "utf8"))).toEqual({ ceiling: "2.44" });
+
+  // Portable mode omits --use-system-libatomic and does not invent T3CODE_GLIBC_BUILD_CEILING.
+  const prevCeiling = process.env.T3CODE_GLIBC_BUILD_CEILING;
+  delete process.env.T3CODE_GLIBC_BUILD_CEILING;
+  try {
+    await prepareStableRevision({
+      revision: sha,
+      priority: "interactive",
+      deployHome,
+      sourceRepository: repoDir,
+      trustedSource,
+      worktree: worktreeDir,
+      lockPath,
+      useWorkload: false,
+      useHostToolchain: false,
+      toolBinDir,
+      useSystemLibatomic: false,
+    });
+  } finally {
+    if (prevCeiling !== undefined) process.env.T3CODE_GLIBC_BUILD_CEILING = prevCeiling;
+  }
+  expect(JSON.parse(NodeFS.readFileSync(cliArgsLog, "utf8"))).not.toContain(
+    "--use-system-libatomic",
+  );
+  expect(JSON.parse(NodeFS.readFileSync(desktopEnvLog, "utf8"))).toEqual({ ceiling: null });
+
+  // P1-9: Earlier pinned revisions whose build-cli-archive.ts strictly rejects unknown flags
+  // (like --use-system-libatomic) MUST succeed by preserving the earlier portable invocation.
+  const legacyArgsLog = NodePath.join(tmp.path, "legacy-cli-args.json");
+  NodeFS.writeFileSync(
+    NodePath.join(repoDir, "scripts/build-cli-archive.ts"),
+    `import * as cp from "node:child_process";
+import * as fs from "node:fs";
+import * as path from "node:path";
+const allowedFlags = new Set(["--platform", "--arch", "--version", "--output-dir", "--resource-monitor-dir"]);
+const args = process.argv.slice(2);
+for (let i = 0; i < args.length; i += 1) {
+  const token = args[i];
+  if (token.startsWith("--")) {
+    if (!allowedFlags.has(token)) {
+      process.stderr.write("Unknown flag: " + token + "\\n");
+      process.exit(2);
+    }
+    i += 1;
+  }
+}
+fs.writeFileSync(${JSON.stringify(legacyArgsLog)}, JSON.stringify(args));
+const outputDir = args[args.indexOf("--output-dir") + 1];
+const version = args[args.indexOf("--version") + 1];
+const stem = "t3-" + version + "-linux-x64";
+const stageRoot = fs.mkdtempSync(path.join(outputDir, "stage-"));
+const bundle = path.join(stageRoot, stem);
+fs.mkdirSync(bundle, { recursive: true });
+fs.writeFileSync(path.join(bundle, "t3"), "#!/bin/sh\\necho legacy-ok\\n", { mode: 0o755 });
+const tarRes = cp.spawnSync("tar", ["-czf", path.join(outputDir, stem + ".tar.gz"), "-C", stageRoot, stem]);
+if (tarRes.status !== 0) process.exit(1);
+fs.rmSync(stageRoot, { recursive: true, force: true });
+`,
+  );
+  runGit(repoDir, ["add", "scripts/build-cli-archive.ts"]);
+  runGit(repoDir, ["commit", "-q", "-m", "feat: earlier pinned archive CLI without arch flag"]);
+  const legacySha = runGit(repoDir, ["rev-parse", "HEAD"]);
+
+  const legacyPrepared = await prepareStableRevision({
+    revision: legacySha,
+    priority: "interactive",
+    deployHome,
+    sourceRepository: repoDir,
+    trustedSource,
+    worktree: worktreeDir,
+    lockPath,
+    useWorkload: false,
+    useHostToolchain: false,
+    toolBinDir,
+    useSystemLibatomic: true,
+  });
+  expect(legacyPrepared.revision).toBe(legacySha);
+  const legacyArgs = JSON.parse(
+    NodeFS.readFileSync(legacyArgsLog, "utf8"),
+  ) as ReadonlyArray<string>;
+  expect(legacyArgs).not.toContain("--use-system-libatomic");
 });

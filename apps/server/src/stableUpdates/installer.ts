@@ -53,6 +53,7 @@ export interface VigiliaStableUpdateHostOptions {
   readonly trialCommand?: string;
   readonly trialArgs?: ReadonlyArray<string>;
   readonly trialEnv?: Readonly<NodeJS.ProcessEnv>;
+  readonly replaceEnv?: boolean;
   readonly trialTimeoutMs?: number;
   readonly activeCommand?: string;
   readonly activeArgs?: ReadonlyArray<string>;
@@ -131,6 +132,7 @@ export function createVigiliaStableUpdateHost(
         fromRevision,
         role: "vigilia",
         ...(options.trialEnv === undefined ? {} : { env: options.trialEnv }),
+        ...(options.replaceEnv === true ? { replaceEnv: true } : {}),
         ...(options.trialTimeoutMs === undefined ? {} : { timeoutMs: options.trialTimeoutMs }),
         ...(callbacks?.onSpawned === undefined ? {} : { onSpawned: callbacks.onSpawned }),
       });
@@ -236,6 +238,7 @@ export function createVigiliaStableUpdateHost(
           ...((options.activeEnv ?? options.trialEnv)
             ? { env: options.activeEnv ?? options.trialEnv }
             : {}),
+          ...(options.replaceEnv === true ? { replaceEnv: true } : {}),
           ...(options.activeReadyTimeoutMs === undefined
             ? {}
             : { timeoutMs: options.activeReadyTimeoutMs }),
@@ -316,6 +319,7 @@ export function createVigiliaStableUpdateHost(
           ...((options.activeEnv ?? options.trialEnv)
             ? { env: options.activeEnv ?? options.trialEnv }
             : {}),
+          ...(options.replaceEnv === true ? { replaceEnv: true } : {}),
           ...(options.activeReadyTimeoutMs === undefined
             ? {}
             : { timeoutMs: options.activeReadyTimeoutMs }),
@@ -333,6 +337,7 @@ export function createVigiliaStableUpdateHost(
         ...((options.activeEnv ?? options.trialEnv)
           ? { env: options.activeEnv ?? options.trialEnv }
           : {}),
+        ...(options.replaceEnv === true ? { replaceEnv: true } : {}),
         ...(options.activeReadyTimeoutMs === undefined
           ? {}
           : { timeoutMs: options.activeReadyTimeoutMs }),

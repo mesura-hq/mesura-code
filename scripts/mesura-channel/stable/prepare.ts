@@ -22,6 +22,7 @@ import {
   sha256File,
 } from "../../../packages/shared/src/stableUpdateSnapshot.ts";
 import { shellCommand } from "../shell.ts";
+import { isLocalArchLinuxHost } from "./archLibatomic.ts";
 import {
   STABLE_BUILD_LOCK,
   STABLE_BUILD_MEMORY,
@@ -69,6 +70,18 @@ export interface StablePreparationInput {
   readonly workerExecPath?: string;
   readonly workerIsSea?: boolean;
   readonly workerModuleUrl?: string;
+  /**
+   * Local Arch Linux server builds only: verify system libatomic via `ldd` + `pacman -Qo` instead
+   * of Ubuntu `dpkg-query` + `patchelf` bundling. Defaults to true only on a local Arch Linux x64
+   * host; false everywhere else so portable CI packaging stays unchanged.
+   */
+  readonly useSystemLibatomic?: boolean;
+  /**
+   * Optional explicit glibc build ceiling (e.g. `"2.44"`) carried ONLY into the desktop AppImage
+   * build (`T3CODE_GLIBC_BUILD_CEILING`). Never set implicitly so portability floors are never
+   * raised without an explicit target-host decision.
+   */
+  readonly desktopGlibcBuildCeiling?: string;
 }
 
 export interface StablePreparationPlan {
@@ -91,6 +104,8 @@ export interface StablePreparationPlan {
   readonly desktopBuildArgs: ReadonlyArray<string>;
   readonly useWorkload: boolean;
   readonly useHostToolchain: boolean;
+  readonly useSystemLibatomic: boolean;
+  readonly desktopGlibcBuildCeiling?: string;
   readonly toolBinDir?: string;
   readonly fallbackVersion?: string;
   readonly minCompatibleVersion?: string;
@@ -204,6 +219,20 @@ async function readCandidateSupportedProtocolVersions(
   return [ORCHESTRATION_PROTOCOL_VERSION];
 }
 
+/**
+ * Detects whether the checked-out pinned revision's `scripts/build-cli-archive.ts` supports
+ * `--use-system-libatomic` so preparing earlier pinned revisions preserves their earlier CLI.
+ */
+export async function pinnedArchiveSupportsUseSystemLibatomic(worktree: string): Promise<boolean> {
+  const archiveScriptPath = NodePath.join(worktree, "scripts", "build-cli-archive.ts");
+  try {
+    const source = await NodeFSP.readFile(archiveScriptPath, "utf8");
+    return /["']use-system-libatomic["']|--use-system-libatomic/u.test(source);
+  } catch {
+    return false;
+  }
+}
+
 async function readCandidateVersion(worktree: string, fallback?: string): Promise<string> {
   for (const rel of ["apps/server/package.json", "package.json"]) {
     const fullPath = NodePath.join(worktree, rel);
@@ -238,12 +267,21 @@ export function planStablePreparation(input: StablePreparationInput): StablePrep
   if (!REVISION_PATTERN.test(input.revision)) {
     throw new Error(`Stable preparation requires a 40-hex commit SHA, got ${input.revision}.`);
   }
+  if (
+    input.desktopGlibcBuildCeiling !== undefined &&
+    !/^\d+\.\d+$/u.test(input.desktopGlibcBuildCeiling)
+  ) {
+    throw new Error(
+      `desktopGlibcBuildCeiling must be major.minor (e.g. "2.44"), got ${JSON.stringify(input.desktopGlibcBuildCeiling)}.`,
+    );
+  }
   const paths = vigiliaStablePreparationPaths(input.deployHome);
   const revisionRoot = paths.revisionRoot(input.revision);
   const vigiliaPackageDir = paths.vigiliaPackageDir(input.revision);
   const desktopPackageDir = paths.desktopPackageDir(input.revision);
   const worktree = input.worktree ?? STABLE_DEPLOY_WORKTREE;
   const sourceRepository = input.sourceRepository ?? STABLE_SOURCE_REPOSITORY;
+  const useSystemLibatomic = input.useSystemLibatomic ?? isLocalArchLinuxHost();
 
   return {
     revision: input.revision,
@@ -269,6 +307,7 @@ export function planStablePreparation(input: StablePreparationInput): StablePrep
       "x64",
       "--version",
       input.version ?? "0.0.0",
+      ...(useSystemLibatomic ? ["--use-system-libatomic"] : []),
       "--output-dir",
       vigiliaPackageDir,
     ],
@@ -287,6 +326,10 @@ export function planStablePreparation(input: StablePreparationInput): StablePrep
     ],
     useWorkload: input.useWorkload ?? true,
     useHostToolchain: input.useHostToolchain ?? true,
+    useSystemLibatomic,
+    ...(input.desktopGlibcBuildCeiling === undefined
+      ? {}
+      : { desktopGlibcBuildCeiling: input.desktopGlibcBuildCeiling }),
     ...(input.toolBinDir === undefined ? {} : { toolBinDir: input.toolBinDir }),
     ...(input.version === undefined ? {} : { fallbackVersion: input.version }),
     ...(input.minCompatibleVersion === undefined
@@ -712,10 +755,10 @@ export async function executeStablePreparationWorker(
       shellPrefix = `${toolchainShellPrefix(nodeVersion)}\n`;
     }
 
-    const runWorktreeBash = async (script: string) => {
+    const runWorktreeBash = async (script: string, extraEnv?: Readonly<NodeJS.ProcessEnv>) => {
       await spawnAsync("bash", ["-c", `set -eo pipefail\n${shellPrefix}${script}`], {
         cwd: plan.worktree,
-        env: baseEnv,
+        env: extraEnv === undefined ? baseEnv : { ...baseEnv, ...extraEnv },
         signal,
         logStream,
       });
@@ -777,6 +820,14 @@ export async function executeStablePreparationWorker(
       resourceMonitorArgs.push("--resource-monitor-dir", stagingResourceMonitorDir);
     }
 
+    const archiveSupportsSystemLibatomic =
+      plan.useSystemLibatomic && (await pinnedArchiveSupportsUseSystemLibatomic(plan.worktree));
+    if (plan.useSystemLibatomic && !archiveSupportsSystemLibatomic) {
+      log(
+        "pinned scripts/build-cli-archive.ts does not support --use-system-libatomic; preserving earlier portable archive CLI invocation.",
+      );
+    }
+
     const serverArchiveArgs = [
       NodePath.join("scripts", "build-cli-archive.ts"),
       "--platform",
@@ -786,6 +837,7 @@ export async function executeStablePreparationWorker(
       "--version",
       candidateVersion,
       ...resourceMonitorArgs,
+      ...(archiveSupportsSystemLibatomic ? ["--use-system-libatomic"] : []),
       "--output-dir",
       stagingArchiveDir,
     ];
@@ -830,7 +882,12 @@ export async function executeStablePreparationWorker(
       "--output-dir",
       stagingDesktopDir,
     ];
-    await runWorktreeBash(`node ${shellCommand(desktopBuildArgs)}`);
+    await runWorktreeBash(
+      `node ${shellCommand(desktopBuildArgs)}`,
+      plan.desktopGlibcBuildCeiling === undefined
+        ? undefined
+        : { T3CODE_GLIBC_BUILD_CEILING: plan.desktopGlibcBuildCeiling },
+    );
 
     const desktopEntries = (await NodeFSP.readdir(stagingDesktopDir)).filter((name) =>
       name.endsWith(".AppImage"),
