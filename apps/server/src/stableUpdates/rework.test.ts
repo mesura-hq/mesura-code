@@ -1379,30 +1379,26 @@ describe("Stable update rework Group 1: start eligibility, ownership, delivery s
   );
 });
 
-// A terminal event and an empty worker outbox can both precede the async run-end
-// reaction. Closing the fixture then cancelled the second wake before its INSERT.
-// Wait for each distinct thread's real write before simulating the next crash.
+// An empty outbox can precede the last wake INSERT. Wait for each thread's write
+// before closing the fixture. Blocking the write until drain returned could
+// deadlock the worker on the thread lock held by the run-end reaction.
 const completeWithDeferredWakes = (runtime: ReworkRuntime, ...threads: [ThreadId, ...ThreadId[]]) =>
   Effect.gen(function* () {
     const outstanding = new Set(threads);
     const written = yield* Deferred.make<void>();
-    // Exercise the ordering seen in CI even when the reactions normally finish first.
-    const drained = yield* Deferred.make<void>();
     const record = Admission.recordDeferredQueueWake;
     using _observeWrites = vi
       .spyOn(Admission, "recordDeferredQueueWake")
       .mockImplementation((sql, wake, now) =>
         Effect.gen(function* () {
-          if (threads.length > 1 && wake.threadId === threads.at(-1))
-            yield* Deferred.await(drained);
           yield* record(sql, wake, now);
           outstanding.delete(wake.threadId);
           if (outstanding.size === 0) yield* Deferred.succeed(written, undefined);
         }),
       );
     for (const thread of threads) yield* runtime.emit(Provider.turnCompleted(thread));
+    // Checkpoint capture can trigger the wake, so let the worker finish it first.
     yield* runtime.worker.drain();
-    yield* Deferred.succeed(drained, undefined);
     yield* Deferred.await(written);
   });
 

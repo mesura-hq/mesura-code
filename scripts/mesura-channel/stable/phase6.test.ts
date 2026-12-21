@@ -445,9 +445,13 @@ it("stable Phase 6 rehearsal fails closed on unverifiable provider evidence, wro
   expect(probeRefusal.status).toBe(1);
   expect(JSON.parse(probeRefusal.stdout)).toMatchObject({ status: "refused" });
 
-  // browser-reload refuses non-loopback origins and missing built web assets.
+  // The CLI checks index.html before the origin. A clean checkout has no web build.
+  const webDist = NodePath.join(fixture.root, "dist");
+  writeFixtureFile(NodePath.join(webDist, "index.html"), "<!doctype html>\n");
   const nonLoopback = fixture.run("rehearse", [
     "browser-reload",
+    "--web-dist",
+    webDist,
     "--backend-origin",
     "https://example.invalid",
     "--revision",
