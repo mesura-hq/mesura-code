@@ -79,7 +79,10 @@ import {
   type AntigravitySupervisorRuntime,
 } from "./supervisorPolicy.ts";
 import {
+  buildScrubbedSandboxEnv,
   collectRuntimeReadOnlyPaths,
+  hostToolMaskArgs,
+  wrapSpawnInBwrapSandbox,
   stageIsolatedProviderAuthProfile,
   wrapOfflineCommandInBwrapSandbox,
 } from "./supervisorSandbox.ts";
@@ -2781,6 +2784,52 @@ it.effect(
 );
 
 it.effect(
+  "The supervisor can run Node fixtures while masking a host tool behind two symlinks",
+  () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const dir = yield* fs.makeTempDirectoryScoped({ prefix: "mesura-tool-mask-" });
+      const target = NodePath.join(dir, "nc.openbsd");
+      const alias = NodePath.join(dir, "nc");
+      const client = NodePath.join(dir, "client");
+      NodeFS.copyFileSync("/usr/bin/true", target);
+      NodeFS.symlinkSync("nc.openbsd", NodePath.join(dir, "alternative"));
+      NodeFS.symlinkSync("alternative", alias);
+      NodeChildProcess.execFileSync(alias);
+      yield* fs.writeFileString(
+        client,
+        `#!/usr/bin/env node
+const { spawnSync } = require("node:child_process");
+for (const tool of process.argv.slice(2)) {
+  if (spawnSync(tool).error?.code !== "EACCES") process.exit(1);
+}
+console.log("masked");
+`,
+        { mode: 0o755 },
+      );
+      const spec = wrapSpawnInBwrapSandbox({
+        bwrapPath: "/usr/bin/bwrap",
+        command: client,
+        args: [alias, target],
+        cwd: dir,
+        env: buildScrubbedSandboxEnv({ homeDir: dir, executablePath: client }),
+        writablePaths: [],
+        readOnlyPaths: [dir, ...collectRuntimeReadOnlyPaths({ executablePath: client })],
+        allowNetwork: false,
+        maskHostTools: true,
+      });
+      const args = [...spec.args];
+      args.splice(args.indexOf("--chdir"), 0, ...hostToolMaskArgs([alias]));
+      const result = NodeChildProcess.spawnSync(spec.command, args, {
+        env: spec.env,
+        encoding: "utf8",
+      });
+      assert.equal(result.status, 0, result.stderr);
+      assert.equal(result.stdout.trim(), "masked");
+    }).pipe(Effect.provide(nodeLayer)),
+);
+
+it.effect(
   "Offline sandbox, runtime prefix mounts, symlink/path proposal guards, and honest outcomes fail closed without claiming unrun tests",
   () =>
     Effect.gen(function* () {
@@ -3220,9 +3269,10 @@ it.effect(
       const failWrapperFlagPath = path.join(tempDir, "fail-wrapper.flag");
       const syntheticBwrapPath = path.join(tempDir, "synthetic-bwrap");
 
+      // Preflight deliberately limits PATH to system directories. CI installs Node elsewhere.
       yield* fs.writeFileString(
         syntheticBwrapPath,
-        `#!/usr/bin/env node
+        `#!${process.execPath}
 const fs = require("node:fs");
 const { spawn } = require("node:child_process");
 

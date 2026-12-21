@@ -568,16 +568,18 @@ function appendCommonSandboxIsolationArgs(args: Array<string>, maskHostTools: bo
   }
 
   if (maskHostTools) {
-    for (const toolPath of BWRAP_MASKED_HOST_TOOLS) {
-      try {
-        if (NodeFS.existsSync(toolPath)) {
-          args.push("--ro-bind", "/dev/null", toolPath);
-        }
-      } catch {
-        // Ignore inaccessible paths.
-      }
-    }
+    args.push(...hostToolMaskArgs(BWRAP_MASKED_HOST_TOOLS));
   }
+}
+
+export function hostToolMaskArgs(tools: ReadonlyArray<string>): Array<string> {
+  // Debian alternatives can put several symlinks between nc and its executable.
+  // Bubblewrap rejects symlink destinations. Mask the target once for all aliases.
+  const targets = new Set<string>();
+  for (const tool of tools) {
+    if (NodeFS.existsSync(tool)) targets.add(NodeFS.realpathSync(tool));
+  }
+  return Array.from(targets).flatMap((target) => ["--ro-bind", "/dev/null", target]);
 }
 
 function normalizeSpawnEnv(env: Readonly<NodeJS.ProcessEnv>): NodeJS.ProcessEnv {
