@@ -11,6 +11,8 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
+import * as SqlClient from "effect/sql/SqlClient";
 import type {
   ProjectionRecordField,
   ProjectionRecordFilter,
@@ -19,6 +21,8 @@ import type {
 } from "./ProjectionStore.ts";
 
 import * as ServerSettings from "../serverSettings.ts";
+// Mesura: do not auto-continue a thread whose prior provider process exit is unconfirmed.
+import * as StableUpdateAdmission from "../stableUpdates/admission.ts";
 import { isNativeMaintenanceCommand } from "./CommandPolicy.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import {
@@ -250,6 +254,15 @@ export const continueRestartedRun = Effect.fn("RestartContinuation.continueResta
     const settings = yield* ServerSettings.ServerSettingsService;
     const enabled = yield* settings.getSettings.pipe(Effect.orElseSucceed(() => null));
     if (!enabled) return;
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
+    if (Option.isSome(sql)) {
+      const refusal = yield* StableUpdateAdmission.checkExecutionAdmission(
+        sql.value,
+        input.threadId,
+        yield* DateTime.now,
+      );
+      if (refusal !== undefined) return;
+    }
     const threads = yield* ThreadManagementService.ThreadManagementService;
     const messageId = MessageId.make(`message:restart-continuation:${input.sourceRunId}`);
     const projection = yield* threads.getThreadRecords(

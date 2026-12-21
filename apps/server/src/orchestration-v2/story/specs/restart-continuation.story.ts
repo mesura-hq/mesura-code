@@ -1,5 +1,7 @@
 import { assert, describe, it } from "@effect/vitest";
+import * as Effect from "effect/Effect";
 
+import { makeDatabase, makeRuntime, nodeLayer } from "../StableUpdate.testkit.ts";
 import { Provider, Story, Thread } from "../Story.ts";
 
 describe("Spec: Server Restart Continuation & Recovery", () => {
@@ -123,4 +125,40 @@ describe("Spec: Server Restart Continuation & Recovery", () => {
       }),
     );
   });
+
+  it.effect(
+    "ordinary startup reopens an interrupted turn from disk with its queued follow-up held",
+    () =>
+      Effect.gen(function* () {
+        const database = yield* makeDatabase;
+        const threadId = Thread.ref("stable-update-ordinary-restart-guard");
+        const originalRunId = yield* Effect.scoped(
+          Effect.gen(function* () {
+            const runtime = yield* makeRuntime(database, "ordinary-before");
+            const original = yield* runtime.start(threadId);
+            yield* runtime.emit(Provider.turnRunning(threadId));
+            yield* runtime.send(Thread.queue(threadId, "Hold this follow-up"));
+            yield* runtime.recovery.prepareForShutdown;
+            yield* runtime.recovery.reconcile("shutdown");
+            return original.runId;
+          }),
+        );
+
+        const runtime = yield* makeRuntime(database, "ordinary-after");
+        yield* runtime.recovery.recover;
+        yield* runtime.worker.drain();
+        yield* runtime.emit(Provider.turnRunning(threadId));
+        yield* runtime.emit(Provider.turnCompleted(threadId));
+        const { runs } = yield* runtime.projection(threadId);
+        assert.sameMembers(
+          runs.map((run) => run.status),
+          ["cancelled", "queued", "completed"],
+        );
+        assert.equal(
+          runs.find((run) => run.status === "completed")?.restartContinuationOfRunId,
+          originalRunId,
+        );
+        assert.isTrue(runs.find((run) => run.status === "queued")?.queueHeld);
+      }).pipe(Effect.provide(nodeLayer)),
+  );
 });

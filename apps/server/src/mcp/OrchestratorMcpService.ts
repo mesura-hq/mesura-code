@@ -2,6 +2,7 @@ import {
   CommandId,
   ProviderDriverKind,
   isKosmosThread,
+  isStableUpdateManagedThreadId,
   type RunId,
   idleCompactionOf,
   isProviderAvailable,
@@ -1571,7 +1572,8 @@ const make = Effect.gen(function* () {
   const secretRequests = yield* SecretRequests.SecretRequests;
 
   const requireCapability = (scope: McpInvocationScope) =>
-    scope.capabilities.has("orchestration")
+    scope.capabilities.has("orchestration") &&
+    !isStableUpdateManagedThreadId(scope.thread?.threadId)
       ? Effect.void
       : Effect.fail(
           failure(

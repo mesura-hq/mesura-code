@@ -11,6 +11,7 @@ import * as Metric from "effect/Metric";
 import * as Option from "effect/Option";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as SqlError from "effect/sql/SqlError";
 
 import {
@@ -122,6 +123,7 @@ export const layerExecutor: Layer.Layer<
     const projectionStore = yield* ProjectionStore.ProjectionStoreV2;
     const projectionMaintenance = yield* ProjectionMaintenance.ProjectionMaintenanceV2;
     const settings = yield* ServerSettings.ServerSettingsService;
+    const sql = yield* Effect.serviceOption(SqlClient.SqlClient);
     const startRun = (
       effect: EffectOutbox.OrchestrationEffectV2,
       runId: RunId,
@@ -175,6 +177,10 @@ export const layerExecutor: Layer.Layer<
             }).pipe(
               Effect.provideService(ThreadManagementService.ThreadManagementService, threads),
               Effect.provideService(ServerSettings.ServerSettingsService, settings),
+              (continuation) =>
+                Option.isSome(sql)
+                  ? Effect.provideService(continuation, SqlClient.SqlClient, sql.value)
+                  : continuation,
               Effect.tapError(() =>
                 willRetry
                   ? Effect.void

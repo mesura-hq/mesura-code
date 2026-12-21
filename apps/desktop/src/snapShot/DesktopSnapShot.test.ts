@@ -231,6 +231,10 @@ vi.mock("./PortalCaptureShortcut.ts", async (original) => ({
   },
 }));
 vi.mock("node:child_process", () => ({
+  // DesktopHomeOwner promisifies execFile on import. Only the shortcut poller may launch here.
+  execFile: vi.fn(() => {
+    throw new Error("Unexpected execFile in the desktop snapshot fixture");
+  }),
   spawn: (_command: string, args: ReadonlyArray<string>) => {
     const stderrListeners: Array<(chunk: Buffer) => void> = [];
     const onceListeners = new Map<string, Array<(value?: unknown) => void>>();

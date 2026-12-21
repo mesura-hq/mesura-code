@@ -7,6 +7,14 @@ import * as NodePathLayer from "@effect/platform-node/NodePath";
 import { codexAuthHandoffUrl, readCodexAuthDelivery } from "@t3tools/shared/codexAuthHandoff";
 import { EnvironmentId, ProviderInstanceId } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  readCurrentProcessIdentity,
+  STABLE_UPDATE_ACTIVE_CONTEXT_ENV,
+  stableUpdatePaths,
+  tryAcquireSqliteExclusiveLock,
+  writeSelectedRevisionFile,
+} from "@t3tools/shared/stableUpdateInstaller";
+import { replaceFileDurably } from "@t3tools/shared/stableUpdateSnapshot";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -630,5 +638,158 @@ describe("dictation second instance", () => {
       assert.deepEqual(sent, []);
       assert.deepEqual(reveal.mock.calls, [[window]]);
     }),
+  );
+
+  it.effect(
+    "P1-3: yields single-instance lock to the authorized replacement during pending Linux desktop stable-update recovery and blocks duplicates",
+    () =>
+      Effect.gen(function* () {
+        storageMock.mockReturnValue(storageAdapter);
+        createClerkBridgeMock.mockReturnValue({ cleanup: vi.fn(), isPrimaryInstance: true });
+
+        using root = NodeFS.mkdtempDisposableSync(
+          NodePath.join(NodeOS.tmpdir(), "t3-desktop-clerk-stable-"),
+        );
+        const baseDir = NodePath.join(root.path, "home");
+        const stateDir = NodePath.join(baseDir, "userdata");
+        NodeFS.mkdirSync(stateDir, { recursive: true });
+        const attemptId = "clerk-lock-recovery-1";
+        const rev1 = "1".repeat(40);
+        const rev2 = "2".repeat(40);
+        const paths = stableUpdatePaths(baseDir, attemptId);
+        yield* Effect.promise(() => writeSelectedRevisionFile(baseDir, rev2));
+        yield* Effect.promise(() =>
+          replaceFileDurably(
+            paths.attemptStateFile!,
+            JSON.stringify({
+              version: 1,
+              attemptId,
+              role: "desktop",
+              previousRevision: rev1,
+              targetRevision: rev2,
+              packageId: `desktop:${rev2}:000000000000`,
+              packageDirectory: NodePath.join(root.path, "missing"),
+              databasePaths: [NodePath.join(stateDir, "statev2.sqlite")],
+              phase: "confirmed",
+              shutdownConfirmed: true,
+              snapshotComplete: true,
+              confirmedAt: "2026-12-20T00:00:00Z",
+              retriedThreadIds: [],
+              updatedAt: "2026-12-20T00:00:00Z",
+            }),
+          ),
+        );
+        yield* Effect.promise(() =>
+          replaceFileDurably(
+            paths.activeAttemptFile,
+            JSON.stringify({ attemptId, role: "desktop", updatedAt: "2026-12-20T00:00:00Z" }),
+          ),
+        );
+
+        let singleInstanceOwner: string | undefined;
+        const launchClerk = (label: string, env: Readonly<Record<string, string>> = {}) => {
+          const events: Array<string> = [];
+          const environment = DesktopEnvironment.DesktopEnvironment.of({
+            baseDir,
+            stateDir,
+            isDevelopment: false,
+            mesuraChannel: MESURA_DESKTOP_CHANNEL_IDENTITY.stable,
+            appDataDirectory: NodePath.join(root.path, "app-data"),
+            platform: "linux",
+          } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
+          const electronApp = {
+            setPath: (name: string, value: string) =>
+              Effect.sync(() => {
+                events.push(`setPath:${name}:${value}`);
+              }),
+            requestSingleInstanceLock: Effect.sync(() => {
+              events.push("requestSingleInstanceLock");
+              if (singleInstanceOwner !== undefined) return false;
+              singleInstanceOwner = label;
+              return true;
+            }),
+            quit: Effect.sync(() => {
+              events.push("quit");
+            }),
+            on: (name: string) =>
+              Effect.sync(() => {
+                events.push(`on:${name}`);
+              }),
+          } as unknown as ElectronApp.ElectronApp["Service"];
+          const layer = DesktopClerk.layer.pipe(
+            Layer.provide(
+              Layer.mergeAll(
+                NodePathLayer.layerPosix,
+                Layer.succeed(DesktopEnvironment.DesktopEnvironment, environment),
+                Layer.succeed(ElectronApp.ElectronApp, electronApp),
+                Layer.succeed(ElectronShell.ElectronShell, {
+                  openExternal: () => Effect.succeed(true),
+                  openSystemSettings: () => Effect.succeed(false),
+                  copyText: () => Effect.void,
+                  showItemInFolder: () => Effect.void,
+                }),
+                Layer.succeed(HostProcess.Environment, env),
+                DesktopPreReadyFileSystem.layer,
+              ),
+            ),
+          );
+          return Effect.scoped(Layer.build(layer)).pipe(
+            Effect.exit,
+            Effect.map((exit) => ({ exit, events })),
+          );
+        };
+
+        // Hold installer.lock.sqlite as the active recovery installer.
+        const installerLock = tryAcquireSqliteExclusiveLock(paths.installerLockFile, 0);
+        assert.isDefined(installerLock);
+        try {
+          // 1. An unrelated / duplicate Electron launch during recovery must NOT acquire the single-instance lock.
+          const duplicate = yield* launchClerk("duplicate-during-recovery");
+          assert.isTrue(Exit.isFailure(duplicate.exit));
+          assert.isUndefined(
+            singleInstanceOwner,
+            "recovering/duplicate launch must not hold the single-instance lock",
+          );
+          assert.notInclude(duplicate.events, "requestSingleInstanceLock");
+          assert.include(duplicate.events, "quit");
+
+          // 2. The authorized replacement with a valid live-installer ticket bypasses recovery and acquires the lock.
+          const installerIdentity = readCurrentProcessIdentity()!;
+          const nonce = "replacement-nonce-1";
+          const readyFile = NodePath.join(paths.attemptDir!, `active-ready-${nonce}.json`);
+          yield* Effect.promise(() =>
+            replaceFileDurably(
+              paths.activeLaunchFile!,
+              JSON.stringify({
+                version: 1,
+                attemptId,
+                revision: rev2,
+                role: "desktop",
+                baseDir: NodeFS.realpathSync(baseDir),
+                mode: "target",
+                nonce,
+                readyFile,
+                installer: installerIdentity,
+                createdAt: "2026-12-20T00:00:00Z",
+              }),
+            ),
+          );
+          const replacement = yield* launchClerk("replacement", {
+            [STABLE_UPDATE_ACTIVE_CONTEXT_ENV]: JSON.stringify({
+              attemptId,
+              revision: rev2,
+              role: "desktop",
+              baseDir: NodeFS.realpathSync(baseDir),
+              nonce,
+              readyFile,
+            }),
+          });
+          assert.isTrue(Exit.isSuccess(replacement.exit));
+          assert.strictEqual(singleInstanceOwner, "replacement");
+          assert.include(replacement.events, "requestSingleInstanceLock");
+        } finally {
+          installerLock?.close();
+        }
+      }),
   );
 });

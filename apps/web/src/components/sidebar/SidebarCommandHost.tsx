@@ -34,11 +34,27 @@ import { SnoozeCommandHost } from "./SnoozePopup";
  * unmounted (the phone drawer) or inert (the Settings modal, an open command palette):
  * `SidebarCommandHost` opens or closes those, and the sidebar serves the request once it can.
  */
-type SidebarFocusTarget = "search" | "projectFilter" | "snoozed";
+type SidebarFocusTarget = "search" | "projectFilter" | "snoozed" | "stableUpdate";
 
 const useSidebarFocusRequestStore = create<{ target: SidebarFocusTarget | null }>()(() => ({
   target: null,
 }));
+
+/** The mounted host's half, registered by `SidebarCommandHost` so external callers can reveal the sidebar. */
+let mountedHost: {
+  readonly focusStableUpdate: () => void;
+} | null = null;
+
+/** Requests keyboard focus on the sidebar's stable update button once the sidebar can take focus. */
+export function requestStableUpdateFocus(): void {
+  if (mountedHost !== null) {
+    mountedHost.focusStableUpdate();
+    return;
+  }
+  closeAgentSearchPopupForWorkspace();
+  if (isCommandPaletteOpen()) window.dispatchEvent(new Event(CLOSE_PALETTE_EVENT));
+  useSidebarFocusRequestStore.setState({ target: "stableUpdate" });
+}
 
 /** The mounted sidebar's half, registered by `useSidebarCommandTarget`. */
 let mountedTarget: {
@@ -239,6 +255,24 @@ export function SidebarCommandHost(props: { readonly surface: "threads" | "setti
     if (sidebarHidden) (isMobile ? setOpenMobile : setOpen)(true);
   };
 
+  const focusStableUpdate = () => {
+    closeAgentSearchPopupForWorkspace();
+    const request = () => useSidebarFocusRequestStore.setState({ target: "stableUpdate" });
+    if (isCommandPaletteOpen()) window.dispatchEvent(new Event(CLOSE_PALETTE_EVENT));
+    if (props.surface === "settings") void Promise.resolve(closeAppModal()).then(request);
+    else request();
+    if (sidebarHidden) (isMobile ? setOpenMobile : setOpen)(true);
+  };
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: registers this mounted host so command palette and external triggers reveal the sidebar before focusing Update
+  useEffect(() => {
+    const host = { focusStableUpdate };
+    mountedHost = host;
+    return () => {
+      if (mountedHost === host) mountedHost = null;
+    };
+  });
+
   useCommandHandlers({
     "thread.openKosmos": () => {
       void openKosmos().then((refusal) => {
@@ -333,6 +367,15 @@ export function useSidebarCommandTarget(input: {
           const header = document.querySelector<HTMLElement>('[data-sidebar-row="shelf:snoozed"]');
           if (header) header.focus();
           else toastManager.add({ title: m(msg("No snoozed threads")) });
+        } else if (focusTarget === "stableUpdate") {
+          const button =
+            document.querySelector<HTMLElement>(
+              '[data-stable-update-trigger="true"]:not(:disabled)',
+            ) ??
+            document.querySelector<HTMLElement>(
+              '[data-stable-update-control="true"] button:not(:disabled), [data-stable-update-control="true"] a[href]',
+            );
+          if (button) button.focus({ preventScroll: true });
         } else openProjectFilter();
       },
       searchInput: () => searchInputRef.current,

@@ -1,5 +1,7 @@
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- observes the children the launcher spawns with Node built-ins.
 import type * as NodeChildProcess from "node:child_process";
+// oxlint-disable-next-line effecttsgo/node-builtin-import -- computes fixture package sha256 digest.
+import * as NodeCrypto from "node:crypto";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- the free-space probe is a plain Promise callback.
 import * as NodeFS from "node:fs";
 // oxlint-disable-next-line effecttsgo/node-builtin-import -- models the service manager reading disk through the launcher's Promise callback.
@@ -1555,5 +1557,144 @@ process.send({ type: "request-update", targetVersion: "1.1.0", dbPath: paths.dat
       assert.include(blocker ?? "", "10.8 GB needed, 8.0 GB free");
       assert.include(blocker ?? "", "The server was not stopped");
     }),
+  );
+
+  it.effect(
+    "P1-8: restarts and owner-lock reclaims honor the confirmed stable revision instead of superseded service-state activeVersion",
+    () =>
+      Effect.gen(function* () {
+        const fs = yield* FileSystem.FileSystem;
+        const path = yield* Path.Path;
+        const root = yield* fs.makeTempDirectoryScoped({ prefix: "t3-service-stable-rev-" });
+        const statePath = path.join(root, "runtime", "service-state.json");
+        const ownerPath = path.join(root, "userdata", "server-owner.sqlite");
+        const startsPath = path.join(root, "starts.log");
+        yield* fs.makeDirectory(path.dirname(ownerPath), { recursive: true });
+
+        // Superseded version 1.0.0 in service-state.json
+        yield* writeFakeRuntime(
+          fs,
+          path,
+          path.join(root, "runtime", "versions", "1.0.0"),
+          `
+import { appendFileSync } from "node:fs";
+appendFileSync(${JSON.stringify(startsPath)}, "superseded:1.0.0\\n");
+process.send?.("started:superseded");
+setInterval(() => {}, 1_000);
+`,
+        );
+        yield* Effect.promise(() =>
+          writeServiceState(statePath, {
+            protocol: SERVICE_LAUNCHER_PROTOCOL,
+            activeVersion: "1.0.0",
+          }),
+        );
+
+        // Confirmed stable revision under runtime/stable-update/
+        const stableRev = "b".repeat(40);
+        const stableRoot = path.join(root, "runtime", "stable-update");
+        const revDir = path.join(stableRoot, "revisions", stableRev);
+        const entryPath = path.join(revDir, "runtime.mjs");
+        const entrySource = `#!/usr/bin/env node
+import { appendFileSync } from "node:fs";
+import { DatabaseSync } from "node:sqlite";
+let owner;
+try {
+  owner = new DatabaseSync(${JSON.stringify(ownerPath)});
+  owner.exec("PRAGMA busy_timeout = 0; BEGIN EXCLUSIVE;");
+} catch (err) {
+  if (err && err.errcode === 5) process.exit(${SERVER_EXIT_CODE_STATE_DIR_OWNED});
+  throw err;
+}
+appendFileSync(${JSON.stringify(startsPath)}, "stable:" + (process.env.MESURA_STABLE_UPDATE_REVISION ?? "missing") + "\\n");
+process.send?.("started:stable");
+process.on("SIGTERM", () => { try { owner.close(); } catch {} process.exit(0); });
+setInterval(() => {}, 1_000);
+`;
+        yield* fs.makeDirectory(revDir, { recursive: true });
+        yield* fs.writeFileString(entryPath, entrySource);
+        NodeFS.chmodSync(entryPath, 0o700);
+        const sha256 = NodeCrypto.createHash("sha256").update(entrySource).digest("hex");
+        const platform = yield* HostProcess.Platform;
+        const arch = yield* HostProcess.Architecture;
+        yield* fs.writeFileString(
+          path.join(revDir, "manifest.json"),
+          JSON.stringify({
+            product: "mesura-code",
+            channel: "stable",
+            revision: stableRev,
+            role: "vigilia",
+            platform,
+            arch,
+            entrypoint: "runtime.mjs",
+            sha256,
+          }),
+        );
+        yield* fs.symlink(revDir, path.join(stableRoot, "current"));
+        yield* fs.writeFileString(path.join(stableRoot, "selected-revision"), `${stableRev}\n`);
+
+        // 1. Direct service restart must start the confirmed stable revision, not superseded 1.0.0.
+        const firstStarted = Promise.withResolvers<string>();
+        yield* Effect.acquireRelease(
+          Effect.sync(() => {
+            spawnHook.current = (child) =>
+              child.on("message", (msg) => {
+                if (typeof msg === "string" && msg.startsWith("started:")) {
+                  firstStarted.resolve(msg);
+                }
+              });
+          }),
+          () =>
+            Effect.sync(() => {
+              spawnHook.current = undefined;
+            }),
+        );
+        const launcher1 = new Launcher(
+          root,
+          yield* Effect.promise(() => readServiceState(statePath)),
+        );
+        const run1 = launcher1.run();
+        const started1 = yield* Effect.promise(() => firstStarted.promise);
+        yield* Effect.promise(() => launcher1.stop("SIGTERM"));
+        yield* Effect.promise(() => run1);
+        assert.strictEqual(started1, "started:stable");
+
+        // 2. Owner-lock reclaim after a detached stable runtime exits must also start the confirmed stable revision.
+        using detachedOwner = new NodeSqlite.DatabaseSync(ownerPath);
+        detachedOwner.exec("BEGIN EXCLUSIVE;");
+        const idled = Promise.withResolvers<void>();
+        const reclaimed = Promise.withResolvers<string>();
+        yield* Effect.acquireRelease(
+          Effect.sync(() =>
+            vi.spyOn(process.stderr, "write").mockImplementation((chunk) => {
+              if (String(chunk).includes("owns this T3 home")) idled.resolve();
+              return true;
+            }),
+          ),
+          (spy) => Effect.sync(() => spy.mockRestore()),
+        );
+        spawnHook.current = (child) =>
+          child.on("message", (msg) => {
+            if (typeof msg === "string" && msg.startsWith("started:")) {
+              reclaimed.resolve(msg);
+            }
+          });
+        const launcher2 = new Launcher(
+          root,
+          yield* Effect.promise(() => readServiceState(statePath)),
+          { stateDirOwnerPollMs: 10 },
+        );
+        const run2 = launcher2.run();
+        yield* Effect.promise(() => idled.promise);
+        detachedOwner.close();
+        const started2 = yield* Effect.promise(() => reclaimed.promise);
+        yield* Effect.promise(() => launcher2.stop("SIGTERM"));
+        yield* Effect.promise(() => run2);
+        assert.strictEqual(started2, "started:stable");
+        assert.strictEqual(
+          yield* fs.readFileString(startsPath),
+          `stable:${stableRev}\nstable:${stableRev}\n`,
+        );
+      }),
   );
 });

@@ -36,6 +36,7 @@ import { PushSubscriptions } from "./push/PushSubscriptions.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import * as StableUpdateWorkEvidence from "./stableUpdates/workEvidence.ts";
 import * as StartThreadSearchChat from "./textGeneration/StartThreadSearchChat.ts";
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import { AccountLimitsService } from "./usage/AccountLimitsService.ts";
@@ -114,7 +115,7 @@ export const makeMesuraServerScope = Effect.fn("WsMesuraTestFixtures.makeServerS
     ServerConfig.layerTest(process.cwd(), { prefix: "ws-mesura-" }),
   );
   const context = yield* Layer.build(
-    Layer.mergeAll(layerMesuraServerScope, unused).pipe(
+    Layer.mergeAll(layerMesuraServerScope, StableUpdateWorkEvidence.layer, unused).pipe(
       Layer.provideMerge(presence),
       Layer.provideMerge(starterDependencies),
       Layer.provideMerge(NodeServices.layer),

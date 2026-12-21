@@ -47,6 +47,25 @@ import {
   legacyOwnerStartedBeforeRecord,
   legacyOwnerStartTimeCommand,
 } from "./legacyServerOwner.ts";
+import {
+  recoverPendingVigiliaStableUpdate,
+  resolveVigiliaStableActiveSpawn,
+  runStableUpdate,
+} from "./stableUpdates/activation.ts";
+import {
+  STABLE_UPDATE_REVISION_ENV,
+  STABLE_UPDATE_ROLE_ENV,
+  startAndVerifyActiveProcess,
+} from "@t3tools/shared/stableUpdateInstaller";
+import {
+  executeVigiliaLauncherCutover,
+  isVigiliaStableCutoverRequest,
+  STABLE_LAUNCHER_CONTROL_ENV,
+  type LauncherStartActiveRequestMessage,
+  type VigiliaStableCutoverRequestMessage,
+} from "./stableUpdates/vigiliaLauncherCutover.ts";
+
+export { runStableUpdate };
 
 const HANDOFF_DELAY_MS = 2_000;
 /**
@@ -989,6 +1008,7 @@ export class Launcher {
   readonly #statePath: string;
   #state: ServiceState;
   #child: ManagedChild | null = null;
+  #installerChild: NodeChildProcess.ChildProcess | null = null;
   #timer: NodeJS.Timeout | undefined;
   #transitions: Promise<void> = Promise.resolve();
   #stopRequested = false;
@@ -1115,7 +1135,10 @@ export class Launcher {
     this.#clearTimer();
     const child = this.#child?.process;
     this.#child = null;
+    const installer = this.#installerChild;
+    this.#installerChild = null;
     if (child !== undefined) await this.#terminate(child);
+    if (installer !== null) await this.#terminate(installer);
     this.#completion.reject(error);
   }
 
@@ -1138,7 +1161,10 @@ export class Launcher {
       this.#clearTimer();
       const child = this.#child?.process;
       this.#child = null;
+      const installer = this.#installerChild;
+      this.#installerChild = null;
       if (child !== undefined) await this.#terminate(child, signal);
+      if (installer !== null) await this.#terminate(installer, signal);
       this.#done = true;
       this.#completion.resolve();
     });
@@ -1252,6 +1278,8 @@ export class Launcher {
     }
     const update = this.#state.update;
     if (update?.status !== "pending") {
+      await this.#recoverPendingStableUpdate();
+      if (this.#child !== null || this.#stopping) return;
       if (update !== undefined) {
         await discardDatabaseBackup(this.#baseDir, update.id).catch(() => undefined);
       }
@@ -1301,7 +1329,11 @@ export class Launcher {
       )
     )
       return;
-    if (!(await runtimeExists(this.#baseDir, version))) {
+    const stableSpawn =
+      role === "active" && update?.status !== "pending"
+        ? await resolveVigiliaStableActiveSpawn(this.#baseDir)
+        : undefined;
+    if (stableSpawn === undefined && !(await runtimeExists(this.#baseDir, version))) {
       throw new Error(`Selected t3@${version} runtime is missing or incomplete.`);
     }
     if (this.#stopping) return;
@@ -1311,11 +1343,24 @@ export class Launcher {
       childVersion: version,
       ...(update === undefined ? {} : { update }),
     };
-    const spawnArguments = runtimeSpawnArguments(paths);
+    const spawnArguments =
+      stableSpawn !== undefined
+        ? { command: stableSpawn.command, args: [...stableSpawn.args] }
+        : runtimeSpawnArguments(paths);
+    const childEnv: NodeJS.ProcessEnv =
+      stableSpawn !== undefined
+        ? {
+            ...this.#environment,
+            T3CODE_HOME: this.#baseDir,
+            [STABLE_UPDATE_REVISION_ENV]: stableSpawn.revision,
+            [STABLE_UPDATE_ROLE_ENV]: "vigilia",
+            [STABLE_LAUNCHER_CONTROL_ENV]: "1",
+          }
+        : { ...this.#environment, [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify(context) };
     const appendStdout = this.#output === undefined && isRegularFile(1);
     const appendStderr = this.#output === undefined && isRegularFile(2);
     const child = NodeChildProcess.spawn(spawnArguments.command, spawnArguments.args, {
-      env: { ...this.#environment, [SERVICE_LAUNCHER_CONTEXT_ENV]: JSON.stringify(context) },
+      env: childEnv,
       stdio:
         this.#output === undefined
           ? ["inherit", appendStdout ? "pipe" : "inherit", appendStderr ? "pipe" : "inherit", "ipc"]
@@ -1344,6 +1389,10 @@ export class Launcher {
     };
     this.#child = managed;
     child.on("message", (value) => {
+      if (isVigiliaStableCutoverRequest(value)) {
+        this.#enqueue(() => this.#handleStableCutover(managed, value));
+        return;
+      }
       const message = decodeServiceLauncherChildMessage(value);
       if (message !== undefined) this.#enqueue(() => this.#handleMessage(managed, message));
     });
@@ -1356,6 +1405,143 @@ export class Launcher {
         () => this.#enqueue(() => this.#handlePreparedTimeout(managed)),
         PREPARED_TIMEOUT_MS,
       );
+    }
+  }
+
+  async #startManagedStableActive(req: LauncherStartActiveRequestMessage): Promise<void> {
+    if (this.#stopping) {
+      throw new Error("Service launcher is stopping.");
+    }
+    if (this.#child !== null) {
+      const previous = this.#child.process;
+      this.#child = null;
+      await this.#terminate(previous);
+    }
+    const appendStdout = this.#output === undefined && isRegularFile(1);
+    const appendStderr = this.#output === undefined && isRegularFile(2);
+    let spawnedManaged: ManagedChild | undefined;
+    try {
+      await startAndVerifyActiveProcess({
+        command: req.command,
+        args: req.args,
+        baseDir: this.#baseDir,
+        attemptId: req.attemptId,
+        revision: req.revision,
+        role: "vigilia",
+        mode: req.mode,
+        env: {
+          ...this.#environment,
+          ...req.env,
+          T3CODE_HOME: this.#baseDir,
+          [STABLE_LAUNCHER_CONTROL_ENV]: "1",
+        },
+        spawnProcess: async ({ command, args, env }) => {
+          const child = NodeChildProcess.spawn(command, [...args], {
+            env,
+            stdio:
+              this.#output === undefined
+                ? [
+                    "inherit",
+                    appendStdout ? "pipe" : "inherit",
+                    appendStderr ? "pipe" : "inherit",
+                    "ipc",
+                  ]
+                : ["ignore", this.#output, this.#output, "ipc"],
+          });
+          if (child.stdout !== null) appendOutput(child.stdout, 1);
+          if (child.stderr !== null) appendOutput(child.stderr, 2);
+          await new Promise<void>((resolve, reject) => {
+            const onError = (error: Error) => reject(error);
+            child.once("error", onError);
+            child.once("spawn", () => {
+              child.removeListener("error", onError);
+              resolve();
+            });
+          });
+          spawnedManaged = {
+            version: this.#state.activeVersion,
+            role: "active",
+            process: child,
+          };
+          return child;
+        },
+      });
+    } catch (cause) {
+      if (spawnedManaged !== undefined) {
+        await this.#terminate(spawnedManaged.process).catch(() => undefined);
+      }
+      throw cause;
+    }
+    if (spawnedManaged === undefined) return;
+    const managed = spawnedManaged;
+    if (this.#stopping) {
+      await this.#terminate(managed.process);
+      return;
+    }
+    this.#child = managed;
+    managed.process.on("error", (error) => this.#enqueue(() => Promise.reject(error)));
+    managed.process.on("message", (value) => {
+      if (isVigiliaStableCutoverRequest(value)) {
+        this.#enqueue(() => this.#handleStableCutover(managed, value));
+        return;
+      }
+      const message = decodeServiceLauncherChildMessage(value);
+      if (message !== undefined) this.#enqueue(() => this.#handleMessage(managed, message));
+    });
+    managed.process.once("exit", (code, signal) =>
+      this.#enqueue(() => this.#handleExit(managed, code, signal)),
+    );
+  }
+
+  async #recoverPendingStableUpdate(): Promise<void> {
+    await recoverPendingVigiliaStableUpdate(this.#baseDir, undefined, {
+      env: this.#environment,
+      onStartActive: async ({ attemptId, revision, mode, command, args }) => {
+        const spawn = await resolveVigiliaStableActiveSpawn(this.#baseDir);
+        const resolvedCommand = command ?? spawn?.command;
+        if (resolvedCommand === undefined) {
+          throw new Error(
+            `Missing verified active entrypoint to recover Vigilia revision ${revision}.`,
+          );
+        }
+        await this.#startManagedStableActive({
+          type: "launcher-start-active",
+          attemptId,
+          revision,
+          mode,
+          command: resolvedCommand,
+          args: args ?? spawn?.args ?? [],
+        });
+      },
+    });
+  }
+
+  async #handleStableCutover(
+    child: ManagedChild,
+    request: VigiliaStableCutoverRequestMessage,
+  ): Promise<void> {
+    if (this.#child !== child || child.role !== "active" || this.#stopping) return;
+    this.#clearTimer();
+    const { activeServerStopped } = await executeVigiliaLauncherCutover({
+      baseDir: this.#baseDir,
+      environment: this.#environment,
+      activeProcess: child.process,
+      request,
+      onInstallerSpawned: (installer) => {
+        this.#installerChild = installer;
+      },
+      stopActiveChild: async () => {
+        if (this.#child === child) {
+          this.#child = null;
+        }
+        await this.#terminate(child.process);
+      },
+      startReplacementActive: (req) => this.#startManagedStableActive(req),
+      recoverInterrupted: () => this.#recoverPendingStableUpdate(),
+      isStopping: () => this.#stopping,
+    });
+    if (activeServerStopped && this.#child === null && !this.#stopping) {
+      await this.#startChild(this.#state.activeVersion, "active", this.#state.update);
     }
   }
 
@@ -1693,16 +1879,28 @@ export async function main(options: LauncherOptions = {}): Promise<void> {
     const environment = await readServiceEnvironment(baseDir, managerEnvironment);
     const statePath = NodePath.join(baseDir, "runtime", SERVICE_STATE_FILE);
     const serviceUnit = await serviceUnitFromEnvironment(managerEnvironment);
-    const contents =
-      (await readStateContents(statePath)) ??
-      (await recoverServiceState(baseDir, statePath, serviceUnit));
-    let state = parseServiceState(contents);
-    if (state === undefined) {
-      state = adoptLegacyServiceState(contents);
-      if (state === undefined) throw new Error("Service state is invalid or unsupported.");
-      if (!(await runtimeExists(baseDir, state.activeVersion))) {
-        throw new Error(`Selected t3@${state.activeVersion} runtime is missing or incomplete.`);
+    const existingContents = await readStateContents(statePath);
+    let state: ServiceState | undefined;
+    if (existingContents !== undefined) {
+      state = parseServiceState(existingContents);
+      if (state === undefined) {
+        state = adoptLegacyServiceState(existingContents);
+        if (state === undefined) throw new Error("Service state is invalid or unsupported.");
+        if (!(await runtimeExists(baseDir, state.activeVersion))) {
+          throw new Error(`Selected t3@${state.activeVersion} runtime is missing or incomplete.`);
+        }
       }
+    } else if ((await resolveVigiliaStableActiveSpawn(baseDir)) !== undefined) {
+      // Vigilia stable units boot directly from runtime/stable-update/selected-revision without a legacy versions/ tree.
+      state = { protocol: SERVICE_LAUNCHER_PROTOCOL, activeVersion: "0.0.0" };
+    } else {
+      const recoveredStableUpdate = await recoverPendingVigiliaStableUpdate(baseDir);
+      if (recoveredStableUpdate !== undefined && !(await pathExists(statePath))) {
+        return;
+      }
+      const contents = await recoverServiceState(baseDir, statePath, serviceUnit);
+      state = parseServiceState(contents);
+      if (state === undefined) throw new Error("Service state is invalid or unsupported.");
     }
     const logPath = await serviceLogPath(options, serviceUnit);
     if (logPath !== undefined) {

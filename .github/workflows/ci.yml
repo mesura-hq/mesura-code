@@ -504,6 +504,16 @@ jobs:
       - uses: ./.github/actions/setup-neovim
         if: steps.changes.outputs.test_server != 'false'
 
+      # Mesura: Vitest can assign the supervisor sandbox tests to any server shard.
+      - name: Prepare the stable update sandbox
+        if: steps.changes.outputs.test_server != 'false'
+        run: |
+          if ! test -x /usr/bin/bwrap; then
+            sudo apt-get update -o Acquire::Retries=3 -o Acquire::Languages=none
+            sudo apt-get install -y --no-install-recommends bubblewrap
+          fi
+          /usr/bin/bwrap --unshare-all --ro-bind /usr /usr --symlink usr/lib /lib --symlink usr/lib64 /lib64 -- /usr/bin/true
+
       # No Electron setup here: `t3` (apps/server) has no Electron dependency
       # and none of its tests touch the runtime. Only the non-server `test`
       # job, which covers @t3tools/desktop, needs the download.

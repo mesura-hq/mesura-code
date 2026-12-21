@@ -36,6 +36,7 @@ import {
   isDeliveredProviderTurn,
   isOrchestrationV2WorkActive,
   isProviderNativeSubagentThread,
+  isStableUpdateManagedThreadId,
   MessageId,
   type NodeId,
   type ModelSelection,
@@ -122,6 +123,7 @@ import {
   hasPendingBackgroundSubagent,
   pendingBackgroundTurnItems,
 } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
+import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
@@ -137,6 +139,7 @@ import * as Ref from "effect/Ref";
 import * as Result from "effect/Result";
 import * as Schedule from "effect/Schedule";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
 import * as Stream from "effect/Stream";
 
 import * as ProjectStore from "./ProjectStore.ts";
@@ -260,6 +263,9 @@ import {
 } from "./ThreadSignal.ts";
 // Mesura: a failed compaction holds the queue whatever its failure class.
 import { failedCompactionHoldsQueue } from "./CompactionQueueHold.ts";
+// Mesura: stable update cut admission and process-ownership block checks.
+import * as StableUpdateAdmission from "../stableUpdates/admission.ts";
+import * as StableUpdateAudit from "../stableUpdates/audit.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as ServerSettings from "../serverSettings.ts";
 
@@ -483,6 +489,19 @@ export interface OrchestratorV2DispatchResult {
 
 export interface OrchestratorV2Shape {
   readonly resumeQueuedRuns: Effect.Effect<number, OrchestratorV2Error>;
+  /** Mesura: runs normal queue selection and hold checks for a thread whose wake was deferred by a cut. */
+  readonly wakeDeferredQueuedRun: (
+    threadId: ThreadId,
+    options?: {
+      readonly failedRunId?: RunId;
+      readonly endedRunId?: RunId;
+      readonly recoveringAttempt?: StableUpdateAdmission.StableUpdateAttemptRef;
+    },
+  ) => Effect.Effect<boolean>;
+  /** Mesura: manages a visible, stoppable stable-update audit run without enqueuing an ordinary provider turn. */
+  readonly syncStableUpdateAuditRun: (
+    input: StableUpdateAudit.StableUpdateAuditRunSyncInput,
+  ) => Effect.Effect<RunId | null, OrchestratorV2Error>;
   readonly recoverDelegatedTasks: Effect.Effect<void>;
   readonly recoverDelegatedTask: (
     threadId: ThreadId,
@@ -1937,6 +1956,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   const runtimePolicy = yield* RuntimePolicyV2;
   const threadForkService = yield* ThreadForkServiceV2;
   const threadDispatch = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+  const stableUpdateSql = yield* Effect.serviceOption(SqlClient.SqlClient);
   const messageIntake = yield* KeyedLock.make<ThreadId>();
   const nativeImportLocks = yield* KeyedLock.make<ProviderThreadId>();
   // Read once: the policy is fixed for the server's life, and dispatch takes it as an input.
@@ -2301,7 +2321,10 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
     Effect.fnUntraced(function* (
       events: ReadonlyArray<Omit<OrchestrationV2DomainEvent, "id">>,
       effects: ReadonlyArray<PendingOrchestrationEffectV2> = [],
-      options: { readonly updateDelegatedCompletionOnly?: boolean } = {},
+      options: {
+        readonly updateDelegatedCompletionOnly?: boolean;
+        readonly onlyIf?: Effect.Effect<boolean>;
+      } = {},
     ) {
       const withIds = yield* Effect.forEach(events, (event) => makeSystemEvent(event));
       yield* eventSink.writeWithEffects({ events: withIds, effects, ...options });
@@ -2818,9 +2841,46 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         /** Treat the latest executed run as the one that just ended, as its run-end handler would. */
         readonly latestRunEnded?: boolean;
         readonly userStarted?: boolean;
+        readonly recoveringAttempt?: StableUpdateAdmission.StableUpdateAttemptRef;
       },
     ) {
       if (!(yield* projectionStore.canStartQueuedRun(threadId))) return;
+      if (Option.isSome(stableUpdateSql)) {
+        const now = yield* DateTime.now;
+        const admission = yield* StableUpdateAdmission.checkExecutionAdmissionDetailed(
+          stableUpdateSql.value,
+          threadId,
+          now,
+        ).pipe(
+          Effect.map((refusal) => ({ _tag: "ok" as const, refusal })),
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logWarning(
+                  "Deferred queued run because stable-update admission lookup failed",
+                  {
+                    threadId,
+                    cause,
+                  },
+                ).pipe(Effect.as({ _tag: "error" as const })),
+          ),
+        );
+        if (admission._tag === "error" || admission.refusal !== undefined) {
+          yield* StableUpdateAdmission.recordDeferredQueueWake(
+            stableUpdateSql.value,
+            {
+              threadId,
+              ...(options?.failedRunId === undefined ? {} : { failedRunId: options.failedRunId }),
+              ...(options?.endedRunId === undefined ? {} : { endedRunId: options.endedRunId }),
+              ...(admission._tag === "ok" && admission.refusal?.attempt !== undefined
+                ? { attempt: admission.refusal.attempt }
+                : {}),
+            },
+            now,
+          ).pipe(Effect.ignore);
+          return "deferred" as const;
+        }
+      }
       const recentRuns: ProjectionRecordFilter["recentCommandRuns"] = {
         omitOlderCompletedRuns: true,
         keepRunIds: [options?.failedRunId, options?.endedRunId, options?.queuedRunId].flatMap(
@@ -3573,6 +3633,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       const detachReason = freshContext
         ? FRESH_CONTEXT_DETACH_REASON
         : "Provider or model selection changed.";
+      let deferredAtCommit = false;
       yield* writeSystemEvents(
         [
           ...(selectionChanged
@@ -3739,7 +3800,65 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             request: { type: "provider-turn.start", runId: queuedRun.id },
           },
         ],
+        Option.isNone(stableUpdateSql)
+          ? {}
+          : {
+              onlyIf: Effect.gen(function* () {
+                const commitNow = yield* DateTime.now;
+                const refusal = yield* StableUpdateAdmission.checkExecutionAdmissionDetailedInTx(
+                  stableUpdateSql.value,
+                  threadId,
+                  commitNow,
+                );
+                if (refusal !== undefined) {
+                  yield* StableUpdateAdmission.recordDeferredQueueWake(
+                    stableUpdateSql.value,
+                    {
+                      threadId,
+                      ...(options?.failedRunId === undefined
+                        ? {}
+                        : { failedRunId: options.failedRunId }),
+                      ...(options?.endedRunId === undefined
+                        ? {}
+                        : { endedRunId: options.endedRunId }),
+                      ...(refusal.attempt === undefined ? {} : { attempt: refusal.attempt }),
+                    },
+                    commitNow,
+                  );
+                  deferredAtCommit = true;
+                  return false;
+                }
+                // Mesura regression: link a sealed-update deferred follow-up atomically with its
+                // promotion so a second crash before worker claim does not strand it in a held queue.
+                if (
+                  options?.recoveringAttempt !== undefined &&
+                  queuedRun.restartContinuationOfRunId === undefined &&
+                  !isBufferedProviderNotification(queuedMessage)
+                ) {
+                  yield* StableUpdateAdmission.recordRecoveringDeferredFollowUpInTx(
+                    stableUpdateSql.value,
+                    {
+                      attempt: options.recoveringAttempt,
+                      threadId,
+                      runId: queuedRun.id,
+                      now: commitNow,
+                    },
+                  );
+                }
+                return true;
+              }).pipe(
+                Effect.catchCause((cause) =>
+                  Cause.hasInterruptsOnly(cause)
+                    ? Effect.interrupt
+                    : Effect.sync(() => {
+                        deferredAtCommit = true;
+                        return false;
+                      }),
+                ),
+              ),
+            },
       );
+      if (deferredAtCommit) return "deferred" as const;
     },
     (effect, threadId, options?) =>
       effect.pipe(
@@ -3748,12 +3867,23 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
   );
 
   // A provider failure hold leaves buffered wakes unheld, so a second pass starts the first one.
-  const startNextQueuedRun = (...args: Parameters<typeof startNextQueuedRunOnce>) =>
+  const startNextQueuedRunOutcome = (...args: Parameters<typeof startNextQueuedRunOnce>) =>
     startNextQueuedRunOnce(...args).pipe(
-      Effect.flatMap((wakeLeftUnheld) =>
-        wakeLeftUnheld === true ? startNextQueuedRunOnce(args[0]) : Effect.void,
-      ),
+      Effect.flatMap((result) => {
+        if (result === "deferred") return Effect.succeed("deferred" as const);
+        if (result === true) {
+          return startNextQueuedRunOnce(args[0]).pipe(
+            Effect.map((second) =>
+              second === "deferred" ? ("deferred" as const) : ("handled" as const),
+            ),
+          );
+        }
+        return Effect.succeed("handled" as const);
+      }),
     );
+
+  const startNextQueuedRun = (...args: Parameters<typeof startNextQueuedRunOnce>) =>
+    startNextQueuedRunOutcome(...args).pipe(Effect.asVoid);
 
   const readContinuationStartRetry = Effect.fnUntraced(function* (
     threadId: ThreadId,
@@ -18833,6 +18963,41 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       return yield* replayCommandReceipt(command, existingReceipt.value);
     }
 
+    if (
+      isStableUpdateManagedThreadId(commandThreadId(command)) &&
+      StableUpdateAdmission.isExecutionStartCommand(command)
+    ) {
+      return yield* new OrchestratorDispatchError({
+        commandId: command.commandId,
+        commandType: command.type,
+        cause: "Stable-update supervisor managed threads cannot start ordinary provider runs.",
+      });
+    }
+
+    if (Option.isSome(stableUpdateSql) && StableUpdateAdmission.isExecutionStartCommand(command)) {
+      const refusal = yield* StableUpdateAdmission.checkExecutionAdmission(
+        stableUpdateSql.value,
+        commandThreadId(command),
+        yield* DateTime.now,
+      ).pipe(
+        Effect.mapError(
+          (cause) =>
+            new OrchestratorDispatchError({
+              commandId: command.commandId,
+              commandType: command.type,
+              cause,
+            }),
+        ),
+      );
+      if (refusal !== undefined) {
+        return yield* new OrchestratorDispatchError({
+          commandId: command.commandId,
+          commandType: command.type,
+          cause: refusal,
+        });
+      }
+    }
+
     // Recheck under the lock; the user may have raised modes since sender preflight.
     const limit = yield* DispatchModeLimit;
     if (limit !== undefined) {
@@ -19027,6 +19192,18 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         ...(plan.updateDelegatedCompletionOnlyRunId === undefined
           ? {}
           : { updateDelegatedCompletionOnlyRunId: plan.updateDelegatedCompletionOnlyRunId }),
+        ...(Option.isSome(stableUpdateSql) && StableUpdateAdmission.isExecutionStartCommand(command)
+          ? {
+              checkAdmissionInTransaction: (txSql: SqlClient.SqlClient) =>
+                Effect.flatMap(DateTime.now, (commitNow) =>
+                  StableUpdateAdmission.checkExecutionAdmissionInTx(
+                    txSql,
+                    commandThreadId(command),
+                    commitNow,
+                  ),
+                ),
+            }
+          : {}),
       })
       .pipe(
         Effect.mapError(
@@ -19876,6 +20053,63 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
 
   return OrchestratorV2.of({
     resumeQueuedRuns,
+    wakeDeferredQueuedRun: Effect.fn("OrchestratorV2.wakeDeferredQueuedRun")(
+      function (threadId, options) {
+        return threadDispatch.withLock(threadId, startNextQueuedRunOutcome(threadId, options)).pipe(
+          Effect.map((outcome) => outcome === "handled"),
+          Effect.catchCause((cause) =>
+            Cause.hasInterruptsOnly(cause)
+              ? Effect.interrupt
+              : Effect.logWarning("Failed to wake deferred queued V2 run", {
+                  threadId,
+                  cause,
+                }).pipe(Effect.as(false)),
+          ),
+        );
+      },
+    ),
+    syncStableUpdateAuditRun: Effect.fn("OrchestratorV2.syncStableUpdateAuditRun")(
+      function (input) {
+        if (!isStableUpdateManagedThreadId(input.threadId)) {
+          return Effect.succeed(null);
+        }
+        return threadDispatch.withLock(
+          input.threadId,
+          Effect.gen(function* () {
+            const projection = yield* projectionStore
+              .getThreadRecords(input.threadId, [
+                "runs",
+                "attempts",
+                "nodes",
+                "providerThreads",
+                "messages",
+                "turnItems",
+              ])
+              .pipe(
+                Effect.mapError(
+                  (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+                ),
+              );
+            const planned = StableUpdateAudit.planStableUpdateAuditRunEvents({
+              request: input,
+              projection,
+              nextTurnItemOrdinal: yield* nextTurnItemOrdinal(projection),
+              idAllocator,
+              now: yield* DateTime.now,
+            });
+            if (planned.events.length > 0) {
+              // Empty effects array: supervisor owns its isolated constrained provider launch.
+              yield* writeSystemEvents(planned.events, []).pipe(
+                Effect.mapError(
+                  (cause) => new OrchestratorProjectionError({ threadId: input.threadId, cause }),
+                ),
+              );
+            }
+            return planned.runId;
+          }),
+        );
+      },
+    ),
     recoverDelegatedTasks,
     recoverDelegatedTask,
     cancelDelegatedTask,

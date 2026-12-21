@@ -303,6 +303,7 @@ Read the matching doc before changing code in that area.
 - Auth, MCP, guest links, assets, security: [04_environment-auth.md](docs/internals/04_environment-auth.md), [SECURITY.md](SECURITY.md)
 - Remote routes, peer links, previews: [05_remote.md](docs/internals/05_remote.md)
 - T3 Connect and relay (upstream's service): [06_t3-connect.md](docs/internals/06_t3-connect.md)
+- Mesura Code stable updates on Vigilia and the laptop: [rehearse the update first](docs/operations/mesura-stable-updates.md#agent-preflight). A merge or a rehearsal does not authorize a live update. Leave **Actualizar** beside **Hosts** to the user.
 - Server updates and crash recovery: [07_server-updates.md](docs/internals/07_server-updates.md)
 - Telemetry and analytics: [08_product-analytics.md](docs/internals/08_product-analytics.md)
 - Client connection and sync runtime: [09_connection-runtime.md](docs/internals/09_connection-runtime.md)

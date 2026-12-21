@@ -1,5 +1,6 @@
 import { assert, it } from "@effect/vitest";
 import {
+  CommandId,
   EventId,
   MessageId,
   NodeId,
@@ -17,13 +18,16 @@ import {
 } from "@t3tools/contracts";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as Layer from "effect/Layer";
 import * as Tracer from "effect/Tracer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
+import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
+import { isTerminalRunStatus } from "./ThreadManagementService.ts";
 import { isAutoSettlementCandidate, resolveAutoSettlementAt } from "./ThreadSettlementService.ts";
 
 const layerSql = ProjectionStore.layer.pipe(
@@ -100,7 +104,7 @@ const createRun = Effect.fn(function* (
       status,
       requestedAt: old,
       startedAt: status === "queued" ? null : old,
-      completedAt: ["completed", "rolled_back", "failed"].includes(status) ? old : null,
+      completedAt: isTerminalRunStatus(status) ? old : null,
       checkpointId: null,
       contextHandoffId: null,
     },
@@ -585,5 +589,25 @@ it.effect("sql: a finished subagent waits for its active parent to hold the resu
       }
     }
     assert.deepEqual(new Set(yield* ids()), new Set([parent, child]));
-  }).pipe(Effect.provide(layerSql)),
+
+    // The parent holds the first result, but a restart cut a later turn in the same child.
+    const sourceRunId = yield* createRun(child, "cancelled", 2);
+    const outbox = yield* EffectOutbox.EffectOutboxV2;
+    const effectId = `effect:restart-continuation:${sourceRunId}`;
+    yield* outbox.enqueue([
+      {
+        id: effectId,
+        commandId: CommandId.make(`command:restart-prepare:${sourceRunId}`),
+        threadId: child,
+        request: { type: "provider-runtime.continue", sourceRunId },
+      },
+    ]);
+    assert.deepEqual(yield* ids(), [parent]);
+    const workerId = "restart-worker";
+    const claimed = yield* outbox.claimNext({ workerId });
+    assert.equal(Option.getOrThrow(claimed).id, effectId);
+    assert.deepEqual(yield* store.getSettlementCandidates(child), []);
+    yield* outbox.succeed({ effectId, workerId });
+    assert.deepEqual(new Set(yield* ids()), new Set([parent, child]));
+  }).pipe(Effect.provide(EffectOutbox.layer.pipe(Layer.provideMerge(layerSql)))),
 );

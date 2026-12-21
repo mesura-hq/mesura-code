@@ -470,6 +470,8 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
   const commandGate = yield* makeCommandGate;
   const httpListening = yield* Deferred.make<void>();
   const effectWorkerFiber = yield* Ref.make<Fiber.Fiber<void, never> | null>(null);
+  const isStableTrial = launcher.stableTrial === true;
+  const trialConfirmed = yield* Ref.make(!isStableTrial);
 
   yield* Effect.addFinalizer(() =>
     Effect.gen(function* () {
@@ -484,6 +486,9 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       const workerFiber = yield* Ref.getAndSet(effectWorkerFiber, null);
       if (workerFiber !== null) {
         yield* Fiber.interrupt(workerFiber).pipe(Effect.ignore);
+      }
+      if (isStableTrial && !(yield* Ref.get(trialConfirmed))) {
+        return;
       }
       yield* providerRuntimeRecovery.prepareForShutdown.pipe(
         Effect.ensuring(providerSessions.shutdown),
@@ -533,6 +538,27 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
 
     const welcomeBase = yield* resolveWelcomeBase;
     const environment = yield* serverEnvironment.getDescriptor;
+
+    const waitForTrialConfirmation = Effect.gen(function* () {
+      yield* Effect.logDebug("startup phase: waiting for http listener");
+      yield* runStartupPhase("http.wait", Deferred.await(httpListening));
+      yield* runStartupPhase(
+        "auxiliary-roots.parked",
+        options?.awaitAuxiliaryParked ?? Effect.void,
+      );
+      const outcome = yield* launcher.prepareTrial({
+        baseDir: serverConfig.baseDir,
+        dbPath: serverConfig.dbPath,
+      });
+      yield* Ref.set(trialConfirmed, true);
+      return outcome;
+    });
+
+    // Stable-update trial candidates must cross durable confirmation before recovery, delegated
+    // dispatch, worker startup, bootstrap writes, or background fibers run. Ordinary service
+    // launcher updates keep their confirmation barrier after legacy shell import and recovery.
+    const stableTrialOutcome = isStableTrial ? yield* waitForTrialConfirmation : undefined;
+
     const legacyMigrationThreadCount = yield* legacyV1ThreadImporter.pendingThreadCount;
     if (legacyMigrationThreadCount > 0) {
       yield* lifecycleEvents.publish({
@@ -659,11 +685,7 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
       }),
     );
 
-    yield* Effect.logDebug("startup phase: waiting for http listener");
-    yield* runStartupPhase("http.wait", Deferred.await(httpListening));
-    yield* runStartupPhase("auxiliary-roots.parked", options?.awaitAuxiliaryParked ?? Effect.void);
-
-    const updateOutcome = yield* launcher.prepareTrial({ baseDir: serverConfig.baseDir });
+    const updateOutcome = isStableTrial ? stableTrialOutcome : yield* waitForTrialConfirmation;
 
     yield* Effect.logDebug("startup phase: publishing welcome event", {
       environmentId: environment.environmentId,
@@ -744,3 +766,10 @@ const make = Effect.fn("serverRuntimeStartup.make")(function* (options?: Startup
 
 export const layerWithOptions = (options?: StartupOptions) =>
   Layer.effect(ServerRuntimeStartup, make(options));
+
+/** Mesura: Vigilia stable-update supervisor startup entry point. */
+export {
+  startStableUpdateSupervisor,
+  type StableUpdateSupervisor,
+  type StableUpdateSupervisorStartOptions,
+} from "./stableUpdates/supervisor.ts";

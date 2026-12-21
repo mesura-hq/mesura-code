@@ -1,6 +1,20 @@
 import { ModelSelection } from "./modelSelection.ts";
 import { OPEN_KOSMOS_THREAD, OpenKosmosThreadError } from "./kosmosThread.ts";
 import {
+  STABLE_UPDATES_WS_METHODS,
+  StableUpdateAttempt,
+  StableUpdateAuthorizeInput,
+  StableUpdateCancelInput,
+  StableUpdateClientWorkReportInput,
+  StableUpdateCoordinatorError,
+  StableUpdateRetryInput,
+  StableUpdateRetryLocalTurnInput,
+  StableUpdateStatusInput,
+  StableUpdateStatusSnapshot,
+  StableUpdateStopSupervisorInput,
+  StableUpdateSupervisorReport,
+} from "./stableUpdates.ts";
+import {
   VOICE_WS_METHODS,
   VoiceHistoryStreamItem,
   VoiceHistorySubscribeInput,
@@ -3460,7 +3474,68 @@ const WsOpenKosmosThreadRpc = Rpc.make(OPEN_KOSMOS_THREAD, {
   error: Schema.Union([OpenKosmosThreadError, EnvironmentAuthorizationError]),
 });
 
+const StableUpdateRpcError = Schema.Union([
+  StableUpdateCoordinatorError,
+  EnvironmentAuthorizationError,
+]);
+
+const WsStableUpdatesAuthorizeRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.authorize, {
+  payload: StableUpdateAuthorizeInput,
+  success: StableUpdateAttempt,
+  error: StableUpdateRpcError,
+});
+
+const WsStableUpdatesHistoryRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.history, {
+  payload: Schema.Struct({}),
+  success: Schema.Array(StableUpdateAttempt),
+  error: StableUpdateRpcError,
+});
+
+const WsStableUpdatesStatusRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.status, {
+  payload: StableUpdateStatusInput,
+  success: StableUpdateStatusSnapshot,
+  error: StableUpdateRpcError,
+});
+
+const WsStableUpdatesCancelRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.cancel, {
+  payload: StableUpdateCancelInput,
+  success: StableUpdateAttempt,
+  error: StableUpdateRpcError,
+});
+
+const WsStableUpdatesRetryRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.retry, {
+  payload: StableUpdateRetryInput,
+  success: StableUpdateAttempt,
+  error: StableUpdateRpcError,
+});
+
+const WsStableUpdatesRetryLocalTurnRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.retryLocalTurn, {
+  payload: StableUpdateRetryLocalTurnInput,
+  success: Schema.Void,
+  error: StableUpdateRpcError,
+});
+
+const WsStableUpdatesStopSupervisorRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.stopSupervisor, {
+  payload: StableUpdateStopSupervisorInput,
+  success: StableUpdateSupervisorReport,
+  error: StableUpdateRpcError,
+});
+
+const WsStableUpdatesReportClientWorkRpc = Rpc.make(STABLE_UPDATES_WS_METHODS.reportClientWork, {
+  payload: StableUpdateClientWorkReportInput,
+  success: Schema.Void,
+  error: StableUpdateRpcError,
+});
+
 const MesuraWsRpcGroup = RpcGroup.make(
+  WsStableUpdatesAuthorizeRpc,
+  WsStableUpdatesHistoryRpc,
+  WsStableUpdatesStatusRpc,
+  WsStableUpdatesCancelRpc,
+  WsStableUpdatesRetryRpc,
+  WsStableUpdatesRetryLocalTurnRpc,
+  WsStableUpdatesStopSupervisorRpc,
+  WsStableUpdatesReportClientWorkRpc,
   WsProviderRetryNowRpc,
   WsVoiceSubscribeHistoryRpc,
   WsFactoryReadRunUsageRpc,

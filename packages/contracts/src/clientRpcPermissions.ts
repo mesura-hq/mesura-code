@@ -17,6 +17,7 @@ import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 import { OPEN_KOSMOS_THREAD } from "./kosmosThread.ts";
+import { STABLE_UPDATES_WS_METHODS } from "./stableUpdates.ts";
 import { THREAD_SEARCH_WS_METHODS } from "./threadSearchEvidence.ts";
 
 /** Incremental client enforcement; the server still authorizes every request. */
@@ -131,6 +132,12 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.threadHandoffAdopt]: AuthOrchestrationOperateScope,
   // Send stores and sends a report from a thread's turn: the bar of running that thread.
   [WS_METHODS.agentFeedbackAnswerRequest]: AuthOrchestrationOperateScope,
+  // Mesura Phase 4: authorizing, cancelling, or retrying a stable update mutates host software.
+  [STABLE_UPDATES_WS_METHODS.authorize]: AuthEnvironmentMaintainScope,
+  [STABLE_UPDATES_WS_METHODS.cancel]: AuthEnvironmentMaintainScope,
+  [STABLE_UPDATES_WS_METHODS.retry]: AuthEnvironmentMaintainScope,
+  [STABLE_UPDATES_WS_METHODS.retryLocalTurn]: AuthEnvironmentMaintainScope,
+  [STABLE_UPDATES_WS_METHODS.stopSupervisor]: AuthEnvironmentMaintainScope,
 } as const;
 export type ClientGuardedRpcTag = keyof typeof CLIENT_GUARDED_RPC_SCOPES;
 

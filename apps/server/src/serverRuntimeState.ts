@@ -6,12 +6,15 @@ import * as Schema from "effect/Schema";
 
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { formatHostForUrl, isWildcardHost } from "@t3tools/shared/hostClassification";
+import { readLinuxProcessStartTime } from "@t3tools/shared/stableUpdateInstaller";
 import packageJson from "../package.json" with { type: "json" };
 import type * as ServerConfig from "./config.ts";
 
 export const PersistedServerRuntimeState = Schema.Struct({
   version: Schema.Literal(1),
   pid: Schema.Int,
+  processStartTime: Schema.optional(Schema.String),
+  baseDir: Schema.optional(Schema.String),
   ownerId: Schema.optional(Schema.String),
   host: Schema.optional(Schema.String),
   privateNetworkOnly: Schema.optional(Schema.Boolean),
@@ -65,24 +68,29 @@ export const makePersistedServerRuntimeState = (input: {
   readonly config: Pick<
     ServerConfig.ServerConfig["Service"],
     "host" | "privateNetworkOnly" | "devUrl"
-  >;
+  > & { readonly baseDir?: string };
   readonly port: number;
   readonly serviceManaged?: boolean;
   readonly managedPolicy?: PersistedServerRuntimeState["managedPolicy"];
 }): Effect.Effect<PersistedServerRuntimeState> =>
-  Effect.map(DateTime.now, (now) => ({
-    version: 1,
-    pid: process.pid,
-    ...(input.config.host ? { host: input.config.host } : {}),
-    ...(input.config.privateNetworkOnly ? { privateNetworkOnly: true } : {}),
-    port: input.port,
-    origin: runtimeOriginForConfig(input.config, input.port),
-    ...(input.config.devUrl ? { devUrl: input.config.devUrl.toString() } : {}),
-    startedAt: DateTime.formatIso(now),
-    ...(input.serviceManaged ? { serviceManaged: true } : {}),
-    serverVersion: packageJson.version,
-    ...(input.managedPolicy === undefined ? {} : { managedPolicy: input.managedPolicy }),
-  }));
+  Effect.map(DateTime.now, (now) => {
+    const processStartTime = readLinuxProcessStartTime(process.pid);
+    return {
+      version: 1,
+      pid: process.pid,
+      ...(processStartTime === undefined ? {} : { processStartTime }),
+      ...(input.config.baseDir ? { baseDir: input.config.baseDir } : {}),
+      ...(input.config.host ? { host: input.config.host } : {}),
+      ...(input.config.privateNetworkOnly ? { privateNetworkOnly: true } : {}),
+      port: input.port,
+      origin: runtimeOriginForConfig(input.config, input.port),
+      ...(input.config.devUrl ? { devUrl: input.config.devUrl.toString() } : {}),
+      startedAt: DateTime.formatIso(now),
+      ...(input.serviceManaged ? { serviceManaged: true } : {}),
+      serverVersion: packageJson.version,
+      ...(input.managedPolicy === undefined ? {} : { managedPolicy: input.managedPolicy }),
+    };
+  });
 
 export const persistServerRuntimeState = (input: {
   readonly path: string;

@@ -17,8 +17,10 @@ import { runRegisteredCommand } from "../commands/commandRegistry";
 import { handOffFocusToScratchpad } from "../scratchpad/scratchpadFocus";
 import {
   onSidebarRequestClosesPalette,
+  requestStableUpdateFocus,
   serveSidebarFocusRequest,
 } from "./sidebar/SidebarCommandHost";
+import { useHasStableUpdateCoordinator } from "../stableUpdates/store";
 import { activeComposerHandle } from "./searches/conversationShortcutOwner";
 import { requestSidebarDockPin } from "./sidebar/sidebarDockController";
 import { useMediaQuery } from "../hooks/useMediaQuery";
@@ -28,6 +30,7 @@ import { buildProjectActionItems, findJumpTargetItem } from "./CommandPalette.lo
 // Mesura: snooze palette rows use the shared command registry.
 import { buildSnoozeActionItems } from "./CommandPalette.logic";
 import {
+  CircleArrowUpIcon,
   Columns3Icon,
   GitCompareArrowsIcon,
   ImageIcon,
@@ -657,6 +660,7 @@ function OpenCommandPaletteDialog(props: {
   const newSubthread = useNewSubthread(routeThreadRef);
   const isMobileViewport = useMediaQuery("max-md");
   const workingSectionEnabled = useClientSettings((s) => s.sidebarWorkingShelfEnabled);
+  const hasStableUpdateCoordinator = useHasStableUpdateCoordinator();
   const projects = useProjects();
   const issuesPanelEnvironmentId =
     environments.find((environment) => environment.serverConfig?.environment.capabilities.issues)
@@ -2212,6 +2216,19 @@ function OpenCommandPaletteDialog(props: {
       shortcutCommand: "hosts.peek",
       run: async () => {
         requestSidebarDockPin("hosts");
+      },
+    });
+
+  // Fork: moves keyboard focus to the sidebar stable update control under the no-Tab focus policy.
+  if (hasStableUpdateCoordinator)
+    actionItems.push({
+      kind: "action",
+      value: "action:focus-stable-update",
+      searchTerms: ["update", "stable", "actualizar", "release", "rollback", "vigilia"],
+      title: gt`Update Mesura Code`,
+      icon: <CircleArrowUpIcon className={ITEM_ICON_CLASS} />,
+      run: async () => {
+        requestStableUpdateFocus();
       },
     });
 

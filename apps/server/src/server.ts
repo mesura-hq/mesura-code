@@ -304,6 +304,13 @@ import * as NetService from "@t3tools/shared/Net";
 import * as RelayClient from "@t3tools/shared/relayClient";
 import { manageTailscaleServe } from "@t3tools/tailscale";
 import * as ServerActivation from "./serverActivation.ts";
+import * as StableUpdateCoordinator from "./stableUpdates/coordinator.ts";
+import * as StableUpdateHttp from "./stableUpdates/http.ts";
+import * as StableUpdateSupervisor from "./stableUpdates/supervisor.ts";
+import { layerStableUpdateRepairConfirmRegistry } from "./stableUpdates/supervisorTools.ts";
+import * as StableUpdateTransport from "./stableUpdates/transport.ts";
+import * as StableUpdateWorkEvidence from "./stableUpdates/workEvidence.ts";
+import { assertStableUpdateStartupAllowed } from "@t3tools/shared/stableUpdateInstaller";
 
 // Escaped MCP handoff provenance can exceed find-my-way's 100-character segment default.
 const HTTP_ROUTER_CONFIG = {
@@ -464,7 +471,9 @@ const layerHttpServer = Layer.unwrap(
       tailscaleServeEnabled: config.tailscaleServeEnabled,
       privateNetworkOnly: config.privateNetworkOnly,
     });
-    yield* ManagedLimits.closeTailscaleServeTo(policy, { host: bindHost, port: config.port });
+    if (config.port > 0) {
+      yield* ManagedLimits.closeTailscaleServeTo(policy, { host: bindHost, port: config.port });
+    }
     const runSync = Effect.runSyncWith(yield* Effect.context<never>());
     return NodeHttpServer.layer(
       () => {
@@ -921,7 +930,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
     Layer.provide(FactorySnapshotStore.layer),
     Layer.provide(FactoryCardQuery.layer),
   ),
-  Layer.effectDiscard(ProjectSettingsOverrideSweep.sweep),
+  Layer.effectDiscard(ServerActivation.forkParked(ProjectSettingsOverrideSweep.sweep)),
 ).pipe(
   Layer.provideMerge(layerOrchestrationApplication),
   // One hub, which the feeders above and the workflow store inside the runtime publish to.
@@ -1088,6 +1097,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,
+    StableUpdateTransport.layerPeerStableUpdateRoutes,
     DeviceHubProxy.layer,
     ServerBrowserStream.routeLayer,
     PreviewTunnel.routeLayer,
@@ -1185,8 +1195,16 @@ const layerMakeRoutes = Layer.mergeAll(
 const layerMakeServer = Layer.unwrap(
   Effect.gen(function* () {
     const config = yield* ServerConfig.ServerConfig;
+    const processEnv = yield* HostProcess.Environment;
     // Before anything opens the database: one server per T3 home.
     const ownership = yield* ServerOwnership.acquireServerOwnership(config.serverRuntimeStatePath);
+    const stableUpdateGuard = assertStableUpdateStartupAllowed({
+      baseDir: config.baseDir,
+      env: processEnv,
+    });
+    if (!stableUpdateGuard.allowed) {
+      return yield* Effect.die(new Error(stableUpdateGuard.reason));
+    }
     const activation = yield* Deferred.make<void>();
     const awaitActivation = Deferred.await(activation);
     const layerActivation = Layer.succeed(ServerActivation.ServerActivation, awaitActivation);
@@ -1233,7 +1251,7 @@ const layerMakeServer = Layer.unwrap(
 
         const launcher = yield* ServiceLauncherClient.ServiceLauncherClient;
         const state = yield* makePersistedServerRuntimeState({
-          config,
+          config: { ...config, baseDir: config.baseDir },
           port: address.port,
           serviceManaged: launcher.managed,
           managedPolicy: yield* ManagedPolicy.loadedPolicy(yield* ManagedPolicy.ManagedPolicy),
@@ -1513,6 +1531,10 @@ const layerMakeServer = Layer.unwrap(
       withRootRequestSpans,
       Layer.tap(() => Deferred.succeed(routesReady, undefined).pipe(Effect.orDie)),
     );
+    const layerStableCoordinator =
+      StableUpdateCoordinator.layerStableUpdateCoordinatorAndPeerBridge.pipe(
+        Layer.provide(PeerLinks.layer),
+      );
     const layerServerApplication = Layer.mergeAll(
       // Discard unused forks before runtime shutdown closes the provider connections.
       layerBackgroundCompactionWorker,
@@ -1520,9 +1542,15 @@ const layerMakeServer = Layer.unwrap(
       layerHttpListening,
       layerDesktopReadySignal,
       layerRuntimeState.pipe(Layer.provide(layerLauncher)),
+      StableUpdateHttp.layerControlAndReadiness,
+      StableUpdateSupervisor.layerStableUpdateSupervisor,
       layerTailscaleServe,
       layerCloudDesiredLinkReconcile,
       HeapSnapshot.layer,
+    ).pipe(
+      Layer.provide(layerStableCoordinator),
+      Layer.provide(StableUpdateWorkEvidence.layer),
+      Layer.provide(layerStableUpdateRepairConfirmRegistry),
     );
 
     return layerServerApplication.pipe(

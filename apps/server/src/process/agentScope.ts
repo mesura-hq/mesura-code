@@ -136,7 +136,8 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const hostEnvironment = yield* HostProcess.Environment;
   const { stateDir } = yield* ServerConfig.ServerConfig;
-  const { hasOtherLiveOwner } = yield* ProviderProcesses.ProviderProcesses;
+  const { hasOtherLiveOwner, markSliceCleanupUnconfirmed } =
+    yield* ProviderProcesses.ProviderProcesses;
   const ownedSlice = ownedAgentSlice(stateDir);
   const layerScope = yield* Effect.scope;
 
@@ -190,6 +191,7 @@ export const make = Effect.gen(function* () {
       .run({ command: systemctl, args: ["--user", "stop", ownedSlice], timeout: "30 seconds" })
       .pipe(Effect.option);
     if (stopped._tag === "None" || stopped.value.code !== 0) {
+      markSliceCleanupUnconfirmed?.();
       yield* Effect.logWarning("Could not stop agents left by a previous server", {
         slice: ownedSlice,
         stderr: stopped._tag === "Some" ? stopped.value.stderr.trim() : undefined,

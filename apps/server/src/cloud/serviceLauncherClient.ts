@@ -1,5 +1,6 @@
 import type { ServerSelfUpdateOutcome } from "@t3tools/contracts";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import { STABLE_UPDATE_TRIAL_CONTEXT_ENV } from "@t3tools/shared/stableUpdateInstaller";
 import * as Context from "effect/Context";
 import * as Cause from "effect/Cause";
 import * as Duration from "effect/Duration";
@@ -14,6 +15,7 @@ import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import packageJson from "../../package.json" with { type: "json" };
 import { boundServiceLog, SERVICE_LOG_CHECK_INTERVAL_MS } from "../serviceLauncher.ts";
+import { verifyStableTrialMigrations } from "../stableUpdates/trialReadiness.ts";
 import { bootServiceUnitPath } from "./bootService.ts";
 import {
   generatedWindowsShimTarget,
@@ -46,6 +48,7 @@ export class ServiceLauncherClientError extends Schema.TaggedError<ServiceLaunch
       "send",
       "disconnect",
       "timeout",
+      "migrations-pending",
     ]),
     cause: Schema.optional(Schema.Defect()),
   },
@@ -64,6 +67,8 @@ export class ServiceLauncherClientError extends Schema.TaggedError<ServiceLaunch
         return "The service launcher disconnected before acknowledging the request.";
       case "timeout":
         return "The service launcher did not respond within 30 seconds.";
+      case "migrations-pending":
+        return "Required database migrations did not complete during the stable update trial.";
     }
   }
 }
@@ -119,6 +124,8 @@ export class ServiceLauncherClient extends Context.Service<
   ServiceLauncherClient,
   {
     readonly managed: boolean;
+    /** True only when started as an isolated local stable-update trial candidate. */
+    readonly stableTrial?: boolean;
     /** The supervising launcher's protocol. A remote update never replaces the launcher,
         so it can be older than this runtime's own. */
     readonly protocol: SupportedLauncherProtocol | undefined;
@@ -129,9 +136,22 @@ export class ServiceLauncherClient extends Context.Service<
     /** Owned `t3` launchers move to the new runtime only when this start commits the trial. */
     readonly prepareTrial: (input: {
       readonly baseDir: string;
+      readonly dbPath?: string;
     }) => Effect.Effect<ServerSelfUpdateOutcome | undefined, ServiceLauncherClientError>;
   }
 >()("t3/cloud/serviceLauncherClient") {}
+
+const StableUpdateTrialContextSchema = Schema.fromJsonString(
+  Schema.Struct({
+    attemptId: Schema.String.check(Schema.isNonEmpty()),
+    revision: Schema.String.check(Schema.isNonEmpty()),
+    fromRevision: Schema.String.check(Schema.isNonEmpty()),
+    role: Schema.Literals(["vigilia", "desktop"]),
+    baseDir: Schema.optional(Schema.String.check(Schema.isNonEmpty())),
+    nonce: Schema.optional(Schema.String.check(Schema.isNonEmpty())),
+  }),
+);
+const decodeStableUpdateTrialContext = Schema.decodeUnknownOption(StableUpdateTrialContextSchema);
 
 const resolveStartup = Effect.fn("cloud.service_launcher_client.resolve_startup")(
   function* (options?: { readonly currentVersion?: string }) {
@@ -149,16 +169,31 @@ const resolveStartup = Effect.fn("cloud.service_launcher_client.resolve_startup"
       return yield* new ServiceLauncherClientError({ operation: "version-mismatch" });
     }
 
-    const managed = context !== undefined;
+    const rawStableTrialValue = environment[STABLE_UPDATE_TRIAL_CONTEXT_ENV];
+    const rawStableTrial =
+      rawStableTrialValue !== undefined && rawStableTrialValue.trim().length > 0
+        ? rawStableTrialValue
+        : undefined;
+    const stableTrialOption =
+      rawStableTrial === undefined ? Option.none() : decodeStableUpdateTrialContext(rawStableTrial);
+    if (rawStableTrial !== undefined && Option.isNone(stableTrialOption)) {
+      return yield* new ServiceLauncherClientError({ operation: "decode-context" });
+    }
+    if (rawStableTrial !== undefined && !host.connected) {
+      return yield* new ServiceLauncherClientError({ operation: "disconnect" });
+    }
+    const stableTrial = Option.getOrUndefined(stableTrialOption);
 
-    return { host, context, managed };
+    const managed = context !== undefined || stableTrial !== undefined;
+
+    return { host, context, stableTrial, managed };
   },
 );
 
 export const resolveServiceLauncherMode = Effect.fn("cloud.service_launcher_client.resolve_mode")(
   function* () {
-    const { managed } = yield* resolveStartup();
-    return { managed };
+    const { managed, stableTrial } = yield* resolveStartup();
+    return { managed, stableTrial: stableTrial !== undefined };
   },
 );
 
@@ -362,7 +397,7 @@ export const capLegacyLauncherLog = Effect.fn(
 export const make = Effect.fn("cloud.service_launcher_client.make")(function* (options?: {
   readonly currentVersion?: string;
 }) {
-  const { host, context, managed } = yield* resolveStartup(options);
+  const { host, context, stableTrial, managed } = yield* resolveStartup(options);
   // prepareTrial runs later, outside whatever context built the client.
   const fs = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -462,39 +497,78 @@ export const make = Effect.fn("cloud.service_launcher_client.make")(function* (o
     context?.update === undefined || context.update.status === "pending"
       ? undefined
       : context.update;
-  const prepareTrial = (input: { readonly baseDir: string }) =>
-    pending !== undefined
-      ? Effect.andThen(
-          keepOomdWatch,
-          exchange(
-            { type: "prepared", updateId: pending.id },
-            (reply) => reply.type === "committed" && reply.updateId === pending.id,
-          ).pipe(
-            Effect.flatMap((reply) =>
-              reply.type !== "committed"
-                ? Effect.die("service launcher returned an impossible prepared response")
-                : repointLaunchers({
+  const prepareTrial = (input: { readonly baseDir: string; readonly dbPath?: string }) =>
+    stableTrial !== undefined
+      ? verifyStableTrialMigrations({
+          dbPath: input.dbPath ?? path.join(input.baseDir, "userdata", "statev2.sqlite"),
+        }).pipe(
+          Effect.mapError(
+            (cause) =>
+              new ServiceLauncherClientError({
+                operation: "migrations-pending",
+                cause,
+              }),
+          ),
+          Effect.andThen(
+            exchange(
+              (stableTrial.nonce !== undefined
+                ? {
+                    type: "prepared",
+                    updateId: stableTrial.attemptId,
+                    revision: stableTrial.revision,
+                    role: stableTrial.role,
                     baseDir: input.baseDir,
-                    targetVersion: pending.targetVersion,
-                  }).pipe(
-                    Effect.provideService(FileSystem.FileSystem, fs),
-                    Effect.provideService(Path.Path, path),
-                    Effect.provideService(HostProcess.Environment, environment),
-                    Effect.provideService(HostProcess.Platform, platform),
-                    Effect.as({
-                      id: pending.id,
-                      fromVersion: pending.fromVersion,
-                      targetVersion: pending.targetVersion,
-                      status: "committed" as const,
-                    }),
-                  ),
+                    nonce: stableTrial.nonce,
+                  }
+                : {
+                    type: "prepared",
+                    updateId: stableTrial.attemptId,
+                  }) as ServiceLauncherChildMessage,
+              (reply) =>
+                (reply.type === "committed" && reply.updateId === stableTrial.attemptId) ||
+                reply.type === "stop",
+            ).pipe(
+              Effect.flatMap((reply) =>
+                reply.type === "committed"
+                  ? Effect.undefined
+                  : Effect.fail(new ServiceLauncherClientError({ operation: "disconnect" })),
+              ),
             ),
           ),
         )
-      : Effect.succeed(outcome);
+      : pending !== undefined
+        ? Effect.andThen(
+            keepOomdWatch,
+            exchange(
+              { type: "prepared", updateId: pending.id },
+              (reply) => reply.type === "committed" && reply.updateId === pending.id,
+            ).pipe(
+              Effect.flatMap((reply) =>
+                reply.type !== "committed"
+                  ? Effect.die("service launcher returned an impossible prepared response")
+                  : repointLaunchers({
+                      baseDir: input.baseDir,
+                      targetVersion: pending.targetVersion,
+                    }).pipe(
+                      Effect.provideService(FileSystem.FileSystem, fs),
+                      Effect.provideService(Path.Path, path),
+                      Effect.provideService(HostProcess.Environment, environment),
+                      Effect.provideService(HostProcess.Platform, platform),
+                      Effect.as({
+                        id: pending.id,
+                        fromVersion: pending.fromVersion,
+                        targetVersion: pending.targetVersion,
+                        status: "committed" as const,
+                      }),
+                    ),
+              ),
+            ),
+          )
+        : Effect.succeed(outcome);
 
   return ServiceLauncherClient.of({
     managed,
+    stableTrial: stableTrial !== undefined,
     protocol: context?.protocol,
     requestUpdate,
     prepareTrial,

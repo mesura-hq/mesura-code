@@ -1,6 +1,7 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { managedUpdatesDenial } from "@t3tools/client-runtime/contract-labels";
 import { type DesktopBridge, type DesktopUpdateState } from "@t3tools/contracts";
+import { desktopUpdateChannelOf } from "@t3tools/shared/cliRelease";
 import { TriangleAlertIcon } from "lucide-react";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { type ComponentProps, type ReactNode, useId, useRef, useState } from "react";
@@ -14,6 +15,7 @@ import { ensureLocalApi } from "../../localApi";
 import { useDesktopUpdateState } from "../../state/desktopUpdate";
 import { useClientSettings } from "~/hooks/useSettings";
 import { usePrimaryManagedPolicy } from "../../state/managedPolicy";
+import { useStableCoordinatorManagesLocalHost } from "../../stableUpdates/store";
 import { stackedThreadToast, toastManager } from "../ui/toast";
 import {
   canCheckForUpdate,
@@ -441,13 +443,26 @@ function SidebarUpdateControl() {
     />
   );
 
+  const stableManagesLocalHost = useStableCoordinatorManagesLocalHost();
+  const overlapsLocalStableFlow =
+    stableManagesLocalHost &&
+    isElectron &&
+    state !== null &&
+    state.channel === "latest" &&
+    desktopUpdateChannelOf(state.currentVersion) === "latest";
   const canShowIdleDesktopUpdate =
+    !overlapsLocalStableFlow &&
     isElectron &&
     state !== null &&
     getDesktopUpdateDisabledReason(state, updatesDenial, messages) === null;
+  const suppressForStableChannel =
+    overlapsLocalStableFlow && run === null && !runsEverything && !isDownloading;
 
   let control: ReactNode = null;
-  if (canShowIdleDesktopUpdate || showUpdateDetails || showCheckIcon) {
+  if (
+    !suppressForStableChannel &&
+    (canShowIdleDesktopUpdate || showUpdateDetails || showCheckIcon)
+  ) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}

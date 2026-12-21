@@ -1,0 +1,22 @@
+# Vigilia stable server unit. Sets MESURA_STABLE_UPDATE_ROLE=vigilia, pins the trusted source
+# repository independently of the checkout, loads host-local target laptop identity from vigilia.env,
+# and launches through the managed runtime/stable-update/current symlink so serviceLauncher enforces
+# rollback/recovery selection. Desktop and Dev/Lab channels stay outside this role.
+[Unit]
+Description=Mesura Code Vigilia stable server and coordinator
+After=network-online.target
+Wants=network-online.target
+
+[Service]
+Type=simple
+WorkingDirectory=%h/.mesura-code
+Environment=MESURA_STABLE_UPDATE_ROLE=vigilia
+Environment=MESURA_STABLE_UPDATE_SOURCE_REPO=/opt/dev/repos/mesura-code
+Environment=MESURA_STABLE_UPDATE_TRUSTED_SOURCE=https://github.com/mesura-hq/mesura-code
+EnvironmentFile=-%h/.mesura-code/stable-updates/vigilia.env
+ExecStart=%h/.mesura-code/runtime/stable-update/current/t3 __service-launcher --base-dir %h/.mesura-code
+Restart=on-failure
+RestartSec=3
+
+[Install]
+WantedBy=default.target

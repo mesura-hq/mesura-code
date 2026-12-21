@@ -41,6 +41,11 @@ export async function runCliCommand() {
     // Mesura: a standalone executable cannot evaluate the Silero worker, so it runs it from here.
     const { runSileroVadWorker } = await import("./dictation/sileroVadWorker.ts");
     await runSileroVadWorker(process.argv[3]!);
+  } else if (command === "__stable-prepare-worker") {
+    // Mesura: a packaged host cannot execute prepare.ts directly, so it runs the worker from here.
+    const { runStablePreparationWorkerCli } =
+      await import("../../../scripts/mesura-channel/stable/prepare.ts");
+    await runStablePreparationWorkerCli(process.argv.slice(3));
   } else if (command === "__shell-open") {
     const { runWindowsShellOpenWorker } = await import("./process/windowsShellOpenWorker.ts");
     runWindowsShellOpenWorker();

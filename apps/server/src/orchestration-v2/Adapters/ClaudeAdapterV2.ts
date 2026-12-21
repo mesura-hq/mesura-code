@@ -2061,7 +2061,7 @@ export const layerQueryRunner: Layer.Layer<
               stopScope,
               appendStderr,
               stderrDone,
-              providerProcesses.register,
+              ProviderProcesses.registerForSession(providerProcesses, input.providerSessionId),
               launchChild,
             );
             if (unit === undefined) {

@@ -11227,6 +11227,14 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
                 WHERE active.thread_id = t.thread_id
                   AND active.status IN ('preparing', 'starting', 'running', 'waiting')
               )
+              -- Shutdown cancels the run before its continuation starts. Auto-settling in
+              -- that gap makes the worker skip the continuation as an explicit settlement.
+              AND NOT EXISTS (
+                SELECT 1 FROM orchestration_v2_effect_outbox continuation
+                WHERE continuation.thread_id = t.thread_id
+                  AND continuation.status IN ('pending', 'running')
+                  AND continuation.effect_type = 'provider-runtime.continue'
+              )
               AND NOT EXISTS (
                 SELECT 1 FROM orchestration_v2_projection_runtime_requests request
                 WHERE request.thread_id = t.thread_id AND request.status = 'pending'

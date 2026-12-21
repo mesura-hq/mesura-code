@@ -807,6 +807,14 @@
     "./turnFoldReplies": {
       "types": "./src/turnFoldReplies.ts",
       "import": "./src/turnFoldReplies.ts"
+    },
+    "./stableUpdateSnapshot": {
+      "types": "./src/stableUpdateSnapshot.ts",
+      "import": "./src/stableUpdateSnapshot.ts"
+    },
+    "./stableUpdateInstaller": {
+      "types": "./src/stableUpdateInstaller.ts",
+      "import": "./src/stableUpdateInstaller.ts"
     }
   },
   "scripts": {
