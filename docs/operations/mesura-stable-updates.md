@@ -7,6 +7,27 @@ This guide explains how to bootstrap, rehearse, verify, stop, and recover the st
 
 The Dev channel, the Lab channel, and upstream T3 Code (`~/.t3`) stay completely outside this workflow.
 
+## Agent preflight
+
+When the user asks to test an update, start with the disposable Linux rehearsal. From the repository root, record the checkout and run the two suites in order.
+
+```bash
+git status --short --branch
+git rev-parse HEAD
+(
+  cd scripts || exit 1
+  ../node_modules/.bin/vp test run --config ../vite.config.ts --dir . --max-workers=1 \
+    mesura-channel/stable/install.fence.test.ts \
+    mesura-channel/stable/rehearsal.fence.test.ts
+)
+```
+
+Report the revision, any local changes, and the result for each suite. These fixtures exercise repeat installation, laptop reconnection, rollback, and interrupted recovery with synthetic packages. If a test fails, report the failed step and stop before activation. For a release candidate, use the isolated checks in section 4 and evaluate the evidence in section 3. A passing fixture alone cannot establish deployment readiness.
+
+The first installation needs a stable coordinator and a paired laptop. Merging into `main` cannot add the button to an older running client. If the control is missing, check the connected coordinator and the session's maintenance permission. Keep the live services running. The upstream `t3 update` command installs a different product.
+
+Once the managed installation is in place, the user selects **Update** (**Actualizar**) beside **Hosts** to authorize the displayed revision for both machines. If the revision changed after the rehearsal, tell the user which revision you tested. After reconnection, check each host in **Settings → About → Update history** before recommending a retry. An offline laptop can still have a pending installation.
+
 ## Safety boundaries
 
 Every script under `scripts/mesura-channel/stable/` requires an explicit `--root <absolute-dir>` isolation root.
