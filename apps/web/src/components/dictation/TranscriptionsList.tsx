@@ -115,7 +115,7 @@ function TranscriptionRow({
           {isCopied ? "Copied" : "Copy"}
         </Button>
       ) : null}
-      {job.status === "failed" ? (
+      {job.status === "failed" && job.retryable !== false ? (
         <Button size="xs" variant="outline" onClick={() => onRetry(job)}>
           Retry
         </Button>

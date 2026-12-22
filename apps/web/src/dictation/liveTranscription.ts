@@ -16,6 +16,7 @@ import { readPreparedConnection } from "~/state/session";
 import workletUrl from "./dictationPcmWorklet.ts?worker&url";
 import {
   type LiveTranscript,
+  keepStoppedTranscript,
   useLiveDictationPreference,
   useLiveTranscriptStore,
 } from "./liveTranscriptStore";
@@ -26,19 +27,35 @@ export type LiveRecordingReference = NonNullable<DictationStartInput["live"]>;
 export interface LiveTranscription {
   readonly pause: () => void;
   readonly resume: () => void;
-  /** Sends the last audio. `undefined` when this recording has no live text to use. */
-  readonly finish: () => Promise<LiveRecordingReference | undefined>;
+  /** The recording stopped into this job, whose marker holds the words from here on. */
+  readonly keepFor: (jobId: string) => void;
+  /**
+   * Sends the last audio. `undefined` when this recording has no live text to use, which includes
+   * live capture having missed part of the `durationMs` recorded.
+   */
+  readonly finish: (durationMs: number) => Promise<LiveRecordingReference | undefined>;
   readonly discard: () => void;
 }
 
 const MAX_RECONNECT_DELAY_MS = 4_000;
+const MAX_CANCEL_DELAY_MS = 15_000;
 /** The server acknowledges every second of audio; silence this long means the socket is dead. */
 const ACKNOWLEDGE_TIMEOUT_MS = 6_000;
 const FLUSH_TIMEOUT_MS = 500;
+/** From dialling until the server answers `ready`. */
+const CONNECT_TIMEOUT_MS = 10_000;
 /** How long the tail may take to reach the server after the recording stops. */
 const DRAIN_TIMEOUT_MS = 60_000;
 /** Audio held for a lost connection, about 29 MB; past it the recording is transcribed whole. */
 const MAX_HELD_SAMPLES = 10 * 60 * DICTATION_LIVE_SAMPLE_RATE;
+
+/**
+ * How far live capture may fall short of the recorder. The two start and stop a moment apart, and
+ * their clocks drift; past this, words may be in the recording alone.
+ */
+const missedAudioToleranceMs = (durationMs: number) => 300 + durationMs * 0.0005;
+/** The server keeps an abandoned recording this long before it files its text. */
+const CANCEL_RETRY_MS = 10 * 60_000;
 
 const decodeEvent = Schema.decodeUnknownOption(Schema.fromJsonString(DictationLiveEvent));
 
@@ -56,6 +73,62 @@ async function openLiveSocket(environmentId: EnvironmentId): Promise<WebSocket> 
 }
 
 /**
+ * Ends the server's session, retried until it answers: a recording cancelled during an outage
+ * would otherwise appear in Transcriptions as one its client abandoned.
+ */
+async function cancelLiveSession(environmentId: EnvironmentId, sessionId: string): Promise<void> {
+  const giveUpAt = Date.now() + CANCEL_RETRY_MS;
+  for (
+    let delayMs = 250;
+    Date.now() < giveUpAt;
+    delayMs = Math.min(MAX_CANCEL_DELAY_MS, delayMs * 2)
+  ) {
+    const answered = await openLiveSocket(environmentId).then(
+      (socket) =>
+        new Promise<boolean>((resolve) => {
+          const timer = setTimeout(() => socket.close(), ACKNOWLEDGE_TIMEOUT_MS);
+          socket.addEventListener("open", () =>
+            socket.send(
+              JSON.stringify({ type: "cancel", sessionId } satisfies DictationLiveCommand),
+            ),
+          );
+          socket.addEventListener("message", () => {
+            resolve(true);
+            socket.close();
+          });
+          socket.addEventListener("close", () => {
+            clearTimeout(timer);
+            resolve(false);
+          });
+        }),
+      () => false,
+    );
+    if (answered) return;
+    await new Promise((resolve) => setTimeout(resolve, delayMs));
+  }
+}
+
+/** The audio graph, opened before the microphone so capture starts with the recorder. */
+export interface LiveCapture {
+  readonly ready: Promise<AudioContext>;
+  readonly close: () => void;
+}
+
+export function openLiveCapture(): LiveCapture | null {
+  if (!useLiveDictationPreference.getState().enabled) return null;
+  let context: AudioContext | null = null;
+  const open = async () => {
+    context = new AudioContext({ sampleRate: DICTATION_LIVE_SAMPLE_RATE });
+    await context.audioWorklet.addModule(workletUrl);
+    return context;
+  };
+  const ready = open();
+  // Reported by whoever uses the capture; one closed unused has no one to tell.
+  ready.catch(() => undefined);
+  return { ready, close: () => void context?.close().catch(() => undefined) };
+}
+
+/**
  * Streams one recording to the server and mirrors its text into `useLiveTranscriptStore`. It holds
  * every frame until the server acknowledges it, so a lost connection resumes where it stopped.
  * `MediaRecorder` keeps the whole recording apart from this: any failure here only ends live text.
@@ -63,14 +136,17 @@ async function openLiveSocket(environmentId: EnvironmentId): Promise<WebSocket> 
 export function startLiveTranscription(
   environmentId: EnvironmentId,
   stream: MediaStream,
-): LiveTranscription | null {
-  if (!useLiveDictationPreference.getState().enabled) return null;
+  capture: LiveCapture,
+): LiveTranscription {
   const sessionId = randomUUID();
-  let context: AudioContext | null = null;
   let node: AudioWorkletNode | null = null;
   let flushed: (() => void) | null = null;
   let socket: WebSocket | null = null;
   let ready = false;
+  /** One attempt at a time: two sockets would both send the held audio. */
+  let connecting = false;
+  let contacted = false;
+  let jobId: string | null = null;
   let ended = false;
   let finishing = false;
   let recordedSamples = 0;
@@ -81,11 +157,12 @@ export function startLiveTranscription(
   let watchdog: ReturnType<typeof setTimeout> | null = null;
 
   const show = (change: Partial<LiveTranscript>) => {
-    const { transcript } = useLiveTranscriptStore.getState();
-    // A newer recording owns the store.
-    if (transcript === null || transcript !== shown) return;
-    shown = { ...transcript, ...change };
-    useLiveTranscriptStore.setState({ transcript: shown });
+    const { transcript, stopped } = useLiveTranscriptStore.getState();
+    // Discarded, or its marker's words were let go.
+    if ((jobId === null ? transcript : stopped[jobId]) !== shown) return;
+    shown = { ...shown, ...change };
+    if (jobId === null) useLiveTranscriptStore.setState({ transcript: shown });
+    else keepStoppedTranscript(jobId, shown);
   };
   let shown: LiveTranscript = {
     confirmed: "",
@@ -93,14 +170,13 @@ export function startLiveTranscription(
     phase: "connecting",
     reason: null,
   };
-  useLiveTranscriptStore.setState({ transcript: shown, jobId: null });
+  useLiveTranscriptStore.setState({ transcript: shown });
 
   const releaseAudio = () => {
     node?.disconnect();
     node?.port.close();
     node = null;
-    void context?.close().catch(() => undefined);
-    context = null;
+    capture.close();
   };
 
   const end = (phase: "unavailable" | "finished", reason: string | null = null) => {
@@ -111,6 +187,7 @@ export function startLiveTranscription(
     if (reconnectTimer !== null) clearTimeout(reconnectTimer);
     if (watchdog !== null) clearTimeout(watchdog);
     window.removeEventListener("online", reconnectNow);
+    stopWatchingPreference();
     socket?.close();
     socket = null;
     show({ phase, reason });
@@ -138,6 +215,7 @@ export function startLiveTranscription(
     const dropped = socket;
     socket = null;
     ready = false;
+    connecting = false;
     dropped?.close();
     if (ended) return;
     show({ phase: "reconnecting" });
@@ -147,7 +225,7 @@ export function startLiveTranscription(
   }
 
   function reconnectNow() {
-    if (ended || ready) return;
+    if (ended || ready || connecting) return;
     if (reconnectTimer !== null) clearTimeout(reconnectTimer);
     reconnectDelayMs = 250;
     connect();
@@ -163,6 +241,7 @@ export function startLiveTranscription(
         return;
       }
       ready = true;
+      connecting = false;
       reconnectDelayMs = 250;
       acknowledge(event.receivedSamples);
       show({ confirmed: joinText("", event.confirmed) });
@@ -187,6 +266,7 @@ export function startLiveTranscription(
 
   function connect() {
     reconnectTimer = null;
+    connecting = true;
     void openLiveSocket(environmentId).then(
       (opened) => {
         if (ended) {
@@ -194,7 +274,13 @@ export function startLiveTranscription(
           return;
         }
         socket = opened;
-        opened.addEventListener("open", () => send({ type: "start", sessionId }));
+        setTimeout(() => {
+          if (opened === socket && !ready) dropSocket();
+        }, CONNECT_TIMEOUT_MS);
+        opened.addEventListener("open", () => {
+          contacted = true;
+          send({ type: "start", sessionId });
+        });
         opened.addEventListener("message", ({ data }) => {
           if (opened === socket) onEvent(data);
         });
@@ -220,9 +306,7 @@ export function startLiveTranscription(
   };
 
   const captureAudio = async () => {
-    const opened = new AudioContext({ sampleRate: DICTATION_LIVE_SAMPLE_RATE });
-    context = opened;
-    await opened.audioWorklet.addModule(workletUrl);
+    const opened = await capture.ready;
     if (ended) return;
     const worklet = new AudioWorkletNode(opened, "mesura-dictation-pcm");
     node = worklet;
@@ -241,6 +325,18 @@ export function startLiveTranscription(
     node?.port.postMessage(message);
   };
 
+  const discard = () => {
+    if (contacted && !ended) void cancelLiveSession(environmentId, sessionId);
+    end("finished");
+    if (useLiveTranscriptStore.getState().transcript === shown) {
+      useLiveTranscriptStore.setState({ transcript: null });
+    }
+  };
+
+  // Turned off while recording: stops paying at once; the recorder carries on.
+  const stopWatchingPreference = useLiveDictationPreference.subscribe(({ enabled }) => {
+    if (!enabled && !finishing) discard();
+  });
   window.addEventListener("online", reconnectNow);
   captureAudio().then(connect, () =>
     end("unavailable", "This browser cannot stream the microphone."),
@@ -249,31 +345,37 @@ export function startLiveTranscription(
   return {
     pause: () => post("pause"),
     resume: () => post("resume"),
-    finish: async () => {
+    keepFor: (id) => {
+      if (useLiveTranscriptStore.getState().transcript !== shown) return;
+      jobId = id;
+      useLiveTranscriptStore.setState({ transcript: null });
+      keepStoppedTranscript(id, shown);
+    },
+    finish: async (durationMs) => {
       if (ended || node === null) {
         end("unavailable", "The recording was too short for live text.");
         return undefined;
       }
-      await new Promise<void>((resolve) => {
-        const timer = setTimeout(resolve, FLUSH_TIMEOUT_MS);
+      const isFlushed = await new Promise<boolean>((resolve) => {
+        const timer = setTimeout(() => resolve(false), FLUSH_TIMEOUT_MS);
         flushed = () => {
           clearTimeout(timer);
-          resolve();
+          resolve(true);
         };
         post("flush");
       });
       releaseAudio();
       finishing = true;
+      const missedMs = durationMs - (recordedSamples / DICTATION_LIVE_SAMPLE_RATE) * 1_000;
+      if (!isFlushed || missedMs > missedAudioToleranceMs(durationMs)) {
+        if (contacted) void cancelLiveSession(environmentId, sessionId);
+        end("unavailable", "Live capture missed part of the recording.");
+        return undefined;
+      }
       if (ready) send({ type: "finish", samples: recordedSamples });
       setTimeout(() => end("finished"), DRAIN_TIMEOUT_MS);
       return recordedSamples > 0 && !ended ? { sessionId, samples: recordedSamples } : undefined;
     },
-    discard: () => {
-      if (ready) send({ type: "cancel" });
-      end("finished");
-      if (useLiveTranscriptStore.getState().transcript === shown) {
-        useLiveTranscriptStore.setState({ transcript: null });
-      }
-    },
+    discard,
   };
 }

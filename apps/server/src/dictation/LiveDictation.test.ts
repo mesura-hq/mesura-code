@@ -57,7 +57,7 @@ it.live("nine minutes across dropped connections come back whole, once and in or
     const session = yield* live.open(OPEN);
     const spoken = yield* speak(session, 9 * 60);
     const outcome = yield* live.take({
-      sessionId: OPEN.sessionId,
+      ...OPEN,
       samples: session.receivedSamples(),
     });
     assert.strictEqual(outcome.kind, "complete");
@@ -107,11 +107,47 @@ it.live("audio that never arrived makes the live text incomplete, not wrong", ()
     const session = yield* live.open(OPEN);
     yield* speak(session, 13);
     // No key: live text ends at once and the job falls back to the uploaded recording.
-    const outcome = yield* live.take({ sessionId: OPEN.sessionId, samples: 13 * 24_000 });
+    const outcome = yield* live.take({ ...OPEN, samples: 13 * 24_000 });
     assert.strictEqual(outcome.kind, "incomplete");
-    assert.deepStrictEqual(yield* live.take({ sessionId: "unknown", samples: 1 }), {
+    assert.deepStrictEqual(yield* live.take({ ...OPEN, sessionId: "unknown", samples: 1 }), {
       kind: "incomplete",
       text: "",
     });
+  }).pipe(Effect.scoped),
+);
+
+it.live(
+  "a reconnected client's old socket adds nothing, and only the owner may take or cancel",
+  () =>
+    Effect.gen(function* () {
+      const standIn = yield* standInFor({});
+      const live = yield* serviceAt(standIn.url);
+      const dropped = yield* live.open(OPEN);
+      yield* speak(dropped, 2);
+      const current = yield* live.open(OPEN);
+      yield* speak(dropped, 1);
+      assert.strictEqual(current.receivedSamples(), 2 * 24_000);
+
+      const samples = 2 * 24_000;
+      yield* live.cancel({ ...OPEN, owner: "another" });
+      const stranger = yield* live.take({ ...OPEN, owner: "another", samples });
+      assert.deepStrictEqual(stranger, { kind: "incomplete", text: "" });
+      const [first, second] = yield* Effect.all(
+        [live.take({ ...OPEN, samples }), live.take({ ...OPEN, samples })],
+        { concurrency: "unbounded" },
+      );
+      assert.strictEqual(first.kind, "complete");
+      assert.deepStrictEqual(second, { kind: "incomplete", text: "" });
+    }).pipe(Effect.scoped),
+);
+
+it.live("a cancelled session starts over empty", () =>
+  Effect.gen(function* () {
+    const standIn = yield* standInFor({});
+    const live = yield* serviceAt(standIn.url);
+    yield* speak(yield* live.open(OPEN), 2);
+    yield* live.cancel(OPEN);
+    yield* live.cancel(OPEN);
+    assert.strictEqual((yield* live.open(OPEN)).receivedSamples(), 0);
   }).pipe(Effect.scoped),
 );

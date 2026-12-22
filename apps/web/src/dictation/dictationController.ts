@@ -58,7 +58,9 @@ import { appendDictationSlot } from "./dictationSlotEdits";
 import { startDictationTranscription, uploadDictationAudio } from "./dictationTransport";
 import {
   type LiveRecordingReference,
+  type LiveCapture,
   type LiveTranscription,
+  openLiveCapture,
   startLiveTranscription,
 } from "./liveTranscription";
 import { useLiveTranscriptStore } from "./liveTranscriptStore";
@@ -487,20 +489,35 @@ function guardScreenForRecording() {
 }
 
 /** Live text goes to the server that will own the job, so its key pays and its job finds it. */
-function installRecording(recording: DictationRecording) {
+function installRecording({ recording, capture }: OpenedRecording) {
   activeRecording = recording;
   publishLiveTranscriptDraft();
   const environmentId = recordingComposer()?.environmentId;
-  liveTranscription = environmentId
-    ? startLiveTranscription(environmentId, recording.stream)
-    : null;
+  liveTranscription =
+    environmentId && capture
+      ? startLiveTranscription(environmentId, recording.stream, capture)
+      : null;
+  if (!liveTranscription) capture?.close();
 }
 
-async function openRecording(): Promise<DictationRecording | null> {
+interface OpenedRecording {
+  readonly recording: DictationRecording;
+  readonly capture: LiveCapture | null;
+}
+
+function discardOpened({ recording, capture }: OpenedRecording) {
+  recording.discard();
+  capture?.close();
+}
+
+/** Live capture loads while the microphone opens, so it hears the recording's first word too. */
+async function openRecording(): Promise<OpenedRecording | null> {
   opening = true;
+  const capture = openLiveCapture();
   try {
-    return await openDictationRecording();
+    return { recording: await openDictationRecording(), capture };
   } catch (cause) {
+    capture?.close();
     reportError("Could not open the microphone", cause);
     return null;
   } finally {
@@ -535,13 +552,13 @@ async function openDictationSession(): Promise<void> {
   // Bound before the microphone opens: the user pressed record in this thread, and may leave it
   // while the browser asks for the microphone.
   const thread = bindRecordingThread();
-  const recording = await openRecording();
-  if (!recording || generation !== sessionGeneration) {
+  const opened = await openRecording();
+  if (!opened || generation !== sessionGeneration) {
     if (generation === sessionGeneration) recordingThread = null;
-    recording?.discard();
+    if (opened) discardOpened(opened);
     return;
   }
-  installRecording(recording);
+  installRecording(opened);
   // A new recording replaces the last delivery result or failure in the widget.
   recordDictationDelivery(null);
   recordDictationFailure(null);
@@ -619,18 +636,18 @@ async function restartDictationRecording(): Promise<void> {
   activeRecording.discard();
   stopLevelPolling();
   activeRecording = null;
-  const recording = await openRecording();
+  const opened = await openRecording();
   // Read again: a cancel during the wait ended the session, a mode key changed it.
   const session = useDictationSessionStore.getState().session;
   if (generation !== sessionGeneration || !session) {
-    recording?.discard();
+    if (opened) discardOpened(opened);
     return;
   }
-  if (!recording) {
+  if (!opened) {
     endRecording();
     return;
   }
-  installRecording(recording);
+  installRecording(opened);
   const now = Date.now();
   useDictationSessionStore.setState({
     session: {
@@ -770,7 +787,7 @@ export async function stopDictation(): Promise<void> {
     ...(composer.thread ? { thread: composer.thread } : {}),
   });
   setDictationJobUnlisted(environmentId, jobId, true);
-  if (listening) useLiveTranscriptStore.setState({ jobId });
+  listening?.keepFor(jobId);
   lastJobRestored = true;
   useDictationSessionStore.setState({ lastJob: { environmentId, jobId } });
 
@@ -782,7 +799,7 @@ export async function stopDictation(): Promise<void> {
     armSend: () => host.armSend(),
     finishRecording: async () => {
       // Before the recorder: stopping it closes the microphone the last words come from.
-      if (listening) live = await listening.finish();
+      if (listening) live = await listening.finish(durationMs);
       return recording.stop();
     },
     upload: (id, audio) => uploadDictationJobAudio(id, composer, { audio, durationMs, live }),

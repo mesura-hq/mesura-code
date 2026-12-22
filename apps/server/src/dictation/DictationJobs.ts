@@ -41,7 +41,11 @@ export class DictationJobs extends Context.Service<
      * even if the caller goes away. Starting an id that already exists returns
      * that job, so a client may resend after a reconnect.
      */
-    readonly start: (input: DictationStartInput) => Effect.Effect<DictationJob>;
+    readonly start: (
+      input: DictationStartInput,
+      /** The auth session that asks: only its own live text may be used. */
+      owner?: string,
+    ) => Effect.Effect<DictationJob>;
     /** Starts a new attempt of a failed job from its stored audio. */
     readonly retry: (jobId: DictationJobId) => Effect.Effect<DictationJob, DictationError>;
     /** Stops a transcribing job, which ends failed. False when nothing was transcribing. */
@@ -86,7 +90,7 @@ interface TrackedJob {
   /** Off after the filter heard no speech, so a retry sends the whole recording. */
   readonly filterSilence: boolean;
   /** The live transcription this recording fed; spent by the first attempt. */
-  readonly live: DictationStartInput["live"];
+  readonly live: Parameters<LiveDictation["Service"]["take"]>[0] | undefined;
   /** Increments per attempt, so a finished attempt never overwrites a newer one. */
   readonly attempt: number;
   /** The running attempt, from the settings read to the OpenAI answer. */
@@ -424,7 +428,7 @@ export const make = Effect.gen(function* () {
   });
 
   const start: DictationJobs["Service"]["start"] = Effect.fn("DictationJobs.start")(
-    function* (input) {
+    function* (input, owner) {
       return yield* launch((nowMs) =>
         Effect.sync((): Claim => {
           const known = jobs.get(input.jobId);
@@ -442,7 +446,7 @@ export const make = Effect.gen(function* () {
             job,
             attachmentId: input.attachmentId,
             filterSilence: input.filterSilence ?? true,
-            live: input.live,
+            live: input.live && owner !== undefined ? { ...input.live, owner } : undefined,
             attempt: 1,
             fiber: null,
           };
@@ -472,7 +476,7 @@ export const make = Effect.gen(function* () {
       return yield* launch(() =>
         Effect.suspend((): Effect.Effect<Claim, DictationError> => {
           const existing = jobs.get(jobId);
-          if (!existing || existing.job.status !== "failed") {
+          if (existing?.job.status !== "failed" || existing.job.retryable === false) {
             return Effect.fail(
               new DictationError({ detail: `No failed dictation job ${jobId} to retry.` }),
             );
@@ -540,6 +544,7 @@ export const make = Effect.gen(function* () {
               status: "failed",
               text,
               failure: INTERRUPTED_FAILURE,
+              retryable: false,
               durationMs,
               createdAt: isoAt(nowMs),
               completedAt: isoAt(nowMs),

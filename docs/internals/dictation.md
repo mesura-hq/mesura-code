@@ -53,6 +53,10 @@ Two rules keep text from repeating or going missing across a dropped connection:
   outlives the socket by ten minutes. A client that never returns leaves the confirmed text in
   Transcriptions.
 
+Live capture and the recorder are two readers of one microphone. The client offers the live text to
+the job only when live capture is as long as the recording. Do not compare sample counts alone: both
+ends then agree on audio that starts late.
+
 The words show in the composer where the marker would go in, as an editor decoration
 ([`composerLiveTranscript.tsx`](../../apps/web/src/dictation/composerLiveTranscript.tsx)). They are
 not draft text until the job fills the marker, so drafts, undo and Send never see provisional words.

@@ -139,6 +139,7 @@ const startDictationJobs = (options: HarnessOptions = {}) =>
       LiveDictation,
       LiveDictation.of({
         open: () => Effect.die("not used by jobs"),
+        cancel: () => Effect.die("not used by jobs"),
         take: () => Effect.succeed(options.live ?? { kind: "incomplete", text: "" }),
         abandoned,
       }),
@@ -292,6 +293,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         yield* takeSnapshot(received);
         yield* harness.jobs.start(
           startInput("job-live", { live: { sessionId: "session", samples: 48_000 } }),
+          "phone",
         );
         const job = yield* takeUpsertUntil(received, (next) => next.status !== "transcribing");
         assert.strictEqual(job.status, "completed");
@@ -312,6 +314,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           yield* takeSnapshot(received);
           yield* harness.jobs.start(
             startInput("job-partial", { live: { sessionId: "session", samples: 48_000 } }),
+            "phone",
           );
           const call = yield* Queue.take(harness.openAi.calls);
           yield* call.answer(401, "");

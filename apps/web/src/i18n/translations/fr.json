@@ -8951,15 +8951,15 @@
   "95f022c48452dc26": "Erreur de suppression IndexedDB inconnue",
   "209af684ae725118": "Erreur de curseur IndexedDB inconnue",
   "eb789eb4fa0f9d3e": [
-    "No live text: ",
+    "Pas de texte en direct : ",
     ["reason"],
-    " The recording continues and is transcribed when you stop."
+    " L’enregistrement continue et sera transcrit à l’arrêt."
   ],
-  "4f64add4169f7437": "No live text. The recording continues and is transcribed when you stop.",
-  "6d30e9d78312ac49": "Reconnecting. The audio is kept and the text will catch up.",
+  "4f64add4169f7437": "Pas de texte en direct. L’enregistrement continue et sera transcrit à l’arrêt.",
+  "6d30e9d78312ac49": "Reconnexion. L’audio est conservé et le texte rattrapera son retard.",
   "2972f2817ea47c52": "Connexion…",
-  "00305f5d8de99b40": "Listening…",
-  "672c98682b0cd057": "Live transcript",
+  "00305f5d8de99b40": "Écoute…",
+  "672c98682b0cd057": "Transcription en direct",
   "1b7f631208ca1dd4": "L’API Presse-papiers est indisponible pendant la copie de la transcription.",
   "2401dc3b695f2cfe": "Échec de la copie de la transcription dans le presse-papiers.",
   "da175e7e6b894288": "The dictated answer was not sent",
@@ -17406,8 +17406,8 @@
   "90bdd3b254b5264a": "Span",
   "6b3e8bc1f3ded083": "Message",
   "e638ba944fde98c2": "Trace",
-  "4fe734652375d823": "Live text",
-  "335a98447a4755c1": "Shows the words while you record. OpenAI bills live text by the minute of audio, about three times the price of transcribing after you stop.",
+  "4fe734652375d823": "Texte en direct",
+  "335a98447a4755c1": "Affiche les mots pendant l’enregistrement. OpenAI facture le texte en direct à la minute d’audio, environ trois fois le prix d’une transcription après l’arrêt.",
   "b7081d2139dc9690": [
     "Connecté en tant que ",
     ["account"],

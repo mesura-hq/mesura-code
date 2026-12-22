@@ -39,6 +39,12 @@ const MAX_BACKOFF_MS = 8_000;
 const SETUP_TIMEOUT = "10 seconds";
 /** Sent audio unanswered this long means the connection is stuck. */
 const ANSWER_TIMEOUT = "15 seconds";
+/** Bounds what a client that sends slivers can make the server keep: twice the usual frame rate. */
+const MAX_FRAMES = 46 * 60 * 20;
+/** The client keeps no more than this either. */
+const MAX_UNCONFIRMED_SAMPLES = 10 * 60 * DICTATION_LIVE_SAMPLE_RATE;
+/** A recording paused and forgotten gives its place back. */
+const MAX_SESSION_AGE = "4 hours";
 const TAKE_TIMEOUT = "45 seconds";
 /** How long a stopped recording's last audio may take to arrive from a slow client. */
 const TAIL_TIMEOUT = "10 seconds";
@@ -63,7 +69,6 @@ export interface LiveSession {
   readonly receivedSamples: () => number;
   readonly append: (pcm: Uint8Array) => Effect.Effect<void>;
   readonly finish: (samples: number) => Effect.Effect<void>;
-  readonly cancel: Effect.Effect<void>;
   /** Sends this client the session so far, then every change, until the scope closes. */
   readonly follow: (
     send: (event: DictationLiveEvent) => Effect.Effect<void, Socket.SocketError>,
@@ -78,9 +83,18 @@ export class LiveDictation extends Context.Service<
       readonly sessionId: string;
       readonly owner: string;
     }) => Effect.Effect<LiveSession, LiveDictationError>;
-    /** Waits for the last segment and ends the session. Unknown sessions are incomplete. */
+    /** Drops the session and its text. A session that is gone, or another's, is left alone. */
+    readonly cancel: (input: {
+      readonly sessionId: string;
+      readonly owner: string;
+    }) => Effect.Effect<void>;
+    /**
+     * Waits for the last segment and ends the session. A session that is unknown, another's or
+     * already taken is incomplete.
+     */
     readonly take: (input: {
       readonly sessionId: string;
+      readonly owner: string;
       readonly samples: number;
     }) => Effect.Effect<LiveOutcome>;
     /** The confirmed text of recordings whose client never came back. */
@@ -120,6 +134,10 @@ interface SessionState {
   status: DictationLiveStatus;
   unavailable: string | null;
   attachments: number;
+  /** The newest handle; an older socket's late frames would repeat audio. */
+  writer: number;
+  frames: number;
+  taken: boolean;
   billedSeconds: number;
   connections: number;
 }
@@ -143,6 +161,7 @@ export const make = Effect.gen(function* () {
   const settle = (session: SessionState, unavailable: string | null) =>
     Effect.suspend(() => {
       session.unavailable ??= unavailable;
+      if (session.unavailable !== null) session.transcript.releaseAudio();
       changed(session);
       return Deferred.succeed(session.settled, undefined);
     });
@@ -320,30 +339,39 @@ export const make = Effect.gen(function* () {
   });
   const lastDetached = new WeakMap<SessionState, number>();
 
+  const finishRecording = (session: SessionState, samples: number) =>
+    Effect.suspend(() => {
+      const { transcript } = session;
+      if (transcript.receivedSamples !== samples) return Effect.void;
+      transcript.finish();
+      return transcript.isComplete
+        ? settle(session, null)
+        : Queue.offer(session.outgoing, undefined);
+    }).pipe(Effect.asVoid);
+
   const handleFor = (session: SessionState): LiveSession => {
     const { transcript } = session;
+    const writer = (session.writer += 1);
+    const isCurrent = () => session.writer === writer;
     return {
       receivedSamples: () => transcript.receivedSamples,
       append: (pcm) =>
         Effect.suspend(() => {
-          if (transcript.receivedSamples >= MAX_SAMPLES) {
+          // Without live text the whole recording is transcribed later; keep no audio for it.
+          if (!isCurrent() || session.unavailable !== null) return Effect.void;
+          session.frames += 1;
+          if (transcript.receivedSamples >= MAX_SAMPLES || session.frames > MAX_FRAMES) {
             return settle(session, "Live transcription reached its 46 minute limit.");
           }
-          // Without live text the whole recording is transcribed later; keep no audio for it.
-          if (session.unavailable !== null) return Effect.void;
+          if (transcript.unconfirmedSamples >= MAX_UNCONFIRMED_SAMPLES) {
+            return settle(session, "OpenAI's live transcription fell too far behind.");
+          }
           transcript.append(pcm);
           changed(session);
           return Queue.offer(session.outgoing, undefined);
         }).pipe(Effect.asVoid),
       finish: (samples) =>
-        Effect.suspend(() => {
-          if (transcript.receivedSamples !== samples) return Effect.void;
-          transcript.finish();
-          return transcript.isComplete
-            ? settle(session, null)
-            : Queue.offer(session.outgoing, undefined);
-        }).pipe(Effect.asVoid),
-      cancel: close(session),
+        Effect.suspend(() => (isCurrent() ? finishRecording(session, samples) : Effect.void)),
       follow: Effect.fnUntraced(function* (send) {
         const wake = yield* Queue.sliding<void>(1);
         yield* Effect.acquireRelease(
@@ -434,11 +462,15 @@ export const make = Effect.gen(function* () {
       status: "connecting",
       unavailable: null,
       attachments: 0,
+      writer: 0,
+      frames: 0,
+      taken: false,
       billedSeconds: 0,
       connections: 0,
     };
     sessions.set(sessionId, session);
-    yield* run(session).pipe(
+    // Giving up for any reason also ends the OpenAI connection.
+    yield* Effect.raceFirst(run(session), Deferred.await(session.settled)).pipe(
       Effect.catchCause((cause) =>
         Effect.logError("live dictation failed", { cause }).pipe(
           Effect.andThen(settle(session, "Live transcription stopped unexpectedly.")),
@@ -446,15 +478,31 @@ export const make = Effect.gen(function* () {
       ),
       Effect.forkIn(session.scope),
     );
+    yield* settle(session, "The recording has been open for too long.").pipe(
+      Effect.delay(MAX_SESSION_AGE),
+      Effect.forkIn(session.scope),
+    );
     return handleFor(session);
+  });
+
+  const cancel: LiveDictation["Service"]["cancel"] = Effect.fn("LiveDictation.cancel")(function* ({
+    sessionId,
+    owner,
+  }) {
+    const session = sessions.get(sessionId);
+    if (session?.owner === owner && !session.taken) yield* close(session);
   });
 
   const take: LiveDictation["Service"]["take"] = Effect.fn("LiveDictation.take")(function* ({
     sessionId,
+    owner,
     samples,
   }) {
     const session = sessions.get(sessionId);
-    if (!session) return { kind: "incomplete", text: "" };
+    if (!session || session.owner !== owner || session.taken) {
+      return { kind: "incomplete", text: "" };
+    }
+    session.taken = true;
     const { transcript } = session;
     // The audio may still be arriving: the client's finish and this call use different sockets.
     yield* Effect.gen(function* () {
@@ -469,7 +517,7 @@ export const make = Effect.gen(function* () {
     }).pipe(Effect.scoped, Effect.timeoutOption(TAIL_TIMEOUT));
     const whole = transcript.receivedSamples === samples && session.unavailable === null;
     if (whole) {
-      yield* handleFor(session).finish(samples);
+      yield* finishRecording(session, samples);
       yield* Deferred.await(session.settled).pipe(Effect.timeoutOption(TAKE_TIMEOUT));
     }
     const outcome: LiveOutcome = {
@@ -480,7 +528,7 @@ export const make = Effect.gen(function* () {
     return outcome;
   });
 
-  return LiveDictation.of({ open, take, abandoned });
+  return LiveDictation.of({ open, cancel, take, abandoned });
 });
 
 export const layer = Layer.effect(LiveDictation, make);

@@ -8970,15 +8970,15 @@
   "95f022c48452dc26": "Unbekannter IndexedDB-Fehler beim Entfernen",
   "209af684ae725118": "Unbekannter IndexedDB-Cursorfehler",
   "eb789eb4fa0f9d3e": [
-    "No live text: ",
+    "Kein Live-Text: ",
     ["reason"],
-    " The recording continues and is transcribed when you stop."
+    " Die Aufnahme läuft weiter und wird nach dem Stoppen transkribiert."
   ],
-  "4f64add4169f7437": "No live text. The recording continues and is transcribed when you stop.",
-  "6d30e9d78312ac49": "Reconnecting. The audio is kept and the text will catch up.",
+  "4f64add4169f7437": "Kein Live-Text. Die Aufnahme läuft weiter und wird nach dem Stoppen transkribiert.",
+  "6d30e9d78312ac49": "Verbindung wird wiederhergestellt. Das Audio bleibt erhalten, der Text wird nachgeholt.",
   "2972f2817ea47c52": "Verbinde…",
-  "00305f5d8de99b40": "Listening…",
-  "672c98682b0cd057": "Live transcript",
+  "00305f5d8de99b40": "Hört zu…",
+  "672c98682b0cd057": "Live-Transkript",
   "1b7f631208ca1dd4": "Die Clipboard-API ist beim Kopieren der Transkription nicht verfügbar.",
   "2401dc3b695f2cfe": "Die Transkription konnte nicht in die Zwischenablage kopiert werden.",
   "da175e7e6b894288": "The dictated answer was not sent",
@@ -17397,8 +17397,8 @@
   "90bdd3b254b5264a": "Span",
   "6b3e8bc1f3ded083": "Nachricht",
   "e638ba944fde98c2": "Trace",
-  "4fe734652375d823": "Live text",
-  "335a98447a4755c1": "Shows the words while you record. OpenAI bills live text by the minute of audio, about three times the price of transcribing after you stop.",
+  "4fe734652375d823": "Live-Text",
+  "335a98447a4755c1": "Zeigt die Wörter während der Aufnahme an. OpenAI berechnet Live-Text pro Audiominute, etwa das Dreifache des Preises einer Transkription nach dem Stoppen.",
   "b7081d2139dc9690": [
     "Angemeldet als ",
     ["account"],

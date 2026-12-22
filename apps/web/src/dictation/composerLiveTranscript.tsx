@@ -97,17 +97,29 @@ function PlacedLiveTranscript(props: {
 
 /** Scrolls the text box as words arrive, unless the user scrolled up to read. */
 function keepNewestWordsInView(scroller: HTMLElement, words: HTMLElement): () => void {
-  let followedScrollTop = 0;
-  const observer = new MutationObserver(() => {
-    if (scroller.scrollTop < followedScrollTop - 4) return;
+  /** How far below the visible text the newest word sits. */
+  const hiddenHeight = () => {
     const bottom = [...words.getClientRects()].at(-1)?.bottom;
-    if (bottom === undefined) return;
-    const visibleBottom =
-      scroller.getBoundingClientRect().bottom -
-      Number.parseFloat(getComputedStyle(scroller).paddingBottom);
-    if (bottom > visibleBottom) scroller.scrollTop += Math.ceil(bottom - visibleBottom);
-    followedScrollTop = scroller.scrollTop;
-  });
+    if (bottom === undefined) return 0;
+    const paddingBottom = Number.parseFloat(getComputedStyle(scroller).paddingBottom);
+    return bottom - (scroller.getBoundingClientRect().bottom - paddingBottom);
+  };
+  // Asked where a scroll ended, not which way it went: shorter text moves the box up by itself.
+  let following = true;
+  const onScroll = () => {
+    following = hiddenHeight() <= 4;
+  };
+  const follow = () => {
+    const hidden = following ? hiddenHeight() : 0;
+    if (hidden > 0) scroller.scrollTop += Math.ceil(hidden);
+  };
+  // Returning to the recording's thread mounts the words already said.
+  follow();
+  const observer = new MutationObserver(follow);
+  scroller.addEventListener("scroll", onScroll, { passive: true });
   observer.observe(words, { childList: true, characterData: true, subtree: true });
-  return () => observer.disconnect();
+  return () => {
+    scroller.removeEventListener("scroll", onScroll);
+    observer.disconnect();
+  };
 }

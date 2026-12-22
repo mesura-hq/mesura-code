@@ -58,6 +58,8 @@ export const DictationJob = Schema.Struct({
   text: Schema.optional(Schema.String),
   /** A readable reason, present when `status` is `failed`. */
   failure: Schema.optional(Schema.String),
+  /** `false` when a failed job has no stored recording to transcribe again. */
+  retryable: Schema.optional(Schema.Boolean),
   durationMs: NonNegativeInt,
   createdAt: IsoDateTime,
   completedAt: Schema.optional(IsoDateTime),
@@ -105,7 +107,14 @@ export const DictationLiveCommand = Schema.Union([
   }),
   /** No more audio: `samples` is the recording's whole length. */
   Schema.Struct({ type: Schema.Literal("finish"), samples: NonNegativeInt }),
-  Schema.Struct({ type: Schema.Literal("cancel") }),
+  /**
+   * Ends that session and drops its text, on a socket of its own: the recording's may be down.
+   * Answered with `finished`, also when the session is already gone.
+   */
+  Schema.Struct({
+    type: Schema.Literal("cancel"),
+    sessionId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  }),
 ]);
 export type DictationLiveCommand = typeof DictationLiveCommand.Type;
 

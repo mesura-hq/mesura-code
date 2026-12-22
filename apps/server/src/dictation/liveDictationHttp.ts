@@ -12,6 +12,7 @@ import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import * as SessionStore from "../auth/SessionStore.ts";
 import { LiveDictation, type LiveSession } from "./LiveDictation.ts";
 
 const decodeCommand = Schema.decodeUnknownEffect(Schema.fromJsonString(DictationLiveCommand));
@@ -28,7 +29,8 @@ export const runLiveDictationSocket = Effect.fn("LiveDictation.runSocket")(funct
   let session: LiveSession | undefined;
   const receive = Effect.fnUntraced(function* (frame: string | Uint8Array) {
     if (typeof frame !== "string") {
-      if (session && frame.byteLength <= DICTATION_LIVE_MAX_FRAME_BYTES) {
+      const isPcm16 = frame.byteLength > 0 && frame.byteLength % 2 === 0;
+      if (session && isPcm16 && frame.byteLength <= DICTATION_LIVE_MAX_FRAME_BYTES) {
         yield* session.append(frame);
       }
       return;
@@ -42,7 +44,10 @@ export const runLiveDictationSocket = Effect.fn("LiveDictation.runSocket")(funct
       session = opened;
       yield* opened.follow(send).pipe(Effect.ignore, Effect.forkScoped);
     } else if (command.type === "finish") yield* session?.finish(command.samples) ?? Effect.void;
-    else yield* session?.cancel ?? Effect.void;
+    else {
+      yield* live.cancel({ sessionId: command.sessionId, owner });
+      yield* send({ type: "finished" });
+    }
   });
   yield* Effect.forever(
     reader.pull.pipe(
@@ -55,6 +60,7 @@ export const liveDictationRouteLayer = Layer.unwrap(
   Effect.gen(function* () {
     const auth = yield* EnvironmentAuth.EnvironmentAuth;
     const live = yield* LiveDictation;
+    const sessions = yield* SessionStore.SessionStore;
     return HttpRouter.add(
       "GET",
       DICTATION_LIVE_PATH,
@@ -68,7 +74,11 @@ export const liveDictationRouteLayer = Layer.unwrap(
           return HttpServerResponse.empty({ status: 403 });
         }
         const socket = yield* request.upgrade;
-        yield* runLiveDictationSocket(socket, live, session.success.sessionId).pipe(Effect.scoped);
+        // A revoked or expired client stops spending the server's OpenAI key at once.
+        yield* Effect.raceFirst(
+          runLiveDictationSocket(socket, live, session.success.sessionId).pipe(Effect.scoped),
+          sessions.awaitInvalidation(session.success.sessionId, session.success.proofKeyThumbprint),
+        ).pipe(Effect.ignoreCause);
         return HttpServerResponse.empty();
       }),
     );

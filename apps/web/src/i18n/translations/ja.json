@@ -8429,15 +8429,15 @@
   "95f022c48452dc26": "不明な IndexedDB 削除エラー",
   "209af684ae725118": "不明な IndexedDB カーソルエラー",
   "eb789eb4fa0f9d3e": [
-    "No live text: ",
+    "ライブテキストなし: ",
     ["reason"],
-    " The recording continues and is transcribed when you stop."
+    " 録音は継続され、停止時に文字起こしされます。"
   ],
-  "4f64add4169f7437": "No live text. The recording continues and is transcribed when you stop.",
-  "6d30e9d78312ac49": "Reconnecting. The audio is kept and the text will catch up.",
+  "4f64add4169f7437": "ライブテキストなし。録音は継続され、停止時に文字起こしされます。",
+  "6d30e9d78312ac49": "再接続中。音声は保持され、テキストは後から追いつきます。",
   "2972f2817ea47c52": "接続しています…",
-  "00305f5d8de99b40": "Listening…",
-  "672c98682b0cd057": "Live transcript",
+  "00305f5d8de99b40": "聞き取り中…",
+  "672c98682b0cd057": "ライブ文字起こし",
   "1b7f631208ca1dd4": "文字起こしのコピー中に Clipboard API を利用できません。",
   "2401dc3b695f2cfe": "文字起こしをクリップボードにコピーできませんでした。",
   "da175e7e6b894288": "The dictated answer was not sent",
@@ -16475,8 +16475,8 @@
   "90bdd3b254b5264a": "スパン",
   "6b3e8bc1f3ded083": "メッセージ",
   "e638ba944fde98c2": "トレース",
-  "4fe734652375d823": "Live text",
-  "335a98447a4755c1": "Shows the words while you record. OpenAI bills live text by the minute of audio, about three times the price of transcribing after you stop.",
+  "4fe734652375d823": "ライブテキスト",
+  "335a98447a4755c1": "録音中に言葉を表示します。OpenAI のライブテキストは音声の分単位で課金され、停止後の文字起こしの約 3 倍の料金です。",
   "b7081d2139dc9690": [
     "ここに保存されたアクセストークンで ",
     ["account"],

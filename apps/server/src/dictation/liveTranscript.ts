@@ -175,6 +175,18 @@ export class LiveTranscript {
     return null;
   }
 
+  get unconfirmedSamples(): number {
+    return this.segments.reduce(
+      (total, segment) => (segment.text === null ? total + segment.samples : total),
+      0,
+    );
+  }
+
+  /** No more text will come: keeps the confirmed text and frees the audio. */
+  releaseAudio(): void {
+    for (const segment of this.segments) segment.chunks = [];
+  }
+
   /** Whether a new connection would have anything to send. */
   get hasUnconfirmedAudio(): boolean {
     return this.segments.some((segment) => segment.text === null && segment.samples > 0);
@@ -234,22 +246,21 @@ export class LiveTranscript {
 /** Spanish words that open a clause and are never a name on their own. */
 const CLAUSE_OPENERS = new Set(
   (
-    "a al así aunque como con cuando de del desde donde e el ella ellos en entonces es esa ese eso " +
-    "esta este esto hasta la las lo los más mientras ni no o para pero por porque pues que se si " +
-    "sin sino sobre su sus también u un una y ya"
+    "a al así aunque como con cuando de del desde donde e en entonces es esa ese eso esta este " +
+    "esto hasta más mientras ni no o para pero por porque pues que se si sin sino sobre su sus " +
+    "también u y ya"
   ).split(" "),
 );
+/** They also begin names ("La Plata", "El Salvador"), which the next word's capital gives away. */
+const ARTICLES = new Set(["el", "la", "las", "lo", "los", "un", "una"]);
 
-/**
- * OpenAI capitalizes every segment, even one cut at a pause inside a sentence. Only a known
- * opener is lowered, and not before another capital, so names such as "La Plata" stay whole.
- */
+/** OpenAI capitalizes every segment, even one cut at a pause inside a sentence. */
 function continueSentence(before: string, text: string): string {
   if (!/[\p{L}\p{N},;]$/u.test(before)) return text;
   const [first = "", second = ""] = text.split(" ", 2);
-  if (!CLAUSE_OPENERS.has(first.toLowerCase().replace(/,$/, "")) || /^\p{Lu}/u.test(second)) {
-    return text;
-  }
+  const word = first.toLowerCase().replace(/,$/, "");
+  const opensClause = CLAUSE_OPENERS.has(word) || (ARTICLES.has(word) && !/^\p{Lu}/u.test(second));
+  if (!opensClause) return text;
   return first.toLowerCase() + text.slice(first.length);
 }
 

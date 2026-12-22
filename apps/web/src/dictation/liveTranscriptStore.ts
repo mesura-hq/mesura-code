@@ -21,10 +21,10 @@ export interface LiveTranscript {
 }
 
 interface LiveTranscriptState {
-  /** Stays after the stop, so the marker can hold the words until the job fills it. */
+  /** The recording in progress. */
   readonly transcript: LiveTranscript | null;
-  /** The stopped recording's job; `null` while it records. */
-  readonly jobId: string | null;
+  /** The newest stopped recordings by job: a marker holds its words until the job fills it. */
+  readonly stopped: Readonly<Record<string, LiveTranscript>>;
   /**
    * `composerTargetKey` of the composer on screen that a recording stopped now writes into. `null`
    * when none is (another thread is open, or a question card has focus): the strip shows the words.
@@ -34,14 +34,24 @@ interface LiveTranscriptState {
 
 export const useLiveTranscriptStore = create<LiveTranscriptState>(() => ({
   transcript: null,
-  jobId: null,
+  stopped: {},
   draftKey: null,
 }));
+
+const MAX_STOPPED_TRANSCRIPTS = 5;
+
+export function keepStoppedTranscript(jobId: string, transcript: LiveTranscript): void {
+  useLiveTranscriptStore.setState(({ stopped: { [jobId]: _replaced, ...others } }) => ({
+    stopped: Object.fromEntries(
+      [...Object.entries(others), [jobId, transcript] as const].slice(-MAX_STOPPED_TRANSCRIPTS),
+    ),
+  }));
+}
 
 /** Whether the recording's words show in this draft's text box, at the place they will land. */
 export function useLiveTranscriptInDraft(draftKey: string | undefined): boolean {
   return useLiveTranscriptStore(
-    (state) => state.transcript !== null && state.jobId === null && state.draftKey === draftKey,
+    (state) => state.transcript !== null && state.draftKey === draftKey,
   );
 }
 

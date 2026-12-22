@@ -402,7 +402,7 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
 
       // Server-side dictation. `start` returns once the job is tracked; the
       // transcription and its outcome arrive on the subscription.
-      [WS_METHODS.dictationStart]: (input) => dictationJobs.start(input),
+      [WS_METHODS.dictationStart]: (input) => dictationJobs.start(input, connection?.sessionId),
       [WS_METHODS.dictationRetry]: (input) => dictationJobs.retry(input.jobId),
       [WS_METHODS.dictationCancel]: (input) =>
         dictationJobs.cancel(input.jobId).pipe(Effect.map((applied) => ({ applied }))),

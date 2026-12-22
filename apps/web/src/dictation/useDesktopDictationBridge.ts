@@ -36,7 +36,8 @@ export function buildDictationWidgetSnapshot(): DictationWidgetSnapshot {
   const transcribingCount = countTranscribingDictationJobs(activity);
   const lastOwn = lastJob ? useOwnDictationJobsStore.getState().jobs[lastJob.jobId] : undefined;
   const transcribing = lastJob !== null || transcribingCount > 0;
-  const { transcript } = useLiveTranscriptStore.getState();
+  const live = useLiveTranscriptStore.getState();
+  const transcript = session ? live.transcript : lastJob ? live.stopped[lastJob.jobId] : null;
   const target = session ? currentDictationTarget() : (lastOwn?.target ?? null);
   return {
     recording: session !== null,
@@ -50,7 +51,7 @@ export function buildDictationWidgetSnapshot(): DictationWidgetSnapshot {
     delivered: activity.delivered,
     failedAt: activity.failed?.at ?? null,
     failed: activity.failed,
-    transcript: transcript && (session || transcribing) ? transcriptTail(transcript) : null,
+    transcript: transcript ? transcriptTail(transcript) : null,
   };
 }
 

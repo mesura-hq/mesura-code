@@ -15,13 +15,12 @@ const DRAFT_KEY = "draft-with-dictation";
 function hear(change: Partial<LiveTranscript>, draftKey: string | null = DRAFT_KEY) {
   useLiveTranscriptStore.setState({
     transcript: { confirmed: "", provisional: "", phase: "listening", reason: null, ...change },
-    jobId: null,
     draftKey,
   });
 }
 
 function setup() {
-  useLiveTranscriptStore.setState({ transcript: null, jobId: null, draftKey: null });
+  useLiveTranscriptStore.setState({ transcript: null, stopped: {}, draftKey: null });
   const drafts: string[] = [];
   const editorRef = createRef<ComposerPromptEditorHandle>();
   function Composer({ initial }: { readonly initial: string }) {
@@ -86,5 +85,27 @@ describe("live words in the composer", () => {
 
     await expect.element(screen.getByText("Ask anything")).toBeVisible();
     expect(screen.getByRole("textbox").element().textContent).toBe("");
+  });
+
+  it("keeps following the newest words after a correction shortens them", async () => {
+    const { Composer } = setup();
+    await using screen = await render(<Composer initial="" />);
+    const box = screen.getByRole("textbox").element();
+    const words = (count: number) => Array.from({ length: count }, () => "palabra").join(" ");
+    const hiddenBelow = () => box.scrollHeight - box.clientHeight - box.scrollTop;
+    await act(async () => hear({ provisional: words(400) }));
+    await vi.waitFor(() => expect(box.scrollTop).toBeGreaterThan(300));
+    await act(async () => hear({ provisional: words(200) }));
+    await vi.waitFor(() => expect(hiddenBelow()).toBeLessThan(8));
+    await act(async () => hear({ provisional: words(600) }));
+    await vi.waitFor(() => expect(hiddenBelow()).toBeLessThan(8));
+
+    const scrolled = new Promise((resolve) => {
+      box.addEventListener("scroll", resolve, { once: true });
+    });
+    box.scrollTop = 0;
+    await scrolled;
+    await act(async () => hear({ provisional: words(620) }));
+    expect(box.scrollTop).toBe(0);
   });
 });
