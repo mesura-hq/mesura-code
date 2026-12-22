@@ -2,7 +2,7 @@
  * Mesura: what a board's drawing is once it leaves the editor. The server stores only what
  * `sanitizeBoardElements` rebuilds, and both sides compare and combine versions with the rest.
  */
-import type { BoardElement } from "@t3tools/contracts";
+import { BOARD_SCENE_MAX_CHARS, type BoardElement } from "@t3tools/contracts";
 
 type Rule = (value: unknown) => unknown;
 
@@ -46,7 +46,8 @@ const record =
   };
 
 const MAX_COORDINATE = 1_000_000;
-const MAX_POINTS = 20_000;
+/** What a scene of the largest allowed size can hold, so no real stroke is ever dropped for it. */
+const MAX_POINTS = BOARD_SCENE_MAX_CHARS / 5;
 const coordinate = number(-MAX_COORDINATE, MAX_COORDINATE);
 const integer: Rule = (value) => (Number.isSafeInteger(value) ? value : undefined);
 const elementId: Rule = (value) => (isElementId(value) ? value : undefined);
@@ -139,9 +140,10 @@ const TYPE_FIELDS: Readonly<Record<string, Readonly<Record<string, Rule>>>> = {
     lastCommittedPoint: orNull(point),
   },
   text: {
-    text: string(20_000),
-    originalText: string(20_000),
-    fontSize: number(1, 2_000),
+    // The size of the whole drawing is the limit here: a figure dropped alone would go unnoticed.
+    text: string(BOARD_SCENE_MAX_CHARS),
+    originalText: string(BOARD_SCENE_MAX_CHARS),
+    fontSize: number(0.1, MAX_COORDINATE),
     fontFamily: number(1, 100),
     textAlign: oneOf("left", "center", "right"),
     verticalAlign: oneOf("top", "middle", "bottom"),
@@ -188,6 +190,16 @@ export function sanitizeBoardElements(
     }
     const required = ["x", "y", "width", "height", ...(REQUIRED_FIELDS[type] ?? [])];
     if (required.some((key) => copy[key] === undefined)) continue;
+    // The editor reads one pressure per point unless it simulates them.
+    if (
+      type === "freedraw" &&
+      copy.simulatePressure !== true &&
+      (copy.pressures as ReadonlyArray<number> | undefined)?.length !==
+        (copy.points as ReadonlyArray<unknown>).length
+    ) {
+      copy.pressures = [];
+      copy.simulatePressure = true;
+    }
     byId.set(id, copy);
   }
   return repairBoardLinks([...byId.values()]);
@@ -296,6 +308,8 @@ export interface BoardSceneChange {
   readonly text: string;
   /** Every element to carry over, the figure and its label. */
   readonly elementIds: ReadonlyArray<string>;
+  /** Whether it moved in front of or behind something, beyond how it looks. */
+  readonly restacked: boolean;
 }
 
 export const boardElementText = (id: string, elements: ReadonlyArray<BoardElement>): string => {
@@ -305,11 +319,36 @@ export const boardElementText = (id: string, elements: ReadonlyArray<BoardElemen
   return typeof label?.text === "string" ? label.text : "";
 };
 
-const overlap = (one: BoardElement, other: BoardElement): boolean =>
-  Number(one.x) < Number(other.x) + Number(other.width) &&
-  Number(other.x) < Number(one.x) + Number(one.width) &&
-  Number(one.y) < Number(other.y) + Number(other.height) &&
-  Number(other.y) < Number(one.y) + Number(one.height);
+/** The upright box around a figure as drawn: turned about its middle, with its stroke. */
+function drawnBounds(element: BoardElement) {
+  const points = Array.isArray(element.points)
+    ? (element.points as ReadonlyArray<readonly [number, number]>)
+    : [[0, 0] as const, [Number(element.width), Number(element.height)] as const];
+  let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
+  for (const [x, y] of points) {
+    left = Math.min(left, x);
+    top = Math.min(top, y);
+    right = Math.max(right, x);
+    bottom = Math.max(bottom, y);
+  }
+  const angle = Number(element.angle ?? 0);
+  const [cos, sin] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
+  const [width, height] = [right - left, bottom - top];
+  const stroke = Number(element.strokeWidth ?? 0) / 2;
+  return {
+    x: Number(element.x) + (left + right) / 2,
+    y: Number(element.y) + (top + bottom) / 2,
+    halfWidth: (width * cos + height * sin) / 2 + stroke,
+    halfHeight: (width * sin + height * cos) / 2 + stroke,
+  };
+}
+
+const overlap = (
+  one: ReturnType<typeof drawnBounds>,
+  other: ReturnType<typeof drawnBounds>,
+): boolean =>
+  Math.abs(one.x - other.x) < one.halfWidth + other.halfWidth &&
+  Math.abs(one.y - other.y) < one.halfHeight + other.halfHeight;
 
 /**
  * Figures that moved in front of or behind one they touch. The longest run that kept its order is
@@ -340,13 +379,14 @@ function restackedFigures(
   });
   const stayed = new Set<number>();
   for (let index = tails.at(-1) ?? -1; index >= 0; index = previous[index]!) stayed.add(index);
+  const bounds = common.map(drawnBounds);
   return common.flatMap((element, index) => {
     if (stayed.has(index)) return [];
     const crossed = common.some(
-      (other, otherIndex) =>
+      (_other, otherIndex) =>
         otherIndex !== index &&
         otherIndex < index !== places[otherIndex]! < places[index]! &&
-        overlap(element, other),
+        overlap(bounds[index]!, bounds[otherIndex]!),
     );
     return crossed ? [boardElementId(element)] : [];
   });
@@ -372,7 +412,8 @@ export function compareBoardScenes(
         : id;
     touched.set(root, [...(touched.get(root) ?? []), id]);
   }
-  for (const id of restackedFigures(from, to)) {
+  const restacked = new Set(restackedFigures(from, to));
+  for (const id of restacked) {
     const label = to.find((element) => element.type === "text" && element.containerId === id);
     const known = touched.get(id) ?? [];
     touched.set(id, [...new Set([...known, id, ...(label ? [boardElementId(label)] : [])])]);
@@ -386,13 +427,15 @@ export function compareBoardScenes(
       type: String((after.get(id) ?? before.get(id))?.type),
       text: boardElementText(id, scene),
       elementIds: elementIds.includes(id) ? elementIds : [id, ...elementIds],
+      restacked: restacked.has(id),
     };
   });
 }
 
 /**
- * `target` with the named changes of `source` applied; everything else in it stays. Each taken
- * element goes in front of whatever it follows in `source`, so it is stacked as it was there.
+ * `target` with the named changes of `source` applied; everything else in it stays. A figure that
+ * only looks different keeps its place in the stack. One that is new or was restacked goes in front
+ * of whatever it follows in `source`.
  */
 export function takeBoardChanges(
   target: ReadonlyArray<BoardElement>,
@@ -400,11 +443,20 @@ export function takeBoardChanges(
   changes: ReadonlyArray<BoardSceneChange>,
 ): ReadonlyArray<BoardElement> {
   const taken = new Set(changes.flatMap((change) => change.elementIds));
-  const result = target.filter((element) => !taken.has(boardElementId(element)));
+  const restacked = new Set(
+    changes.flatMap((change) => (change.restacked ? change.elementIds : [])),
+  );
+  const sourceById = new Map(source.map((element) => [boardElementId(element), element]));
+  const result = target.flatMap((element) => {
+    const id = boardElementId(element);
+    if (!taken.has(id)) return [element];
+    const current = sourceById.get(id);
+    return current && !restacked.has(id) ? [current] : [];
+  });
   const present = new Set(result.map(boardElementId));
   source.forEach((element, index) => {
     const id = boardElementId(element);
-    if (!taken.has(id)) return;
+    if (!taken.has(id) || present.has(id)) return;
     const below = source.slice(0, index).findLast((other) => present.has(boardElementId(other)));
     const place = below ? result.findIndex((other) => other.id === below.id) + 1 : 0;
     result.splice(place, 0, element);

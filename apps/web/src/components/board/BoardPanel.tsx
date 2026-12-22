@@ -282,16 +282,18 @@ function OpenBoard({
                   label: gt`Add to message`,
                   icon: <MessageSquareShareIcon />,
                   run: async (current, version, readScene) => {
-                    const files = Promise.all([import("./boardExport"), readScene()]).then(
-                      async ([{ boardNotesFile, exportBoardImage }, scene]) => ({
-                        image: await exportBoardImage(current, version, scene),
-                        notes: boardNotesFile(current, version),
-                      }),
-                    );
-                    // Both at the click: each claims the message that is open right now.
+                    // Both at the click: each claims the message that is open right now. The notes
+                    // need no drawing, so they arrive even when the picture cannot be made.
+                    const files = import("./boardExport");
                     await Promise.all([
-                      onAttachFile(async () => (await files).image),
-                      onAttachFile(async () => (await files).notes),
+                      onAttachFile(async () => {
+                        const [{ exportBoardImage }, scene] = await Promise.all([
+                          files,
+                          readScene(),
+                        ]);
+                        return exportBoardImage(current, version, scene);
+                      }),
+                      onAttachFile(async () => (await files).boardNotesFile(current, version)),
                     ]);
                   },
                 }

@@ -6587,6 +6587,7 @@
   "04c97ae61f290b83": "Side chats start after the first message.",
   "48b6684ebd5e0190": "Available once the thread's worktree is set up.",
   "f8abce94738017ae": "Failed to compact context.",
+  "d136cec7b90b36c8": "The chat changed before the file was ready. Go back to it and add the file again.",
   "b5c3bd0f05b3cde3": "The chat isn't ready to accept input right now.",
   "a4207f6bc2774754": [
     [
@@ -8749,6 +8750,8 @@
   "3a703b6967707a9a": "Unknown IndexedDB write error",
   "95f022c48452dc26": "Unknown IndexedDB remove error",
   "209af684ae725118": "Unknown IndexedDB cursor error",
+  "2972f2817ea47c52": "Connecting…",
+  "00305f5d8de99b40": "Listening…",
   "eb789eb4fa0f9d3e": [
     "No live text: ",
     ["reason"],
@@ -8756,8 +8759,6 @@
   ],
   "4f64add4169f7437": "No live text. The recording continues and is transcribed when you stop.",
   "6d30e9d78312ac49": "Reconnecting. The audio is kept and the text will catch up.",
-  "2972f2817ea47c52": "Connecting…",
-  "00305f5d8de99b40": "Listening…",
   "672c98682b0cd057": "Live transcript",
   "1b7f631208ca1dd4": "Clipboard API is unavailable while copying the transcription.",
   "2401dc3b695f2cfe": "Failed to copy the transcription to the clipboard.",

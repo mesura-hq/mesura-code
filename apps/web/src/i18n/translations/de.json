@@ -6794,6 +6794,7 @@
   "04c97ae61f290b83": "Nebenchats sind nach der ersten Nachricht verfügbar.",
   "48b6684ebd5e0190": "Verfügbar, sobald der Worktree des Threads eingerichtet ist.",
   "f8abce94738017ae": "Kontext konnte nicht komprimiert werden.",
+  "d136cec7b90b36c8": "Der Chat hat gewechselt, bevor die Datei bereit war. Geh dorthin zurück und füge die Datei erneut hinzu.",
   "b5c3bd0f05b3cde3": "Der Chat kann gerade keine Eingaben annehmen.",
   "a4207f6bc2774754": [
     [
@@ -8972,6 +8973,8 @@
   "3a703b6967707a9a": "Unbekannter IndexedDB-Schreibfehler",
   "95f022c48452dc26": "Unbekannter IndexedDB-Fehler beim Entfernen",
   "209af684ae725118": "Unbekannter IndexedDB-Cursorfehler",
+  "2972f2817ea47c52": "Verbinde…",
+  "00305f5d8de99b40": "Hört zu…",
   "eb789eb4fa0f9d3e": [
     "Kein Live-Text: ",
     ["reason"],
@@ -8979,8 +8982,6 @@
   ],
   "4f64add4169f7437": "Kein Live-Text. Die Aufnahme läuft weiter und wird nach dem Stoppen transkribiert.",
   "6d30e9d78312ac49": "Verbindung wird wiederhergestellt. Das Audio bleibt erhalten, der Text wird nachgeholt.",
-  "2972f2817ea47c52": "Verbinde…",
-  "00305f5d8de99b40": "Hört zu…",
   "672c98682b0cd057": "Live-Transkript",
   "1b7f631208ca1dd4": "Die Clipboard-API ist beim Kopieren der Transkription nicht verfügbar.",
   "2401dc3b695f2cfe": "Die Transkription konnte nicht in die Zwischenablage kopiert werden.",

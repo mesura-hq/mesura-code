@@ -11,7 +11,7 @@ import {
   BOARD_MAX_REPLIES,
   BOARD_MAX_VERSIONS,
   BOARD_MAX_STORED_CHARS,
-  BOARD_MAX_TEXT_CHARS,
+  BOARD_MAX_TEXT_BYTES,
   BOARD_SCENE_MAX_CHARS,
   BOARD_TEXT_MAX_LENGTH,
   BoardAccess,
@@ -411,17 +411,19 @@ const make = Effect.gen(function* () {
       return yield* fail("limit-reached");
   });
 
-  const requireTextRoom = Effect.fnUntraced(function* (boardId: BoardId, added: number) {
+  // Bytes on both sides: SQLite and JavaScript count the characters of one text differently.
+  const requireTextRoom = Effect.fnUntraced(function* (boardId: BoardId, added: string) {
     const stored = countOf(
       yield* sql<{ readonly count: number }>`
         SELECT
-          (SELECT COALESCE(SUM(LENGTH(text)), 0) FROM mesura_board_annotations
+          (SELECT COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0) FROM mesura_board_annotations
             WHERE board_id = ${boardId})
-          + (SELECT COALESCE(SUM(LENGTH(text)), 0) FROM mesura_board_replies
+          + (SELECT COALESCE(SUM(LENGTH(CAST(text AS BLOB))), 0) FROM mesura_board_replies
               WHERE board_id = ${boardId}) AS count
       `,
     );
-    if (stored + added > BOARD_MAX_TEXT_CHARS) return yield* fail("limit-reached");
+    if (stored + Buffer.byteLength(added) > BOARD_MAX_TEXT_BYTES)
+      return yield* fail("limit-reached");
   });
 
   const touch = Effect.fnUntraced(function* (boardId: BoardId, now: string) {
@@ -525,7 +527,7 @@ const make = Effect.gen(function* () {
       .slice(0, BOARD_TEXT_MAX_LENGTH);
     yield* requireTextRoom(
       boardId,
-      comments.reduce((total, comment) => total + comment.text.length, drawnText.length),
+      [drawnText, ...comments.map((comment) => comment.text)].join(""),
     );
     const now = yield* nowIso;
     const insert = Effect.fnUntraced(function* (
@@ -586,7 +588,7 @@ const make = Effect.gen(function* () {
       `,
     );
     if (count >= BOARD_MAX_REPLIES) return yield* fail("limit-reached");
-    yield* requireTextRoom(boardId, action.text.length);
+    yield* requireTextRoom(boardId, action.text);
     const now = yield* nowIso;
     yield* sql`
       INSERT INTO mesura_board_replies (id, board_id, annotation_id, author_id, text, created_at)

@@ -6660,6 +6660,7 @@
   "04c97ae61f290b83": "Sidochattar startar efter det första meddelandet.",
   "48b6684ebd5e0190": "Tillgängligt när trådens worktree har konfigurerats.",
   "f8abce94738017ae": "Det gick inte att komprimera kontexten.",
+  "d136cec7b90b36c8": "Chatten byttes innan filen var klar. Gå tillbaka till den och lägg till filen igen.",
   "b5c3bd0f05b3cde3": "Chatten kan inte ta emot inmatning just nu.",
   "a4207f6bc2774754": [
     [
@@ -8848,6 +8849,8 @@
   "3a703b6967707a9a": "Okänt skrivfel i IndexedDB",
   "95f022c48452dc26": "Okänt borttagningsfel i IndexedDB",
   "209af684ae725118": "Okänt markörfel i IndexedDB",
+  "2972f2817ea47c52": "Ansluter…",
+  "00305f5d8de99b40": "Lyssnar…",
   "eb789eb4fa0f9d3e": [
     "Ingen livetext: ",
     ["reason"],
@@ -8855,8 +8858,6 @@
   ],
   "4f64add4169f7437": "Ingen livetext. Inspelningen fortsätter och transkriberas när du stoppar.",
   "6d30e9d78312ac49": "Återansluter. Ljudet sparas och texten kommer ikapp.",
-  "2972f2817ea47c52": "Ansluter…",
-  "00305f5d8de99b40": "Lyssnar…",
   "672c98682b0cd057": "Livetranskription",
   "1b7f631208ca1dd4": "Urklipps-API:t är inte tillgängligt när transkriptionen kopieras.",
   "2401dc3b695f2cfe": "Det gick inte att kopiera transkriptionen till urklipp.",

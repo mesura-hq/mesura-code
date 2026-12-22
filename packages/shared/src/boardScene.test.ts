@@ -83,7 +83,7 @@ describe("sanitizeBoardElements", () => {
     );
     expect(text).not.toHaveProperty("lineHeight");
     expect(text).not.toHaveProperty("containerId");
-    expect(stroke).not.toHaveProperty("pressures");
+    expect(stroke).toMatchObject({ pressures: [], simulatePressure: true });
   });
 
   it("does not let a label or an arrow end on something that cannot hold it", () => {
@@ -176,6 +176,56 @@ describe("stacking", () => {
     expect(
       takeBoardChanges(draft, sentBack, compareBoardScenes(front, sentBack)).map((item) => item.id),
     ).toEqual(["front", "back", "middle", "mine"]);
+  });
+});
+
+describe("what the editor itself can produce", () => {
+  it("keeps a very large heading and a long text", () => {
+    const drawn = [
+      element("heading", { type: "text", text: "Big", fontSize: 2_100 }),
+      element("notes", { type: "text", text: "x".repeat(50_000), fontSize: 20 }),
+    ];
+    expect(sanitizeBoardElements(drawn)).toHaveLength(2);
+  });
+
+  it("simulates the pressure of a stroke that does not bring one per point", () => {
+    const stroke = (id: string, extra: Record<string, unknown>) =>
+      element(id, {
+        type: "freedraw",
+        points: [
+          [0, 0],
+          [5, 5],
+        ],
+        ...extra,
+      });
+    const [full, short, none] = sanitizeBoardElements([
+      stroke("full", { pressures: [0.2, 0.4], simulatePressure: false }),
+      stroke("short", { pressures: [0.2], simulatePressure: false }),
+      stroke("none", {}),
+    ]);
+    expect(full).toMatchObject({ pressures: [0.2, 0.4], simulatePressure: false });
+    expect(short).toMatchObject({ pressures: [], simulatePressure: true });
+    expect(none).toMatchObject({ pressures: [], simulatePressure: true });
+  });
+});
+
+describe("stacking of turned and restyled figures", () => {
+  it("counts a figure that only touches another once it is turned", () => {
+    const bar = (angle: number) => element("bar", { width: 200, height: 10, angle });
+    const below = element("below", { x: 80, y: 60, width: 40, height: 20 });
+    const reversed = (angle: number) =>
+      compareBoardScenes([bar(angle), below], [below, bar(angle)]).map((change) => change.id);
+    expect(reversed(0)).toEqual([]);
+    expect(reversed(Math.PI / 2)).toHaveLength(1);
+  });
+
+  it("takes a new colour without moving the figure in the draft's own stack", () => {
+    const from = [element("a"), element("b")];
+    const to = [element("a"), element("b", { backgroundColor: "#ff0000" })];
+    const draft = [element("a"), element("b"), element("mine")];
+    const merged = takeBoardChanges(draft, to, compareBoardScenes(from, to));
+    expect(merged.map((item) => item.id)).toEqual(["a", "b", "mine"]);
+    expect(byId(merged, "b")?.backgroundColor).toBe("#ff0000");
   });
 });
 

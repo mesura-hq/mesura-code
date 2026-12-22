@@ -15,7 +15,7 @@ export const BOARD_SCENE_MAX_CHARS = 1_000_000;
 /** Every version, draft and mark of a board together, so nobody on it can fill the disk. */
 export const BOARD_MAX_STORED_CHARS = 20_000_000;
 /** Notes and replies together: every read of the board carries them. */
-export const BOARD_MAX_TEXT_CHARS = 1_000_000;
+export const BOARD_MAX_TEXT_BYTES = 1_000_000;
 export const BOARD_MAX_VERSIONS = 100;
 export const BOARD_MAX_ANNOTATIONS = 1_000;
 export const BOARD_MAX_REPLIES = 100;

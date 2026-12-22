@@ -64,9 +64,10 @@ import {
 import {
   boardDraftCopyKey,
   createBoardDraftCopyWriter,
+  hasBoardDraftCopy,
   openBoardDraft,
   type OpenedBoardDraft,
-  removeBoardDraftCopy,
+  removeBoardDraftCopies,
 } from "./boardDraftCopies";
 import { BoardFailureNotice } from "./BoardFailureNotice";
 import { BoardNoteNumber, BoardNotes, BoardTextForm } from "./BoardNotes";
@@ -186,6 +187,9 @@ export function BoardWorkspace({
     });
 
   const nextDraft = view.drafts.find((draft) => draft.reviewOf === null);
+  const draftCopyKey = boardDraftCopyKey(view, null);
+  // A first save that never arrived leaves its draft in this browser only.
+  const hasDraft = nextDraft !== undefined || hasBoardDraftCopy(draftCopyKey);
   const version =
     mode.kind === "draft"
       ? null
@@ -201,7 +205,7 @@ export function BoardWorkspace({
       revision: randomUUID(),
       expectedRevision: replaces,
     });
-    removeBoardDraftCopy(boardDraftCopyKey(view, null));
+    removeBoardDraftCopies(draftCopyKey);
     await refresh();
     setMode({ kind: "draft" });
   };
@@ -209,7 +213,7 @@ export function BoardWorkspace({
     perform(async () => {
       const { elements } = await readVersion(from.id);
       const content = { kind: "version", parentVersionId: from.id, elements } as const;
-      if (nextDraft) setReplacing(() => () => startDraft(content, nextDraft.revision));
+      if (hasDraft) setReplacing(() => () => startDraft(content, nextDraft?.revision ?? null));
       else await startDraft(content, null);
     });
   /** Adds the chosen changes to the draft already going, or starts one from the older version. */
@@ -219,10 +223,15 @@ export function BoardWorkspace({
     changes: ReturnType<typeof compareBoardScenes>,
   ) =>
     perform(async () => {
-      const draft = await boardClient.draft(null);
+      const { stored, content, recovered } = await openBoardDraft(boardClient, draftCopyKey, null);
+      if (recovered?.conflict) {
+        // The person has to choose between the two copies before anything is added to one.
+        setMode({ kind: "draft" });
+        return;
+      }
       const base =
-        draft?.content.kind === "version"
-          ? draft.content
+        content?.kind === "version"
+          ? content
           : { parentVersionId: from.id, elements: (await readVersion(from.id)).elements };
       await startDraft(
         {
@@ -230,7 +239,7 @@ export function BoardWorkspace({
           parentVersionId: base.parentVersionId,
           elements: takeBoardChanges(base.elements, source, changes),
         },
-        draft?.revision ?? null,
+        stored?.revision ?? null,
       );
     });
 
@@ -276,7 +285,7 @@ export function BoardWorkspace({
             onSelect={() => void goTo({ kind: "version", versionId: candidate.id })}
           />
         ))}
-        {canContribute && (nextDraft || mode.kind === "draft" || view.versions.length === 0) ? (
+        {canContribute && (hasDraft || mode.kind === "draft" || view.versions.length === 0) ? (
           <TabButton selected={mode.kind === "draft"} onClick={() => void goTo({ kind: "draft" })}>
             <PencilLineIcon className="size-3.5" />
             <T context="noun, an unpublished drawing">Draft</T>
@@ -761,7 +770,7 @@ function useDraftSaver(
       setStatus(next);
     };
     onStatus("saved");
-    const writeCopy = createBoardDraftCopyWriter(copyKey);
+    const writeCopy = createBoardDraftCopyWriter(copyKey, opened.recovered?.from ?? null);
     const created = createBoardDraftSaver({
       revision: opened.stored?.revision ?? null,
       recovered: opened.recovered,
@@ -885,15 +894,19 @@ function DraftScreen({
             editable
             viewport={initial}
             onViewport={onViewport}
-            onElements={(elements) => {
-              if (props.busy) return;
-              setDrawn(elements.length > 0);
-              saver?.update({
-                kind: "version",
-                parentVersionId: content?.parentVersionId ?? null,
-                elements,
-              });
-            }}
+            // Without a listener the canvas reports a change made meanwhile once there is one again.
+            onElements={
+              props.busy
+                ? undefined
+                : (elements) => {
+                    setDrawn(elements.length > 0);
+                    saver?.update({
+                      kind: "version",
+                      parentVersionId: content?.parentVersionId ?? null,
+                      elements,
+                    });
+                  }
+            }
           />
         )}
       </SceneGate>
@@ -959,7 +972,6 @@ function ReviewScreen({
   };
   // Excalidraw calls it from its own update, after this render's values may have moved on.
   const handleElements = useStableCallback((elements: ReadonlyArray<BoardElement>) => {
-    if (props.busy) return;
     const next = reviewMarks(backdrop, elements);
     setEditedMarks(next);
     save({ marks: next });
@@ -1054,7 +1066,7 @@ function ReviewScreen({
             strokeColor={participantColor(view, view.me.id)}
             viewport={initial}
             onViewport={onViewport}
-            onElements={handleElements}
+            onElements={props.busy ? undefined : handleElements}
           />
         )}
       </SceneGate>

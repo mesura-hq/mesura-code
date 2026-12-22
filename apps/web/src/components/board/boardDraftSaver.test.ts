@@ -143,13 +143,23 @@ it("a page that goes away leaves its unsaved edit, naming every revision it may 
 
 it("saves recovered work at once, unless the draft moved on meanwhile", async () => {
   const content = drawing("left behind");
-  const resumed = setup({ revision: "one", recovered: { content, conflict: false } });
+  const resumed = setup({
+    revision: "one",
+    recovered: { content, replaces: ["one"], conflict: false },
+  });
   await vi.advanceTimersByTimeAsync(0);
   expect(resumed.server.content).toEqual(content);
 
-  const late = setup({ revision: "two", recovered: { content, conflict: true } });
+  const late = setup({
+    revision: "two",
+    recovered: { content, replaces: ["one"], conflict: true },
+  });
   await vi.advanceTimersByTimeAsync(BOARD_SAVE_RETRY_MS);
   expect([late.statuses, late.saves]).toEqual([["conflict"], []]);
+  // Leaving it unresolved must not make it look like a continuation of the other copy.
+  late.saver.update(drawing("edited"));
+  late.saver.keepCopy();
+  expect(late.page.copy).toEqual({ content: drawing("edited"), replaces: ["one"] });
   late.saver.discard();
   late.saver.dispose();
   expect(late.page.copy).toBeNull();

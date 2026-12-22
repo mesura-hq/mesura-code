@@ -6768,6 +6768,7 @@
   "04c97ae61f290b83": "Les discussions annexes sont disponibles après le premier message.",
   "48b6684ebd5e0190": "Disponible une fois le worktree du fil configuré.",
   "f8abce94738017ae": "Échec du compactage du contexte.",
+  "d136cec7b90b36c8": "La discussion a changé avant que le fichier soit prêt. Revenez-y et ajoutez le fichier à nouveau.",
   "b5c3bd0f05b3cde3": "La discussion n’est pas prête à recevoir une saisie pour le moment.",
   "a4207f6bc2774754": [
     [
@@ -8953,6 +8954,8 @@
   "3a703b6967707a9a": "Erreur d’écriture IndexedDB inconnue",
   "95f022c48452dc26": "Erreur de suppression IndexedDB inconnue",
   "209af684ae725118": "Erreur de curseur IndexedDB inconnue",
+  "2972f2817ea47c52": "Connexion…",
+  "00305f5d8de99b40": "Écoute…",
   "eb789eb4fa0f9d3e": [
     "Pas de texte en direct : ",
     ["reason"],
@@ -8960,8 +8963,6 @@
   ],
   "4f64add4169f7437": "Pas de texte en direct. L’enregistrement continue et sera transcrit à l’arrêt.",
   "6d30e9d78312ac49": "Reconnexion. L’audio est conservé et le texte rattrapera son retard.",
-  "2972f2817ea47c52": "Connexion…",
-  "00305f5d8de99b40": "Écoute…",
   "672c98682b0cd057": "Transcription en direct",
   "1b7f631208ca1dd4": "L’API Presse-papiers est indisponible pendant la copie de la transcription.",
   "2401dc3b695f2cfe": "Échec de la copie de la transcription dans le presse-papiers.",

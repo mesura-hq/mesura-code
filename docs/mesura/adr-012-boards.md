@@ -46,7 +46,9 @@ People take turns. Nobody edits a version someone else published, and there is n
   can be repeated as the same save. A counter could not: publishing deletes the draft, and the next
   draft would reuse its numbers.
 - **Unsaved work stays in the browser** when a page goes away before its save is confirmed, and is
-  resumed only over a revision it continues. Otherwise the person sees a conflict and chooses.
+  resumed only over a revision it continues. Otherwise the person sees a conflict and chooses. Every
+  open editor keeps its own copy, and a copy in conflict keeps the revisions it started from, so
+  closing it unresolved never turns it into a continuation of the other draft.
 - **A board has a storage budget, not only a size per drawing.** A guest can call the routes
   directly, and a hundred drawings at the limit from one link would fill the host's database.
 - **The view carries no drawings.** It is read again after every change by everyone on the board, so

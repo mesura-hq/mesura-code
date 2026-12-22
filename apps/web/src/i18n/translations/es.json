@@ -6724,6 +6724,7 @@
   "04c97ae61f290b83": "Los chats laterales empiezan después del primer mensaje.",
   "48b6684ebd5e0190": "Disponible cuando el worktree del hilo esté configurado.",
   "f8abce94738017ae": "No se pudo compactar el contexto.",
+  "d136cec7b90b36c8": "El chat cambió antes de que el archivo estuviera listo. Volvé a él y agregá el archivo de nuevo.",
   "b5c3bd0f05b3cde3": "El chat no está listo para aceptar entradas ahora mismo.",
   "a4207f6bc2774754": [
     [
@@ -8907,6 +8908,8 @@
   "3a703b6967707a9a": "Error de escritura desconocido de IndexedDB",
   "95f022c48452dc26": "Error de eliminación desconocido de IndexedDB",
   "209af684ae725118": "Error de cursor desconocido de IndexedDB",
+  "2972f2817ea47c52": "Conectando…",
+  "00305f5d8de99b40": "Escuchando…",
   "eb789eb4fa0f9d3e": [
     "Sin texto en vivo: ",
     ["reason"],
@@ -8914,8 +8917,6 @@
   ],
   "4f64add4169f7437": "Sin texto en vivo. La grabación sigue y se transcribe al detenerla.",
   "6d30e9d78312ac49": "Reconectando. El audio se conserva y el texto se pondrá al día.",
-  "2972f2817ea47c52": "Conectando…",
-  "00305f5d8de99b40": "Escuchando…",
   "672c98682b0cd057": "Transcripción en vivo",
   "1b7f631208ca1dd4": "La API del portapapeles no está disponible al copiar la transcripción.",
   "2401dc3b695f2cfe": "No se pudo copiar la transcripción al portapapeles.",

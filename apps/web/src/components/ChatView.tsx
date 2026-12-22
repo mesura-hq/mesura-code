@@ -3883,8 +3883,15 @@ export default function ChatView(props: ChatViewProps) {
         currentRouteThreadKeyRef.current !== routeThreadKey ||
         composerRef.current?.getAttachmentTargetKey() !== draftKey ||
         !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
-      )
+      ) {
+        toastManager.add({
+          id: `attach-dropped:${draftKey}`,
+          type: "error",
+          title: gt`Unable to add to chat`,
+          description: gt`The chat changed before the file was ready. Go back to it and add the file again.`,
+        });
         return;
+      }
       const staging = composerRef.current?.attachFilesToThread(routeThreadRef, [file], {
         focus: false,
       });

@@ -3,7 +3,7 @@ import type { BoardDraftContent } from "@t3tools/contracts";
 import { randomUUID } from "~/lib/utils";
 
 import { boardFailureOf } from "./boardClient";
-import type { BoardDraftCopy } from "./boardDraftCopies";
+import type { BoardDraftCopy, RecoveredBoardDraft } from "./boardDraftCopies";
 
 export type BoardDraftStatus = "saved" | "saving" | "failed" | "conflict";
 
@@ -34,7 +34,7 @@ interface Save {
 export function createBoardDraftSaver(options: {
   readonly revision: string | null;
   /** Work a former page left in this browser. It is saved first unless the draft moved on. */
-  readonly recovered: { readonly content: BoardDraftContent; readonly conflict: boolean } | null;
+  readonly recovered: Omit<RecoveredBoardDraft, "from"> | null;
   readonly save: (save: Save, expectedRevision: string | null) => Promise<void>;
   /** Stores the unsaved work in this browser, or removes it once there is none. */
   readonly copy: (copy: BoardDraftCopy | null) => void;
@@ -61,7 +61,12 @@ export function createBoardDraftSaver(options: {
     if (content)
       options.copy({
         content,
-        replaces: unanswered ? [revision, unanswered.revision] : [revision],
+        // Work in conflict still continues what it always did, never the draft it conflicts with.
+        replaces: options.recovered?.conflict
+          ? options.recovered.replaces
+          : unanswered
+            ? [revision, unanswered.revision]
+            : [revision],
       });
   };
 

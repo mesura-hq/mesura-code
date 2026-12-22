@@ -13,7 +13,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { act, render } from "../../../test/render";
 import { type BoardClient, BoardClientError } from "./boardClient";
-import { boardDraftCopyKey } from "./boardDraftCopies";
+import { boardDraftCopyKey, hasBoardDraftCopy } from "./boardDraftCopies";
 import { BoardWorkspace } from "./BoardWorkspace";
 import { useBoard } from "./useBoard";
 
@@ -94,6 +94,20 @@ const reviewSaying = (text: string): BoardDraftContent => ({
   comments: [{ id: text, text, anchor: { elementId: null, x: 0, y: 0 } }],
 });
 
+const leaveCopy = (
+  view: BoardView,
+  tab: string,
+  copy: {
+    readonly replaces: ReadonlyArray<string | null>;
+    readonly content: BoardDraftContent;
+    readonly savedAt?: number;
+  },
+) =>
+  localStorage.setItem(
+    `${boardDraftCopyKey(view, J1)}${tab}`,
+    JSON.stringify({ savedAt: 1, ...copy }),
+  );
+
 it("sends a review once and holds it still until the answer", async () => {
   localStorage.clear();
   const sending = Promise.withResolvers<{ versionId: null }>();
@@ -138,10 +152,7 @@ it("recovers work a closed page never sent, and offers the other copy after a co
   const stored: BoardDraft = { revision: "two", content: reviewSaying("Stored") };
   const { boardClient, act: send } = createClient({ draft: async () => stored });
   const open = async (replaces: string) => {
-    localStorage.setItem(
-      boardDraftCopyKey(view, J1),
-      JSON.stringify({ replaces: [replaces], content: reviewSaying("Unsent") }),
-    );
+    leaveCopy(view, "closed", { replaces: [replaces], content: reviewSaying("Unsent") });
     await using stack = new AsyncDisposableStack();
     const screen = stack.use(
       await render(
@@ -159,7 +170,7 @@ it("recovers work a closed page never sent, and offers the other copy after a co
         expect.objectContaining({ type: "draft.save", expectedRevision: "two" }),
       ),
     );
-    await vi.waitFor(() => expect(localStorage.getItem(boardDraftCopyKey(view, J1))).toBeNull());
+    await vi.waitFor(() => expect(hasBoardDraftCopy(boardDraftCopyKey(view, J1))).toBe(false));
     expect(resumed.disposed).toBe(false);
   }
   const { screen, cleanup } = await open("one");
@@ -167,7 +178,55 @@ it("recovers work a closed page never sent, and offers the other copy after a co
   await userEvent.click(screen.getByRole("button", { name: "Load that copy" }));
   await expect.element(screen.getByText("Stored", { exact: true })).toBeVisible();
   expect(send).toHaveBeenCalledTimes(1);
-  expect(localStorage.getItem(boardDraftCopyKey(view, J1))).toBeNull();
+  expect(hasBoardDraftCopy(boardDraftCopyKey(view, J1))).toBe(false);
+});
+
+it("offers the work of two closed tabs one after the other", async () => {
+  localStorage.clear();
+  const view = boardView();
+  let revision = "one";
+  const { boardClient, act: send } = createClient({
+    draft: async () => ({ revision, content: reviewSaying("Stored") }),
+  });
+  send.mockImplementation(async (action) => {
+    if (action.type === "draft.save") ({ revision } = action);
+    return { versionId: null };
+  });
+  leaveCopy(view, "a", { replaces: ["one"], content: reviewSaying("First tab"), savedAt: 1 });
+  leaveCopy(view, "b", { replaces: ["one"], content: reviewSaying("Second tab"), savedAt: 2 });
+  await using screen = await render(
+    <BoardWorkspace boardClient={boardClient} view={view} refresh={async () => {}} />,
+  );
+  const review = screen.getByRole("button", { name: "Add notes" });
+  await userEvent.click(review);
+  await expect.element(screen.getByText("Second tab", { exact: true })).toBeVisible();
+  await vi.waitFor(() => expect(revision).not.toBe("one"));
+  await userEvent.click(screen.getByRole("button", { name: "Finish later" }));
+  await userEvent.click(review);
+  await expect.element(screen.getByText("First tab", { exact: true })).toBeVisible();
+  await expect.element(screen.getByText("Changed on another device")).toBeVisible();
+});
+
+it("shows a draft that only this browser has, and asks before replacing it", async () => {
+  localStorage.clear();
+  const view = boardView();
+  localStorage.setItem(
+    `${boardDraftCopyKey(view, null)}closed`,
+    JSON.stringify({
+      savedAt: 1,
+      replaces: [null],
+      content: { kind: "version", parentVersionId: null, elements: [box("unsent")] },
+    }),
+  );
+  const { boardClient, act: send } = createClient();
+  await using screen = await render(
+    <BoardWorkspace boardClient={boardClient} view={view} refresh={async () => {}} />,
+  );
+  await expect.element(screen.getByRole("button", { name: "Draft" })).toBeVisible();
+  await userEvent.click(screen.getByRole("button", { name: "Make my version" }));
+  await userEvent.click(page.getByRole("button", { name: "Keep draft" }));
+  expect(send).not.toHaveBeenCalled();
+  expect(hasBoardDraftCopy(boardDraftCopyKey(view, null))).toBe(true);
 });
 
 function BoardProbe({ client }: { readonly client: BoardClient }) {
