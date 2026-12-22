@@ -656,6 +656,10 @@
       "types": "./src/mcpApp.ts",
       "import": "./src/mcpApp.ts"
     },
+    "./boardScene": {
+      "types": "./src/boardScene.ts",
+      "import": "./src/boardScene.ts"
+    },
     "./atomicWrite": {
       "types": "./src/atomicWrite.ts",
       "import": "./src/atomicWrite.ts"

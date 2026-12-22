@@ -28,6 +28,7 @@ import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 
 import * as ClientFailureLog from "./clientFailures/ClientFailureLog.ts";
+import * as BoardStore from "./board/BoardStore.ts";
 import { DictationJobs } from "./dictation/DictationJobs.ts";
 import * as EditorSessionManager from "./editor/Manager.ts";
 import * as ServerEnvironment from "./environment/ServerEnvironment.ts";
@@ -79,6 +80,8 @@ export const layerMesuraServerScope = Layer.mergeAll(
   StartThreadSearchChat.layer,
   ProviderRetryNow.layer,
   ClientFailureLog.layer,
+  // The instance board/http.ts uses, by layer memoization, so a guest's change reaches the owner.
+  BoardStore.layer,
 );
 
 /** The server-scope instances, as a layer to provide to one connection's handlers. */
@@ -89,6 +92,7 @@ export const captureMesuraServerScope = Effect.gen(function* () {
   const starter = yield* StartThreadSearchChat.StartThreadSearchChat;
   const providerRetryNow = yield* ProviderRetryNow.ProviderRetryNow;
   const clientFailureLog = yield* ClientFailureLog.ClientFailureLog;
+  const boardStore = yield* BoardStore.BoardStore;
   // Built with the voice history in server.ts, so notices reach every connection.
   const voiceHistoryNotices = yield* VoiceHistoryNotices;
   const stableUpdateCoordinator = yield* Effect.serviceOption(StableUpdateCoordinator);
@@ -105,6 +109,7 @@ export const captureMesuraServerScope = Effect.gen(function* () {
     Layer.succeed(ProviderRetryNow.ProviderRetryNow, providerRetryNow),
     Layer.succeed(VoiceHistoryNotices, voiceHistoryNotices),
     Layer.succeed(ClientFailureLog.ClientFailureLog, clientFailureLog),
+    Layer.succeed(BoardStore.BoardStore, boardStore),
   );
   const withCoordinator = Option.isSome(stableUpdateCoordinator)
     ? Layer.merge(baseScope, Layer.succeed(StableUpdateCoordinator, stableUpdateCoordinator.value))
@@ -164,6 +169,7 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
     const providerRetryNow = yield* ProviderRetryNow.ProviderRetryNow;
     const voiceHistoryNotices = yield* VoiceHistoryNotices;
     const clientFailureLog = yield* ClientFailureLog.ClientFailureLog;
+    const boards = yield* BoardStore.BoardStore;
     const stableUpdateCoordinator = yield* Effect.serviceOption(StableUpdateCoordinator);
     const stableUpdateWorkEvidence = yield* Effect.serviceOption(StableUpdateWorkEvidence);
     const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
@@ -422,6 +428,20 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
 
       [WS_METHODS.projectIconsPreview]: (input) => projectIconDiscovery.preview(input.projectIds),
       [WS_METHODS.projectIconsDiscover]: (input) => projectIconDiscovery.discover(input),
+
+      // Boards. Whoever holds a session on this server is the board's owner; guests of a board
+      // come in through board/http.ts instead.
+      [WS_METHODS.boardsList]: (input) => boards.list(input.projectId),
+      [WS_METHODS.boardsRead]: (input) => boards.read(BoardStore.asOwner(input.boardId)),
+      [WS_METHODS.boardsReadVersion]: (input) =>
+        boards.readVersion(BoardStore.asOwner(input.boardId), input.versionId),
+      [WS_METHODS.boardsReadDraft]: (input) =>
+        boards.readDraft(BoardStore.asOwner(input.boardId), input.reviewOf),
+      [WS_METHODS.boardsAct]: (input) =>
+        boards.act(BoardStore.asOwner(input.boardId), input.action),
+      [WS_METHODS.boardsManage]: (input) => boards.manage(input),
+      [WS_METHODS.boardsShare]: (input) => boards.share(input),
+      [WS_METHODS.subscribeBoards]: () => boards.changes,
 
       // The Symmetria file manager's bridge. A session belongs to the
       // connection that opened it, so every call carries the RPC client id

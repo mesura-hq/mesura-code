@@ -240,6 +240,8 @@ import * as EnvironmentAuth from "./auth/EnvironmentAuth.ts";
 import * as EnvironmentAuthPolicy from "./auth/EnvironmentAuthPolicy.ts";
 import * as CloudHttp from "./cloud/http.ts";
 import * as GuestHttp from "./guest/http.ts";
+import * as BoardHttp from "./board/http.ts";
+import * as BoardStore from "./board/BoardStore.ts";
 import * as LinkThreadHttp from "./peer/linkThreadHttp.ts";
 import * as CloudLink from "./cloud/CloudLink.ts";
 import * as HostEnrollment from "./cloud/HostEnrollment.ts";
@@ -919,6 +921,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   // Mesura: fork services that read the core services below.
   ProjectIconDiscovery.layer,
   layerPushSubscriptions,
+  BoardStore.layer,
   // One presence map: the WebSocket handlers report into the instance the dispatcher reads.
   ClientPresence.layer,
   layerPushDispatcher,
@@ -1092,8 +1095,9 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerOtlpTracesProxyRoute,
     ServerHttp.layerDesktopReadinessProofRoute,
     ServerHttp.layerAssetRoute,
-    // Mesura: the file manager's preview grants.
+    // Mesura: the file manager's preview grants, and the routes a board's guests use.
     fileManagerPreviewRouteLayer,
+    BoardHttp.layer,
     ServerHttp.layerAttachmentUploadRoute,
     GuestHttp.layer,
     LinkThreadHttp.layer,

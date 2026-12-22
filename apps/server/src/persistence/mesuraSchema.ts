@@ -142,6 +142,72 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
   )`,
   `CREATE INDEX IF NOT EXISTS idx_mesura_mcp_refresh_tokens_session
     ON mesura_mcp_refresh_tokens(session_id)`,
+  // Boards (`board/BoardStore.ts`). A version's drawing never changes after its insert. Invite
+  // and session secrets are stored only as SHA-256 hashes.
+  `CREATE TABLE IF NOT EXISTS mesura_boards (
+    id TEXT PRIMARY KEY NOT NULL,
+    project_id TEXT NOT NULL,
+    title TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_boards_project ON mesura_boards(project_id, updated_at)`,
+  `CREATE TABLE IF NOT EXISTS mesura_board_participants (
+    id TEXT PRIMARY KEY NOT NULL,
+    board_id TEXT NOT NULL,
+    role TEXT NOT NULL,
+    access TEXT NOT NULL,
+    name TEXT,
+    invite_hash TEXT,
+    session_hash TEXT,
+    created_at TEXT NOT NULL,
+    expires_at TEXT,
+    revoked_at TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_board_participants_board
+    ON mesura_board_participants(board_id, created_at)`,
+  `CREATE TABLE IF NOT EXISTS mesura_board_versions (
+    id TEXT PRIMARY KEY NOT NULL,
+    board_id TEXT NOT NULL,
+    label TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    parent_id TEXT,
+    elements_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    UNIQUE (board_id, label)
+  )`,
+  // `review_of` is the version under review, or an empty string for the author's next version.
+  `CREATE TABLE IF NOT EXISTS mesura_board_drafts (
+    board_id TEXT NOT NULL,
+    participant_id TEXT NOT NULL,
+    review_of TEXT NOT NULL,
+    revision INTEGER NOT NULL,
+    content_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL,
+    PRIMARY KEY (board_id, participant_id, review_of)
+  )`,
+  `CREATE TABLE IF NOT EXISTS mesura_board_annotations (
+    id TEXT PRIMARY KEY NOT NULL,
+    board_id TEXT NOT NULL,
+    version_id TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    anchor_json TEXT NOT NULL,
+    marks_json TEXT NOT NULL,
+    created_at TEXT NOT NULL,
+    resolved_by TEXT
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_board_annotations_board
+    ON mesura_board_annotations(board_id)`,
+  `CREATE TABLE IF NOT EXISTS mesura_board_replies (
+    id TEXT PRIMARY KEY NOT NULL,
+    board_id TEXT NOT NULL,
+    annotation_id TEXT NOT NULL,
+    author_id TEXT NOT NULL,
+    text TEXT NOT NULL,
+    created_at TEXT NOT NULL
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_board_replies_board ON mesura_board_replies(board_id)`,
   // Failures clients reported (`clientFailures/ClientFailureLog.ts`), kept 7 days and at most
   // 5000 rows. The session columns are copied from `auth_sessions` when the report arrives.
   `CREATE TABLE IF NOT EXISTS mesura_client_failures (

@@ -7,6 +7,7 @@ import {
   authScopeRequiredResponse,
   AssetCreateUrlInput,
   AuthAccessReadScope,
+  AuthAccessWriteScope,
   ServerSettingsPatch,
   ProviderInstanceMutation,
   requiredScopesForServerSettingsPatch,
@@ -261,6 +262,15 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.filesystemGetMetadata]: AuthFilesystemReadScope,
   [WS_METHODS.agentSessionsScan]: AuthOrchestrationReadScope,
   [WS_METHODS.agentSessionsImport]: AuthOrchestrationOperateScope,
+  // Mesura: boards. Sharing one hands out a credential, as a guest link does.
+  [WS_METHODS.boardsList]: AuthOrchestrationReadScope,
+  [WS_METHODS.boardsRead]: AuthOrchestrationReadScope,
+  [WS_METHODS.boardsReadVersion]: AuthOrchestrationReadScope,
+  [WS_METHODS.boardsReadDraft]: AuthOrchestrationReadScope,
+  [WS_METHODS.subscribeBoards]: AuthOrchestrationReadScope,
+  [WS_METHODS.boardsAct]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardsManage]: AuthOrchestrationOperateScope,
+  [WS_METHODS.boardsShare]: AuthAccessWriteScope,
   // Mesura: the file manager's query reaches any readable path on the host
   // (list, describe, read-text, preview grants), not only a project's, like
   // filesystem.browse. Reads need filesystem:read; writes need filesystem:write.

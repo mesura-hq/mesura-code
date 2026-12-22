@@ -197,6 +197,24 @@ import {
   FileManagerStreamItem,
 } from "./fileManager.ts";
 import {
+  BoardActInput,
+  BoardActionResult,
+  BoardChange,
+  BoardDraft,
+  BoardDraftRef,
+  BoardElement,
+  BoardError,
+  BoardId,
+  BoardListInput,
+  BoardManageInput,
+  BoardRef,
+  BoardShareInput,
+  BoardShareResult,
+  BoardSummary,
+  BoardVersionRef,
+  BoardView,
+} from "./board.ts";
+import {
   AssetAccessError,
   AssetCreateUrlInput,
   AssetCreateUrlResult,
@@ -662,6 +680,15 @@ export const WS_METHODS = {
   agentSessionsImport: "agentSessions.import",
 
   // Mesura: the Symmetria file manager's bridge, hosted by the server
+  // Mesura: boards, drawings two people review in turns.
+  boardsList: "boards.list",
+  boardsRead: "boards.read",
+  boardsReadVersion: "boards.readVersion",
+  boardsReadDraft: "boards.readDraft",
+  boardsAct: "boards.act",
+  boardsManage: "boards.manage",
+  boardsShare: "boards.share",
+  subscribeBoards: "boards.subscribe",
   fileManagerHost: "fileManager.host",
   fileManagerQuery: "fileManager.query",
   fileManagerMutate: "fileManager.mutate",
@@ -2177,6 +2204,55 @@ const WsAgentSessionsImportRpc = Rpc.make(WS_METHODS.agentSessionsImport, {
   ]),
 });
 
+const WsBoardsListRpc = Rpc.make(WS_METHODS.boardsList, {
+  payload: BoardListInput,
+  success: Schema.Array(BoardSummary),
+  error: Schema.Union([BoardError, EnvironmentAuthorizationError]),
+});
+
+const WsBoardsReadRpc = Rpc.make(WS_METHODS.boardsRead, {
+  payload: BoardRef,
+  success: BoardView,
+  error: Schema.Union([BoardError, EnvironmentAuthorizationError]),
+});
+
+const WsBoardsReadVersionRpc = Rpc.make(WS_METHODS.boardsReadVersion, {
+  payload: BoardVersionRef,
+  success: Schema.Array(BoardElement),
+  error: Schema.Union([BoardError, EnvironmentAuthorizationError]),
+});
+
+const WsBoardsReadDraftRpc = Rpc.make(WS_METHODS.boardsReadDraft, {
+  payload: BoardDraftRef,
+  success: Schema.NullOr(BoardDraft),
+  error: Schema.Union([BoardError, EnvironmentAuthorizationError]),
+});
+
+const WsBoardsActRpc = Rpc.make(WS_METHODS.boardsAct, {
+  payload: BoardActInput,
+  success: BoardActionResult,
+  error: Schema.Union([BoardError, EnvironmentAuthorizationError]),
+});
+
+const WsBoardsManageRpc = Rpc.make(WS_METHODS.boardsManage, {
+  payload: BoardManageInput,
+  success: Schema.NullOr(BoardId),
+  error: Schema.Union([BoardError, EnvironmentAuthorizationError]),
+});
+
+const WsBoardsShareRpc = Rpc.make(WS_METHODS.boardsShare, {
+  payload: BoardShareInput,
+  success: BoardShareResult,
+  error: Schema.Union([BoardError, EnvironmentAuthorizationError]),
+});
+
+const WsSubscribeBoardsRpc = Rpc.make(WS_METHODS.subscribeBoards, {
+  payload: Schema.Struct({}),
+  success: BoardChange,
+  error: Schema.Union([BoardError, EnvironmentAuthorizationError]),
+  stream: true,
+});
+
 const WsFileManagerHostRpc = Rpc.make(WS_METHODS.fileManagerHost, {
   payload: Schema.Struct({}),
   success: FileManagerHostInfo,
@@ -3557,6 +3633,14 @@ const MesuraWsRpcGroup = RpcGroup.make(
   WsPushPresenceRpc,
   WsProjectIconsPreviewRpc,
   WsProjectIconsDiscoverRpc,
+  WsBoardsListRpc,
+  WsBoardsReadRpc,
+  WsBoardsReadVersionRpc,
+  WsBoardsReadDraftRpc,
+  WsBoardsActRpc,
+  WsBoardsManageRpc,
+  WsBoardsShareRpc,
+  WsSubscribeBoardsRpc,
   WsFileManagerHostRpc,
   WsFileManagerQueryRpc,
   WsFileManagerMutateRpc,
