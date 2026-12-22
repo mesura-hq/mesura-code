@@ -2,6 +2,7 @@ import type { DictationMode } from "@t3tools/contracts";
 import { create } from "zustand";
 
 import type { DictationRecordingSession } from "./dictationSessionStore";
+import type { LiveTranscript } from "./liveTranscriptStore";
 
 /**
  * What the desktop widget draws while another app has focus. The main window's renderer builds
@@ -27,6 +28,8 @@ export interface DictationWidgetSnapshot {
   /** When this device's last job failed; the desktop keeps it on screen until Mesura has focus. */
   readonly failedAt: number | null;
   readonly failed: DictationFailure | null;
+  /** The recording's latest words, cut to what the widget can show. */
+  readonly transcript: LiveTranscript | null;
 }
 
 export interface DictationFailure {

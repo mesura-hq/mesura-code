@@ -11,6 +11,7 @@ import {
   dictationRecordingPhase,
   formatDictationElapsed,
 } from "./dictationPresentation";
+import { LiveTranscriptText } from "./LiveTranscriptText";
 import type { DictationRecordingSession } from "./dictationSessionStore";
 import { MaterialDictationModeIcon } from "./MaterialDictationModeIcon";
 
@@ -75,6 +76,7 @@ export const DictationStripBanner = memo(function DictationStripBanner(props: {
         role="group"
         aria-label={`Voice dictation: ${dictationPhaseLabel(phase)}`}
       >
+        <LiveTranscriptText />
         <div className="flex min-h-7 items-center gap-2 px-2 @lg:grid @lg:grid-cols-3">
           <span className="w-12 shrink-0 font-mono text-search-label text-secondary-label tabular-nums @max-[280px]:hidden">
             {formatDictationElapsed(dictationRecordedElapsedMs(session))}

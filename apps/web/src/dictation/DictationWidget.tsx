@@ -1,4 +1,5 @@
 import { CheckIcon } from "lucide-react";
+import { mFallback } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -10,7 +11,29 @@ import {
 } from "./dictationPresentation";
 import { MaterialDictationModeIcon } from "./MaterialDictationModeIcon";
 import type { DictationWidgetSnapshot } from "./dictationWidgetState";
+import { liveTranscriptNotice } from "./LiveTranscriptText";
+import type { LiveTranscript } from "./liveTranscriptStore";
 import { prefersReducedMotion } from "./reducedMotion";
+
+/** The newest three lines of the recording, clipped at the top as they scroll out. */
+function WidgetTranscript({ transcript }: { readonly transcript: LiveTranscript }) {
+  const { confirmed, provisional } = transcript;
+  const notice = liveTranscriptNotice(transcript);
+  return (
+    <div className="flex max-h-15 w-full flex-col justify-end overflow-hidden text-xs/5">
+      {confirmed || provisional ? (
+        <p className="wrap-break-word text-dictation-label">
+          {confirmed}
+          {confirmed && provisional ? " " : null}
+          <span className="text-dictation-muted italic">{provisional}</span>
+        </p>
+      ) : null}
+      {notice ? (
+        <p className="shrink-0 truncate text-dictation-muted">{mFallback(notice)}</p>
+      ) : null}
+    </div>
+  );
+}
 
 /**
  * The floating dictation widget the desktop shows while another app has focus: the recording's
@@ -101,13 +124,18 @@ export function DictationWidget({ snapshot }: { readonly snapshot: DictationWidg
     );
   }
   if (!body) return null;
+  const { transcript } = snapshot;
   return (
-    <div className="pointer-events-none flex h-full items-center justify-center font-sans">
+    <div className="pointer-events-none flex h-full items-end justify-center font-sans">
       <div
         role="status"
-        className="flex h-11 max-w-full items-center gap-2.5 rounded-full border border-white/10 bg-dictation-surface/90 px-4 shadow-xl"
+        className={cn(
+          "flex max-w-full flex-col border border-white/10 bg-dictation-surface/90 px-4 shadow-xl",
+          transcript ? "w-full rounded-2xl pt-2.5" : "rounded-full",
+        )}
       >
-        {body}
+        {transcript ? <WidgetTranscript transcript={transcript} /> : null}
+        <div className="flex h-11 min-w-0 items-center gap-2.5">{body}</div>
       </div>
     </div>
   );

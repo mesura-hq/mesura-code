@@ -1,0 +1,76 @@
+import {
+  AuthOrchestrationOperateScope,
+  DICTATION_LIVE_MAX_FRAME_BYTES,
+  DICTATION_LIVE_PATH,
+  DictationLiveCommand,
+  type DictationLiveEvent,
+} from "@t3tools/contracts";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Schema from "effect/Schema";
+import { HttpRouter, HttpServerRequest, HttpServerResponse } from "effect/http";
+import * as Socket from "effect/socket/Socket";
+
+import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
+import { LiveDictation, type LiveSession } from "./LiveDictation.ts";
+
+const decodeCommand = Schema.decodeUnknownEffect(Schema.fromJsonString(DictationLiveCommand));
+
+/** One client socket: PCM and commands in arrival order, and the session's changes back. */
+export const runLiveDictationSocket = Effect.fn("LiveDictation.runSocket")(function* (
+  socket: Socket.Socket,
+  live: LiveDictation["Service"],
+  owner: string,
+) {
+  const writer = yield* socket.writer;
+  const reader = yield* socket.reader;
+  const send = (event: DictationLiveEvent) => writer.write(JSON.stringify(event));
+  let session: LiveSession | undefined;
+  const receive = Effect.fnUntraced(function* (frame: string | Uint8Array) {
+    if (typeof frame !== "string") {
+      if (session && frame.byteLength <= DICTATION_LIVE_MAX_FRAME_BYTES) {
+        yield* session.append(frame);
+      }
+      return;
+    }
+    const command = yield* decodeCommand(frame);
+    if (command.type === "start") {
+      if (session) return;
+      const opened = yield* live
+        .open({ sessionId: command.sessionId, owner })
+        .pipe(Effect.tapError(({ reason }) => send({ type: "unavailable", reason })));
+      session = opened;
+      yield* opened.follow(send).pipe(Effect.ignore, Effect.forkScoped);
+    } else if (command.type === "finish") yield* session?.finish(command.samples) ?? Effect.void;
+    else yield* session?.cancel ?? Effect.void;
+  });
+  yield* Effect.forever(
+    reader.pull.pipe(
+      Effect.flatMap((frames) => Effect.forEach(frames, receive, { discard: true })),
+    ),
+  ).pipe(Effect.ignore);
+});
+
+export const liveDictationRouteLayer = Layer.unwrap(
+  Effect.gen(function* () {
+    const auth = yield* EnvironmentAuth.EnvironmentAuth;
+    const live = yield* LiveDictation;
+    return HttpRouter.add(
+      "GET",
+      DICTATION_LIVE_PATH,
+      Effect.gen(function* () {
+        const request = yield* HttpServerRequest.HttpServerRequest;
+        const session = yield* auth
+          .authenticateWebSocketUpgrade(request, "media")
+          .pipe(Effect.result);
+        if (session._tag === "Failure") return HttpServerResponse.empty({ status: 401 });
+        if (!session.success.scopes.includes(AuthOrchestrationOperateScope)) {
+          return HttpServerResponse.empty({ status: 403 });
+        }
+        const socket = yield* request.upgrade;
+        yield* runLiveDictationSocket(socket, live, session.success.sessionId).pipe(Effect.scoped);
+        return HttpServerResponse.empty();
+      }),
+    );
+  }),
+);

@@ -1,5 +1,6 @@
 import { type EnvironmentId, SECRET_SETTING_REDACTION_MARKER } from "@t3tools/contracts";
 import { useNavigate } from "@tanstack/react-router";
+import { useGT } from "gt-react";
 import { useState } from "react";
 
 import {
@@ -8,6 +9,10 @@ import {
   useEnvironmentSettings,
   useUpdateEnvironmentSettings,
 } from "../../hooks/useSettings";
+import {
+  setLiveDictationEnabled,
+  useLiveDictationPreference,
+} from "../../dictation/liveTranscriptStore";
 import { openTranscriptionsList } from "../dictation/TranscriptionsList";
 import { Button } from "../ui/button";
 import { Input } from "../ui/input";
@@ -35,6 +40,7 @@ export function DictationSettingsPanel({
   readonly environmentId: EnvironmentId;
 }) {
   const searchableSetting = useSearchableSetting();
+  const gt = useGT();
   const dictation = useEnvironmentSettings(environmentId, (settings) => settings.dictation);
   const updateSettings = useUpdateEnvironmentSettings(environmentId);
   const keyConfigured = dictation.openAiApiKey === SECRET_SETTING_REDACTION_MARKER;
@@ -45,6 +51,8 @@ export function DictationSettingsPanel({
   const trimmedKey = keyDraft.trim();
   const navigate = useNavigate();
   const silenceFiltering = useClientSettings((settings) => settings.speechSilenceFiltering);
+
+  const liveText = useLiveDictationPreference((state) => state.enabled);
 
   const saveKey = () => {
     if (trimmedKey.length === 0) return;
@@ -124,6 +132,17 @@ export function DictationSettingsPanel({
             </div>
           </SettingsRow>
         </form>
+        <SettingsRow
+          title={gt`Live text`}
+          description={gt`Shows the words while you record. OpenAI bills live text by the minute of audio, about three times the price of transcribing after you stop.`}
+          control={
+            <Switch
+              aria-label={gt`Live text`}
+              checked={liveText}
+              onCheckedChange={setLiveDictationEnabled}
+            />
+          }
+        />
         <SettingsRow
           title="Microphone"
           description="Dictation records from the first connected microphone in your Voice settings."

@@ -80,8 +80,59 @@ export const DictationStartInput = Schema.Struct({
   target: DictationTarget,
   /** Drop silence before transcribing (Settings → Voice → Silence filtering). Absent means on. */
   filterSilence: Schema.optional(Schema.Boolean),
+  /**
+   * The live transcription this recording fed. Its text is used only when it covers every sample;
+   * otherwise the server transcribes the uploaded recording.
+   */
+  live: Schema.optional(
+    Schema.Struct({ sessionId: TrimmedNonEmptyString, samples: NonNegativeInt }),
+  ),
 });
 export type DictationStartInput = typeof DictationStartInput.Type;
+
+/**
+ * Live dictation: one socket per recording carries 24 kHz mono PCM16 up and text down. The session
+ * outlives its socket, so a client that reconnects resends only what `receivedSamples` lacks.
+ */
+export const DICTATION_LIVE_PATH = "/ws/dictation-live";
+export const DICTATION_LIVE_SAMPLE_RATE = 24_000;
+export const DICTATION_LIVE_MAX_FRAME_BYTES = DICTATION_LIVE_SAMPLE_RATE * 2;
+
+export const DictationLiveCommand = Schema.Union([
+  Schema.Struct({
+    type: Schema.Literal("start"),
+    sessionId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
+  }),
+  /** No more audio: `samples` is the recording's whole length. */
+  Schema.Struct({ type: Schema.Literal("finish"), samples: NonNegativeInt }),
+  Schema.Struct({ type: Schema.Literal("cancel") }),
+]);
+export type DictationLiveCommand = typeof DictationLiveCommand.Type;
+
+/** `reconnecting`: the transcription service dropped; the server keeps the audio and resends it. */
+export const DictationLiveStatus = Schema.Literals(["connecting", "listening", "reconnecting"]);
+export type DictationLiveStatus = typeof DictationLiveStatus.Type;
+
+export const DictationLiveEvent = Schema.Union([
+  /** First on every socket. `confirmed` is the whole confirmed text, so it replaces the client's. */
+  Schema.Struct({
+    type: Schema.Literal("ready"),
+    receivedSamples: NonNegativeInt,
+    confirmed: Schema.Array(Schema.String),
+  }),
+  Schema.Struct({
+    type: Schema.Literal("update"),
+    receivedSamples: NonNegativeInt,
+    /** Segments confirmed since the last event on this socket; they never change again. */
+    confirmed: Schema.Array(Schema.String),
+    provisional: Schema.String,
+    status: DictationLiveStatus,
+  }),
+  Schema.Struct({ type: Schema.Literal("finished") }),
+  /** Live text ended; the recording itself continues and is transcribed whole when it stops. */
+  Schema.Struct({ type: Schema.Literal("unavailable"), reason: Schema.String }),
+]);
+export type DictationLiveEvent = typeof DictationLiveEvent.Type;
 
 export const DictationJobActionInput = Schema.Struct({
   jobId: DictationJobId,

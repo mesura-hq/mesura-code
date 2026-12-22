@@ -1,0 +1,117 @@
+import { assert, it } from "@effect/vitest";
+import type { DictationLiveEvent } from "@t3tools/contracts";
+import * as ConfigProvider from "effect/ConfigProvider";
+import * as Context from "effect/Context";
+import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
+import * as Queue from "effect/Queue";
+
+import * as ServerSettings from "../serverSettings.ts";
+import * as LiveDictation from "./LiveDictation.ts";
+import {
+  hearSpokenFrame,
+  type LiveStandInOptions,
+  spokenFrame,
+  startLiveStandIn,
+} from "./liveDictation.testFixtures.ts";
+
+const standInFor = (options: Omit<LiveStandInOptions, "hear">) =>
+  Effect.acquireRelease(
+    Effect.promise(() => startLiveStandIn({ hear: hearSpokenFrame, ...options })),
+    (standIn) => Effect.promise(standIn.close),
+  );
+
+const serviceAt = (url: string, openAiApiKey = "sk-test") =>
+  Layer.build(
+    LiveDictation.layer.pipe(
+      Layer.provide(
+        ServerSettings.layerTest({ dictation: { openAiApiKey, vocabularyHints: ["Mesura"] } }),
+      ),
+      Layer.provide(
+        ConfigProvider.layer(
+          ConfigProvider.fromEnv({ env: { T3CODE_DICTATION_LIVE_OPENAI_URL: url } }),
+        ),
+      ),
+    ),
+  ).pipe(Effect.map((context) => Context.get(context, LiveDictation.LiveDictation)));
+
+const OPEN = { sessionId: "session-1", owner: "phone" };
+
+/** Ten words a second with a short pause every twelve seconds. */
+const speak = (session: LiveDictation.LiveSession, seconds: number) =>
+  Effect.gen(function* () {
+    let word = 0;
+    for (let frame = 0; frame < seconds * 10; frame += 1) {
+      yield* session.append(spokenFrame(frame % 120 >= 112 ? null : word++));
+    }
+    return Array.from({ length: word }, (_, index) => `w${index}`);
+  });
+
+// `it.live`: the service talks to a real WebSocket server on loopback.
+it.live("nine minutes across dropped connections come back whole, once and in order", () =>
+  Effect.gen(function* () {
+    const standIn = yield* standInFor({
+      dropAfterSeconds: (connection) => (connection < 3 ? 100 : undefined),
+    });
+    const live = yield* serviceAt(standIn.url);
+    const session = yield* live.open(OPEN);
+    const spoken = yield* speak(session, 9 * 60);
+    const outcome = yield* live.take({
+      sessionId: OPEN.sessionId,
+      samples: session.receivedSamples(),
+    });
+    assert.strictEqual(outcome.kind, "complete");
+    assert.deepStrictEqual(outcome.text.split(" "), spoken);
+    assert.strictEqual(standIn.stats.connections, 4);
+  }).pipe(Effect.scoped),
+);
+
+it.live("a client that reconnects gets the confirmed text and where its audio stopped", () =>
+  Effect.gen(function* () {
+    const standIn = yield* standInFor({});
+    const live = yield* serviceAt(standIn.url);
+    const session = yield* live.open(OPEN);
+    const events = yield* Queue.unbounded<DictationLiveEvent>();
+    const follow = yield* Effect.gen(function* () {
+      yield* session
+        .follow((event) => Queue.offer(events, event).pipe(Effect.asVoid))
+        .pipe(Effect.forkScoped);
+      yield* speak(session, 13);
+      let confirmed: ReadonlyArray<string> = [];
+      while (confirmed.length === 0) {
+        const event = yield* Queue.take(events);
+        if (event.type === "update") confirmed = event.confirmed;
+      }
+      return confirmed;
+    }).pipe(Effect.scoped);
+    const again = yield* Queue.unbounded<DictationLiveEvent>();
+    const resumed = yield* live.open(OPEN);
+    yield* resumed
+      .follow((event) => Queue.offer(again, event).pipe(Effect.asVoid))
+      .pipe(Effect.forkScoped);
+    const ready = yield* Queue.take(again);
+    assert.deepStrictEqual(ready, {
+      type: "ready",
+      receivedSamples: 13 * 24_000,
+      confirmed: [...follow],
+    });
+    const stranger = yield* live.open({ ...OPEN, owner: "another" }).pipe(Effect.flip);
+    assert.include(stranger.reason, "another device");
+  }).pipe(Effect.scoped),
+);
+
+it.live("audio that never arrived makes the live text incomplete, not wrong", () =>
+  Effect.gen(function* () {
+    const standIn = yield* standInFor({});
+    const live = yield* serviceAt(standIn.url, "");
+    const session = yield* live.open(OPEN);
+    yield* speak(session, 13);
+    // No key: live text ends at once and the job falls back to the uploaded recording.
+    const outcome = yield* live.take({ sessionId: OPEN.sessionId, samples: 13 * 24_000 });
+    assert.strictEqual(outcome.kind, "incomplete");
+    assert.deepStrictEqual(yield* live.take({ sessionId: "unknown", samples: 1 }), {
+      kind: "incomplete",
+      text: "",
+    });
+  }).pipe(Effect.scoped),
+);

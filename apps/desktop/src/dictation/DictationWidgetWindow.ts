@@ -12,8 +12,9 @@ export const DICTATION_WIDGET_TITLE = "mesura-dictation-overlay";
 /** How long the delivery result stays on screen. */
 export const DICTATION_WIDGET_RESULT_MS = 1_800;
 
-export const WIDGET_WIDTH = 440;
-export const WIDGET_HEIGHT = 64;
+/** Fixed at the size with three lines of text; without them the page draws at the bottom edge. */
+export const WIDGET_WIDTH = 480;
+export const WIDGET_HEIGHT = 124;
 export const WIDGET_BOTTOM_MARGIN = 24;
 
 /** What the renderer publishes, as far as the main process reads it. */

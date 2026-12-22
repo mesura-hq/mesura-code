@@ -4,6 +4,7 @@ import { useEffect } from "react";
 import { currentDictationTarget, runDictationKeybindingCommand } from "./dictationController";
 import { useDictationSessionStore, useOwnDictationJobsStore } from "./dictationSessionStore";
 import { dictationTargetLabel } from "./dictationTargetLabel";
+import { type LiveTranscript, useLiveTranscriptStore } from "./liveTranscriptStore";
 import {
   countTranscribingDictationJobs,
   type DictationWidgetSnapshot,
@@ -16,15 +17,30 @@ function isDictationCommand(value: unknown): value is DictationKeybindingCommand
   return typeof value === "string" && COMMANDS.has(value);
 }
 
+/** More than the widget's three lines hold, so its own clipping decides the first word shown. */
+const WIDGET_TRANSCRIPT_LENGTH = 320;
+
+/** The end of the text, from a word's start: the widget shows the newest words. */
+function transcriptTail(transcript: LiveTranscript): LiveTranscript {
+  const provisional = transcript.provisional.slice(-WIDGET_TRANSCRIPT_LENGTH);
+  const room = WIDGET_TRANSCRIPT_LENGTH - provisional.length;
+  const { confirmed } = transcript;
+  if (confirmed.length <= room) return { ...transcript, provisional };
+  const tail = room > 0 ? confirmed.slice(-room) : "";
+  return { ...transcript, provisional, confirmed: tail.slice(tail.indexOf(" ") + 1) };
+}
+
 export function buildDictationWidgetSnapshot(): DictationWidgetSnapshot {
   const { session, lastJob } = useDictationSessionStore.getState();
   const activity = useDictationWidgetActivityStore.getState();
   const transcribingCount = countTranscribingDictationJobs(activity);
   const lastOwn = lastJob ? useOwnDictationJobsStore.getState().jobs[lastJob.jobId] : undefined;
+  const transcribing = lastJob !== null || transcribingCount > 0;
+  const { transcript } = useLiveTranscriptStore.getState();
   const target = session ? currentDictationTarget() : (lastOwn?.target ?? null);
   return {
     recording: session !== null,
-    transcribing: lastJob !== null || transcribingCount > 0,
+    transcribing,
     deliveredAt: activity.delivered?.at ?? null,
     live: session !== null || lastJob !== null,
     session,
@@ -34,6 +50,7 @@ export function buildDictationWidgetSnapshot(): DictationWidgetSnapshot {
     delivered: activity.delivered,
     failedAt: activity.failed?.at ?? null,
     failed: activity.failed,
+    transcript: transcript && (session || transcribing) ? transcriptTail(transcript) : null,
   };
 }
 
@@ -42,11 +59,12 @@ export function buildDictationWidgetSnapshot(): DictationWidgetSnapshot {
  * forwards, as the in-window keys would, and publishes what the floating widget shows. When
  * another app has focus a recording stops into the last composer shown, as it does here.
  */
-/** The snapshot without its microphone samples: what the binds and the visibility depend on. */
+/** The snapshot without its microphone samples and words: what the binds and the visibility depend on. */
 function lifecycleOf(snapshot: DictationWidgetSnapshot): string {
   const { session } = snapshot;
   return JSON.stringify({
     ...snapshot,
+    transcript: null,
     session: session === null ? null : { ...session, level: 0, sampledAt: 0 },
   });
 }
@@ -54,7 +72,7 @@ function lifecycleOf(snapshot: DictationWidgetSnapshot): string {
 /**
  * Whether this snapshot is worth sending. Lifecycle changes always are: the desktop binds the
  * keys and decides visibility from them. The level samples (about ten a second while recording)
- * only feed the widget's waveform, and the widget is never on screen while this window has
+ * and the live words only feed the widget's drawing, and the widget is never on screen while this window has
  * focus, so they wait until it does not.
  */
 export function shouldPublishDictationSnapshot(input: {
@@ -110,6 +128,7 @@ export function useDesktopDictationBridge(): void {
       useDictationSessionStore.subscribe(publish),
       useDictationWidgetActivityStore.subscribe(publish),
       useOwnDictationJobsStore.subscribe(publish),
+      useLiveTranscriptStore.subscribe(publish),
     ];
     return () => {
       active = false;

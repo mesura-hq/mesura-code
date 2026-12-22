@@ -33,6 +33,7 @@ import * as ServerConfig from "../config.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ServerSettingsModule from "../serverSettings.ts";
 import * as DictationJobsModule from "./DictationJobs.ts";
+import { LiveDictation, type LiveOutcome } from "./LiveDictation.ts";
 import { DictationSilenceFilter, type SilenceFilterOutcome } from "./DictationSilenceFilter.ts";
 
 const LANGUAGE_LINE = "The speaker primarily speaks English and Spanish.";
@@ -105,6 +106,8 @@ interface HarnessOptions {
   readonly gateSettingsReads?: boolean;
   /** What the silence filter answers; omitted means it is unavailable. */
   readonly silenceFilter?: SilenceFilterOutcome;
+  /** What the live transcription holds for a job that names one. */
+  readonly live?: LiveOutcome;
 }
 
 /** `DictationJobs.layer` over real settings and attachment storage, with OpenAI faked. */
@@ -131,6 +134,15 @@ const startDictationJobs = (options: HarnessOptions = {}) =>
           }),
       }),
     );
+    const abandoned = yield* Queue.unbounded<{ text: string; durationMs: number }>();
+    const liveLayer = Layer.succeed(
+      LiveDictation,
+      LiveDictation.of({
+        open: () => Effect.die("not used by jobs"),
+        take: () => Effect.succeed(options.live ?? { kind: "incomplete", text: "" }),
+        abandoned,
+      }),
+    );
     const settingsReads = yield* Queue.unbounded<void>();
     const settingsReleases = yield* Queue.unbounded<void>();
     const gatedSettingsLayer = Layer.effect(
@@ -152,6 +164,7 @@ const startDictationJobs = (options: HarnessOptions = {}) =>
         Layer.provideMerge(settingsLayer),
         Layer.provide(Layer.succeed(HttpClient.HttpClient, openAi.http)),
         Layer.provide(silenceFilterLayer),
+        Layer.provide(liveLayer),
       ),
     );
 
@@ -167,6 +180,8 @@ const startDictationJobs = (options: HarnessOptions = {}) =>
     return {
       jobs: Context.get(context, DictationJobsModule.DictationJobs),
       openAi,
+      /** Files a recording whose client never came back. */
+      abandon: (text: string, durationMs: number) => Queue.offer(abandoned, { text, durationMs }),
       /** The recordings handed to the silence filter, in order. */
       filteredPaths,
       /** Waits until the service asks for its settings (gated harness only). */
@@ -256,15 +271,70 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
     );
 
     it.effect(
-      "dictation phase 1 AC2: a job for a recording longer than 420 seconds is sent to whisper-1",
+      "dictation phase 1 AC2: a job for a recording longer than 420 seconds is sent to gpt-transcribe",
       () =>
         Effect.gen(function* () {
           const harness = yield* startDictationJobs(withKey);
           yield* harness.jobs.start(startInput("job-ac2", { durationMs: 420_001 }));
           const call = yield* Queue.take(harness.openAi.calls);
-          assert.strictEqual(call.model, "whisper-1");
+          assert.strictEqual(call.model, "gpt-transcribe");
           yield* call.answer(200, "done");
         }),
+    );
+
+    it.effect("a job whose live text is complete finishes without transcribing the recording", () =>
+      Effect.gen(function* () {
+        const harness = yield* startDictationJobs({
+          ...withKey,
+          live: { kind: "complete", text: "todo lo dicho" },
+        });
+        const received = yield* subscribeInto(harness.jobs);
+        yield* takeSnapshot(received);
+        yield* harness.jobs.start(
+          startInput("job-live", { live: { sessionId: "session", samples: 48_000 } }),
+        );
+        const job = yield* takeUpsertUntil(received, (next) => next.status !== "transcribing");
+        assert.strictEqual(job.status, "completed");
+        assert.strictEqual(job.text, "todo lo dicho");
+        assert.strictEqual(harness.openAi.requestCount(), 0);
+      }),
+    );
+
+    it.effect(
+      "a job with a partial live text transcribes the recording and keeps the part if that fails",
+      () =>
+        Effect.gen(function* () {
+          const harness = yield* startDictationJobs({
+            ...withKey,
+            live: { kind: "incomplete", text: "la primera parte" },
+          });
+          const received = yield* subscribeInto(harness.jobs);
+          yield* takeSnapshot(received);
+          yield* harness.jobs.start(
+            startInput("job-partial", { live: { sessionId: "session", samples: 48_000 } }),
+          );
+          const call = yield* Queue.take(harness.openAi.calls);
+          yield* call.answer(401, "");
+          const failed = yield* takeUpsertUntil(received, (next) => next.status === "failed");
+          assert.strictEqual(failed.text, "la primera parte");
+          yield* harness.jobs.retry(DictationJobId.make("job-partial"));
+          yield* (yield* Queue.take(harness.openAi.calls)).answer(200, "todo lo dicho");
+          const done = yield* takeUpsertUntil(received, (next) => next.status === "completed");
+          assert.strictEqual(done.text, "todo lo dicho");
+        }),
+    );
+
+    it.effect("a recording whose client never came back leaves its text in the list", () =>
+      Effect.gen(function* () {
+        const harness = yield* startDictationJobs(withKey);
+        const received = yield* subscribeInto(harness.jobs);
+        yield* takeSnapshot(received);
+        yield* harness.abandon("hasta acá", 61_000);
+        const job = yield* takeUpsert(received);
+        assert.strictEqual(job.status, "failed");
+        assert.strictEqual(job.text, "hasta acá");
+        assert.strictEqual(job.durationMs, 61_000);
+      }),
     );
 
     it.effect(
@@ -721,7 +791,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         });
         yield* harness.jobs.start(startInput("job-filtered-long", { durationMs: 1_200_000 }));
         const call = yield* Queue.take(harness.openAi.calls);
-        assert.strictEqual(call.model, "whisper-1");
+        assert.strictEqual(call.model, "gpt-transcribe");
         yield* call.answer(200, "done");
       }),
     );
@@ -732,7 +802,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         yield* harness.jobs.start(startInput("job-unfiltered", { durationMs: 420_001 }));
         const call = yield* Queue.take(harness.openAi.calls);
         assert.deepStrictEqual(call.audio, AUDIO);
-        assert.strictEqual(call.model, "whisper-1");
+        assert.strictEqual(call.model, "gpt-transcribe");
         assert.strictEqual(harness.filteredPaths.length, 1);
         yield* call.answer(200, "done");
       }),
