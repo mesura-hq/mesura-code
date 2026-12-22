@@ -91,6 +91,8 @@ describe("live words in the composer", () => {
     const { Composer } = setup();
     await using screen = await render(<Composer initial="" />);
     const box = screen.getByRole("textbox").element();
+    // A new editor scrolls to its caret one frame after mounting; a click waits for a still page.
+    await userEvent.click(screen.getByRole("textbox"));
     const words = (count: number) => Array.from({ length: count }, () => "palabra").join(" ");
     const hiddenBelow = () => box.scrollHeight - box.clientHeight - box.scrollTop;
     await act(async () => hear({ provisional: words(400) }));
