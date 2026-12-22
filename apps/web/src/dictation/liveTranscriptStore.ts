@@ -23,7 +23,7 @@ export interface LiveTranscript {
 interface LiveTranscriptState {
   /** The recording in progress. */
   readonly transcript: LiveTranscript | null;
-  /** The newest stopped recordings by job: a marker holds its words until the job fills it. */
+  /** Stopped recordings by job: a marker holds its words until the job fills it. */
   readonly stopped: Readonly<Record<string, LiveTranscript>>;
   /**
    * `composerTargetKey` of the composer on screen that a recording stopped now writes into. `null`
@@ -38,14 +38,19 @@ export const useLiveTranscriptStore = create<LiveTranscriptState>(() => ({
   draftKey: null,
 }));
 
-const MAX_STOPPED_TRANSCRIPTS = 5;
-
 export function keepStoppedTranscript(jobId: string, transcript: LiveTranscript): void {
-  useLiveTranscriptStore.setState(({ stopped: { [jobId]: _replaced, ...others } }) => ({
-    stopped: Object.fromEntries(
-      [...Object.entries(others), [jobId, transcript] as const].slice(-MAX_STOPPED_TRANSCRIPTS),
-    ),
+  useLiveTranscriptStore.setState(({ stopped }) => ({
+    stopped: { ...stopped, [jobId]: transcript },
   }));
+}
+
+/** The job's marker is gone: its text landed, or it was removed. */
+export function forgetStoppedTranscript(jobId: string): void {
+  useLiveTranscriptStore.setState(({ stopped }) => {
+    if (!(jobId in stopped)) return {};
+    const { [jobId]: _forgotten, ...others } = stopped;
+    return { stopped: others };
+  });
 }
 
 /** Whether the recording's words show in this draft's text box, at the place they will land. */

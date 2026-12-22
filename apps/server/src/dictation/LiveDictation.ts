@@ -88,6 +88,8 @@ export class LiveDictation extends Context.Service<
       readonly sessionId: string;
       readonly owner: string;
     }) => Effect.Effect<void>;
+    /** Stops transcribing for a client whose access ended; its confirmed text is kept. */
+    readonly stopAll: (owner: string) => Effect.Effect<void>;
     /**
      * Waits for the last segment and ends the session. A session that is unknown, another's or
      * already taken is incomplete.
@@ -479,6 +481,13 @@ export const make = Effect.gen(function* () {
       Effect.forkIn(session.scope),
     );
     yield* settle(session, "The recording has been open for too long.").pipe(
+      Effect.andThen(
+        Effect.suspend(() =>
+          session.attachments > 0
+            ? Effect.void
+            : closeIfAbandoned(session).pipe(Effect.forkIn(serviceScope)),
+        ),
+      ),
       Effect.delay(MAX_SESSION_AGE),
       Effect.forkIn(session.scope),
     );
@@ -492,6 +501,13 @@ export const make = Effect.gen(function* () {
     const session = sessions.get(sessionId);
     if (session?.owner === owner && !session.taken) yield* close(session);
   });
+
+  const stopAll: LiveDictation["Service"]["stopAll"] = (owner) =>
+    Effect.forEach(
+      Array.from(sessions.values()).filter((session) => session.owner === owner),
+      (session) => settle(session, "This device no longer has access."),
+      { discard: true },
+    );
 
   const take: LiveDictation["Service"]["take"] = Effect.fn("LiveDictation.take")(function* ({
     sessionId,
@@ -528,7 +544,7 @@ export const make = Effect.gen(function* () {
     return outcome;
   });
 
-  return LiveDictation.of({ open, cancel, take, abandoned });
+  return LiveDictation.of({ open, cancel, stopAll, take, abandoned });
 });
 
 export const layer = Layer.effect(LiveDictation, make);

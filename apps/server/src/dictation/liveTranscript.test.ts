@@ -102,6 +102,7 @@ describe("LiveTranscript", () => {
     assert.strictEqual(join("revisá", "Porque OpenAI falló"), "revisá porque OpenAI falló");
     assert.strictEqual(join("Ya está.", "Porque falla."), "Ya está. Porque falla.");
     assert.strictEqual(join("viajo a", "La Plata mañana"), "viajo a La Plata mañana");
+    assert.strictEqual(join("escucho a", "En Vogue ayer"), "escucho a En Vogue ayer");
     assert.strictEqual(join("hablé con", "Marta ayer"), "hablé con Marta ayer");
   });
 

@@ -151,3 +151,17 @@ it.live("a cancelled session starts over empty", () =>
     assert.strictEqual((yield* live.open(OPEN)).receivedSamples(), 0);
   }).pipe(Effect.scoped),
 );
+
+it.live("a client whose access ended stops being transcribed, and its live text is not used", () =>
+  Effect.gen(function* () {
+    const standIn = yield* standInFor({});
+    const live = yield* serviceAt(standIn.url);
+    const session = yield* live.open(OPEN);
+    yield* speak(session, 2);
+    yield* live.stopAll(OPEN.owner);
+    yield* speak(session, 1);
+    assert.strictEqual(session.receivedSamples(), 2 * 24_000);
+    const outcome = yield* live.take({ ...OPEN, samples: 2 * 24_000 });
+    assert.strictEqual(outcome.kind, "incomplete");
+  }).pipe(Effect.scoped),
+);

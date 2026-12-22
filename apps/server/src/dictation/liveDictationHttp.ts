@@ -77,7 +77,9 @@ export const liveDictationRouteLayer = Layer.unwrap(
         // A revoked or expired client stops spending the server's OpenAI key at once.
         yield* Effect.raceFirst(
           runLiveDictationSocket(socket, live, session.success.sessionId).pipe(Effect.scoped),
-          sessions.awaitInvalidation(session.success.sessionId, session.success.proofKeyThumbprint),
+          sessions
+            .awaitInvalidation(session.success.sessionId, session.success.proofKeyThumbprint)
+            .pipe(Effect.andThen(live.stopAll(session.success.sessionId))),
         ).pipe(Effect.ignoreCause);
         return HttpServerResponse.empty();
       }),

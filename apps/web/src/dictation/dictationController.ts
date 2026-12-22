@@ -63,7 +63,11 @@ import {
   openLiveCapture,
   startLiveTranscription,
 } from "./liveTranscription";
-import { useLiveTranscriptStore } from "./liveTranscriptStore";
+import {
+  forgetStoppedTranscript,
+  useLiveDictationPreference,
+  useLiveTranscriptStore,
+} from "./liveTranscriptStore";
 import {
   guardRecordingScreen,
   type RecordingScreenGuard,
@@ -398,11 +402,13 @@ function slotHostFor(owner: Pick<OwnDictationJob, "target" | "question">): Dicta
     fill: (jobId, transcript) => {
       const outcome = host.fill(jobId, transcript);
       if (outcome !== "missing") noteDictationMarkerTakenOut(jobId);
+      if (outcome === "filled") forgetStoppedTranscript(jobId);
       return outcome;
     },
     remove: (jobId) => {
       noteDictationMarkerTakenOut(jobId);
       host.remove(jobId);
+      forgetStoppedTranscript(jobId);
     },
   };
 }
@@ -494,7 +500,8 @@ function installRecording({ recording, capture }: OpenedRecording) {
   publishLiveTranscriptDraft();
   const environmentId = recordingComposer()?.environmentId;
   liveTranscription =
-    environmentId && capture
+    // Read again: the setting may have changed while the microphone opened.
+    environmentId && capture && useLiveDictationPreference.getState().enabled
       ? startLiveTranscription(environmentId, recording.stream, capture)
       : null;
   if (!liveTranscription) capture?.close();
