@@ -683,6 +683,30 @@ function useViewport(viewports: ScreenProps["viewports"]) {
   return { viewport, initial, onViewport };
 }
 
+/** A drawing to look at. It stays fitted until the reader moves it, which `onMove` reports. */
+function ReadingCanvas({
+  elements,
+  viewport,
+  onViewport,
+  onMove,
+}: {
+  readonly elements: ReadonlyArray<BoardElement>;
+  readonly viewport: BoardViewport | null;
+  readonly onViewport: (viewport: BoardViewport) => void;
+  readonly onMove: () => void;
+}) {
+  return (
+    <div className="absolute inset-0" onPointerDownCapture={onMove} onWheelCapture={onMove}>
+      <BoardCanvas
+        elements={elements}
+        editable={false}
+        viewport={viewport}
+        onViewport={onViewport}
+      />
+    </div>
+  );
+}
+
 function VersionScreen({
   version,
   canAnnotate,
@@ -696,7 +720,6 @@ function VersionScreen({
   const gt = useGT();
   const { view } = props;
   const { viewport, onViewport } = useViewport(props.viewports);
-  // Fitting the drawing moves the viewport too; only a person's own move is worth keeping.
   const [moved, setMoved] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const notes = annotationsOn(view, version.id);
@@ -744,19 +767,13 @@ function VersionScreen({
     >
       <SceneGate loaded={loaded}>
         {({ elements, marks }) => (
-          <div
-            className="absolute inset-0"
-            onPointerDownCapture={() => setMoved(true)}
-            onWheelCapture={() => setMoved(true)}
-          >
-            <BoardCanvas
-              key={sceneKey}
-              elements={[...elements, ...marks]}
-              editable={false}
-              viewport={moved ? viewport : null}
-              onViewport={onViewport}
-            />
-          </div>
+          <ReadingCanvas
+            key={sceneKey}
+            elements={[...elements, ...marks]}
+            viewport={moved ? viewport : null}
+            onViewport={onViewport}
+            onMove={() => setMoved(true)}
+          />
         )}
       </SceneGate>
       <BoardPins
@@ -1170,7 +1187,8 @@ function CompareScreen({
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const { onViewport } = useViewport(props.viewports);
+  const { viewport, onViewport } = useViewport(props.viewports);
+  const [moved, setMoved] = useState(false);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const loaded = useLoaded(`${from.id}:${to.id}`, async () => {
     const [{ elements: before }, { elements: after }] = await Promise.all([
@@ -1253,11 +1271,11 @@ function CompareScreen({
     >
       <SceneGate loaded={loaded}>
         {({ scene }) => (
-          <BoardCanvas
+          <ReadingCanvas
             elements={repairBoardLinks(scene)}
-            editable={false}
-            viewport={null}
+            viewport={moved ? viewport : null}
             onViewport={onViewport}
+            onMove={() => setMoved(true)}
           />
         )}
       </SceneGate>

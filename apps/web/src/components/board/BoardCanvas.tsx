@@ -62,7 +62,7 @@ export default function BoardCanvas({
   readonly backdrop?: ReadonlyArray<BoardElement>;
   readonly editable: boolean;
   readonly strokeColor?: string | undefined;
-  /** Where to open, or null to fit the drawing. */
+  /** Where to open, or null to fit the drawing: once to edit it, at every size to read it. */
   readonly viewport: BoardViewport | null;
   readonly onViewport: (viewport: BoardViewport) => void;
   readonly onElements?: ((elements: ReadonlyArray<BoardElement>) => void) | undefined;
@@ -73,12 +73,14 @@ export default function BoardCanvas({
   const apiRef = useRef<BoardCanvasApi | null>(null);
   const backdropRef = useRef<SceneElements | null>(null);
   const lastHashRef = useRef<number | null>(null);
-  const fittedRef = useRef(viewport !== null);
+  const fittedSizeRef = useRef<string | null>(null);
 
   const handleChange: ExcalidrawProps["onChange"] = (scene, appState) => {
     const api = apiRef.current;
-    if (!fittedRef.current && api && appState.width > 0 && !appState.isLoading) {
-      fittedRef.current = true;
+    const size = `${appState.width}x${appState.height}`;
+    const fits = editable ? fittedSizeRef.current !== null : fittedSizeRef.current === size;
+    if (viewport === null && !fits && api && appState.width > 0 && !appState.isLoading) {
+      fittedSizeRef.current = size;
       if (scene.length > 0)
         api.scrollToContent(scene, { fitToViewport: true, viewportZoomFactor: 0.8, maxZoom: 1 });
     }

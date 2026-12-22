@@ -1,5 +1,6 @@
 import {
   type BoardAction,
+  BoardAnnotationId,
   type BoardDraft,
   type BoardDraftContent,
   BoardId,
@@ -292,6 +293,47 @@ it("shows another tab's draft, and adds changes to one copy without losing the r
   await expect.element(screen.getByText("Changed on another device")).toBeVisible();
   const left = findBoardDraftCopies(prefix).map(({ json }) => json);
   expect(left).toEqual([expect.stringContaining('"older"')]);
+});
+
+it("keeps an untouched drawing fitted when notes shrink the canvas, and a moved one still", async () => {
+  localStorage.clear();
+  const tall = { elements: [box("top"), { ...box("bottom"), y: 700 }], marks: [] };
+  const { boardClient } = createClient({ version: async () => tall });
+  const noted = boardView({
+    annotations: [
+      {
+        id: BoardAnnotationId.make("note"),
+        versionId: J1,
+        authorId: ANA,
+        text: "Only words",
+        // The middle of the drawing, so its pin shows where the drawing is.
+        anchor: { elementId: null, x: 5, y: 355 },
+        markCount: 0,
+        createdAt: "2026-01-02",
+        resolvedBy: null,
+        replies: [],
+      },
+    ],
+  });
+  const show = (view: BoardView) => (
+    <div style={{ display: "flex", width: 500, height: 800 }}>
+      <BoardWorkspace boardClient={boardClient} view={view} refresh={async () => {}} />
+    </div>
+  );
+  const offCentre = () => {
+    const canvas = document.querySelector("[data-mesura-board]")!.getBoundingClientRect();
+    const pin = page.getByRole("button", { name: "Note 1" }).element().getBoundingClientRect();
+    return Math.abs(pin.y + pin.height / 2 - (canvas.y + canvas.height / 2));
+  };
+  await using screen = await render(show(noted));
+  await vi.waitFor(() => expect(offCentre()).toBeLessThan(3));
+  await userEvent.click(screen.getByRole("button", { name: "Hide notes" }));
+  await vi.waitFor(() => expect(offCentre()).toBeLessThan(3));
+  await userEvent.click(screen.getByRole("button", { name: "Show notes" }));
+  await vi.waitFor(() => expect(offCentre()).toBeLessThan(3));
+  await userEvent.click(page.elementLocator(document.querySelector("[data-mesura-board]")!));
+  await userEvent.click(screen.getByRole("button", { name: "Hide notes" }));
+  await vi.waitFor(() => expect(offCentre()).toBeGreaterThan(50));
 });
 
 function BoardProbe({ client }: { readonly client: BoardClient }) {

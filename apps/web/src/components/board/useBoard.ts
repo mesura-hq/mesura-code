@@ -37,7 +37,7 @@ export function useBoard(
     } catch (error) {
       const lost = lostAccess(error);
       if (!lost && isStale()) return;
-      reads.current.ended ||= lost;
+      if (lost) reads.current.ended = true;
       // Losing the network keeps the board on screen; losing access does not.
       setState((current) => ({ ...current, view: lost ? null : current.view, error }));
     }

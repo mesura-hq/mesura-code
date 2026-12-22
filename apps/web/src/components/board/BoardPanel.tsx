@@ -4,6 +4,8 @@ import {
   BOARD_TITLE_MAX_LENGTH,
   type BoardId,
   type BoardSummary,
+  type BoardVersion,
+  type BoardVersionScene,
   type BoardView,
   type EnvironmentId,
   type ProjectId,
@@ -207,6 +209,26 @@ function BoardRow({
   );
 }
 
+/**
+ * Both files at the click: each claims the message that is open right now. The notes need no
+ * drawing, so they arrive even when the picture cannot be made.
+ */
+async function addVersionToMessage(
+  attachFile: (readFile: () => Promise<File>) => Promise<void>,
+  view: BoardView,
+  version: BoardVersion,
+  readScene: () => Promise<BoardVersionScene>,
+): Promise<void> {
+  const files = import("./boardExport");
+  await Promise.all([
+    attachFile(async () => {
+      const [{ exportBoardImage }, scene] = await Promise.all([files, readScene()]);
+      return exportBoardImage(view, version, scene);
+    }),
+    attachFile(async () => (await files).boardNotesFile(view, version)),
+  ]);
+}
+
 function OpenBoard({
   environmentId,
   boardId,
@@ -282,19 +304,7 @@ function OpenBoard({
                   label: gt`Add to message`,
                   icon: <MessageSquareShareIcon />,
                   run: async (current, version, readScene) => {
-                    // Both at the click: each claims the message that is open right now. The notes
-                    // need no drawing, so they arrive even when the picture cannot be made.
-                    const files = import("./boardExport");
-                    await Promise.all([
-                      onAttachFile(async () => {
-                        const [{ exportBoardImage }, scene] = await Promise.all([
-                          files,
-                          readScene(),
-                        ]);
-                        return exportBoardImage(current, version, scene);
-                      }),
-                      onAttachFile(async () => (await files).boardNotesFile(current, version)),
-                    ]);
+                    await addVersionToMessage(onAttachFile, current, version, readScene);
                   },
                 }
               : undefined
