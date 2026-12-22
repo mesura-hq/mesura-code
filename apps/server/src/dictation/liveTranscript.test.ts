@@ -88,6 +88,22 @@ describe("LiveTranscript", () => {
     assert.strictEqual(transcript.text, "first second");
   });
 
+  it("does not start a sentence at a pause inside one", () => {
+    const join = (...texts: string[]) => {
+      const transcript = new LiveTranscript();
+      speak(transcript, 12 * texts.length);
+      transcript.finish();
+      for (let next = transcript.nextOutgoing(); next; next = transcript.nextOutgoing());
+      texts.forEach((_, index) => transcript.committed(`item-${index}`));
+      texts.forEach((text, index) => transcript.completed(`item-${index}`, text));
+      return transcript.text;
+    };
+    assert.strictEqual(join("revisá la agenda", "Porque falla."), "revisá la agenda porque falla.");
+    assert.strictEqual(join("Ya está.", "Porque falla."), "Ya está. Porque falla.");
+    assert.strictEqual(join("viajo a", "La Plata mañana"), "viajo a La Plata mañana");
+    assert.strictEqual(join("hablé con", "Marta ayer"), "hablé con Marta ayer");
+  });
+
   it("cuts a segment without a pause, and pads a tail too short for OpenAI", () => {
     const transcript = new LiveTranscript();
     for (let frame = 0; frame < 451; frame += 1) transcript.append(spokenFrame(frame));

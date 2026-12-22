@@ -99,20 +99,26 @@ export class LiveTranscript {
 
   /** The confirmed segments from `start` on, in spoken order. Silent ones are empty strings. */
   confirmedFrom(start: number): string[] {
-    return this.segments.slice(start, this.confirmedCount).map((segment) => segment.text ?? "");
+    return this.heardTexts().slice(start, this.confirmedCount);
   }
 
   /** What was heard after the confirmed text, which may still change. */
   get provisional(): string {
-    return joinTranscript(
-      this.segments
-        .slice(this.confirmedCount)
-        .map((segment) => segment.text ?? segment.partial.trim()),
-    );
+    return joinTranscript(this.heardTexts().slice(this.confirmedCount));
   }
 
   get text(): string {
     return joinTranscript(this.confirmedFrom(0));
+  }
+
+  /** Each segment's text as it reads after the ones before it. */
+  private heardTexts(): string[] {
+    let before = "";
+    return this.segments.map((segment) => {
+      const text = continueSentence(before, segment.text ?? segment.partial.trim());
+      if (text.length > 0) before = text;
+      return text;
+    });
   }
 
   append(pcm: Uint8Array): void {
@@ -223,6 +229,28 @@ export class LiveTranscript {
     if (next) next.itemId = itemId;
     return next;
   }
+}
+
+/** Spanish words that open a clause and are never a name on their own. */
+const CLAUSE_OPENERS = new Set(
+  (
+    "a al así aunque como con cuando de del desde donde e el ella ellos en entonces es esa ese eso " +
+    "esta este esto hasta la las lo los más mientras ni no o para pero por porque pues que se si " +
+    "sin sino sobre su sus también u un una y ya"
+  ).split(" "),
+);
+
+/**
+ * OpenAI capitalizes every segment, even one cut at a pause inside a sentence. Only a known
+ * opener is lowered, and not before another capital, so names such as "La Plata" stay whole.
+ */
+function continueSentence(before: string, text: string): string {
+  if (!/[\p{L}\p{N},;]$/u.test(before)) return text;
+  const [first = "", second = ""] = text.split(" ", 2);
+  if (!CLAUSE_OPENERS.has(first.toLowerCase().replace(/,$/, "")) || /^\p{Lu}/u.test(second)) {
+    return text;
+  }
+  return first.toLowerCase() + text.slice(first.length);
 }
 
 export function joinTranscript(parts: ReadonlyArray<string>): string {
