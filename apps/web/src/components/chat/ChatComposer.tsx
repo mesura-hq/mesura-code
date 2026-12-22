@@ -4609,8 +4609,8 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           activeElement instanceof Element &&
           activeElement.closest('[data-testid="composer-editor"]')
         ) {
-          // Returning from an inline question must restore dictation to this composer.
-          reclaimDictationComposer();
+          // Returning from an inline question or a side chat must restore dictation to this composer.
+          reclaimDictationComposer(composerDraftTarget);
           onTypingGuardFocus();
         }
         if (composerControlsCollapsed && isInsideRestingComposerControlScope(activeElement)) {

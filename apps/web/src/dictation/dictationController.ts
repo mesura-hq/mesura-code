@@ -216,14 +216,22 @@ function takeComposerFocus(focus: DictationComposerFocus, composer: DictationCom
   if (!composer.question) focus.thread = composer;
 }
 
-function releaseComposerFocus(focus: DictationComposerFocus, composer: DictationComposer) {
+/** Thread composers on screen, oldest first: a side chat shows a second one beside the main chat. */
+const mountedThreadComposers = new Set<DictationComposer>();
+
+/** `heirs`: the composers that may take over from one that leaves the screen. */
+function releaseComposerFocus(
+  focus: DictationComposerFocus,
+  composer: DictationComposer,
+  heirs: ReadonlyArray<DictationComposer>,
+) {
   if (composer.question) {
     if (focus.current === composer) focus.current = focus.thread;
     return;
   }
-  const unmounted = { ...composer, insertSlot: null };
-  if (focus.thread === composer) focus.thread = unmounted;
-  if (focus.current === composer) focus.current = unmounted;
+  const next = heirs.at(-1) ?? { ...composer, insertSlot: null };
+  if (focus.thread === composer) focus.thread = next;
+  if (focus.current === composer) focus.current = next;
 }
 
 /** The server thread a composer writes into: its own, or the question card's. */
@@ -308,6 +316,7 @@ export function startDictationWhenComposerMounts(thread: DictationThreadTarget):
 }
 
 export function registerDictationComposer(composer: DictationComposer): () => void {
+  if (!composer.question) mountedThreadComposers.add(composer);
   takeComposerFocus(composerFocus, composer);
   if (recordingOnMount && !composer.question) {
     const requested = isComposerOfThread(composer, recordingOnMount);
@@ -319,8 +328,15 @@ export function registerDictationComposer(composer: DictationComposer): () => vo
   }
   publishLiveTranscriptDraft();
   return () => {
-    releaseComposerFocus(composerFocus, composer);
-    if (recordingThread) releaseComposerFocus(recordingThread.focus, composer);
+    mountedThreadComposers.delete(composer);
+    const mounted = [...mountedThreadComposers];
+    releaseComposerFocus(composerFocus, composer, mounted);
+    if (recordingThread) {
+      // A recording never leaves its thread, whatever else is on screen.
+      const { focus, thread } = recordingThread;
+      const ownComposers = mounted.filter((other) => isComposerOfThread(other, thread));
+      releaseComposerFocus(focus, composer, ownComposers);
+    }
     publishLiveTranscriptDraft();
   };
 }
@@ -330,13 +346,25 @@ export function currentDictationTarget(): Exclude<DictationTarget, null> | null 
   return recordingComposer()?.target ?? null;
 }
 
-/** The thread's composer took focus back from a question card: it takes the next marker. */
-export function reclaimDictationComposer(): void {
-  const reclaiming = composerFocus.thread;
+/** This composer took focus, from a question card or from another chat: it takes the next marker. */
+export function reclaimDictationComposer(target: ComposerThreadTarget): void {
+  const key = composerTargetKey(target);
+  const reclaiming = [...mountedThreadComposers].findLast(
+    (composer) => composerTargetKey(composer.draftTarget) === key,
+  );
   if (!reclaiming) return;
-  composerFocus.current = reclaiming;
+  takeComposerFocus(composerFocus, reclaiming);
   if (recordingThread?.focus.thread === reclaiming) recordingThread.focus.current = reclaiming;
   publishLiveTranscriptDraft();
+}
+
+/** This chat's microphone was pressed. A question card of the same chat keeps dictation. */
+export function dictateIntoChat(target: ComposerThreadTarget): void {
+  const { current } = composerFocus;
+  const thread = current ? composerThread(current) : null;
+  const currentTarget = thread ? toComposerThreadTarget(thread) : current?.draftTarget;
+  if (currentTarget && composerTargetKey(currentTarget) === composerTargetKey(target)) return;
+  reclaimDictationComposer(target);
 }
 
 /** Where a job's marker lives, and what fills, removes and sends it there. */

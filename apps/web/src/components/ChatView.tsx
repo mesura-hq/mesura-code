@@ -15,6 +15,7 @@ import {
   openFactoryReportInRightPanel,
 } from "../factory/factoryRightPanel";
 import { DictationRecordingStrip, DictationStartButton } from "../dictation/DictationControls";
+import { dictateIntoChat } from "../dictation/dictationController";
 import { useDictationComposer } from "../dictation/useDictationSession";
 import type { DirectedSubmissionContext } from "../dictation/directedComposerSubmission";
 import { useRepositoryDefaults } from "../lib/t3ProjectFileDefaults";
@@ -4649,7 +4650,11 @@ export default function ChatView(props: ChatViewProps) {
                                     <span ref={setVoiceComposerControlsHost} className="contents" />
                                   ) : undefined
                                 }
-                                dictationStartControl={<DictationStartButton />}
+                                dictationStartControl={
+                                  <DictationStartButton
+                                    onBeforeStart={() => dictateIntoChat(composerDraftTarget)}
+                                  />
+                                }
                                 dictationStrip={<DictationRecordingStrip />}
                                 pinnedActions
                                 onRespondToApproval={onRespondToApprovalStable}

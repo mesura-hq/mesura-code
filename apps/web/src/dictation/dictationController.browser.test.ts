@@ -68,6 +68,8 @@ import {
   cancelDictation,
   currentDictationTarget,
   deliverDictationJobs,
+  dictateIntoChat,
+  reclaimDictationComposer,
   registerDictationComposer,
   restartDictation,
   selectDictationMode,
@@ -228,6 +230,41 @@ describe("dictation after a reload", () => {
     selectDictationMode("inject");
     expect(callsNamed("setMode")).toEqual([{ environmentId, input: { jobId, mode: "inject" } }]);
     expect(callsNamed("start")).toEqual([]);
+  });
+});
+
+describe("dictation beside a side chat", () => {
+  const threadOf = () => useDictationSessionStore.getState().session?.thread?.threadId;
+
+  it("goes to the chat still on screen after the side chat closes", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const inserted: string[] = [];
+    const insert = (slot: string) => inserted.push(slot) > 0;
+    showThreadComposer(threadId, insert);
+    const closeSideChat = showThreadComposer(otherThreadId, () => true);
+    closeSideChat();
+
+    await startDictation();
+    expect(threadOf()).toBe(threadId);
+    expect(useLiveTranscriptStore.getState().draftKey).toBe(composerTargetKey(draftTarget));
+    await stopDictation();
+    expect(inserted).toHaveLength(1);
+    expect(promptOf(otherDraftTarget)).toBe("");
+  });
+
+  it("goes to the chat the user is in while both are open", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    showThreadComposer(threadId, () => true);
+    showThreadComposer(otherThreadId, () => true);
+
+    reclaimDictationComposer(draftTarget);
+    await startDictation();
+    expect(threadOf()).toBe(threadId);
+    cancelDictation();
+
+    dictateIntoChat(otherDraftTarget);
+    await startDictation();
+    expect(threadOf()).toBe(otherThreadId);
   });
 });
 
