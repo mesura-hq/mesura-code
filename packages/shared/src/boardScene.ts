@@ -64,7 +64,13 @@ const ELEMENT_KEYS = [
   "name",
 ] as const;
 
-type Json = null | boolean | number | string | ReadonlyArray<Json> | { readonly [key: string]: Json };
+type Json =
+  | null
+  | boolean
+  | number
+  | string
+  | ReadonlyArray<Json>
+  | { readonly [key: string]: Json };
 
 /** A bounded copy, or undefined when the value has no place in a drawing. */
 function boundedJson(value: unknown, depth = 0): Json | undefined {
@@ -107,7 +113,8 @@ export function sanitizeBoardElements(
   for (const element of elements) {
     const { id, type } = element;
     if (!isElementId(id) || byId.has(id)) continue;
-    if (typeof type !== "string" || !ELEMENT_TYPES.has(type) || element.isDeleted === true) continue;
+    if (typeof type !== "string" || !ELEMENT_TYPES.has(type) || element.isDeleted === true)
+      continue;
     const position = REQUIRED_NUMBERS.map((key) => element[key]);
     if (!position.every((value) => typeof value === "number" && Math.abs(value) <= MAX_COORDINATE))
       continue;
@@ -141,7 +148,8 @@ export function repairBoardLinks(
   const boundTo = new Map<string, Array<{ readonly id: string; readonly type: string }>>();
   const bind = (target: string, element: BoardElement, type: string) => {
     const list = boundTo.get(target) ?? [];
-    if (!list.some((bound) => bound.id === element.id)) list.push({ id: boardElementId(element), type });
+    if (!list.some((bound) => bound.id === element.id))
+      list.push({ id: boardElementId(element), type });
     boundTo.set(target, list);
   };
   const repaired = elements.map((element) => {
@@ -222,10 +230,7 @@ export interface BoardSceneChange {
   readonly elementIds: ReadonlyArray<string>;
 }
 
-export const boardElementText = (
-  id: string,
-  elements: ReadonlyArray<BoardElement>,
-): string => {
+export const boardElementText = (id: string, elements: ReadonlyArray<BoardElement>): string => {
   const label = elements.find(
     (element) => element.type === "text" && (element.id === id || element.containerId === id),
   );
@@ -292,10 +297,7 @@ export function takeBoardChanges(
 }
 
 /** J1, J2, A1: the author's initial, numbered across everyone who shares it. */
-export function nextBoardVersionLabel(
-  authorName: string,
-  existing: ReadonlyArray<string>,
-): string {
+export function nextBoardVersionLabel(authorName: string, existing: ReadonlyArray<string>): string {
   const initial = /\p{L}|\p{N}/u.exec(authorName)?.[0].toLocaleUpperCase("en") ?? "V";
   const used = existing.flatMap((label) => {
     const number = label.startsWith(initial) ? Number(label.slice(initial.length)) : Number.NaN;

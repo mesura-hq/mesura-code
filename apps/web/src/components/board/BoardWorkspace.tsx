@@ -39,7 +39,7 @@ import {
 
 import { useStableCallback } from "~/hooks/useStableCallback";
 import { m } from "~/i18n/messages";
-import { cn } from "~/lib/utils";
+import { cn, randomUUID } from "~/lib/utils";
 
 import {
   AlertDialog,
@@ -95,18 +95,29 @@ export interface BoardWorkspaceHandle {
   readonly settle: () => Promise<boolean>;
 }
 
+/** Outlives the screens that share it and never renders them. */
+function createViewportHolder() {
+  let current: BoardViewport | null = null;
+  return {
+    read: () => current,
+    write: (viewport: BoardViewport) => {
+      current = viewport;
+    },
+  };
+}
+
 const showFailure = (error: unknown) =>
   toastManager.add({ type: "error", title: boardFailureText(error, m) });
 
 /** The same screen for the owner and for a guest; what each may do comes from `view.me`. */
 export function BoardWorkspace({
-  client,
+  boardClient,
   view,
   refresh,
   versionAction,
   handleRef,
 }: {
-  readonly client: BoardClient;
+  readonly boardClient: BoardClient;
   readonly view: BoardView;
   readonly refresh: () => Promise<void>;
   /** The owner's extra action on a published version. */
@@ -125,12 +136,12 @@ export function BoardWorkspace({
     chosenMode.kind === "review" && !canAnnotate
       ? { kind: "version", versionId: chosenMode.versionId }
       : chosenMode;
-  const [readVersion] = useState(() => createVersionCache(client));
+  const [readVersion] = useState(() => createVersionCache(boardClient));
   const [notesOpen, setNotesOpen] = useState(true);
   const [replacing, setReplacing] = useState<(() => Promise<void>) | null>(null);
   const [busy, setBusy] = useState(false);
   // One place on the drawing for every mode, so switching versions does not lose it.
-  const viewportRef = useRef<BoardViewport | null>(null);
+  const [viewports] = useState(createViewportHolder);
   const saverRef = useRef<BoardDraftSaver | null>(null);
   const statusRef = useRef<BoardDraftStatus>("saved");
 
@@ -171,7 +182,7 @@ export function BoardWorkspace({
     : null;
 
   const startDraft = async (content: BoardDraftContent, replaces: number | null) => {
-    await client.act({ type: "draft.save", content, expectedRevision: replaces });
+    await boardClient.act({ type: "draft.save", content, expectedRevision: replaces });
     await refresh();
     setMode({ kind: "draft" });
   };
@@ -189,7 +200,7 @@ export function BoardWorkspace({
     changes: ReturnType<typeof compareBoardScenes>,
   ) =>
     perform(async () => {
-      const draft = await client.draft(null);
+      const draft = await boardClient.draft(null);
       const base =
         draft?.content.kind === "version"
           ? draft.content
@@ -216,19 +227,19 @@ export function BoardWorkspace({
   };
 
   const shared = {
-    client,
+    boardClient,
     view,
     readVersion,
-    viewportRef,
+    viewports,
     saverRef,
     statusRef,
     busy,
     notesOpen,
     onToggleNotes: () => setNotesOpen((open) => !open),
     onReply: (annotationId: BoardAnnotation["id"], text: string) =>
-      respond(client.act({ type: "annotation.reply", annotationId, text })),
+      respond(boardClient.act({ type: "annotation.reply", annotationId, text })),
     onResolve: (annotationId: BoardAnnotation["id"], resolved: boolean) =>
-      respond(client.act({ type: "annotation.resolve", annotationId, resolved })),
+      respond(boardClient.act({ type: "annotation.resolve", annotationId, resolved })),
   };
 
   return (
@@ -260,7 +271,7 @@ export function BoardWorkspace({
             {...shared}
             onPublish={(revision) =>
               perform(async () => {
-                const { versionId } = await client.act({
+                const { versionId } = await boardClient.act({
                   type: "version.publish",
                   expectedRevision: revision,
                 });
@@ -281,7 +292,7 @@ export function BoardWorkspace({
           onLeave={() => void goTo({ kind: "version", versionId: version.id })}
           onSend={(revision) =>
             perform(async () => {
-              await client.act({
+              await boardClient.act({
                 type: "review.send",
                 versionId: version.id,
                 expectedRevision: revision,
@@ -368,7 +379,9 @@ export function BoardWorkspace({
               <T>Replace your draft?</T>
             </AlertDialogTitle>
             <AlertDialogDescription>
-              <T>You already have an unpublished draft on this board. Starting again discards it.</T>
+              <T>
+                You already have an unpublished draft on this board. Starting again discards it.
+              </T>
             </AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
@@ -407,7 +420,7 @@ function TabButton({
       aria-current={selected ? "page" : undefined}
       onClick={onClick}
       className={cn(
-        "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-muted-foreground text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring",
+        "flex h-8 shrink-0 cursor-pointer items-center gap-1.5 rounded-md px-2.5 text-muted-foreground text-sm outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset",
         selected && "bg-accent text-foreground",
       )}
     >
@@ -460,10 +473,10 @@ function BoardMessage({ children }: { readonly children: ReactNode }) {
 }
 
 interface ScreenProps {
-  readonly client: BoardClient;
+  readonly boardClient: BoardClient;
   readonly view: BoardView;
   readonly readVersion: ReturnType<typeof createVersionCache>;
-  readonly viewportRef: { current: BoardViewport | null };
+  readonly viewports: ReturnType<typeof createViewportHolder>;
   readonly saverRef: { current: BoardDraftSaver | null };
   readonly statusRef: { current: BoardDraftStatus };
   readonly busy: boolean;
@@ -595,7 +608,7 @@ function BoardPins({
       type="button"
       aria-label={gt`Note ${{ number: pin.number }}`}
       onClick={() => onSelect(pin.number)}
-      className="absolute z-1 -translate-1/2 cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring"
+      className="absolute z-1 -translate-1/2 cursor-pointer rounded-full outline-none focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       style={onScreen(pin.anchor, viewport)}
     >
       <BoardNoteNumber number={pin.number} color={pin.color} resolved={pin.resolved} />
@@ -607,14 +620,14 @@ function BoardPins({
  * The viewport for the pins, which follow it, and for editing, which starts where reading left off.
  * A reading mode fits its whole drawing instead: another version can reach outside the last view.
  */
-function useViewport(viewportRef: ScreenProps["viewportRef"]) {
+function useViewport(viewports: ScreenProps["viewports"]) {
   const [viewport, setViewport] = useState<BoardViewport>(
-    () => viewportRef.current ?? { scrollX: 0, scrollY: 0, zoom: 1 },
+    () => viewports.read() ?? { scrollX: 0, scrollY: 0, zoom: 1 },
   );
-  const [initial] = useState(() => viewportRef.current);
+  const [initial] = useState(viewports.read);
   const [moved, setMoved] = useState(false);
   const onViewport = (next: BoardViewport) => {
-    viewportRef.current = next;
+    viewports.write(next);
     setViewport(next);
     setMoved(true);
   };
@@ -633,7 +646,7 @@ function VersionScreen({
 }) {
   const gt = useGT();
   const { view } = props;
-  const { viewport, moved, onViewport } = useViewport(props.viewportRef);
+  const { viewport, moved, onViewport } = useViewport(props.viewports);
   const [selected, setSelected] = useState<number | null>(null);
   const loaded = useLoaded(version.id, () => props.readVersion(version.id));
   const notes = annotationsOn(view, version.id);
@@ -700,7 +713,7 @@ function VersionScreen({
 
 /** One draft's saver for as long as its editor is open. */
 function useDraftSaver(
-  { client, saverRef, statusRef }: Pick<ScreenProps, "client" | "saverRef" | "statusRef">,
+  { boardClient, saverRef, statusRef }: Pick<ScreenProps, "boardClient" | "saverRef" | "statusRef">,
   loadedRevision: number | null | undefined,
 ) {
   const [status, setStatus] = useState<BoardDraftStatus>("saved");
@@ -711,7 +724,7 @@ function useDraftSaver(
     const created = createBoardDraftSaver({
       revision: loadedRevision,
       save: async (content, expectedRevision) => {
-        const { revision } = await client.act({
+        const { revision } = await boardClient.act({
           type: "draft.save",
           // Excalidraw leaves undefined fields in its elements, which JSON and the RPC refuse.
           content:
@@ -735,7 +748,7 @@ function useDraftSaver(
       created.dispose();
       if (saverRef.current === created) saverRef.current = null;
     };
-  }, [client, loadedRevision, saverRef, statusRef]);
+  }, [boardClient, loadedRevision, saverRef, statusRef]);
   return { saver, status };
 }
 
@@ -773,10 +786,10 @@ function DraftScreen({
   ...props
 }: ScreenProps & { readonly onPublish: (revision: number) => Promise<void> }) {
   const gt = useGT();
-  const { view, client } = props;
-  const { initial, onViewport } = useViewport(props.viewportRef);
+  const { view, boardClient } = props;
+  const { initial, onViewport } = useViewport(props.viewports);
   const [reloads, setReloads] = useState(0);
-  const loaded = useLoaded<BoardDraft | null>(`draft:${reloads}`, () => client.draft(null));
+  const loaded = useLoaded<BoardDraft | null>(`draft:${reloads}`, () => boardClient.draft(null));
   const draft = loaded.status === "ready" ? loaded.value : null;
   const content = draft?.content.kind === "version" ? draft.content : null;
   const { saver, status } = useDraftSaver(
@@ -845,13 +858,13 @@ function ReviewScreen({
   readonly onLeave: () => void;
 }) {
   const gt = useGT();
-  const { view, client } = props;
-  const { viewport, initial, onViewport } = useViewport(props.viewportRef);
+  const { view, boardClient } = props;
+  const { viewport, initial, onViewport } = useViewport(props.viewports);
   const [reloads, setReloads] = useState(0);
   const loaded = useLoaded(`review:${version.id}:${reloads}`, async () => {
     const [elements, draft] = await Promise.all([
       props.readVersion(version.id),
-      client.draft(version.id),
+      boardClient.draft(version.id),
     ]);
     return {
       elements,
@@ -1018,7 +1031,7 @@ function ReviewScreen({
             }
             submitLabel={gt({ context: "verb, add a comment" })`Add`}
             onSubmit={(text) => {
-              setComments([...comments, { id: crypto.randomUUID(), text, anchor: commentAt }]);
+              setComments([...comments, { id: randomUUID(), text, anchor: commentAt }]);
               return true;
             }}
             onCancel={() => setCommentAt(null)}
@@ -1065,7 +1078,7 @@ function CompareScreen({
 }) {
   const gt = useGT();
   const messages = useMessages();
-  const { onViewport } = useViewport(props.viewportRef);
+  const { onViewport } = useViewport(props.viewports);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const loaded = useLoaded(`${from.id}:${to.id}`, async () => {
     const [before, after] = await Promise.all([
@@ -1106,11 +1119,13 @@ function CompareScreen({
             <ul className="flex flex-col p-2">
               {ready.changes.map((change) => {
                 const style = CHANGE_STYLE[change.kind];
-                const name =
-                  change.text || messages(FIGURE_NAMES[change.type] ?? msg("Figure"));
+                const name = change.text || messages(FIGURE_NAMES[change.type] ?? msg("Figure"));
                 const row = (
                   <>
-                    <span aria-hidden className={cn("w-3 text-center font-medium", style.className)}>
+                    <span
+                      aria-hidden
+                      className={cn("w-3 text-center font-medium", style.className)}
+                    >
                       {style.sign}
                     </span>
                     <span className="min-w-0 flex-1 truncate">{name}</span>

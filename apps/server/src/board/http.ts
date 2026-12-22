@@ -97,12 +97,19 @@ const versionParam = (name: string) =>
   });
 
 const respond =
-  <S extends Schema.Top>(schema: S) =>
-  (value: S["Type"]) =>
-    Schema.encodeEffect(Schema.toCodecJson(schema))(value).pipe(
+  <A>(encode: (value: A) => Effect.Effect<unknown, Schema.SchemaError>) =>
+  (value: A) =>
+    encode(value).pipe(
       Effect.map((body) => HttpServerResponse.jsonUnsafe(body, { headers: NO_STORE })),
-      Effect.catchTag("SchemaError", () => Effect.fail(new BoardError({ reason: "storage" }))),
+      Effect.catchTags({ SchemaError: () => Effect.fail(new BoardError({ reason: "storage" })) }),
     );
+
+const respondView = respond(Schema.encodeEffect(Schema.toCodecJson(BoardView)));
+const respondElements = respond(
+  Schema.encodeEffect(Schema.toCodecJson(Schema.Array(BoardElement))),
+);
+const respondDraft = respond(Schema.encodeEffect(Schema.toCodecJson(Schema.NullOr(BoardDraft))));
+const respondResult = respond(Schema.encodeEffect(Schema.toCodecJson(BoardActionResult)));
 
 const decodeRedeem = Schema.decodeUnknownEffect(BoardRedeemRequest);
 const decodeAction = Schema.decodeUnknownEffect(BoardAction);
@@ -115,7 +122,7 @@ const redeemRoute = HttpRouter.add(
     const request = yield* HttpServerRequest.HttpServerRequest;
     const body = yield* readJson(REDEEM_MAX_BYTES).pipe(
       Effect.flatMap(decodeRedeem),
-      Effect.catchTag("SchemaError", () => Effect.succeed(null)),
+      Effect.catchTags({ SchemaError: () => Effect.succeed(null) }),
     );
     if (body === null) return yield* badRequest;
     const boards = yield* BoardStore.BoardStore;
@@ -132,7 +139,7 @@ const redeemRoute = HttpRouter.add(
       }),
       Effect.orDie,
     );
-  }).pipe(Effect.catchTag("BoardError", errorResponse)),
+  }).pipe(Effect.catchTags({ BoardError: errorResponse })),
 );
 
 const viewRoute = HttpRouter.add(
@@ -140,8 +147,8 @@ const viewRoute = HttpRouter.add(
   `${BOARD_GUEST_ROUTE_PREFIX}/view`,
   Effect.gen(function* () {
     const boards = yield* BoardStore.BoardStore;
-    return yield* boards.read(yield* guestCaller).pipe(Effect.flatMap(respond(BoardView)));
-  }).pipe(Effect.catchTag("BoardError", errorResponse)),
+    return yield* boards.read(yield* guestCaller).pipe(Effect.flatMap(respondView));
+  }).pipe(Effect.catchTags({ BoardError: errorResponse })),
 );
 
 const versionRoute = HttpRouter.add(
@@ -153,8 +160,8 @@ const versionRoute = HttpRouter.add(
     if (versionId === null) return yield* badRequest;
     return yield* boards
       .readVersion(yield* guestCaller, versionId)
-      .pipe(Effect.flatMap(respond(Schema.Array(BoardElement))));
-  }).pipe(Effect.catchTag("BoardError", errorResponse)),
+      .pipe(Effect.flatMap(respondElements));
+  }).pipe(Effect.catchTags({ BoardError: errorResponse })),
 );
 
 const draftRoute = HttpRouter.add(
@@ -164,8 +171,8 @@ const draftRoute = HttpRouter.add(
     const boards = yield* BoardStore.BoardStore;
     return yield* boards
       .readDraft(yield* guestCaller, yield* versionParam("review"))
-      .pipe(Effect.flatMap(respond(Schema.NullOr(BoardDraft))));
-  }).pipe(Effect.catchTag("BoardError", errorResponse)),
+      .pipe(Effect.flatMap(respondDraft));
+  }).pipe(Effect.catchTags({ BoardError: errorResponse })),
 );
 
 const actRoute = HttpRouter.add(
@@ -178,11 +185,11 @@ const actRoute = HttpRouter.add(
     yield* boards.check(caller);
     const action = yield* readJson(ACTION_MAX_BYTES).pipe(
       Effect.flatMap(decodeAction),
-      Effect.catchTag("SchemaError", () => Effect.succeed(null)),
+      Effect.catchTags({ SchemaError: () => Effect.succeed(null) }),
     );
     if (action === null) return yield* badRequest;
-    return yield* boards.act(caller, action).pipe(Effect.flatMap(respond(BoardActionResult)));
-  }).pipe(Effect.catchTag("BoardError", errorResponse)),
+    return yield* boards.act(caller, action).pipe(Effect.flatMap(respondResult));
+  }).pipe(Effect.catchTags({ BoardError: errorResponse })),
 );
 
 const streamRoute = HttpRouter.add(
@@ -192,7 +199,7 @@ const streamRoute = HttpRouter.add(
     const boards = yield* BoardStore.BoardStore;
     const changes = yield* boards.changesFor(yield* guestCaller);
     return eventStreamResponse(changes, encodeChange);
-  }).pipe(Effect.catchTag("BoardError", errorResponse)),
+  }).pipe(Effect.catchTags({ BoardError: errorResponse })),
 );
 
 export const layer = Layer.mergeAll(

@@ -64,11 +64,11 @@ People take turns. Nobody edits a version someone else published, and there is n
 
 Commits in the three months before 2026-12-22, from `git log upstream/main -- <path>`:
 
-| File                                                  | Upstream commits | Fork edit                          |
-| ----------------------------------------------------- | ---------------: | ---------------------------------- |
-| `apps/server/src/server.ts`                           |              162 | 2 imports, 2 layers                |
-| `packages/contracts/src/rpc.ts`                       |              110 | 1 import, 8 methods, 8 definitions |
-| `apps/web/src/rightPanelStore.ts`                     |               42 | 1 surface kind                     |
+| File                              | Upstream commits | Fork edit                          |
+| --------------------------------- | ---------------: | ---------------------------------- |
+| `apps/server/src/server.ts`       |              162 | 2 imports, 2 layers                |
+| `packages/contracts/src/rpc.ts`   |              110 | 1 import, 8 methods, 8 definitions |
+| `apps/web/src/rightPanelStore.ts` |               42 | 1 surface kind                     |
 
 `RightPanelTabs.tsx`, `ChatView.tsx` and `CommandPalette.tsx` take one entry each beside this
 fork's others. `guestPage.ts` now answers for two pages.

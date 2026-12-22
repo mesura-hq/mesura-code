@@ -1,3 +1,4 @@
+// oxlint-disable effecttsgo/node-builtin-import -- a Vite plugin reads files outside the Effect runtime.
 import * as NodeFS from "node:fs";
 import * as NodeModule from "node:module";
 import * as NodePath from "node:path";

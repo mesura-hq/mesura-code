@@ -110,11 +110,7 @@ it.effect("another page's form cannot act with a guest's cookie", () =>
     assert.strictEqual((yield* post(`act?board=${boardId}`, action, { cookie })).status, 200);
 
     // Owner actions have no route here, whatever the body says.
-    const manage = yield* post(
-      `act?board=${boardId}`,
-      { type: "delete", boardId },
-      { cookie },
-    );
+    const manage = yield* post(`act?board=${boardId}`, { type: "delete", boardId }, { cookie });
     assert.strictEqual(manage.status, 400);
     assert.lengthOf(yield* boards.list(PROJECT), 1);
   }).pipe(Effect.scoped, Effect.provide(layerServices)),

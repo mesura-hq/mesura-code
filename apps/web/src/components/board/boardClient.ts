@@ -1,12 +1,13 @@
-import type {
-  BoardAction,
-  BoardActionResult,
-  BoardDraft,
-  BoardElement,
+import {
+  type BoardAction,
+  type BoardActionResult,
+  type BoardDraft,
+  type BoardElement,
   BoardError,
-  BoardVersionId,
-  BoardView,
+  type BoardVersionId,
+  type BoardView,
 } from "@t3tools/contracts";
+import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 
 import { m, type MessageResolver } from "~/i18n/messages";
@@ -39,20 +40,22 @@ const FAILURE_TEXT = {
   unreachable: msg("Could not reach the server."),
 } as const satisfies Record<BoardFailure, string>;
 
-export class BoardClientError extends Error {
-  readonly reason: BoardFailure;
-  constructor(reason: BoardFailure, options?: ErrorOptions) {
-    super(m(FAILURE_TEXT[reason]), options);
-    this.name = "BoardClientError";
-    this.reason = reason;
+export class BoardClientError extends Schema.TaggedError<BoardClientError>()("BoardClientError", {
+  reason: Schema.Literals([...BoardError.fields.reason.literals, "unreachable"]),
+  cause: Schema.optional(Schema.Defect()),
+}) {
+  override get message(): string {
+    return m(FAILURE_TEXT[this.reason]);
   }
 }
+
+const isBoardClientError = Schema.is(BoardClientError);
 
 export const isBoardFailure = (reason: unknown): reason is BoardFailure =>
   typeof reason === "string" && Object.hasOwn(FAILURE_TEXT, reason);
 
 export const boardFailureOf = (error: unknown): BoardFailure =>
-  error instanceof BoardClientError ? error.reason : "unreachable";
+  isBoardClientError(error) ? error.reason : "unreachable";
 
 export const boardFailureText = (error: unknown, resolve: MessageResolver = m): string =>
   resolve(FAILURE_TEXT[boardFailureOf(error)]);

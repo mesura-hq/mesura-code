@@ -31,16 +31,17 @@ async function request(path: string, body?: unknown): Promise<unknown> {
           },
     );
   } catch (cause) {
-    throw new BoardClientError("unreachable", { cause });
+    throw new BoardClientError({ reason: "unreachable", cause });
   }
   const json: unknown = await response.json().catch(() => null);
   if (response.ok) return json;
   const failure = decodeFailure(json);
-  throw new BoardClientError(
-    failure._tag === "Some" && isBoardFailure(failure.value.reason)
-      ? failure.value.reason
-      : "unreachable",
-  );
+  throw new BoardClientError({
+    reason:
+      failure._tag === "Some" && isBoardFailure(failure.value.reason)
+        ? failure.value.reason
+        : "unreachable",
+  });
 }
 
 export const redeemBoardInvite = async (input: BoardRedeemRequest): Promise<void> => {
@@ -55,9 +56,7 @@ export function createGuestBoardClient(boardId: string): BoardClient {
     view: async () => decodeView(await request(`view?${query()}`)),
     version: async (version) => decodeElements(await request(`version?${query({ version })}`)),
     draft: async (reviewOf) =>
-      decodeDraft(
-        await request(`draft?${query(reviewOf === null ? {} : { review: reviewOf })}`),
-      ),
+      decodeDraft(await request(`draft?${query(reviewOf === null ? {} : { review: reviewOf })}`)),
     act: async (action) => decodeResult(await request(`act?${query()}`, action)),
     subscribe: (onChange, onEnded) => {
       const source = new EventSource(`${BOARD_GUEST_ROUTE_PREFIX}/stream?${query()}`);

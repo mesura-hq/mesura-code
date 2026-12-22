@@ -68,7 +68,7 @@ it("an edit made during a save goes out after it, never beside it", async () => 
 it("retries a lost connection with the edit intact", async () => {
   let online = false;
   const { saver, statuses, save } = setup(async () => {
-    if (!online) throw new BoardClientError("unreachable");
+    if (!online) throw new BoardClientError({ reason: "unreachable" });
     return 1;
   });
   saver.update(drawing("a"));
@@ -82,7 +82,7 @@ it("retries a lost connection with the edit intact", async () => {
 
 it("stops saving once another device changed the draft", async () => {
   const { saver, statuses, save } = setup(async () => {
-    throw new BoardClientError("draft-changed");
+    throw new BoardClientError({ reason: "draft-changed" });
   });
   saver.update(drawing("a"));
   await expect(saver.flush()).rejects.toThrow();

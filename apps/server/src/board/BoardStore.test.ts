@@ -251,10 +251,7 @@ it.layer(layerTest)("a guest link", (it) => {
       const { caller: ana, credential } = yield* join(boardId, "contribute");
       const elsewhere = { ...ana, boardId: other! };
       assert.strictEqual(yield* reasonOf(boards.read(elsewhere)), "access-ended");
-      assert.strictEqual(
-        yield* reasonOf(boards.readVersion(elsewhere, j1)),
-        "access-ended",
-      );
+      assert.strictEqual(yield* reasonOf(boards.readVersion(elsewhere, j1)), "access-ended");
       // The owner of another board cannot reach this board's version through it either.
       assert.strictEqual(
         yield* reasonOf(boards.readVersion(BoardStore.asOwner(other!), j1)),
@@ -301,10 +298,7 @@ it.layer(layerTest)("a guest link", (it) => {
       yield* boards.read(caller);
       yield* sql`UPDATE projection_projects SET deleted_at = '2026-02-02'`;
       assert.strictEqual(yield* reasonOf(boards.read(caller)), "access-ended");
-      assert.strictEqual(
-        yield* reasonOf(boards.read(BoardStore.asOwner(board!.id))),
-        "not-found",
-      );
+      assert.strictEqual(yield* reasonOf(boards.read(BoardStore.asOwner(board!.id))), "not-found");
     }),
   );
 });

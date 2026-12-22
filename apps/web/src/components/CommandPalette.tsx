@@ -1774,7 +1774,15 @@ function OpenCommandPaletteDialog(props: {
     actionItems.push({
       kind: "action",
       value: "action:open-boards",
-      searchTerms: ["boards", "whiteboard", "drawing", "diagram", "sketch", "excalidraw", "pizarra"],
+      searchTerms: [
+        "boards",
+        "whiteboard",
+        "drawing",
+        "diagram",
+        "sketch",
+        "excalidraw",
+        "pizarra",
+      ],
       title: gt`Open boards`,
       icon: <PenToolIcon className={ITEM_ICON_CLASS} />,
       run: async () => useRightPanelStore.getState().open(treeDiffThreadRef, "boards"),

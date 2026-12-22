@@ -55,7 +55,10 @@ async function run<W, A, E>(command: AtomCommand<W, A, E>, value: W): Promise<A>
   const result = await runAtomCommand(appAtomRegistry, command, value, { reportFailure: false });
   if (result._tag === "Success") return result.value;
   const cause = squashAtomCommandFailure(result);
-  throw new BoardClientError(isBoardError(cause) ? cause.reason : "unreachable", { cause });
+  throw new BoardClientError({
+    reason: isBoardError(cause) ? cause.reason : "unreachable",
+    cause,
+  });
 }
 
 // Counted, because equal notices would otherwise read as one unchanged value.
@@ -93,11 +96,12 @@ export const createOwnerBoardClient = (
     ),
 });
 
-type InputOf<Command> = Command extends AtomCommand<infer W, infer _A, infer _E>
-  ? W extends { readonly input: infer Input }
-    ? Input
-    : never
-  : never;
+type InputOf<Command> =
+  Command extends AtomCommand<infer W, infer _A, infer _E>
+    ? W extends { readonly input: infer Input }
+      ? Input
+      : never
+    : never;
 
 export const boardsOf = (environmentId: EnvironmentId) => ({
   list: (input: InputOf<typeof listBoards>) => run(listBoards, { environmentId, input }),

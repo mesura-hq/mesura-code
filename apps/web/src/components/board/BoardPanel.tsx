@@ -181,7 +181,13 @@ function BoardList({
   );
 }
 
-function BoardRow({ board, onOpen }: { readonly board: BoardSummary; readonly onOpen: () => void }) {
+function BoardRow({
+  board,
+  onOpen,
+}: {
+  readonly board: BoardSummary;
+  readonly onOpen: () => void;
+}) {
   const gt = useGT();
   const versions = gt`${plural({ count: board.versionCount }, { one: part`${{ count: board.versionCount }} version`, other: part`${{ count: board.versionCount }} versions` })}`;
   const notes = gt`${plural({ count: board.openAnnotationCount }, { one: part`${{ count: board.openAnnotationCount }} open note`, other: part`${{ count: board.openAnnotationCount }} open notes` })}`;
@@ -190,7 +196,7 @@ function BoardRow({ board, onOpen }: { readonly board: BoardSummary; readonly on
       <button
         type="button"
         onClick={onOpen}
-        className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring"
+        className="flex w-full cursor-pointer flex-col gap-0.5 rounded-md px-2 py-2 text-left outline-none hover:bg-accent focus-visible:ring-2 focus-visible:ring-ring focus-visible:ring-inset"
       >
         <span className="truncate text-sm">{board.title}</span>
         <span className="text-muted-foreground text-xs">
@@ -263,7 +269,7 @@ function OpenBoard({
       </header>
       {view ? (
         <BoardWorkspace
-          client={client}
+          boardClient={client}
           view={view}
           refresh={refresh}
           handleRef={workspaceRef}

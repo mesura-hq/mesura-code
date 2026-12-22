@@ -155,7 +155,7 @@ function GuestWorkspace({
           {gt`You are ${{ name: view.me.name ?? "" }}`}
         </p>
       </header>
-      <BoardWorkspace client={client} view={view} refresh={refresh} />
+      <BoardWorkspace boardClient={client} view={view} refresh={refresh} />
     </>
   );
 }

@@ -39,7 +39,11 @@ const ACCESS_LABELS = {
   annotate: msg("Look and add notes"),
   contribute: msg("Add notes and make versions"),
 } as const;
-const ACCESS_LEVELS = ["contribute", "annotate", "view"] as const satisfies ReadonlyArray<BoardAccess>;
+const ACCESS_LEVELS = [
+  "contribute",
+  "annotate",
+  "view",
+] as const satisfies ReadonlyArray<BoardAccess>;
 
 function AccessSelect({
   label,

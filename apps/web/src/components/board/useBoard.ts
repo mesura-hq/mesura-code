@@ -11,7 +11,9 @@ export interface BoardState {
 }
 
 /** The board, read again after every change someone else makes and every reconnection. */
-export function useBoard(client: BoardClient): BoardState & { readonly refresh: () => Promise<void> } {
+export function useBoard(
+  client: BoardClient,
+): BoardState & { readonly refresh: () => Promise<void> } {
   const [state, setState] = useState<BoardState>({ view: null, error: null });
   const refresh = useStableCallback(async () => {
     try {

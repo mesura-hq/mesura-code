@@ -27,7 +27,7 @@ export function BoardNoteNumber({
   return (
     <span
       className={cn(
-        "flex size-5 shrink-0 items-center justify-center rounded-full font-semibold text-[11px] text-white tabular-nums shadow-sm",
+        "flex size-5 shrink-0 items-center justify-center rounded-full font-semibold text-search-label text-white tabular-nums shadow-sm",
         resolved && "opacity-50",
       )}
       style={{ backgroundColor: color }}

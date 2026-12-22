@@ -193,16 +193,15 @@ const make = Effect.gen(function* () {
   const resolveCaller = Effect.fnUntraced(function* (caller: BoardCaller) {
     // A guest learns nothing about which boards exist.
     const board = yield* requireBoard(caller.boardId).pipe(
-      Effect.catchTag("BoardError", (error) =>
-        caller._tag === "guest" ? fail("access-ended") : Effect.fail(error),
-      ),
+      Effect.catchTags({
+        BoardError: (error) =>
+          caller._tag === "guest" ? fail("access-ended") : Effect.fail(error),
+      }),
     );
     const rows = yield* participantRows(caller.boardId);
     if (caller._tag === "owner") {
       const owner = rows.find((row) => row.role === "owner");
-      return owner
-        ? { board, rows, me: toParticipant(owner) }
-        : yield* fail("not-found");
+      return owner ? { board, rows, me: toParticipant(owner) } : yield* fail("not-found");
     }
     const sessionHash = yield* hash(caller.session);
     const now = yield* nowIso;
@@ -240,9 +239,7 @@ const make = Effect.gen(function* () {
       WHERE board_id = ${boardId} AND participant_id = ${participantId}
         AND review_of = ${draftKey(reviewOf)}
     `;
-    return row
-      ? { revision: row.revision, content: yield* decodeContent(row.content) }
-      : null;
+    return row ? { revision: row.revision, content: yield* decodeContent(row.content) } : null;
   });
 
   const deleteDraft = (
@@ -411,7 +408,10 @@ const make = Effect.gen(function* () {
     if ((existing?.revision ?? null) !== action.expectedRevision)
       return yield* fail("draft-changed");
     // A clock-based revision: a draft discarded and started again never repeats an old number.
-    const revision = Math.max((existing?.revision ?? 0) + 1, (yield* DateTime.now).epochMilliseconds);
+    const revision = Math.max(
+      (existing?.revision ?? 0) + 1,
+      (yield* DateTime.now).epochMilliseconds,
+    );
     yield* sql`
       INSERT INTO mesura_board_drafts
         (board_id, participant_id, review_of, revision, content_json, updated_at)
@@ -687,7 +687,7 @@ const make = Effect.gen(function* () {
 
   const applyRedeem = Effect.fnUntraced(function* (input: BoardRedeemRequest) {
     yield* requireBoard(input.boardId).pipe(
-      Effect.catchTag("BoardError", () => fail("access-ended")),
+      Effect.catchTags({ BoardError: () => fail("access-ended") }),
     );
     const inviteHash = yield* hash(input.credential);
     const now = yield* nowIso;

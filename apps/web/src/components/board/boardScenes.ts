@@ -54,21 +54,13 @@ export function comparisonScene(
 }
 
 /** The figure drawn last at a point, or the bare point. A frame only counts when nothing else is. */
-export function anchorAt(
-  elements: ReadonlyArray<BoardElement>,
-  x: number,
-  y: number,
-): BoardAnchor {
+export function anchorAt(elements: ReadonlyArray<BoardElement>, x: number, y: number): BoardAnchor {
   const under = elements.filter((element) => {
     const [left, top, width, height] = [element.x, element.y, element.width, element.height].map(
       Number,
     ) as [number, number, number, number];
     return (
-      element.containerId == null &&
-      x >= left &&
-      x <= left + width &&
-      y >= top &&
-      y <= top + height
+      element.containerId == null && x >= left && x <= left + width && y >= top && y <= top + height
     );
   });
   const figure = under.findLast((element) => element.type !== "frame") ?? under.at(-1);

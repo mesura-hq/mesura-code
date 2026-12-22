@@ -1795,7 +1795,9 @@ const openWsFixture = Effect.fn("WsTest.openWsFixture")(function* ({
     ProviderInstallationGate.layer,
     FetchHttpClient.layer,
   );
-  const sources = Layer.merge(ClientFailureLog.layer, BoardStore.layer).pipe(Layer.provideMerge(layerConfigSources));
+  const sources = Layer.merge(ClientFailureLog.layer, BoardStore.layer).pipe(
+    Layer.provideMerge(layerConfigSources),
+  );
   const context = yield* Layer.build(
     HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
       Layer.provideMerge(
