@@ -29,6 +29,7 @@ import {
   appendDictationSlotToDraft,
   COMPOSER_DRAFT_STORAGE_KEY,
   type ComposerThreadTarget,
+  composerTargetKey,
   DraftId,
   fillDictationSlotInDraft,
   persistComposerDrafts,
@@ -60,6 +61,7 @@ import {
   type LiveTranscription,
   startLiveTranscription,
 } from "./liveTranscription";
+import { useLiveTranscriptStore } from "./liveTranscriptStore";
 import {
   guardRecordingScreen,
   type RecordingScreenGuard,
@@ -274,6 +276,16 @@ function recordingComposer(): DictationComposer | null {
   );
 }
 
+/** Tells the composers which of them shows the live words: the one the marker would go into. */
+function publishLiveTranscriptDraft() {
+  const composer = recordingComposer();
+  const onScreen = composer?.insertSlot && !composer.question;
+  const draftKey = onScreen ? composerTargetKey(composer.draftTarget) : null;
+  if (useLiveTranscriptStore.getState().draftKey !== draftKey) {
+    useLiveTranscriptStore.setState({ draftKey });
+  }
+}
+
 /**
  * A thread whose composer starts a recording as it mounts, for a launch that opens a thread to
  * dictate into. The next thread composer to mount spends it, so a launch the user walked away
@@ -299,9 +311,11 @@ export function registerDictationComposer(composer: DictationComposer): () => vo
   if (recordingThread && isComposerOfThread(composer, recordingThread.thread)) {
     takeComposerFocus(recordingThread.focus, composer);
   }
+  publishLiveTranscriptDraft();
   return () => {
     releaseComposerFocus(composerFocus, composer);
     if (recordingThread) releaseComposerFocus(recordingThread.focus, composer);
+    publishLiveTranscriptDraft();
   };
 }
 
@@ -316,6 +330,7 @@ export function reclaimDictationComposer(): void {
   if (!reclaiming) return;
   composerFocus.current = reclaiming;
   if (recordingThread?.focus.thread === reclaiming) recordingThread.focus.current = reclaiming;
+  publishLiveTranscriptDraft();
 }
 
 /** Where a job's marker lives, and what fills, removes and sends it there. */
@@ -474,6 +489,7 @@ function guardScreenForRecording() {
 /** Live text goes to the server that will own the job, so its key pays and its job finds it. */
 function installRecording(recording: DictationRecording) {
   activeRecording = recording;
+  publishLiveTranscriptDraft();
   const environmentId = recordingComposer()?.environmentId;
   liveTranscription = environmentId
     ? startLiveTranscription(environmentId, recording.stream)
@@ -553,6 +569,7 @@ function endRecording() {
   activeRecording = null;
   liveTranscription = null;
   recordingThread = null;
+  publishLiveTranscriptDraft();
   useDictationSessionStore.setState({ session: null });
 }
 
@@ -753,6 +770,7 @@ export async function stopDictation(): Promise<void> {
     ...(composer.thread ? { thread: composer.thread } : {}),
   });
   setDictationJobUnlisted(environmentId, jobId, true);
+  if (listening) useLiveTranscriptStore.setState({ jobId });
   lastJobRestored = true;
   useDictationSessionStore.setState({ lastJob: { environmentId, jobId } });
 

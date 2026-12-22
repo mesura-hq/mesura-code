@@ -93,7 +93,7 @@ export function startLiveTranscription(
     phase: "connecting",
     reason: null,
   };
-  useLiveTranscriptStore.setState({ transcript: shown });
+  useLiveTranscriptStore.setState({ transcript: shown, jobId: null });
 
   const releaseAudio = () => {
     node?.disconnect();

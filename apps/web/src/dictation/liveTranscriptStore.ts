@@ -20,9 +20,30 @@ export interface LiveTranscript {
   readonly reason: string | null;
 }
 
-export const useLiveTranscriptStore = create<{ readonly transcript: LiveTranscript | null }>(
-  () => ({ transcript: null }),
-);
+interface LiveTranscriptState {
+  /** Stays after the stop, so the marker can hold the words until the job fills it. */
+  readonly transcript: LiveTranscript | null;
+  /** The stopped recording's job; `null` while it records. */
+  readonly jobId: string | null;
+  /**
+   * `composerTargetKey` of the composer on screen that a recording stopped now writes into. `null`
+   * when none is (another thread is open, or a question card has focus): the strip shows the words.
+   */
+  readonly draftKey: string | null;
+}
+
+export const useLiveTranscriptStore = create<LiveTranscriptState>(() => ({
+  transcript: null,
+  jobId: null,
+  draftKey: null,
+}));
+
+/** Whether the recording's words show in this draft's text box, at the place they will land. */
+export function useLiveTranscriptInDraft(draftKey: string | undefined): boolean {
+  return useLiveTranscriptStore(
+    (state) => state.transcript !== null && state.jobId === null && state.draftKey === draftKey,
+  );
+}
 
 const PREFERENCE_KEY = "mesura:live-dictation";
 

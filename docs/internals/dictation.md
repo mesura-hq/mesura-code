@@ -53,6 +53,12 @@ Two rules keep text from repeating or going missing across a dropped connection:
   outlives the socket by ten minutes. A client that never returns leaves the confirmed text in
   Transcriptions.
 
+The words show in the composer where the marker would go in, as an editor decoration
+([`composerLiveTranscript.tsx`](../../apps/web/src/dictation/composerLiveTranscript.tsx)). They are
+not draft text until the job fills the marker, so drafts, undo and Send never see provisional words.
+The strip shows them only when no composer on screen would take the marker: another thread is open,
+or a question card has focus.
+
 OpenAI bills each segment rounded up to a whole second, so shorter segments cost more. To run it
 without a key, use the stand-in in
 [`live-dictation-stand-in.ts`](../../apps/server/scripts/live-dictation-stand-in.ts).
