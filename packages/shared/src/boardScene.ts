@@ -319,27 +319,52 @@ export const boardElementText = (id: string, elements: ReadonlyArray<BoardElemen
   return typeof label?.text === "string" ? label.text : "";
 };
 
+/** How far from its path a freehand stroke reaches at full pressure, per unit of stroke width. */
+const FREEHAND_REACH = 3.4;
+
 /** The upright box around a figure as drawn: turned about its middle, with its stroke. */
 function drawnBounds(element: BoardElement) {
-  const points = Array.isArray(element.points)
+  const [width, height] = [Number(element.width), Number(element.height)];
+  const path = Array.isArray(element.points)
     ? (element.points as ReadonlyArray<readonly [number, number]>)
-    : [[0, 0] as const, [Number(element.width), Number(element.height)] as const];
+    : ([
+        [0, 0],
+        [width, 0],
+        [width, height],
+        [0, height],
+      ] as const);
+  const middle = middleOf(path);
+  const angle = Number(element.angle ?? 0);
+  const [cos, sin] = [Math.cos(angle), Math.sin(angle)];
+  const turned = middleOf(
+    path.map(([x, y]) => {
+      const [right, down] = [x - middle.x, y - middle.y];
+      return [middle.x + right * cos - down * sin, middle.y + right * sin + down * cos] as const;
+    }),
+  );
+  const reach =
+    Number(element.strokeWidth ?? 0) * (element.type === "freedraw" ? FREEHAND_REACH : 0.5);
+  return {
+    x: Number(element.x) + turned.x,
+    y: Number(element.y) + turned.y,
+    halfWidth: turned.halfWidth + reach,
+    halfHeight: turned.halfHeight + reach,
+  };
+}
+
+function middleOf(path: ReadonlyArray<readonly [number, number]>) {
   let [left, top, right, bottom] = [Infinity, Infinity, -Infinity, -Infinity];
-  for (const [x, y] of points) {
+  for (const [x, y] of path) {
     left = Math.min(left, x);
     top = Math.min(top, y);
     right = Math.max(right, x);
     bottom = Math.max(bottom, y);
   }
-  const angle = Number(element.angle ?? 0);
-  const [cos, sin] = [Math.abs(Math.cos(angle)), Math.abs(Math.sin(angle))];
-  const [width, height] = [right - left, bottom - top];
-  const stroke = Number(element.strokeWidth ?? 0) / 2;
   return {
-    x: Number(element.x) + (left + right) / 2,
-    y: Number(element.y) + (top + bottom) / 2,
-    halfWidth: (width * cos + height * sin) / 2 + stroke,
-    halfHeight: (width * sin + height * cos) / 2 + stroke,
+    x: (left + right) / 2,
+    y: (top + bottom) / 2,
+    halfWidth: (right - left) / 2,
+    halfHeight: (bottom - top) / 2,
   };
 }
 

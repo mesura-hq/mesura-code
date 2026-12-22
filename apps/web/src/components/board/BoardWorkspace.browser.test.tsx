@@ -13,7 +13,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import "~/index.css";
 import { act, render } from "../../../test/render";
 import { type BoardClient, BoardClientError } from "./boardClient";
-import { boardDraftCopyKey, hasBoardDraftCopy } from "./boardDraftCopies";
+import { boardDraftCopyKey, findBoardDraftCopies } from "./boardDraftCopies";
 import { BoardWorkspace } from "./BoardWorkspace";
 import { useBoard } from "./useBoard";
 
@@ -170,7 +170,9 @@ it("recovers work a closed page never sent, and offers the other copy after a co
         expect.objectContaining({ type: "draft.save", expectedRevision: "two" }),
       ),
     );
-    await vi.waitFor(() => expect(hasBoardDraftCopy(boardDraftCopyKey(view, J1))).toBe(false));
+    await vi.waitFor(() =>
+      expect(findBoardDraftCopies(boardDraftCopyKey(view, J1)).length > 0).toBe(false),
+    );
     expect(resumed.disposed).toBe(false);
   }
   const { screen, cleanup } = await open("one");
@@ -178,7 +180,7 @@ it("recovers work a closed page never sent, and offers the other copy after a co
   await userEvent.click(screen.getByRole("button", { name: "Load that copy" }));
   await expect.element(screen.getByText("Stored", { exact: true })).toBeVisible();
   expect(send).toHaveBeenCalledTimes(1);
-  expect(hasBoardDraftCopy(boardDraftCopyKey(view, J1))).toBe(false);
+  expect(findBoardDraftCopies(boardDraftCopyKey(view, J1)).length > 0).toBe(false);
 });
 
 it("offers the work of two closed tabs one after the other", async () => {
@@ -207,26 +209,89 @@ it("offers the work of two closed tabs one after the other", async () => {
   await expect.element(screen.getByText("Changed on another device")).toBeVisible();
 });
 
-it("shows a draft that only this browser has, and asks before replacing it", async () => {
+/** A server that remembers the draft it was sent, as the leftover copies are judged against it. */
+function createStoringClient(overrides: Partial<BoardClient> = {}) {
+  let stored: BoardDraft | null = null;
+  const client = createClient({ draft: async () => stored, ...overrides });
+  client.act.mockImplementation(async (action) => {
+    if (action.type === "draft.save")
+      stored = { revision: action.revision, content: action.content };
+    return { versionId: null };
+  });
+  return client;
+}
+
+const unsentDrawing = (id: string, savedAt: number) =>
+  JSON.stringify({
+    savedAt,
+    replaces: [null],
+    content: { kind: "version", parentVersionId: null, elements: [box(id)] },
+  });
+
+it("asks before replacing a draft another tab left here after this one was drawn", async () => {
   localStorage.clear();
   const view = boardView();
-  localStorage.setItem(
-    `${boardDraftCopyKey(view, null)}closed`,
-    JSON.stringify({
-      savedAt: 1,
-      replaces: [null],
-      content: { kind: "version", parentVersionId: null, elements: [box("unsent")] },
-    }),
-  );
-  const { boardClient, act: send } = createClient();
+  const key = `${boardDraftCopyKey(view, null)}other-tab`;
+  const { boardClient, act: send } = createStoringClient();
   await using screen = await render(
     <BoardWorkspace boardClient={boardClient} view={view} refresh={async () => {}} />,
   );
-  await expect.element(screen.getByRole("button", { name: "Draft" })).toBeVisible();
-  await userEvent.click(screen.getByRole("button", { name: "Make my version" }));
-  await userEvent.click(page.getByRole("button", { name: "Keep draft" }));
+  const makeVersion = screen.getByRole("button", { name: "Make my version" });
+  await expect.element(makeVersion).toBeVisible();
+  // No storage event, as when the click comes before it.
+  localStorage.setItem(key, unsentDrawing("first", 1));
+  await userEvent.click(makeVersion);
+  const replace = page.getByRole("button", { name: "Replace draft" });
+  await expect.element(replace).toBeVisible();
   expect(send).not.toHaveBeenCalled();
-  expect(hasBoardDraftCopy(boardDraftCopyKey(view, null))).toBe(true);
+  // The other tab goes on while the question is open: only what it had at the click is replaced.
+  const newer = unsentDrawing("second", 2);
+  localStorage.setItem(key, newer);
+  await userEvent.click(replace);
+  await expect.element(screen.getByText("Changed on another device")).toBeVisible();
+  expect(send).toHaveBeenCalledTimes(1);
+  expect(localStorage.getItem(key)).toBe(newer);
+});
+
+it("shows another tab's draft, and adds changes to one copy without losing the rest", async () => {
+  localStorage.clear();
+  const view = boardView({
+    versions: [
+      ...boardView().versions,
+      { id: A1, label: "A1", authorId: JUAN, parentVersionId: J1, createdAt: "2026-01-02" },
+    ],
+  });
+  const prefix = boardDraftCopyKey(view, null);
+  const { boardClient, act: send } = createStoringClient({
+    version: async (id) => ({
+      elements: id === A1 ? [box("web"), box("added")] : [box("web")],
+      marks: [],
+    }),
+  });
+  await using screen = await render(
+    <BoardWorkspace boardClient={boardClient} view={view} refresh={async () => {}} />,
+  );
+  const draftTab = screen.getByRole("button", { name: "Draft", exact: true });
+  const compare = screen.getByRole("button", { name: "Compare with J1" });
+  await expect.element(compare).toBeVisible();
+  await expect.element(draftTab).not.toBeInTheDocument();
+  localStorage.setItem(`${prefix}older`, unsentDrawing("older", 1));
+  localStorage.setItem(`${prefix}newer`, unsentDrawing("newer", 2));
+  await act(() => window.dispatchEvent(new StorageEvent("storage")));
+  await expect.element(draftTab).toBeVisible();
+  await userEvent.click(compare);
+  await userEvent.click(screen.getByRole("button", { name: "Add to my draft" }));
+  await vi.waitFor(() => expect(send).toHaveBeenCalled());
+  const [action] = send.mock.calls[0]!;
+  expect(
+    action.type === "draft.save" && action.content.kind === "version"
+      ? action.content.elements.map((element) => element.id).toSorted()
+      : action.type,
+  ).toEqual(["added", "newer"]);
+  await vi.waitFor(() => expect(localStorage.getItem(`${prefix}newer`)).toBeNull());
+  await expect.element(screen.getByText("Changed on another device")).toBeVisible();
+  const left = findBoardDraftCopies(prefix).map(({ json }) => json);
+  expect(left).toEqual([expect.stringContaining('"older"')]);
 });
 
 function BoardProbe({ client }: { readonly client: BoardClient }) {

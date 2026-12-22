@@ -6,6 +6,7 @@ import {
 } from "@t3tools/contracts";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import { useSyncExternalStore } from "react";
 
 import { randomUUID } from "~/lib/utils";
 
@@ -40,20 +41,34 @@ function attempt<A>(work: () => A): A | null {
 const copyKeysOf = (draftKey: string): ReadonlyArray<string> =>
   attempt(() => Object.keys(window.localStorage).filter((key) => key.startsWith(draftKey))) ?? [];
 
-export const hasBoardDraftCopy = (draftKey: string): boolean => copyKeysOf(draftKey).length > 0;
+const hasBoardDraftCopy = (draftKey: string): boolean => copyKeysOf(draftKey).length > 0;
 
-export const removeBoardDraftCopies = (draftKey: string): void => {
-  for (const key of copyKeysOf(draftKey)) attempt(() => window.localStorage.removeItem(key));
+const onStorage = (notify: () => void) => {
+  window.addEventListener("storage", notify);
+  return () => window.removeEventListener("storage", notify);
 };
 
-interface FoundCopy {
+/** Whether this browser holds unsaved work on a draft, also when another tab just left it. */
+export const useHasBoardDraftCopy = (draftKey: string): boolean =>
+  useSyncExternalStore(onStorage, () => hasBoardDraftCopy(draftKey));
+
+export interface FoundCopy {
   readonly key: string;
   readonly json: string;
 }
 
-/** Another page may have written its newer work there since. */
-const removeUnchanged = ({ key, json }: FoundCopy) => {
-  if (window.localStorage.getItem(key) === json) window.localStorage.removeItem(key);
+export const findBoardDraftCopies = (draftKey: string): ReadonlyArray<FoundCopy> =>
+  copyKeysOf(draftKey).flatMap((key) => {
+    const json = attempt(() => window.localStorage.getItem(key));
+    return json === null ? [] : [{ key, json }];
+  });
+
+/** Removes these copies, except one that another page has written newer work into since. */
+export const removeBoardDraftCopies = (copies: ReadonlyArray<FoundCopy>): void => {
+  for (const { key, json } of copies)
+    attempt(() => {
+      if (window.localStorage.getItem(key) === json) window.localStorage.removeItem(key);
+    });
 };
 
 /** Writes one editor's copy, which from then on stands in for the one it recovered. */
@@ -64,7 +79,7 @@ export function createBoardDraftCopyWriter(draftKey: string, recovered: FoundCop
     attempt(() => {
       if (copy) window.localStorage.setItem(key, encodeCopy({ ...copy, savedAt: Date.now() }));
       else window.localStorage.removeItem(key);
-      if (replaced) removeUnchanged(replaced);
+      if (replaced) removeBoardDraftCopies([replaced]);
       replaced = null;
     });
   };
@@ -94,12 +109,11 @@ export async function openBoardDraft(
 ): Promise<OpenedBoardDraft> {
   const stored = await boardClient.draft(reviewOf);
   const revision = stored?.revision ?? null;
-  const [recovered = null] = copyKeysOf(draftKey)
-    .flatMap((key) => {
-      const json = attempt(() => window.localStorage.getItem(key));
-      const copy = Option.getOrNull(decodeCopy(json));
-      if (json === null || copy === null) return [];
-      return [{ ...copy, conflict: !copy.replaces.includes(revision), from: { key, json } }];
+  const [recovered = null] = findBoardDraftCopies(draftKey)
+    .flatMap((from) => {
+      const copy = Option.getOrNull(decodeCopy(from.json));
+      if (copy === null) return [];
+      return [{ ...copy, conflict: !copy.replaces.includes(revision), from }];
     })
     .toSorted(
       (one, other) => Number(one.conflict) - Number(other.conflict) || other.savedAt - one.savedAt,

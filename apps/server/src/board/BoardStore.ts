@@ -412,7 +412,10 @@ const make = Effect.gen(function* () {
   });
 
   // Bytes on both sides: SQLite and JavaScript count the characters of one text differently.
-  const requireTextRoom = Effect.fnUntraced(function* (boardId: BoardId, added: string) {
+  const requireTextRoom = Effect.fnUntraced(function* (
+    boardId: BoardId,
+    added: ReadonlyArray<string>,
+  ) {
     const stored = countOf(
       yield* sql<{ readonly count: number }>`
         SELECT
@@ -422,7 +425,10 @@ const make = Effect.gen(function* () {
               WHERE board_id = ${boardId}) AS count
       `,
     );
-    if (stored + Buffer.byteLength(added) > BOARD_MAX_TEXT_BYTES)
+    if (
+      stored + added.reduce((total, text) => total + Buffer.byteLength(text), 0) >
+      BOARD_MAX_TEXT_BYTES
+    )
       return yield* fail("limit-reached");
   });
 
@@ -525,10 +531,7 @@ const make = Effect.gen(function* () {
       .join("\n")
       .trim()
       .slice(0, BOARD_TEXT_MAX_LENGTH);
-    yield* requireTextRoom(
-      boardId,
-      [drawnText, ...comments.map((comment) => comment.text)].join(""),
-    );
+    yield* requireTextRoom(boardId, [drawnText, ...comments.map((comment) => comment.text)]);
     const now = yield* nowIso;
     const insert = Effect.fnUntraced(function* (
       text: string,
@@ -588,7 +591,7 @@ const make = Effect.gen(function* () {
       `,
     );
     if (count >= BOARD_MAX_REPLIES) return yield* fail("limit-reached");
-    yield* requireTextRoom(boardId, action.text);
+    yield* requireTextRoom(boardId, [action.text]);
     const now = yield* nowIso;
     yield* sql`
       INSERT INTO mesura_board_replies (id, board_id, annotation_id, author_id, text, created_at)

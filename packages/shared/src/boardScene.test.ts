@@ -219,6 +219,35 @@ describe("stacking of turned and restyled figures", () => {
     expect(reversed(Math.PI / 2)).toHaveLength(1);
   });
 
+  it("follows a turned line and the width of a freehand stroke", () => {
+    const crosses = (one: BoardElement, other: BoardElement) =>
+      compareBoardScenes([one, other], [other, one]).length > 0;
+    const diagonal = {
+      type: "line",
+      points: [
+        [0, 0],
+        [100, 100],
+      ],
+      height: 100,
+      angle: -Math.PI / 4,
+      strokeWidth: 2,
+    };
+    // Turned flat, it runs along y = 50 and never comes near the lower corner it had before.
+    expect(crosses(element("line", diagonal), element("low", { x: 110, y: 90 }))).toBe(false);
+    expect(crosses(element("line", diagonal), element("on", { x: 40, y: 45 }))).toBe(true);
+    const stroke = {
+      points: [
+        [0, 0],
+        [100, 0],
+      ],
+      height: 0,
+      strokeWidth: 4,
+    };
+    const near = element("near", { y: 5 });
+    expect(crosses(element("pen", { ...stroke, type: "freedraw" }), near)).toBe(true);
+    expect(crosses(element("thin", { ...stroke, type: "line" }), near)).toBe(false);
+  });
+
   it("takes a new colour without moving the figure in the draft's own stack", () => {
     const from = [element("a"), element("b")];
     const to = [element("a"), element("b", { backgroundColor: "#ff0000" })];

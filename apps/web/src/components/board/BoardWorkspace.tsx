@@ -64,10 +64,12 @@ import {
 import {
   boardDraftCopyKey,
   createBoardDraftCopyWriter,
-  hasBoardDraftCopy,
+  findBoardDraftCopies,
+  type FoundCopy,
   openBoardDraft,
   type OpenedBoardDraft,
   removeBoardDraftCopies,
+  useHasBoardDraftCopy,
 } from "./boardDraftCopies";
 import { BoardFailureNotice } from "./BoardFailureNotice";
 import { BoardNoteNumber, BoardNotes, BoardTextForm } from "./BoardNotes";
@@ -189,7 +191,8 @@ export function BoardWorkspace({
   const nextDraft = view.drafts.find((draft) => draft.reviewOf === null);
   const draftCopyKey = boardDraftCopyKey(view, null);
   // A first save that never arrived leaves its draft in this browser only.
-  const hasDraft = nextDraft !== undefined || hasBoardDraftCopy(draftCopyKey);
+  const hasLocalDraft = useHasBoardDraftCopy(draftCopyKey);
+  const hasDraft = nextDraft !== undefined || hasLocalDraft;
   const version =
     mode.kind === "draft"
       ? null
@@ -198,14 +201,18 @@ export function BoardWorkspace({
     ? (view.versions.find((candidate) => candidate.id === version.parentVersionId) ?? null)
     : null;
 
-  const startDraft = async (content: BoardDraftContent, replaces: string | null) => {
+  const startDraft = async (
+    content: BoardDraftContent,
+    replaces: string | null,
+    replacedCopies: ReadonlyArray<FoundCopy>,
+  ) => {
     await boardClient.act({
       type: "draft.save",
       content,
       revision: randomUUID(),
       expectedRevision: replaces,
     });
-    removeBoardDraftCopies(draftCopyKey);
+    removeBoardDraftCopies(replacedCopies);
     await refresh();
     setMode({ kind: "draft" });
   };
@@ -213,8 +220,11 @@ export function BoardWorkspace({
     perform(async () => {
       const { elements } = await readVersion(from.id);
       const content = { kind: "version", parentVersionId: from.id, elements } as const;
-      if (hasDraft) setReplacing(() => () => startDraft(content, nextDraft?.revision ?? null));
-      else await startDraft(content, null);
+      // Read at the click: another tab may have left its work here since this was drawn.
+      const copies = findBoardDraftCopies(draftCopyKey);
+      const start = () => startDraft(content, nextDraft?.revision ?? null, copies);
+      if (nextDraft || copies.length > 0) setReplacing(() => start);
+      else await start();
     });
   /** Adds the chosen changes to the draft already going, or starts one from the older version. */
   const takeChanges = (
@@ -240,6 +250,7 @@ export function BoardWorkspace({
           elements: takeBoardChanges(base.elements, source, changes),
         },
         stored?.revision ?? null,
+        recovered ? [recovered.from] : [],
       );
     });
 
