@@ -38,6 +38,8 @@ export interface DictationAudio {
 }
 
 export interface DictationRecording {
+  /** The open microphone, for the live transcription that listens beside the recorder. */
+  readonly stream: MediaStream;
   readonly pause: () => void;
   readonly resume: () => void;
   /** Stops the microphone and resolves the whole recording as one file. */
@@ -186,6 +188,7 @@ export async function openDictationRecording(): Promise<DictationRecording> {
   };
 
   return {
+    stream,
     pause: () => {
       if (recorder.state === "recording") recorder.pause();
     },

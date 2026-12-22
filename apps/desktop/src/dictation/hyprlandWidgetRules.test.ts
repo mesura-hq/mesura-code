@@ -14,7 +14,7 @@ const TITLE_PATTERN = "^(mesura-dictation-overlay)$";
 const BOTTOM_MARGIN = 24;
 
 /** The bottom centre, `margin` above the monitor's bottom edge. */
-const moveTo = (margin: number) => `(monitor_w*0.5-220) (monitor_h-64-${margin})`;
+const moveTo = (margin: number) => `(monitor_w*0.5-240) (monitor_h-124-${margin})`;
 
 const expectedEffects = (margin: number) => ({
   float: "on",
@@ -25,7 +25,7 @@ const expectedEffects = (margin: number) => ({
   rounding: "0",
   no_shadow: "on",
   no_blur: "on",
-  size: "440 64",
+  size: "480 124",
   move: moveTo(margin),
 });
 
@@ -311,7 +311,7 @@ describe("dictation widget rules under a Lua config", () => {
       "rounding = 0",
       "no_shadow = true",
       "no_blur = true",
-      'size = "440 64"',
+      'size = "480 124"',
       `move = "${moveTo(BOTTOM_MARGIN)}"`,
     ])
       expect(lua).toContain(effect);

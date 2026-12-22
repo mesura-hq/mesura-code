@@ -8953,6 +8953,16 @@
   "3a703b6967707a9a": "Erreur d’écriture IndexedDB inconnue",
   "95f022c48452dc26": "Erreur de suppression IndexedDB inconnue",
   "209af684ae725118": "Erreur de curseur IndexedDB inconnue",
+  "eb789eb4fa0f9d3e": [
+    "Pas de texte en direct : ",
+    ["reason"],
+    " L’enregistrement continue et sera transcrit à l’arrêt."
+  ],
+  "4f64add4169f7437": "Pas de texte en direct. L’enregistrement continue et sera transcrit à l’arrêt.",
+  "6d30e9d78312ac49": "Reconnexion. L’audio est conservé et le texte rattrapera son retard.",
+  "2972f2817ea47c52": "Connexion…",
+  "00305f5d8de99b40": "Écoute…",
+  "672c98682b0cd057": "Transcription en direct",
   "1b7f631208ca1dd4": "L’API Presse-papiers est indisponible pendant la copie de la transcription.",
   "2401dc3b695f2cfe": "Échec de la copie de la transcription dans le presse-papiers.",
   "da175e7e6b894288": "The dictated answer was not sent",
@@ -12526,7 +12536,6 @@
   "05ef30f104d234b1": "Relais hors ligne",
   "d0ffdce542456c62": "Vérification de l’état du relais…",
   "0ed43d49be8a8631": "État du relais indisponible",
-  "2972f2817ea47c52": "Connexion…",
   "8ac7383058617d75": "Disponible",
   "4e2581faaf504db5": "Vérification de l’état du relais",
   "26f1c8878ff5e122": "Ajout…",
@@ -17526,6 +17535,8 @@
   "90bdd3b254b5264a": "Span",
   "6b3e8bc1f3ded083": "Message",
   "e638ba944fde98c2": "Trace",
+  "4fe734652375d823": "Texte en direct",
+  "335a98447a4755c1": "Affiche les mots pendant l’enregistrement. OpenAI facture le texte en direct à la minute d’audio, environ trois fois le prix d’une transcription après l’arrêt.",
   "b7081d2139dc9690": [
     "Connecté en tant que ",
     ["account"],

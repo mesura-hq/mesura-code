@@ -24,6 +24,7 @@ const recording: DictationWidgetSnapshot = {
   delivered: null,
   failedAt: null,
   failed: null,
+  transcript: null,
 };
 const sampled = { ...recording, session: { ...recording.session!, level: 0.6, sampledAt: 1_200 } };
 

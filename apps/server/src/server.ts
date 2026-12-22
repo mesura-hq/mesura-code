@@ -199,6 +199,8 @@ import * as VcsStatusBroadcaster from "./vcs/VcsStatusBroadcaster.ts";
 import * as ProjectCloneTracker from "./project/ProjectCloneTracker.ts";
 import * as DictationJobs from "./dictation/DictationJobs.ts";
 import * as DictationSilenceFilter from "./dictation/DictationSilenceFilter.ts";
+import * as LiveDictation from "./dictation/LiveDictation.ts";
+import { liveDictationRouteLayer } from "./dictation/liveDictationHttp.ts";
 import * as ClientPresence from "./push/ClientPresence.ts";
 import * as AgentImageSnapshots from "./agentImageSnapshots/AgentImageSnapshots.ts";
 import * as PushDispatcher from "./push/PushDispatcher.ts";
@@ -596,8 +598,12 @@ const layerProjectCloneTracker = ProjectCloneTracker.layer.pipe(
   Layer.provide(layerSourceControlRepositoryService),
 );
 
+// Mesura: one instance, shared by the socket that feeds it and the jobs that take its text.
+const layerLiveDictation = LiveDictation.layer.pipe(Layer.provide(layerServerSettings));
+
 // Mesura: server-side dictation, transcribed with the key from server settings.
 const layerDictationJobs = DictationJobs.layer.pipe(
+  Layer.provide(layerLiveDictation),
   Layer.provide(layerServerSettings),
   Layer.provide(DictationSilenceFilter.layer.pipe(Layer.provide(SpeechModelStore.layer))),
 );
@@ -1108,6 +1114,7 @@ const layerMakeRoutes = Layer.mergeAll(
     ServerHttp.layerStaticAndDevRoute,
     Ws.layer,
     speechStreamRouteLayer,
+    liveDictationRouteLayer.pipe(Layer.provide(layerLiveDictation)),
     SpeechSynthesisStreams.speechSynthesisAudioRouteLayer,
   ),
   McpGatewayHttp.layer.pipe(

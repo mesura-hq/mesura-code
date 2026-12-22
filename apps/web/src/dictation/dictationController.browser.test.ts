@@ -59,6 +59,7 @@ import {
   persistComposerDrafts,
   resolveComposerDraftKey,
   useComposerDraftStore,
+  composerTargetKey,
 } from "~/composerDraftStore";
 import { environmentProjects } from "~/state/projects";
 import { threadEnvironment } from "~/state/threads";
@@ -96,6 +97,7 @@ import {
 } from "./sendWhenReady";
 import { readThreadDictationActivity } from "./threadDictationActivity";
 import { useDictationWidgetActivityStore } from "./dictationWidgetState";
+import { useLiveTranscriptStore } from "./liveTranscriptStore";
 import { claimMicrophone } from "../voice/microphoneClaim";
 
 const JOB_CREATED_AT = Date.UTC(2026, 9, 3, 12);
@@ -226,6 +228,26 @@ describe("dictation after a reload", () => {
     selectDictationMode("inject");
     expect(callsNamed("setMode")).toEqual([{ environmentId, input: { jobId, mode: "inject" } }]);
     expect(callsNamed("start")).toEqual([]);
+  });
+});
+
+describe("the composer that shows the live words", () => {
+  const shownIn = () => useLiveTranscriptStore.getState().draftKey;
+
+  it("is the recording's own while it is on screen, and none while another thread is open", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const insert = () => true;
+    const leave = showThreadComposer(threadId, insert);
+    await startDictation();
+    expect(shownIn()).toBe(composerTargetKey(draftTarget));
+
+    leave();
+    const leaveOther = showThreadComposer(otherThreadId, insert);
+    expect(shownIn()).toBeNull();
+
+    leaveOther();
+    showThreadComposer(threadId, insert);
+    expect(shownIn()).toBe(composerTargetKey(draftTarget));
   });
 });
 

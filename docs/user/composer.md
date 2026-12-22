@@ -220,6 +220,11 @@ Press `mod+shift+d` to start or stop recording outside the terminal. You can als
 elapsed time, a live waveform, and pause, restart, cancel and stop. Stop and transcribe ends the
 recording; the composer stays editable the whole time.
 
+Your words appear in the message box as you speak, where the cursor is. Gray words may still change.
+You can correct dictated text once you stop. If the connection drops, the recording continues and
+the text catches up later. Live text costs about three times as much as transcribing after you stop.
+Turn **Live text** off in **Settings → Dictation** to transcribe only when you stop.
+
 Dictation records from the first connected microphone in **Settings → Voice → Microphone**, then
 the next one, then the system default. Before transcribing, the server cuts the silence out of the
 recording, so long recordings with pauses cost less and quiet stretches add no invented words. Turn

@@ -128,7 +128,12 @@ import {
   markAsClipboardEdit,
   markAsCompositionReplace,
 } from "~/composer-undo-grouping";
+import {
+  ComposerLiveTranscript,
+  ComposerLiveTranscriptExtension,
+} from "~/dictation/composerLiveTranscript";
 import { DictationSlotChip } from "~/dictation/DictationSlotChip";
+import { useLiveTranscriptInDraft } from "~/dictation/liveTranscriptStore";
 import { collectInlineContextIds } from "~/lib/composerContextReferences";
 import { resolveDiffThemeName } from "~/lib/diffRendering";
 import { isRichTextFormattingShortcut } from "~/keybindings";
@@ -1165,6 +1170,7 @@ function createComposerExtensions(richText: boolean) {
     ComposerCitationExtension,
     ComposerContextReferenceExtension,
     ComposerChipSelectionExtension,
+    ComposerLiveTranscriptExtension,
     ...(richText
       ? [
           ComposerMarkdownSourceExtension,
@@ -1947,6 +1953,12 @@ function ComposerPromptEditorTiptapInner(
     },
     [],
   );
+  // Focus history preserves the caret after a toolbar click. NodeSelection
+  // and AllSelection have no text caret, so dictation must append instead.
+  const hasCaret = useStableCallback(
+    () => hasFocusedRef.current && editor?.state.selection instanceof TextSelection,
+  );
+  const showsLiveTranscript = useLiveTranscriptInDraft(props.draftKey);
 
   const onClipboardPasteCapture = (event: React.ClipboardEvent<HTMLElement>) => {
     onPaste(event, (plainTextOnly) => {
@@ -2365,9 +2377,7 @@ function ComposerPromptEditorTiptapInner(
         }
       },
       readSnapshot,
-      // Focus history preserves the caret after a toolbar click. NodeSelection
-      // and AllSelection have no text caret, so dictation must append instead.
-      hasCaret: () => hasFocusedRef.current && editor?.state.selection instanceof TextSelection,
+      hasCaret,
       editor: () => editor ?? null,
       isCaretOnVisualEdge: (edge) => {
         const snapshot = readSnapshot();
@@ -2485,7 +2495,8 @@ function ComposerPromptEditorTiptapInner(
               onCopyCapture={(event) => handleCopyCut(event, false)}
               onCutCapture={(event) => handleCopyCut(event, true)}
             />
-            {isEmpty && contextRecords.size === 0 && placeholder ? (
+            <ComposerLiveTranscript editor={editor} draftKey={props.draftKey} hasCaret={hasCaret} />
+            {isEmpty && contextRecords.size === 0 && placeholder && !showsLiveTranscript ? (
               <div
                 dir="auto"
                 className={cn(

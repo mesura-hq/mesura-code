@@ -8972,6 +8972,16 @@
   "3a703b6967707a9a": "Unbekannter IndexedDB-Schreibfehler",
   "95f022c48452dc26": "Unbekannter IndexedDB-Fehler beim Entfernen",
   "209af684ae725118": "Unbekannter IndexedDB-Cursorfehler",
+  "eb789eb4fa0f9d3e": [
+    "Kein Live-Text: ",
+    ["reason"],
+    " Die Aufnahme läuft weiter und wird nach dem Stoppen transkribiert."
+  ],
+  "4f64add4169f7437": "Kein Live-Text. Die Aufnahme läuft weiter und wird nach dem Stoppen transkribiert.",
+  "6d30e9d78312ac49": "Verbindung wird wiederhergestellt. Das Audio bleibt erhalten, der Text wird nachgeholt.",
+  "2972f2817ea47c52": "Verbinde…",
+  "00305f5d8de99b40": "Hört zu…",
+  "672c98682b0cd057": "Live-Transkript",
   "1b7f631208ca1dd4": "Die Clipboard-API ist beim Kopieren der Transkription nicht verfügbar.",
   "2401dc3b695f2cfe": "Die Transkription konnte nicht in die Zwischenablage kopiert werden.",
   "da175e7e6b894288": "The dictated answer was not sent",
@@ -12568,7 +12578,6 @@
   "05ef30f104d234b1": "Relay offline",
   "d0ffdce542456c62": "Relay-Status wird geprüft…",
   "0ed43d49be8a8631": "Relay-Status nicht verfügbar",
-  "2972f2817ea47c52": "Verbinde…",
   "8ac7383058617d75": "Verfügbar",
   "4e2581faaf504db5": "Relay-Status wird geprüft",
   "26f1c8878ff5e122": "Wird hinzugefügt…",
@@ -17517,6 +17526,8 @@
   "90bdd3b254b5264a": "Span",
   "6b3e8bc1f3ded083": "Nachricht",
   "e638ba944fde98c2": "Trace",
+  "4fe734652375d823": "Live-Text",
+  "335a98447a4755c1": "Zeigt die Wörter während der Aufnahme an. OpenAI berechnet Live-Text pro Audiominute, etwa das Dreifache des Preises einer Transkription nach dem Stoppen.",
   "b7081d2139dc9690": [
     "Angemeldet als ",
     ["account"],

@@ -105,6 +105,11 @@ function isDictationVoiced(target: ComposerThreadTarget): boolean {
   return useSendWhenReadyStore.getState().drafts[sendWhenReadyKey(target)]?.voiced === true;
 }
 
+/** Whether the draft holds dictated text, until it is sent. */
+export function useDraftHoldsDictation(target: ComposerThreadTarget): boolean {
+  return useSendWhenReadyStore((state) => state.drafts[sendWhenReadyKey(target)]?.voiced === true);
+}
+
 /** The draft's text as sent: one `[voiced] ` tag when it holds dictated text. */
 export function withDictatedPrefix(target: ComposerThreadTarget, prompt: string): string {
   return prompt.trim() === "" ? prompt : withVoicedPrefix(prompt, isDictationVoiced(target));

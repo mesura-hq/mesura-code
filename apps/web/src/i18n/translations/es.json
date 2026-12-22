@@ -8907,6 +8907,16 @@
   "3a703b6967707a9a": "Error de escritura desconocido de IndexedDB",
   "95f022c48452dc26": "Error de eliminación desconocido de IndexedDB",
   "209af684ae725118": "Error de cursor desconocido de IndexedDB",
+  "eb789eb4fa0f9d3e": [
+    "Sin texto en vivo: ",
+    ["reason"],
+    " La grabación sigue y se transcribe al detenerla."
+  ],
+  "4f64add4169f7437": "Sin texto en vivo. La grabación sigue y se transcribe al detenerla.",
+  "6d30e9d78312ac49": "Reconectando. El audio se conserva y el texto se pondrá al día.",
+  "2972f2817ea47c52": "Conectando…",
+  "00305f5d8de99b40": "Escuchando…",
+  "672c98682b0cd057": "Transcripción en vivo",
   "1b7f631208ca1dd4": "La API del portapapeles no está disponible al copiar la transcripción.",
   "2401dc3b695f2cfe": "No se pudo copiar la transcripción al portapapeles.",
   "da175e7e6b894288": "No se envió la respuesta dictada",
@@ -12446,7 +12456,6 @@
   "05ef30f104d234b1": "Relay sin conexión",
   "d0ffdce542456c62": "Comprobando el estado del relay…",
   "0ed43d49be8a8631": "Estado del relay no disponible",
-  "2972f2817ea47c52": "Conectando…",
   "8ac7383058617d75": "Disponible",
   "4e2581faaf504db5": "Comprobando el estado del relay",
   "26f1c8878ff5e122": "Añadiendo…",
@@ -17436,6 +17445,8 @@
   "90bdd3b254b5264a": "Span",
   "6b3e8bc1f3ded083": "Mensaje",
   "e638ba944fde98c2": "Traza",
+  "4fe734652375d823": "Texto en vivo",
+  "335a98447a4755c1": "Muestra las palabras mientras grabás. OpenAI cobra el texto en vivo por minuto de audio, cerca de tres veces lo que cuesta transcribir al terminar.",
   "b7081d2139dc9690": [
     "Sesión iniciada como ",
     ["account"],
