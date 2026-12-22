@@ -98,6 +98,7 @@ export type EnvironmentSubscriptionRpcTag =
   | typeof WS_METHODS.subscribeFactoryRun
   | typeof WS_METHODS.editorSessionAttach
   | typeof WS_METHODS.fileManagerSubscribeEvents
+  | typeof WS_METHODS.subscribeBoard
   | typeof WS_METHODS.subscribeHostStats
   | typeof WS_METHODS.subscribeDictationJobs
   | typeof WS_METHODS.reviewSubscribeWorkingTreeChanges

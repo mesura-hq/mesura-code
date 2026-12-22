@@ -103,6 +103,7 @@ import * as HostPowerMonitor from "../src/background/HostPowerMonitor.ts";
 import * as CheckpointDiffQuery from "../src/checkpointing/CheckpointDiffQuery.ts";
 import * as NpmRelease from "../src/cloud/npmRelease.ts";
 import * as ServerSelfUpdate from "../src/cloud/selfUpdate.ts";
+import * as BoardStore from "../src/board/BoardStore.ts";
 import * as ClientFailureLog from "../src/clientFailures/ClientFailureLog.ts";
 import * as ServerConfigModule from "../src/config.ts";
 import * as DeviceService from "../src/device/DeviceService.ts";
@@ -1074,6 +1075,7 @@ const runModeBenchmark = Effect.fn("wireBench.runModeBenchmark")(function* (
 
       const layerConfigAndAuth = Layer.mergeAll(
         ClientFailureLog.layer,
+        BoardStore.layer,
         Keybindings.layer,
         AssetSigner.layer.pipe(Layer.provide(ServerSecretStore.layer)),
         WorkspacePreviewRevisions.layer,

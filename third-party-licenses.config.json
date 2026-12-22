@@ -207,6 +207,39 @@
           ]
         }
       ]
+    },
+    {
+      "bundles": ["web", "desktop"],
+      "license": "OFL-1.1",
+      "name": "Excalidraw drawing fonts",
+      "sourceUrl": "https://github.com/excalidraw/excalidraw",
+      "generatedNotices": [
+        {
+          "licenseId": "OFL-1.1",
+          "copyrights": [
+            "Copyright (c) 2024 by Excalidraw (Excalifont)",
+            "Copyright (c) 2011 by Your Own Font Foundry (Virgil)",
+            "Copyright 2014 The Nunito Project Authors (https://github.com/googlefonts/nunito)",
+            "Copyright (c) 2011 Juan Montoreano (juan@remolacha.biz), with Reserved Font Names \"Lilita One\"",
+            "Copyright 2020 The Assistant Project Authors (https://github.com/hafontia/Assistant)",
+            "Copyright 2010 The Source Sans Pro Authors (https://github.com/adobe-fonts/source-sans-pro)",
+            "(c) 2020 Microsoft Corporation (Cascadia Code)",
+            "Digitized data copyright (c) 2007 Ascender Corporation (Liberation Sans)",
+            "Copyright (c) 2020 LXGW (Xiaolai)"
+          ],
+          "preamble": ["Fonts shipped unmodified, as subset by the @excalidraw/excalidraw package."]
+        },
+        {
+          "licenseId": "MIT",
+          "copyrights": [
+            "Copyright (c) 2018 Shannon Miwa (Comic Shanns)",
+            "Copyright (c) 2023 Jesus Gonzalez",
+            "Copyright (c) 2023 Rodrigo Batista de Moraes",
+            "Copyright (c) 2024 Fini Jastrow",
+            "Copyright (c) 2024 Kyle Beechly"
+          ]
+        }
+      ]
     }
   ],
   "packageOverrides": [
@@ -795,6 +828,214 @@
       "name": "iobuffer",
       "license": "MIT",
       "sourceUrl": "https://github.com/image-js/iobuffer"
+    },
+    {
+      "name": "@radix-ui/primitive",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-arrow",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-collection",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-compose-refs",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-context",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-direction",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-dismissable-layer",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-focus-guards",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-focus-scope",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-id",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-popover",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-popper",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-portal",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-presence",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-primitive",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-roving-focus",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-slot",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-tabs",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-use-callback-ref",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-use-controllable-state",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-use-escape-keydown",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-use-layout-effect",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-use-rect",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/react-use-size",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@radix-ui/rect",
+      "sourceUrl": "https://github.com/radix-ui/primitives",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2022 WorkOS"]
+      }
+    },
+    {
+      "name": "@excalidraw/excalidraw",
+      "sourceUrl": "https://github.com/excalidraw/excalidraw",
+      "generatedNotice": {
+        "licenseId": "MIT",
+        "copyrights": ["Copyright (c) 2020 Excalidraw"]
+      }
     }
   ]
 }

@@ -240,6 +240,7 @@ import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { projectIdentitiesDigest } from "./orchestration-v2/ShellStream.ts";
 import * as OrchestrationEventStore from "./persistence/OrchestrationEventStore.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
+import * as BoardStore from "./board/BoardStore.ts";
 import * as ClientFailureLog from "./clientFailures/ClientFailureLog.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectEnrichment from "./project/ProjectEnrichmentService.ts";
@@ -1794,7 +1795,9 @@ const openWsFixture = Effect.fn("WsTest.openWsFixture")(function* ({
     ProviderInstallationGate.layer,
     FetchHttpClient.layer,
   );
-  const sources = ClientFailureLog.layer.pipe(Layer.provideMerge(layerConfigSources));
+  const sources = Layer.merge(ClientFailureLog.layer, BoardStore.layer).pipe(
+    Layer.provideMerge(layerConfigSources),
+  );
   const context = yield* Layer.build(
     HttpRouter.serve(Ws.layer, { disableListenLog: true }).pipe(
       Layer.provideMerge(

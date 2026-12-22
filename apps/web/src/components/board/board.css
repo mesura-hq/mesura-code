@@ -1,0 +1,7 @@
+/* Mesura: the parts of Excalidraw's interface a board does not offer, and its light chrome. */
+[data-mesura-board] .excalidraw .sidebar-trigger,
+[data-mesura-board] .excalidraw .help-icon,
+[data-mesura-board] .excalidraw .App-toolbar__extra-tools-trigger,
+[data-mesura-board] .excalidraw .disable-view-mode {
+  display: none;
+}

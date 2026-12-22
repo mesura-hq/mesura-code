@@ -21,6 +21,7 @@ import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-vers
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { desktopFrontendPlugin } from "./vite/desktopFrontend";
 import { tailwindPlugins } from "./vite/tailwind";
+import { excalidrawAssetsPlugin, excalidrawDependencyPlugin } from "./vite/excalidrawAssets";
 import { monacoActionWidgetCssPlugin } from "./vite/monacoActionWidgetCss";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
@@ -425,6 +426,8 @@ export default defineConfig(({ command, mode }) => {
     plugins: [
       // Fork: one Monaco CSS rule made every thread switch restyle the page.
       monacoActionWidgetCssPlugin(),
+      // Fork: boards draw text without asking a public CDN for the fonts.
+      excalidrawAssetsPlugin(),
       bootstrapTitlePlugin(),
       devCompressionPlugin(),
       desktopFrontendPlugin(),
@@ -465,8 +468,11 @@ export default defineConfig(({ command, mode }) => {
         // first open waterfalls for minutes over a tailnet origin. Resolves through the alias
         // below; what to re-check after a Vite bump is in docs/internals/editor-session.md.
         "monaco-editor",
+        // Fork: the lazy board screen hides it too.
+        "@excalidraw/excalidraw",
         "react-dom/client",
       ],
+      rolldownOptions: { plugins: [excalidrawDependencyPlugin] },
     },
     define: {
       "import.meta.env.VITE_WS_URL": JSON.stringify(configuredWsUrl ?? ""),
@@ -503,6 +509,13 @@ export default defineConfig(({ command, mode }) => {
           find: /^monaco-editor$/,
           replacement: NodeURL.fileURLToPath(
             new URL("./src/components/files/monaco/monacoEntry.ts", import.meta.url),
+          ),
+        },
+        {
+          // Fork: boards offer no Mermaid import, and the converter brings a second Mermaid with it.
+          find: /^@excalidraw\/mermaid-to-excalidraw$/,
+          replacement: NodeURL.fileURLToPath(
+            new URL("./src/components/board/noMermaidImport.ts", import.meta.url),
           ),
         },
       ],

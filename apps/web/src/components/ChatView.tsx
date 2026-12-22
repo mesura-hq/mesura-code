@@ -2939,6 +2939,9 @@ export default function ChatView(props: ChatViewProps) {
   const addFactorySurface = () => {
     if (activeThreadRef) useRightPanelStore.getState().open(activeThreadRef, "factory");
   };
+  const addBoardsSurface = () => {
+    if (activeThreadRef) useRightPanelStore.getState().open(activeThreadRef, "boards");
+  };
   const factoryOpenTarget = activeThreadRef
     ? {
         ref: activeThreadRef,
@@ -3880,8 +3883,15 @@ export default function ChatView(props: ChatViewProps) {
         currentRouteThreadKeyRef.current !== routeThreadKey ||
         composerRef.current?.getAttachmentTargetKey() !== draftKey ||
         !readEnvironmentScope(environmentId, AuthOrchestrationOperateScope)
-      )
+      ) {
+        toastManager.add({
+          id: `attach-dropped:${draftKey}`,
+          type: "error",
+          title: gt`Unable to add to chat`,
+          description: gt`The chat changed before the file was ready. Go back to it and add the file again.`,
+        });
         return;
+      }
       const staging = composerRef.current?.attachFilesToThread(routeThreadRef, [file], {
         focus: false,
       });
@@ -5064,6 +5074,7 @@ export default function ChatView(props: ChatViewProps) {
           pendingProjectKey={activeProjectKey}
           onAddIssues={issuesPageAvailable ? openIssuesPage : undefined}
           onAddFactory={factoryItems.length > 0 ? addFactorySurface : undefined}
+          onAddBoards={activeProject ? addBoardsSurface : undefined}
           previewSessions={activePreviewState.sessions}
           desktopByTabId={activePreviewState.desktopByTabId}
           previewRuntimeTabId={resolvePreviewRuntimeTabId}

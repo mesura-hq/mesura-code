@@ -7,6 +7,7 @@ import { useRightPanelStore } from "../../rightPanelStore";
 
 const FactoryPane = lazy(() => import("../../factory/FactoryPane"));
 const FilePreviewPanel = lazy(() => import("../files/FilePreviewPanel"));
+const BoardPanel = lazy(() => import("../board/BoardPanel"));
 const DiffPanel = lazy(() => import("../DiffPanel"));
 
 /** Fork-only surfaces and editor state compose with upstream's surface renderer. */
@@ -32,6 +33,17 @@ export function MesuraRightPanelSurfaceContent(
           threadRef={threadRef}
           visible={props.visible}
           cwd={files.workspaceRoot}
+        />
+      </Suspense>
+    );
+  if (surface.kind === "boards")
+    return files.projectId === undefined ? null : (
+      <Suspense fallback={null}>
+        <BoardPanel
+          key={files.projectId}
+          environmentId={props.environmentId}
+          projectId={files.projectId}
+          onAttachFile={files.onAttachFile}
         />
       </Suspense>
     );
