@@ -156,9 +156,11 @@ it.live("a client whose access ended stops being transcribed, and its live text 
   Effect.gen(function* () {
     const standIn = yield* standInFor({});
     const live = yield* serviceAt(standIn.url);
+    // Built before the recording starts, as the route does.
+    const stopAll = live.stopAll(OPEN.owner);
     const session = yield* live.open(OPEN);
     yield* speak(session, 2);
-    yield* live.stopAll(OPEN.owner);
+    yield* stopAll;
     yield* speak(session, 1);
     assert.strictEqual(session.receivedSamples(), 2 * 24_000);
     const outcome = yield* live.take({ ...OPEN, samples: 2 * 24_000 });

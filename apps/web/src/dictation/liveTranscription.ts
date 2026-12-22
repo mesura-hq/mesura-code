@@ -153,6 +153,7 @@ export function startLiveTranscription(
   /** One attempt at a time: two sockets would both send the held audio. */
   let connecting = false;
   let paused = false;
+  let cancelled = false;
   let contacted = false;
   let jobId: string | null = null;
   let ended = false;
@@ -338,7 +339,8 @@ export function startLiveTranscription(
 
   /** Also after live text gave up here: the server may still hold confirmed words. */
   const cancelOnServer = () => {
-    if (!contacted) return;
+    if (!contacted || cancelled) return;
+    cancelled = true;
     const current = ready ? socket : null;
     // Taken from `end`, which would close it before the server answers.
     if (current) socket = null;

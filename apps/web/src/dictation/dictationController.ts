@@ -402,13 +402,11 @@ function slotHostFor(owner: Pick<OwnDictationJob, "target" | "question">): Dicta
     fill: (jobId, transcript) => {
       const outcome = host.fill(jobId, transcript);
       if (outcome !== "missing") noteDictationMarkerTakenOut(jobId);
-      if (outcome === "filled") forgetStoppedTranscript(jobId);
       return outcome;
     },
     remove: (jobId) => {
       noteDictationMarkerTakenOut(jobId);
       host.remove(jobId);
-      forgetStoppedTranscript(jobId);
     },
   };
 }
@@ -929,6 +927,7 @@ export function discardDictationJob(jobId: string): void {
   if (!own) return;
   unstartedAudio.delete(jobId);
   slotHostFor(own).remove(jobId);
+  forgetStoppedTranscript(jobId);
   updateOwnDictationJob(jobId, { handled: true });
 }
 
@@ -1089,6 +1088,7 @@ async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Pro
   };
   if (own.mode === "clipboard") {
     host.remove(job.id);
+    forgetStoppedTranscript(job.id);
     if (!own.handled && (await copyTranscript(own.environmentId, job.text ?? ""))) {
       announceDelivered();
     }
@@ -1100,6 +1100,7 @@ async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Pro
     return;
   }
   const outcome = host.fill(job.id, job.text ?? "");
+  forgetStoppedTranscript(job.id);
   // The text is in the draft from here on, written through or not.
   if (outcome !== "missing") {
     host.markFilled(job.id);

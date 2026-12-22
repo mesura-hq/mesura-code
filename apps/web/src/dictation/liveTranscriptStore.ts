@@ -44,7 +44,7 @@ export function keepStoppedTranscript(jobId: string, transcript: LiveTranscript)
   }));
 }
 
-/** The job's marker is gone: its text landed, or it was removed. */
+/** The job is over: its text landed or the user discarded it. A mode change may still need it. */
 export function forgetStoppedTranscript(jobId: string): void {
   useLiveTranscriptStore.setState(({ stopped }) => {
     if (!(jobId in stopped)) return {};

@@ -246,22 +246,20 @@ export class LiveTranscript {
 /** Spanish words that open a clause and are never a name on their own. */
 const CLAUSE_OPENERS = new Set(
   (
-    "así aunque como cuando donde e entonces es esa ese eso esta este esto más mientras ni no o " +
-    "pero porque pues que se si sino su sus también u y ya"
+    "a al así aunque como con cuando de del desde donde e en entonces es esa ese eso esta este " +
+    "esto hasta más mientras ni no o para pero por porque pues que se si sin sino sobre su sus " +
+    "también u y ya"
   ).split(" "),
 );
-/** They also begin names ("La Plata", "En Vogue"), which the next word's capital gives away. */
-const NAME_OPENERS = new Set(
-  "a al con de del desde el en hasta la las lo los para por sin sobre un una".split(" "),
-);
+/** They also begin place names ("La Plata", "El Salvador"): the next word's capital tells. */
+const ARTICLES = new Set(["el", "la", "las", "lo", "los", "un", "una"]);
 
 /** OpenAI capitalizes every segment, even one cut at a pause inside a sentence. */
 function continueSentence(before: string, text: string): string {
   if (!/[\p{L}\p{N},;]$/u.test(before)) return text;
   const [first = "", second = ""] = text.split(" ", 2);
   const word = first.toLowerCase().replace(/,$/, "");
-  const opensClause =
-    CLAUSE_OPENERS.has(word) || (NAME_OPENERS.has(word) && !/^\p{Lu}/u.test(second));
+  const opensClause = CLAUSE_OPENERS.has(word) || (ARTICLES.has(word) && !/^\p{Lu}/u.test(second));
   if (!opensClause) return text;
   return first.toLowerCase() + text.slice(first.length);
 }

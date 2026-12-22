@@ -483,7 +483,8 @@ export const make = Effect.gen(function* () {
     yield* settle(session, "The recording has been open for too long.").pipe(
       Effect.andThen(
         Effect.suspend(() =>
-          session.attachments > 0
+          // A session already left behind keeps the deadline it has.
+          session.attachments > 0 || lastDetached.has(session)
             ? Effect.void
             : closeIfAbandoned(session).pipe(Effect.forkIn(serviceScope)),
         ),
@@ -502,12 +503,14 @@ export const make = Effect.gen(function* () {
     if (session?.owner === owner && !session.taken) yield* close(session);
   });
 
-  const stopAll: LiveDictation["Service"]["stopAll"] = (owner) =>
-    Effect.forEach(
-      Array.from(sessions.values()).filter((session) => session.owner === owner),
-      (session) => settle(session, "This device no longer has access."),
-      { discard: true },
-    );
+  const stopAll: LiveDictation["Service"]["stopAll"] = Effect.fn("LiveDictation.stopAll")(
+    // The caller builds this effect before the recording starts: read the sessions when it runs.
+    function* (owner) {
+      for (const session of sessions.values()) {
+        if (session.owner === owner) yield* settle(session, "This device no longer has access.");
+      }
+    },
+  );
 
   const take: LiveDictation["Service"]["take"] = Effect.fn("LiveDictation.take")(function* ({
     sessionId,
