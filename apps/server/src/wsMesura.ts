@@ -441,7 +441,8 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
         boards.act(BoardStore.asOwner(input.boardId), input.action),
       [WS_METHODS.boardsManage]: (input) => boards.manage(input),
       [WS_METHODS.boardsShare]: (input) => boards.share(input),
-      [WS_METHODS.subscribeBoards]: () => boards.changes,
+      [WS_METHODS.subscribeBoard]: (input) =>
+        Stream.unwrap(boards.changesFor(BoardStore.asOwner(input.boardId))),
 
       // The Symmetria file manager's bridge. A session belongs to the
       // connection that opened it, so every call carries the RPC client id

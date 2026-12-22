@@ -2939,6 +2939,9 @@ export default function ChatView(props: ChatViewProps) {
   const addFactorySurface = () => {
     if (activeThreadRef) useRightPanelStore.getState().open(activeThreadRef, "factory");
   };
+  const addBoardsSurface = () => {
+    if (activeThreadRef) useRightPanelStore.getState().open(activeThreadRef, "boards");
+  };
   const factoryOpenTarget = activeThreadRef
     ? {
         ref: activeThreadRef,
@@ -5064,6 +5067,7 @@ export default function ChatView(props: ChatViewProps) {
           pendingProjectKey={activeProjectKey}
           onAddIssues={issuesPageAvailable ? openIssuesPage : undefined}
           onAddFactory={factoryItems.length > 0 ? addFactorySurface : undefined}
+          onAddBoards={activeProject ? addBoardsSurface : undefined}
           previewSessions={activePreviewState.sessions}
           desktopByTabId={activePreviewState.desktopByTabId}
           previewRuntimeTabId={resolvePreviewRuntimeTabId}

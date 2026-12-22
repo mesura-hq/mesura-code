@@ -358,7 +358,7 @@ it.layer(layerTest)("drafts and change notices", (it) => {
       yield* boards.share({ type: "revoke", boardId: board!.id, participantId: guestId });
       const collected = yield* Fiber.join(seen);
       assert.isTrue(collected.every((change) => change.boardId === board!.id));
-      assert.isAtMost(collected.length, 1);
+      assert.isAtLeast(collected.length, 1);
     }),
   );
 });

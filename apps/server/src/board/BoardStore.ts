@@ -87,9 +87,10 @@ export class BoardStore extends Context.Service<
     readonly redeem: (
       input: BoardRedeemRequest,
     ) => Effect.Effect<{ readonly session: string; readonly expiresAt: DateTime.Utc }, BoardError>;
-    /** Every change others can see, on any board. Saving a draft is not one. */
-    readonly changes: Stream.Stream<{ readonly boardId: BoardId }>;
-    /** The same for one board, ending when the caller loses access to it. */
+    /**
+     * One notice to start with, then one per change others can see. Saving a draft is not one.
+     * Ends when the caller loses access to the board.
+     */
     readonly changesFor: (
       caller: BoardCaller,
     ) => Effect.Effect<Stream.Stream<{ readonly boardId: BoardId }>, BoardError>;
@@ -712,11 +713,15 @@ const make = Effect.gen(function* () {
     return result;
   }, stored);
 
-  const changes = Stream.fromPubSub(hub);
-
   const changesFor = Effect.fn("BoardStore.changesFor")(function* (caller: BoardCaller) {
     yield* resolveCaller(caller);
-    return changes.pipe(
+    const notice = { boardId: caller.boardId };
+    return Stream.unwrap(
+      // Subscribed before the first notice, so a reader that loads on it misses nothing after.
+      Effect.map(PubSub.subscribe(hub), (subscription) =>
+        Stream.concat(Stream.make(notice), Stream.fromSubscription(subscription)),
+      ),
+    ).pipe(
       Stream.filter((change) => change.boardId === caller.boardId),
       Stream.mapEffect((change) =>
         resolveCaller(caller).pipe(
@@ -738,7 +743,6 @@ const make = Effect.gen(function* () {
     manage,
     share,
     redeem,
-    changes,
     changesFor,
   });
 });

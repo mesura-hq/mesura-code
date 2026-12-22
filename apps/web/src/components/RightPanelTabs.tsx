@@ -58,6 +58,7 @@ import {
   ChevronLeft,
   ChevronRight,
   Factory,
+  PenTool,
   FileDiff,
   Files,
   Globe2,
@@ -199,6 +200,8 @@ export interface RightPanelTabsProps {
   onAddDevice: () => void;
   /** Opens the Software Factory surface; absent while the thread has nothing to show there. */
   onAddFactory?: (() => void) | undefined;
+  /** Fork: opens the project's boards; absent without a project. */
+  onAddBoards?: (() => void) | undefined;
   /** Absent where subagents are not offered (e.g. non-thread pages). */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -400,6 +403,8 @@ function RightPanelEmptyState(props: {
   onAddDevice: () => void;
   /** Opens the Software Factory surface; absent while the thread has nothing to show there. */
   onAddFactory?: (() => void) | undefined;
+  /** Fork: opens the project's boards; absent without a project. */
+  onAddBoards?: (() => void) | undefined;
   /** Absent where subagents are not offered. */
   onAddSubagents?: (() => void) | undefined;
   /** Absent where side chats are not offered. */
@@ -489,6 +494,15 @@ function RightPanelEmptyState(props: {
       available: props.onAddFactory !== undefined,
       disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.factory),
       onClick: props.onAddFactory ?? NOOP,
+    },
+    {
+      label: msg("Boards"),
+      description: msg("Draw, and review drawings with someone else."),
+      icon: PenTool,
+      shortcut: "W",
+      available: props.onAddBoards !== undefined,
+      disabledReason: messages(SURFACE_UNAVAILABLE_HINTS.files),
+      onClick: props.onAddBoards ?? NOOP,
     },
     ...(props.onAddSubagents
       ? [
@@ -868,6 +882,8 @@ function surfaceTitle(
       return /^\d+$/.test(surface.key) ? `#${surface.key}` : surface.key;
     case "factory":
       return resolve(msg("Software Factory"));
+    case "boards":
+      return resolve(msg("Boards"));
     case "device":
       return surface.title ?? surface.target?.name ?? resolve(msg("Device"));
     case "thread":
@@ -986,6 +1002,8 @@ function SurfaceIcon({
       return <IssueSurfaceIcon surface={surface} environmentId={environmentId} />;
     case "factory":
       return <Factory className="size-3 shrink-0" />;
+    case "boards":
+      return <PenTool className="size-3 shrink-0" />;
     case "thread":
       return <SideChatTabIcon environmentId={environmentId} threadId={surface.threadId} />;
     case "linked-thread":
@@ -2019,6 +2037,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
             onAddIssues={props.onAddIssues}
             onAddDevice={props.onAddDevice}
             onAddFactory={props.onAddFactory}
+            onAddBoards={props.onAddBoards}
             onAddSubagents={props.onAddSubagents}
             onAddSideChat={props.onAddSideChat}
             browserAvailable={props.browserAvailable}
@@ -2053,6 +2072,7 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
                   onAddIssues={props.onAddIssues}
                   onAddDevice={props.onAddDevice}
                   onAddFactory={props.onAddFactory}
+                  onAddBoards={props.onAddBoards}
                   onAddSubagents={props.onAddSubagents}
                   subagentsAvailable={props.subagentsAvailable === true}
                   onAddSideChat={props.onAddSideChat}

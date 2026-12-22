@@ -33,6 +33,7 @@ import {
   CircleArrowUpIcon,
   Columns3Icon,
   GitCompareArrowsIcon,
+  PenToolIcon,
   ImageIcon,
   MicIcon,
   MessagesSquareIcon,
@@ -1769,6 +1770,14 @@ function OpenCommandPaletteDialog(props: {
         useDiffPanelStore.getState().selectGitScope(treeDiffThreadRef, "tree");
         useRightPanelStore.getState().open(treeDiffThreadRef, "diff");
       },
+    });
+    actionItems.push({
+      kind: "action",
+      value: "action:open-boards",
+      searchTerms: ["boards", "whiteboard", "drawing", "diagram", "sketch", "excalidraw", "pizarra"],
+      title: gt`Open boards`,
+      icon: <PenToolIcon className={ITEM_ICON_CLASS} />,
+      run: async () => useRightPanelStore.getState().open(treeDiffThreadRef, "boards"),
     });
   }
 

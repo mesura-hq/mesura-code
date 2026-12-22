@@ -688,7 +688,7 @@ export const WS_METHODS = {
   boardsAct: "boards.act",
   boardsManage: "boards.manage",
   boardsShare: "boards.share",
-  subscribeBoards: "boards.subscribe",
+  subscribeBoard: "boards.subscribe",
   fileManagerHost: "fileManager.host",
   fileManagerQuery: "fileManager.query",
   fileManagerMutate: "fileManager.mutate",
@@ -2246,8 +2246,8 @@ const WsBoardsShareRpc = Rpc.make(WS_METHODS.boardsShare, {
   error: Schema.Union([BoardError, EnvironmentAuthorizationError]),
 });
 
-const WsSubscribeBoardsRpc = Rpc.make(WS_METHODS.subscribeBoards, {
-  payload: Schema.Struct({}),
+const WsSubscribeBoardRpc = Rpc.make(WS_METHODS.subscribeBoard, {
+  payload: BoardRef,
   success: BoardChange,
   error: Schema.Union([BoardError, EnvironmentAuthorizationError]),
   stream: true,
@@ -3640,7 +3640,7 @@ const MesuraWsRpcGroup = RpcGroup.make(
   WsBoardsActRpc,
   WsBoardsManageRpc,
   WsBoardsShareRpc,
-  WsSubscribeBoardsRpc,
+  WsSubscribeBoardRpc,
   WsFileManagerHostRpc,
   WsFileManagerQueryRpc,
   WsFileManagerMutateRpc,

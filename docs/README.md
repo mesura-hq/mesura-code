@@ -33,7 +33,7 @@ New to T3 Code? Start with the **[User Guide & Index](./user/README.md)** for ho
 
 Guides for features this fork adds on top of T3 Code:
 
-- [Vim mode](./user/vim-mode.md) · [Reading and editing files](./user/file-panel.md) · [Scratchpad](./user/scratchpad.md)
+- [Vim mode](./user/vim-mode.md) · [Reading and editing files](./user/file-panel.md) · [Scratchpad](./user/scratchpad.md) · [Boards](./user/boards.md)
 - [Account limits](./user/account-limits.md) · [Hosts](./user/hosts.md) · [Open links in Mesura Code](./user/thread-links.md)
 
 ---

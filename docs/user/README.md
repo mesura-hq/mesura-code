@@ -127,6 +127,7 @@ Features this fork adds on top of T3 Code:
 - [Vim mode](./vim-mode.md) — Vim-style modes, a Space leader, and citing an answer by its sentence labels.
 - [Reading and editing files](./file-panel.md) — The files panel, the file tree, the Neovim-backed editor, and Tree diff.
 - [Scratchpad](./scratchpad.md) — Quick notes beside your threads.
+- [Boards](./boards.md) — Drawings you review in turns with someone else.
 - [Kosmos Agent](./kosmos-agent.md) — A personal assistant that answers, remembers, and sends work to your threads.
 - [Account limits](./account-limits.md) — Current subscription limits of your providers.
 - [Hosts](./hosts.md) — Processor, memory, disk, graphics, network, and running agents of each connected machine.

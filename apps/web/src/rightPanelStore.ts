@@ -33,6 +33,7 @@ const RIGHT_PANEL_KINDS = [
   "subagents",
   "issue",
   "factory",
+  "boards",
   "thread",
   "linked-thread",
   "workflow-run",
@@ -126,6 +127,8 @@ export type RightPanelSurface =
       planId: string | null;
       runId: string | null;
     }
+  /** Fork: the project's boards. Which one is open is remembered per project. */
+  | { id: "boards"; kind: "boards" }
   | ThreadSurface
   /** A linked environment's thread, read through `viaEnvironmentId`; it has no thread here. */
   | LinkedThreadSurface
@@ -392,6 +395,8 @@ const singletonSurface = (
       return { id: "device", kind };
     case "factory":
       return factorySurface({ tab: "plan" });
+    case "boards":
+      return { id: "boards", kind };
   }
 };
 
