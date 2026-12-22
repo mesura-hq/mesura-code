@@ -676,13 +676,11 @@ function useViewport(viewports: ScreenProps["viewports"]) {
     () => viewports.read() ?? { scrollX: 0, scrollY: 0, zoom: 1 },
   );
   const [initial] = useState(viewports.read);
-  const [moved, setMoved] = useState(false);
   const onViewport = (next: BoardViewport) => {
     viewports.write(next);
     setViewport(next);
-    setMoved(true);
   };
-  return { viewport, initial, moved, onViewport };
+  return { viewport, initial, onViewport };
 }
 
 function VersionScreen({
@@ -697,7 +695,9 @@ function VersionScreen({
 }) {
   const gt = useGT();
   const { view } = props;
-  const { viewport, moved, onViewport } = useViewport(props.viewports);
+  const { viewport, onViewport } = useViewport(props.viewports);
+  // Fitting the drawing moves the viewport too; only a person's own move is worth keeping.
+  const [moved, setMoved] = useState(false);
   const [selected, setSelected] = useState<number | null>(null);
   const notes = annotationsOn(view, version.id);
   // Marks others send while this is open redraw it.
@@ -744,13 +744,19 @@ function VersionScreen({
     >
       <SceneGate loaded={loaded}>
         {({ elements, marks }) => (
-          <BoardCanvas
-            key={sceneKey}
-            elements={[...elements, ...marks]}
-            editable={false}
-            viewport={moved ? viewport : null}
-            onViewport={onViewport}
-          />
+          <div
+            className="absolute inset-0"
+            onPointerDownCapture={() => setMoved(true)}
+            onWheelCapture={() => setMoved(true)}
+          >
+            <BoardCanvas
+              key={sceneKey}
+              elements={[...elements, ...marks]}
+              editable={false}
+              viewport={moved ? viewport : null}
+              onViewport={onViewport}
+            />
+          </div>
         )}
       </SceneGate>
       <BoardPins
