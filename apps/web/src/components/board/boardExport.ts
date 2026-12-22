@@ -1,7 +1,7 @@
 import "./excalidrawAssetPath";
 
 import { exportToBlob } from "@excalidraw/excalidraw";
-import type { BoardElement, BoardVersion, BoardView } from "@t3tools/contracts";
+import type { BoardVersion, BoardVersionScene, BoardView } from "@t3tools/contracts";
 
 import { toSceneElements } from "./BoardCanvas";
 import { annotationsOn } from "./boardScenes";
@@ -10,9 +10,8 @@ import { annotationsOn } from "./boardScenes";
 export async function exportBoardImage(
   view: BoardView,
   version: BoardVersion,
-  elements: ReadonlyArray<BoardElement>,
+  { elements, marks }: BoardVersionScene,
 ): Promise<File> {
-  const marks = annotationsOn(view, version.id).flatMap((annotation) => annotation.marks);
   const blob = await exportToBlob({
     elements: [...toSceneElements(elements), ...toSceneElements(marks)] as never,
     appState: { exportBackground: true, viewBackgroundColor: "#ffffff", exportWithDarkMode: false },
@@ -45,7 +44,7 @@ export function boardNotesFile(view: BoardView, version: BoardVersion): File {
     if (notes.length === 0) continue;
     lines.push("", `## Notes on ${candidate.label}`, "");
     notes.forEach((note, index) => {
-      const kind = note.marks.length > 0 ? " (drawn over the version)" : "";
+      const kind = note.markCount > 0 ? " (drawn over the version)" : "";
       const state = note.resolvedBy === null ? "open" : "resolved";
       lines.push(
         `${index + 1}. ${nameOf(note.authorId)}${kind}, ${state}: ${note.text || "no text"}`,

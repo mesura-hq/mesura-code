@@ -202,7 +202,6 @@ import {
   BoardChange,
   BoardDraft,
   BoardDraftRef,
-  BoardElement,
   BoardError,
   BoardId,
   BoardListInput,
@@ -212,6 +211,7 @@ import {
   BoardShareResult,
   BoardSummary,
   BoardVersionRef,
+  BoardVersionScene,
   BoardView,
 } from "./board.ts";
 import {
@@ -2218,7 +2218,7 @@ const WsBoardsReadRpc = Rpc.make(WS_METHODS.boardsRead, {
 
 const WsBoardsReadVersionRpc = Rpc.make(WS_METHODS.boardsReadVersion, {
   payload: BoardVersionRef,
-  success: Schema.Array(BoardElement),
+  success: BoardVersionScene,
   error: Schema.Union([BoardError, EnvironmentAuthorizationError]),
 });
 

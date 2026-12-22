@@ -12,6 +12,10 @@ export const BOARD_TEXT_MAX_LENGTH = 4_000;
 export const BOARD_SCENE_MAX_ELEMENTS = 5_000;
 /** The JSON size of one drawing. Boards keep no images, so real drawings stay far below it. */
 export const BOARD_SCENE_MAX_CHARS = 1_000_000;
+/** Every version, draft and mark of a board together, so nobody on it can fill the disk. */
+export const BOARD_MAX_STORED_CHARS = 20_000_000;
+/** Notes and replies together: every read of the board carries them. */
+export const BOARD_MAX_TEXT_CHARS = 1_000_000;
 export const BOARD_MAX_VERSIONS = 100;
 export const BOARD_MAX_ANNOTATIONS = 1_000;
 export const BOARD_MAX_REPLIES = 100;
@@ -66,6 +70,12 @@ export const BoardReviewComment = Schema.Struct({
 export type BoardReviewComment = typeof BoardReviewComment.Type;
 
 /**
+ * Names one save of a draft. The client makes it up, unique, before sending: a save whose answer
+ * was lost can be sent again, and a published draft's name never comes round again.
+ */
+export const BoardDraftRevision = TrimmedNonEmptyString.check(Schema.isMaxLength(64));
+
+/**
  * What a participant has not shared yet: their next version, or their review of one version.
  * Only its author can read it.
  */
@@ -85,8 +95,7 @@ export const BoardDraftContent = Schema.Union([
 export type BoardDraftContent = typeof BoardDraftContent.Type;
 
 export const BoardDraft = Schema.Struct({
-  /** Grows with every save. A save names the revision it replaces, so two devices cannot clobber. */
-  revision: Schema.Int,
+  revision: BoardDraftRevision,
   content: BoardDraftContent,
 });
 export type BoardDraft = typeof BoardDraft.Type;
@@ -95,7 +104,7 @@ export type BoardDraft = typeof BoardDraft.Type;
 export const BoardDraftSummary = Schema.Struct({
   /** Null for the next version; otherwise the version under review. */
   reviewOf: Schema.NullOr(BoardVersionId),
-  revision: Schema.Int,
+  revision: BoardDraftRevision,
   updatedAt: IsoDateTime,
 });
 export type BoardDraftSummary = typeof BoardDraftSummary.Type;
@@ -137,13 +146,20 @@ export const BoardAnnotation = Schema.Struct({
   /** Empty when the annotation is only a drawing. */
   text: Schema.String,
   anchor: BoardAnchor,
-  /** What the reviewer drew over the version. Empty for a comment. */
-  marks: Schema.Array(BoardElement),
+  /** How many elements the reviewer drew over the version. `BoardVersionScene` carries them. */
+  markCount: Schema.Int,
   createdAt: IsoDateTime,
   resolvedBy: Schema.NullOr(BoardParticipantId),
   replies: Schema.Array(BoardReply),
 });
 export type BoardAnnotation = typeof BoardAnnotation.Type;
+
+/** A version's drawing, and what every review sent so far drew over it. */
+export const BoardVersionScene = Schema.Struct({
+  elements: Schema.Array(BoardElement),
+  marks: Schema.Array(BoardElement),
+});
+export type BoardVersionScene = typeof BoardVersionScene.Type;
 
 export const BoardSummary = Schema.Struct({
   id: BoardId,
@@ -172,18 +188,15 @@ export const BoardAction = Schema.Union([
   Schema.Struct({
     type: Schema.Literal("draft.save"),
     content: BoardDraftContent,
+    revision: BoardDraftRevision,
     /** The revision being replaced, or null to start a draft that must not exist yet. */
-    expectedRevision: Schema.NullOr(Schema.Int),
+    expectedRevision: Schema.NullOr(BoardDraftRevision),
   }),
-  Schema.Struct({
-    type: Schema.Literal("draft.discard"),
-    reviewOf: Schema.NullOr(BoardVersionId),
-  }),
-  Schema.Struct({ type: Schema.Literal("version.publish"), expectedRevision: Schema.Int }),
+  Schema.Struct({ type: Schema.Literal("version.publish"), expectedRevision: BoardDraftRevision }),
   Schema.Struct({
     type: Schema.Literal("review.send"),
     versionId: BoardVersionId,
-    expectedRevision: Schema.Int,
+    expectedRevision: BoardDraftRevision,
   }),
   Schema.Struct({
     type: Schema.Literal("annotation.reply"),
@@ -199,8 +212,6 @@ export const BoardAction = Schema.Union([
 export type BoardAction = typeof BoardAction.Type;
 
 export const BoardActionResult = Schema.Struct({
-  /** The saved draft's new revision, for `draft.save`. */
-  revision: Schema.NullOr(Schema.Int),
   /** The new version, for `version.publish`. */
   versionId: Schema.NullOr(BoardVersionId),
 });

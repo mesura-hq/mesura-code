@@ -38,6 +38,18 @@ const setup = Effect.gen(function* () {
     title: "Architecture",
     ownerName: "Juan",
   }))!;
+  const owner = BoardStore.asOwner(boardId);
+  yield* boards.act(owner, {
+    type: "draft.save",
+    content: {
+      kind: "version",
+      parentVersionId: null,
+      elements: [{ id: "a", type: "rectangle", x: 0, y: 0, width: 9, height: 9 }],
+    },
+    revision: "first",
+    expectedRevision: null,
+  });
+  yield* boards.act(owner, { type: "version.publish", expectedRevision: "first" });
   const { credential } = yield* boards.share({ type: "invite", boardId, access: "annotate" });
   const context = yield* Effect.context<BoardStore.BoardStore>();
   const { handler, dispose } = HttpRouter.toWebHandler(
@@ -100,7 +112,13 @@ it.effect("another page's form cannot act with a guest's cookie", () =>
     const { boards, boardId, credential, request, post } = yield* setup;
     const joined = yield* post("redeem", { boardId, credential, name: "Ana" });
     const cookie = joined.headers.get("set-cookie")!.split(";", 1)[0]!;
-    const action = { type: "draft.discard", reviewOf: null };
+    const [version] = (yield* boards.read(BoardStore.asOwner(boardId))).versions;
+    const action = {
+      type: "draft.save",
+      content: { kind: "review", versionId: version!.id, marks: [], comments: [] },
+      revision: "one",
+      expectedRevision: null,
+    };
     const forged = yield* request(`act?board=${boardId}`, {
       method: "POST",
       headers: { "content-type": "text/plain", cookie },

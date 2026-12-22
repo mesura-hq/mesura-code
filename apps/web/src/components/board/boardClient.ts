@@ -2,9 +2,9 @@ import {
   type BoardAction,
   type BoardActionResult,
   type BoardDraft,
-  type BoardElement,
   BoardError,
   type BoardVersionId,
+  type BoardVersionScene,
   type BoardView,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -18,7 +18,7 @@ import { m, type MessageResolver } from "~/i18n/messages";
  */
 export interface BoardClient {
   readonly view: () => Promise<BoardView>;
-  readonly version: (versionId: BoardVersionId) => Promise<ReadonlyArray<BoardElement>>;
+  readonly version: (versionId: BoardVersionId) => Promise<BoardVersionScene>;
   readonly draft: (reviewOf: BoardVersionId | null) => Promise<BoardDraft | null>;
   readonly act: (action: BoardAction) => Promise<BoardActionResult>;
   /** Calls `onChange` once connected, after every reconnection and on every change. */

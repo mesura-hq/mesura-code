@@ -10,11 +10,11 @@ import {
   BoardActionResult,
   BoardChange,
   BoardDraft,
-  BoardElement,
   BoardError,
   BoardId,
   BoardRedeemRequest,
   BoardVersionId,
+  BoardVersionScene,
   BoardView,
   boardGuestCookieName,
 } from "@t3tools/contracts";
@@ -105,9 +105,7 @@ const respond =
     );
 
 const respondView = respond(Schema.encodeEffect(Schema.toCodecJson(BoardView)));
-const respondElements = respond(
-  Schema.encodeEffect(Schema.toCodecJson(Schema.Array(BoardElement))),
-);
+const respondScene = respond(Schema.encodeEffect(Schema.toCodecJson(BoardVersionScene)));
 const respondDraft = respond(Schema.encodeEffect(Schema.toCodecJson(Schema.NullOr(BoardDraft))));
 const respondResult = respond(Schema.encodeEffect(Schema.toCodecJson(BoardActionResult)));
 
@@ -160,7 +158,7 @@ const versionRoute = HttpRouter.add(
     if (versionId === null) return yield* badRequest;
     return yield* boards
       .readVersion(yield* guestCaller, versionId)
-      .pipe(Effect.flatMap(respondElements));
+      .pipe(Effect.flatMap(respondScene));
   }).pipe(Effect.catchTags({ BoardError: errorResponse })),
 );
 

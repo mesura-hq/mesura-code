@@ -1,12 +1,12 @@
 import type {
   BoardAnchor,
   BoardAnnotation,
-  BoardDraft,
   BoardDraftContent,
   BoardElement,
   BoardReviewComment,
   BoardVersion,
   BoardVersionId,
+  BoardVersionScene,
   BoardView,
 } from "@t3tools/contracts";
 import {
@@ -61,11 +61,20 @@ import {
   type BoardDraftStatus,
   createBoardDraftSaver,
 } from "./boardDraftSaver";
+import {
+  boardDraftCopyKey,
+  createBoardDraftCopyWriter,
+  openBoardDraft,
+  type OpenedBoardDraft,
+  removeBoardDraftCopy,
+} from "./boardDraftCopies";
+import { BoardFailureNotice } from "./BoardFailureNotice";
 import { BoardNoteNumber, BoardNotes, BoardTextForm } from "./BoardNotes";
 import {
   anchorAt,
   annotationsOn,
   comparisonScene,
+  markCountOn,
   participantColor,
   startingVersion,
 } from "./boardScenes";
@@ -83,10 +92,11 @@ type BoardMode =
 export interface BoardVersionAction {
   readonly label: string;
   readonly icon: ReactNode;
+  /** Called during the click itself; `readScene` loads the drawing when it is asked for. */
   readonly run: (
     view: BoardView,
     version: BoardVersion,
-    elements: ReadonlyArray<BoardElement>,
+    readScene: () => Promise<BoardVersionScene>,
   ) => Promise<void>;
 }
 
@@ -140,6 +150,7 @@ export function BoardWorkspace({
   const [notesOpen, setNotesOpen] = useState(true);
   const [replacing, setReplacing] = useState<(() => Promise<void>) | null>(null);
   const [busy, setBusy] = useState(false);
+  const busyRef = useRef(false);
   // One place on the drawing for every mode, so switching versions does not lose it.
   const [viewports] = useState(createViewportHolder);
   const saverRef = useRef<BoardDraftSaver | null>(null);
@@ -158,11 +169,13 @@ export function BoardWorkspace({
   };
   useImperativeHandle(handleRef, () => ({ settle }));
 
-  /** One action at a time, with its failure said once. */
+  /** One action at a time, with its failure said once. Nothing on the board changes meanwhile. */
   const perform = async (work: () => Promise<void>) => {
-    if (busy) return;
+    if (busyRef.current) return;
+    busyRef.current = true;
     setBusy(true);
     await work().catch(showFailure);
+    busyRef.current = false;
     setBusy(false);
   };
   const goTo = (next: BoardMode) =>
@@ -181,14 +194,20 @@ export function BoardWorkspace({
     ? (view.versions.find((candidate) => candidate.id === version.parentVersionId) ?? null)
     : null;
 
-  const startDraft = async (content: BoardDraftContent, replaces: number | null) => {
-    await boardClient.act({ type: "draft.save", content, expectedRevision: replaces });
+  const startDraft = async (content: BoardDraftContent, replaces: string | null) => {
+    await boardClient.act({
+      type: "draft.save",
+      content,
+      revision: randomUUID(),
+      expectedRevision: replaces,
+    });
+    removeBoardDraftCopy(boardDraftCopyKey(view, null));
     await refresh();
     setMode({ kind: "draft" });
   };
   const makeOwnVersion = (from: BoardVersion) =>
     perform(async () => {
-      const elements = await readVersion(from.id);
+      const { elements } = await readVersion(from.id);
       const content = { kind: "version", parentVersionId: from.id, elements } as const;
       if (nextDraft) setReplacing(() => () => startDraft(content, nextDraft.revision));
       else await startDraft(content, null);
@@ -204,7 +223,7 @@ export function BoardWorkspace({
       const base =
         draft?.content.kind === "version"
           ? draft.content
-          : { parentVersionId: from.id, elements: await readVersion(from.id) };
+          : { parentVersionId: from.id, elements: (await readVersion(from.id)).elements };
       await startDraft(
         {
           kind: "version",
@@ -269,8 +288,10 @@ export function BoardWorkspace({
         canContribute ? (
           <DraftScreen
             {...shared}
-            onPublish={(revision) =>
+            onPublish={(save) =>
               perform(async () => {
+                const revision = await save();
+                if (revision === null) return;
                 const { versionId } = await boardClient.act({
                   type: "version.publish",
                   expectedRevision: revision,
@@ -290,8 +311,10 @@ export function BoardWorkspace({
           {...shared}
           version={version}
           onLeave={() => void goTo({ kind: "version", versionId: version.id })}
-          onSend={(revision) =>
+          onSend={(save) =>
             perform(async () => {
+              const revision = await save();
+              if (revision === null) return;
               await boardClient.act({
                 type: "review.send",
                 versionId: version.id,
@@ -347,8 +370,10 @@ export function BoardWorkspace({
                   variant="ghost"
                   disabled={busy}
                   onClick={() =>
-                    void perform(async () =>
-                      versionAction.run(view, version, await readVersion(version.id)),
+                    void perform(() =>
+                      versionAction.run(view, version, () =>
+                        readVersion(version.id, markCountOn(view, version.id)),
+                      ),
                     )
                   }
                 >
@@ -491,8 +516,11 @@ function BoardLayout({
   heading,
   actions,
   side,
+  busy,
   children,
 }: {
+  /** Holds the drawing and its notes still while an action is under way. */
+  readonly busy: boolean;
   readonly heading: ReactNode;
   readonly actions: ReactNode;
   readonly side?: ReactNode;
@@ -504,7 +532,7 @@ function BoardLayout({
         <div className="mr-auto min-w-0 text-muted-foreground text-sm">{heading}</div>
         {actions}
       </div>
-      <div className="flex min-h-0 flex-1 flex-col @2xl/board:flex-row">
+      <div inert={busy} className="flex min-h-0 flex-1 flex-col @2xl/board:flex-row">
         <div className="relative min-h-0 min-w-0 flex-1 overflow-hidden">{children}</div>
         {side ? (
           <aside className="h-2/5 shrink-0 overflow-y-auto border-t @2xl/board:h-auto @2xl/board:w-68 @2xl/board:border-t-0 @2xl/board:border-l">
@@ -553,10 +581,13 @@ function SceneGate<A>({
   readonly loaded: Loaded<A>;
   readonly children: (value: A) => ReactNode;
 }) {
-  const messages = useMessages();
   if (loaded.status === "loading") return canvasLoading;
   if (loaded.status === "failed")
-    return <BoardMessage>{boardFailureText(loaded.error, messages)}</BoardMessage>;
+    return (
+      <div className="flex size-full">
+        <BoardFailureNotice error={loaded.error} onRetry={loaded.retry} />
+      </div>
+    );
   return <Suspense fallback={canvasLoading}>{children(loaded.value)}</Suspense>;
 }
 
@@ -648,13 +679,17 @@ function VersionScreen({
   const { view } = props;
   const { viewport, moved, onViewport } = useViewport(props.viewports);
   const [selected, setSelected] = useState<number | null>(null);
-  const loaded = useLoaded(version.id, () => props.readVersion(version.id));
   const notes = annotationsOn(view, version.id);
-  const marks = notes.flatMap((note) => note.marks);
+  // Marks others send while this is open redraw it.
+  const sceneKey = `${version.id}:${markCountOn(view, version.id)}`;
+  const loaded = useLoaded(sceneKey, () =>
+    props.readVersion(version.id, markCountOn(view, version.id)),
+  );
   const author = view.participants.find((participant) => participant.id === version.authorId);
   const parent = view.versions.find((candidate) => candidate.id === version.parentVersionId);
   return (
     <BoardLayout
+      busy={props.busy}
       heading={
         parent
           ? gt`${{ label: version.label }} by ${{ name: author?.name ?? "" }}, based on ${{ parent: parent.label }}`
@@ -688,10 +723,9 @@ function VersionScreen({
       }
     >
       <SceneGate loaded={loaded}>
-        {(elements) => (
+        {({ elements, marks }) => (
           <BoardCanvas
-            // Notes others send while this is open redraw it.
-            key={`${version.id}:${marks.length}`}
+            key={sceneKey}
             elements={[...elements, ...marks]}
             editable={false}
             viewport={moved ? viewport : null}
@@ -714,43 +748,56 @@ function VersionScreen({
 /** One draft's saver for as long as its editor is open. */
 function useDraftSaver(
   { boardClient, saverRef, statusRef }: Pick<ScreenProps, "boardClient" | "saverRef" | "statusRef">,
-  loadedRevision: number | null | undefined,
+  copyKey: string,
+  opened: OpenedBoardDraft | null,
 ) {
   const [status, setStatus] = useState<BoardDraftStatus>("saved");
   const [saver, setSaver] = useState<BoardDraftSaver | null>(null);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the saver's timers and sends its last edit on unmount
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- owns the saver's timers, keeps its last edit when the page goes away and sends it on unmount
   useEffect(() => {
-    if (loadedRevision === undefined) return;
+    if (opened === null) return;
+    const onStatus = (next: BoardDraftStatus) => {
+      statusRef.current = next;
+      setStatus(next);
+    };
+    onStatus("saved");
+    const writeCopy = createBoardDraftCopyWriter(copyKey);
     const created = createBoardDraftSaver({
-      revision: loadedRevision,
-      save: async (content, expectedRevision) => {
-        const { revision } = await boardClient.act({
+      revision: opened.stored?.revision ?? null,
+      recovered: opened.recovered,
+      save: async ({ content, revision }, expectedRevision) => {
+        await boardClient.act({
           type: "draft.save",
-          // Excalidraw leaves undefined fields in its elements, which JSON and the RPC refuse.
-          content:
-            content.kind === "version"
-              ? { ...content, elements: sanitizeBoardElements(content.elements) }
-              : content,
+          content: plainContent(content),
+          revision,
           expectedRevision,
         });
-        return revision ?? 0;
       },
-      onStatus: (next) => {
-        statusRef.current = next;
-        setStatus(next);
-      },
+      copy: (copy) => writeCopy(copy && { ...copy, content: plainContent(copy.content) }),
+      onStatus,
     });
-    statusRef.current = "saved";
     saverRef.current = created;
     setSaver(created);
-    setStatus("saved");
+    const onHidden = () => {
+      if (document.visibilityState === "hidden") created.keepCopy();
+    };
+    window.addEventListener("pagehide", created.keepCopy);
+    document.addEventListener("visibilitychange", onHidden);
     return () => {
+      window.removeEventListener("pagehide", created.keepCopy);
+      document.removeEventListener("visibilitychange", onHidden);
       created.dispose();
       if (saverRef.current === created) saverRef.current = null;
     };
-  }, [boardClient, loadedRevision, saverRef, statusRef]);
+  }, [boardClient, copyKey, opened, saverRef, statusRef]);
   return { saver, status };
 }
+
+/** Excalidraw leaves undefined fields in its elements, which JSON and the RPC refuse. */
+const plainContent = (content: BoardDraftContent): BoardDraftContent =>
+  content.kind === "version"
+    ? { ...content, elements: sanitizeBoardElements(content.elements) }
+    : content;
 
 const STATUS_TEXT = {
   saved: msg("Saved"),
@@ -784,40 +831,46 @@ function DraftStatus({
 function DraftScreen({
   onPublish,
   ...props
-}: ScreenProps & { readonly onPublish: (revision: number) => Promise<void> }) {
+}: ScreenProps & {
+  readonly onPublish: (save: () => Promise<string | null>) => Promise<void>;
+}) {
   const gt = useGT();
   const { view, boardClient } = props;
   const { initial, onViewport } = useViewport(props.viewports);
   const [reloads, setReloads] = useState(0);
-  const loaded = useLoaded<BoardDraft | null>(`draft:${reloads}`, () => boardClient.draft(null));
-  const draft = loaded.status === "ready" ? loaded.value : null;
-  const content = draft?.content.kind === "version" ? draft.content : null;
-  const { saver, status } = useDraftSaver(
-    props,
-    loaded.status === "ready" ? (draft?.revision ?? null) : undefined,
-  );
+  const copyKey = boardDraftCopyKey(view, null);
+  const loaded = useLoaded(`draft:${reloads}`, () => openBoardDraft(boardClient, copyKey, null));
+  const opened = loaded.status === "ready" ? loaded.value : null;
+  const content = opened?.content?.kind === "version" ? opened.content : null;
+  const { saver, status } = useDraftSaver(props, copyKey, opened);
   const [drawn, setDrawn] = useState<boolean | null>(null);
   const hasDrawing = drawn ?? (content?.elements.length ?? 0) > 0;
   const parent = view.versions.find((version) => version.id === content?.parentVersionId);
-  const publish = async () => {
-    const revision = await saver?.flush().catch(showFailure);
-    if (typeof revision === "number") await onPublish(revision);
-  };
   return (
     <BoardLayout
+      busy={props.busy}
       heading={
         <span className="flex flex-wrap items-center gap-x-2">
           {parent
             ? gt`Your draft, based on ${{ parent: parent.label }}. Only you see it.`
             : gt`Your draft. Only you see it.`}
-          <DraftStatus status={status} onReload={() => setReloads((count) => count + 1)} />
+          {opened ? (
+            <DraftStatus
+              status={status}
+              onReload={() => {
+                saver?.discard();
+                setDrawn(null);
+                setReloads((count) => count + 1);
+              }}
+            />
+          ) : null}
         </span>
       }
       actions={
         <Button
           size="sm"
-          disabled={!hasDrawing || props.busy || status === "conflict"}
-          onClick={() => void publish()}
+          disabled={!saver || !opened || !hasDrawing || props.busy || status === "conflict"}
+          onClick={() => saver && void onPublish(saver.flush)}
         >
           <SendIcon />
           <T context="verb, share a version of a drawing">Publish</T>
@@ -833,6 +886,7 @@ function DraftScreen({
             viewport={initial}
             onViewport={onViewport}
             onElements={(elements) => {
+              if (props.busy) return;
               setDrawn(elements.length > 0);
               saver?.update({
                 kind: "version",
@@ -854,26 +908,29 @@ function ReviewScreen({
   ...props
 }: ScreenProps & {
   readonly version: BoardVersion;
-  readonly onSend: (revision: number) => Promise<void>;
+  readonly onSend: (save: () => Promise<string | null>) => Promise<void>;
   readonly onLeave: () => void;
 }) {
   const gt = useGT();
   const { view, boardClient } = props;
   const { viewport, initial, onViewport } = useViewport(props.viewports);
   const [reloads, setReloads] = useState(0);
+  const copyKey = boardDraftCopyKey(view, version.id);
   const loaded = useLoaded(`review:${version.id}:${reloads}`, async () => {
-    const [elements, draft] = await Promise.all([
-      props.readVersion(version.id),
-      boardClient.draft(version.id),
+    // Reviews sent earlier stay in view, but only the new marks belong to this one.
+    const [{ elements, marks }, opened] = await Promise.all([
+      props.readVersion(version.id, markCountOn(view, version.id)),
+      openBoardDraft(boardClient, copyKey, version.id),
     ]);
     return {
       elements,
-      revision: draft?.revision ?? null,
-      content: draft?.content.kind === "review" ? draft.content : null,
+      backdrop: [...elements, ...marks],
+      opened,
+      content: opened.content?.kind === "review" ? opened.content : null,
     };
   });
   const ready = loaded.status === "ready" ? loaded.value : null;
-  const { saver, status } = useDraftSaver(props, ready ? ready.revision : undefined);
+  const { saver, status } = useDraftSaver(props, copyKey, ready?.opened ?? null);
   // What was typed or drawn since the draft loaded; null while it is still what was loaded.
   const [editedComments, setEditedComments] = useState<ReadonlyArray<BoardReviewComment> | null>(
     null,
@@ -884,10 +941,8 @@ function ReviewScreen({
   const [picking, setPicking] = useState(false);
   const [commentAt, setCommentAt] = useState<BoardAnchor | null>(null);
   const [selected, setSelected] = useState<number | null>(null);
-  // Reviews sent earlier stay in view, but only the new marks belong to this one.
   const notes = annotationsOn(view, version.id);
-  const [sentMarks] = useState(() => notes.flatMap((note) => note.marks));
-  const backdrop = [...(ready?.elements ?? []), ...sentMarks];
+  const backdrop = ready?.backdrop ?? [];
   const save = (next: {
     readonly marks?: ReadonlyArray<BoardElement>;
     readonly comments?: ReadonlyArray<BoardReviewComment>;
@@ -904,30 +959,31 @@ function ReviewScreen({
   };
   // Excalidraw calls it from its own update, after this render's values may have moved on.
   const handleElements = useStableCallback((elements: ReadonlyArray<BoardElement>) => {
+    if (props.busy) return;
     const next = reviewMarks(backdrop, elements);
     setEditedMarks(next);
     save({ marks: next });
   });
-  const send = async () => {
-    const revision = await saver?.flush().catch(showFailure);
-    if (typeof revision === "number") await onSend(revision);
-  };
   const commentedText = commentAt?.elementId
     ? boardElementText(commentAt.elementId, ready?.elements ?? [])
     : "";
   return (
     <BoardLayout
+      busy={props.busy}
       heading={
         <span className="flex flex-wrap items-center gap-x-2">
           {gt`Your notes on ${{ label: version.label }}. The version itself does not change.`}
-          <DraftStatus
-            status={status}
-            onReload={() => {
-              setEditedComments(null);
-              setEditedMarks(null);
-              setReloads((count) => count + 1);
-            }}
-          />
+          {ready ? (
+            <DraftStatus
+              status={status}
+              onReload={() => {
+                saver?.discard();
+                setEditedComments(null);
+                setEditedMarks(null);
+                setReloads((count) => count + 1);
+              }}
+            />
+          ) : null}
         </span>
       }
       actions={
@@ -946,6 +1002,7 @@ function ReviewScreen({
             size="sm"
             variant="outline"
             aria-pressed={picking}
+            disabled={!saver || !ready || props.busy}
             onClick={() => {
               setCommentAt(null);
               setPicking(!picking);
@@ -957,9 +1014,15 @@ function ReviewScreen({
           <Button
             size="sm"
             disabled={
-              (marks.length === 0 && comments.length === 0) || props.busy || status === "conflict"
+              !saver ||
+              !ready ||
+              (marks.length === 0 && comments.length === 0) ||
+              // A comment still being written would be left behind.
+              commentAt !== null ||
+              props.busy ||
+              status === "conflict"
             }
-            onClick={() => void send()}
+            onClick={() => saver && void onSend(saver.flush)}
           >
             <SendIcon />
             <T>Send notes</T>
@@ -1081,7 +1144,7 @@ function CompareScreen({
   const { onViewport } = useViewport(props.viewports);
   const [skipped, setSkipped] = useState<ReadonlySet<string>>(new Set());
   const loaded = useLoaded(`${from.id}:${to.id}`, async () => {
-    const [before, after] = await Promise.all([
+    const [{ elements: before }, { elements: after }] = await Promise.all([
       props.readVersion(from.id),
       props.readVersion(to.id),
     ]);
@@ -1092,6 +1155,7 @@ function CompareScreen({
   const chosen = ready?.changes.filter((change) => !skipped.has(change.id)) ?? [];
   return (
     <BoardLayout
+      busy={props.busy}
       heading={gt`What ${{ to: to.label }} changes in ${{ from: from.label }}`}
       actions={
         <>

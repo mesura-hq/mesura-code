@@ -46,6 +46,7 @@ const share = createEnvironmentRpcCommand(connectionAtomRuntime, {
   tag: WS_METHODS.boardsShare,
 });
 
+export const boardsActPermissionAtom = act.permissionAtom;
 export const boardsManagePermissionAtom = manage.permissionAtom;
 export const boardsSharePermissionAtom = share.permissionAtom;
 

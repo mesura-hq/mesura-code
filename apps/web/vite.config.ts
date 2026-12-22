@@ -21,7 +21,7 @@ import { resolveTaggedSourceVersion } from "../../scripts/lib/tagged-source-vers
 import { thirdPartyLicensesPlugin } from "../../scripts/lib/third-party-licenses";
 import { desktopFrontendPlugin } from "./vite/desktopFrontend";
 import { tailwindPlugins } from "./vite/tailwind";
-import { excalidrawAssetsPlugin } from "./vite/excalidrawAssets";
+import { excalidrawAssetsPlugin, excalidrawDependencyPlugin } from "./vite/excalidrawAssets";
 import { monacoActionWidgetCssPlugin } from "./vite/monacoActionWidgetCss";
 import { warmBundledDevPlugin } from "./vite/warmBundledDev";
 import { formatAppDisplayName, resolveWebAppStageLabel } from "./src/branding.logic";
@@ -472,6 +472,7 @@ export default defineConfig(({ command, mode }) => {
         "@excalidraw/excalidraw",
         "react-dom/client",
       ],
+      rolldownOptions: { plugins: [excalidrawDependencyPlugin] },
     },
     define: {
       "import.meta.env.VITE_WS_URL": JSON.stringify(configuredWsUrl ?? ""),

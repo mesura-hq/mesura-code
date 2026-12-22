@@ -12,6 +12,7 @@ import { Button } from "../ui/button";
 import { Input } from "../ui/input";
 import { Spinner } from "../ui/spinner";
 import { type BoardClient, boardFailureOf, boardFailureText } from "./boardClient";
+import { BoardFailureNotice } from "./BoardFailureNotice";
 import { BoardWorkspace } from "./BoardWorkspace";
 import { createGuestBoardClient, redeemBoardInvite } from "./guestBoardClient";
 import { useBoard } from "./useBoard";
@@ -82,19 +83,20 @@ function GuestBoard({
   readonly boardId: BoardId;
   readonly credential: string | null;
 }) {
-  // Joining gives this browser a session, so the board is asked for again with a fresh client.
-  const [client, setClient] = useState(() => createGuestBoardClient(boardId));
+  const [joined, setJoined] = useState(false);
   return (
     <GuestSession
-      client={client}
+      // Joining gives this browser a session, so the board is asked for again from the start.
+      key={joined ? "joined" : "arrived"}
+      boardId={boardId}
       joinForm={
-        credential === null ? null : (
+        credential === null || joined ? null : (
           <JoinForm
             boardId={boardId}
             credential={credential}
             onJoined={() => {
               capturedEntry = { boardId, credential: null };
-              setClient(createGuestBoardClient(boardId));
+              setJoined(true);
             }}
           />
         )
@@ -104,15 +106,15 @@ function GuestBoard({
 }
 
 function GuestSession({
-  client,
+  boardId,
   joinForm,
 }: {
-  readonly client: BoardClient;
+  readonly boardId: BoardId;
   readonly joinForm: ReactNode;
 }) {
   const gt = useGT();
-  const messages = useMessages();
-  const { view, error, refresh } = useBoard(client);
+  const [client] = useState(() => createGuestBoardClient(boardId));
+  const { view, error, opened, refresh } = useBoard(client);
   if (view) return <GuestWorkspace client={client} view={view} refresh={refresh} />;
   if (error === null)
     return (
@@ -121,15 +123,14 @@ function GuestSession({
       </div>
     );
   if (boardFailureOf(error) !== "access-ended")
-    return <GuestNotice title={boardFailureText(error, messages)} />;
+    return <BoardFailureNotice error={error} onRetry={() => void refresh()} />;
   // A browser that already joined goes straight in; only one without a session needs the form.
+  if (joinForm && !opened) return joinForm;
   return (
-    joinForm ?? (
-      <GuestNotice
-        title={gt`This link has ended or is not valid`}
-        detail={gt`Ask the board's owner for a new link. Each link works in one browser.`}
-      />
-    )
+    <GuestNotice
+      title={gt`This link has ended or is not valid`}
+      detail={gt`Ask the board's owner for a new link. Each link works in one browser.`}
+    />
   );
 }
 
@@ -151,7 +152,7 @@ function GuestWorkspace({
     <>
       <header className="flex h-11 shrink-0 items-center gap-2 border-b px-3">
         <h1 className="min-w-0 flex-1 truncate font-medium text-sm">{view.title}</h1>
-        <p className="shrink-0 text-muted-foreground text-sm">
+        <p className="max-w-1/2 truncate text-muted-foreground text-sm">
           {gt`You are ${{ name: view.me.name ?? "" }}`}
         </p>
       </header>

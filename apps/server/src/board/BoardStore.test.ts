@@ -2,10 +2,12 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
 import {
-  type BoardAction,
+  type BoardDraftContent,
   type BoardElement,
   type BoardError,
   type BoardId,
+  type BoardVersionId,
+  BOARD_MAX_STORED_CHARS,
   BOARD_INVITE_TTL_MS,
   BOARD_SCENE_MAX_CHARS,
   ProjectId,
@@ -72,23 +74,28 @@ const join = Effect.fn("join")(function* (
   return { caller: { _tag: "guest", boardId, session } as const, credential: credential ?? "" };
 });
 
+let saves = 0;
+/** Saves a draft the way a client does, answering the revision it chose. */
+const save = Effect.fn("save")(function* (
+  caller: BoardStore.BoardCaller,
+  content: BoardDraftContent,
+  expectedRevision: string | null = null,
+) {
+  const boards = yield* BoardStore.BoardStore;
+  const revision = `save-${(saves += 1)}`;
+  yield* boards.act(caller, { type: "draft.save", content, revision, expectedRevision });
+  return revision;
+});
+
 const publish = Effect.fn("publish")(function* (
   caller: BoardStore.BoardCaller,
   elements: ReadonlyArray<BoardElement>,
-  parentVersionId: Extract<
-    Extract<BoardAction, { type: "draft.save" }>["content"],
-    { kind: "version" }
-  >["parentVersionId"] = null,
+  parentVersionId: BoardVersionId | null = null,
 ) {
   const boards = yield* BoardStore.BoardStore;
-  const { revision } = yield* boards.act(caller, {
-    type: "draft.save",
-    content: { kind: "version", parentVersionId, elements },
-    expectedRevision: null,
-  });
   const { versionId } = yield* boards.act(caller, {
     type: "version.publish",
-    expectedRevision: revision ?? 0,
+    expectedRevision: yield* save(caller, { kind: "version", parentVersionId, elements }),
   });
   if (versionId === null) return yield* Effect.die("no version id");
   return versionId;
@@ -106,53 +113,49 @@ it.layer(layerTest)("a review between two people", (it) => {
       const { boards, boardId, owner } = yield* createBoard;
       const { caller: ana } = yield* join(boardId, "contribute");
 
-      const saved = yield* boards.act(owner, {
-        type: "draft.save",
-        content: { kind: "version", parentVersionId: null, elements: [box("web")] },
-        expectedRevision: null,
+      const saved = yield* save(owner, {
+        kind: "version",
+        parentVersionId: null,
+        elements: [box("web")],
       });
       assert.deepStrictEqual((yield* boards.read(ana)).drafts, []);
       assert.isNull(yield* boards.readDraft(ana, null));
       const { versionId } = yield* boards.act(owner, {
         type: "version.publish",
-        expectedRevision: saved.revision ?? 0,
+        expectedRevision: saved,
       });
       const j1 = versionId!;
 
-      const review = yield* boards.act(ana, {
-        type: "draft.save",
-        content: {
-          kind: "review",
-          versionId: j1,
-          // A tampered copy of the version's own figure comes along with the new mark.
-          marks: [box("web", { x: 999 }), box("circle", { type: "ellipse", x: 10 })],
-          comments: [
-            { id: "c1", text: "What if it fails?", anchor: { elementId: "web", x: 5, y: 5 } },
-          ],
-        },
-        expectedRevision: null,
+      const review = yield* save(ana, {
+        kind: "review",
+        versionId: j1,
+        // A tampered copy of the version's own figure comes along with the new mark.
+        marks: [box("web", { x: 999 }), box("circle", { type: "ellipse", x: 10 })],
+        comments: [
+          { id: "c1", text: "What if it fails?", anchor: { elementId: "web", x: 5, y: 5 } },
+        ],
       });
       assert.deepStrictEqual((yield* boards.read(owner)).annotations, []);
       yield* boards.act(ana, {
         type: "review.send",
         versionId: j1,
-        expectedRevision: review.revision ?? 0,
+        expectedRevision: review,
       });
 
       const view = yield* boards.read(owner);
       const anaId = view.participants.find((participant) => participant.name === "Ana")?.id;
       assert.deepStrictEqual(
-        view.annotations.map((note) => [
-          note.authorId === anaId,
-          note.text,
-          note.marks.map((mark) => mark.id),
-        ]),
+        view.annotations.map((note) => [note.authorId === anaId, note.text, note.markCount]),
         [
-          [true, "", ["circle"]],
-          [true, "What if it fails?", []],
+          [true, "", 1],
+          [true, "What if it fails?", 0],
         ],
       );
-      assert.strictEqual((yield* boards.readVersion(ana, j1))[0]?.x, 0);
+      const scene = yield* boards.readVersion(ana, j1);
+      assert.deepStrictEqual(
+        [scene.elements.map((item) => [item.id, item.x]), scene.marks.map((mark) => mark.id)],
+        [[["web", 0]], ["circle"]],
+      );
 
       const a1 = yield* publish(ana, [box("web"), box("cache", { y: 200 })], j1);
       yield* boards.act(owner, {
@@ -192,20 +195,12 @@ it.layer(layerTest)("access levels", (it) => {
       const j1 = yield* publish(owner, [box("web")]);
       const { caller: viewer } = yield* join(boardId, "view", "Vera");
       const { caller: reviewer } = yield* join(boardId, "annotate", "Rita");
-      const review = {
-        type: "draft.save",
-        content: { kind: "review", versionId: j1, marks: [box("m")], comments: [] },
-        expectedRevision: null,
-      } as const;
-      assert.strictEqual(yield* reasonOf(boards.act(viewer, review)), "not-allowed");
-      const { revision } = yield* boards.act(reviewer, review);
+      const review = { kind: "review", versionId: j1, marks: [box("m")], comments: [] } as const;
+      assert.strictEqual(yield* reasonOf(save(viewer, review)), "not-allowed");
+      const revision = yield* save(reviewer, review);
       assert.strictEqual(
         yield* reasonOf(
-          boards.act(reviewer, {
-            type: "draft.save",
-            content: { kind: "version", parentVersionId: j1, elements: [box("web")] },
-            expectedRevision: null,
-          }),
+          save(reviewer, { kind: "version", parentVersionId: j1, elements: [box("web")] }),
         ),
         "not-allowed",
       );
@@ -223,7 +218,7 @@ it.layer(layerTest)("access levels", (it) => {
           boards.act(reviewer, {
             type: "review.send",
             versionId: j1,
-            expectedRevision: revision ?? 0,
+            expectedRevision: revision,
           }),
         ),
         "not-allowed",
@@ -289,6 +284,20 @@ it.layer(layerTest)("a guest link", (it) => {
     }),
   );
 
+  it.effect("ends an open page when it expires, with nothing else happening", () =>
+    Effect.gen(function* () {
+      const boards = yield* BoardStore.BoardStore;
+      const [board] = yield* boards.list(PROJECT);
+      const { caller } = yield* join(board!.id, "view", "Ada");
+      const open = yield* (yield* boards.changesFor(caller)).pipe(
+        Stream.runCount,
+        Effect.forkChild({ startImmediately: true }),
+      );
+      yield* TestClock.adjust(BOARD_INVITE_TTL_MS + 60_000);
+      assert.strictEqual(yield* Fiber.join(open), 1);
+    }),
+  );
+
   it.effect("stops when the project is deleted", () =>
     Effect.gen(function* () {
       const sql = yield* SqlClient.SqlClient;
@@ -307,24 +316,22 @@ it.layer(layerTest)("drafts and change notices", (it) => {
   it.effect("refuse a stale save, an oversized drawing and an empty version", () =>
     Effect.gen(function* () {
       const { boards, owner } = yield* createBoard;
-      const save = (expectedRevision: number | null, elements: ReadonlyArray<BoardElement>) =>
-        boards.act(owner, {
-          type: "draft.save",
-          content: { kind: "version", parentVersionId: null, elements },
-          expectedRevision,
-        });
-      const first = yield* save(null, [box("a")]);
-      assert.strictEqual(yield* reasonOf(save(null, [box("b")])), "draft-changed");
-      const second = yield* save(first.revision, []);
-      assert.strictEqual(yield* reasonOf(save(first.revision, [box("b")])), "draft-changed");
+      const draw = (elements: ReadonlyArray<BoardElement>) =>
+        ({ kind: "version", parentVersionId: null, elements }) as const;
+      const first = yield* save(owner, draw([box("a")]));
+      assert.strictEqual(yield* reasonOf(save(owner, draw([box("b")]))), "draft-changed");
+      const second = yield* save(owner, draw([]), first);
+      assert.strictEqual(yield* reasonOf(save(owner, draw([box("b")]), first)), "draft-changed");
       const huge = Array.from({ length: 60 }, (_, index) =>
-        box(`t${index}`, { type: "text", text: "x".repeat(BOARD_SCENE_MAX_CHARS / 55) }),
+        box(`t${index}`, {
+          type: "text",
+          fontSize: 20,
+          text: "x".repeat(BOARD_SCENE_MAX_CHARS / 55),
+        }),
       );
-      assert.strictEqual(yield* reasonOf(save(second.revision, huge)), "too-large");
+      assert.strictEqual(yield* reasonOf(save(owner, draw(huge), second)), "too-large");
       assert.strictEqual(
-        yield* reasonOf(
-          boards.act(owner, { type: "version.publish", expectedRevision: second.revision ?? 0 }),
-        ),
+        yield* reasonOf(boards.act(owner, { type: "version.publish", expectedRevision: second })),
         "empty",
       );
     }),
@@ -353,6 +360,58 @@ it.layer(layerTest)("drafts and change notices", (it) => {
       const collected = yield* Fiber.join(seen);
       assert.isTrue(collected.every((change) => change.boardId === board!.id));
       assert.isAtLeast(collected.length, 1);
+    }),
+  );
+});
+
+it.layer(layerTest)("a save whose answer was lost", (it) => {
+  it.effect("accept a save again when its answer was lost, and the edit that followed it", () =>
+    Effect.gen(function* () {
+      const { boards, owner } = yield* createBoard;
+      const content = { kind: "version", parentVersionId: null, elements: [box("a")] } as const;
+      const lost = {
+        type: "draft.save",
+        content,
+        revision: "lost",
+        expectedRevision: null,
+      } as const;
+      yield* boards.act(owner, lost);
+      yield* boards.act(owner, lost);
+      yield* save(owner, { ...content, elements: [box("b")] }, "lost");
+      // An editor still holding the published draft cannot start over the next one.
+      const revision = yield* save(
+        owner,
+        content,
+        (yield* boards.readDraft(owner, null))!.revision,
+      );
+      yield* boards.act(owner, { type: "version.publish", expectedRevision: revision });
+      yield* save(owner, { ...content, elements: [box("next")] });
+      assert.strictEqual(yield* reasonOf(save(owner, content, revision)), "draft-changed");
+    }),
+  );
+});
+
+it.layer(layerTest)("a board's storage", (it) => {
+  it.effect("stop a guest from filling the host", () =>
+    Effect.gen(function* () {
+      const { boardId, owner } = yield* createBoard;
+      const big = Array.from({ length: 50 }, (_, index) =>
+        box(`t${index}`, { type: "text", fontSize: 20, text: "x".repeat(19_000) }),
+      );
+      const { caller: guest } = yield* join(boardId, "contribute");
+      const fits = Math.floor(BOARD_MAX_STORED_CHARS / 1_000_000);
+      const versions = yield* Effect.forEach(Array.from({ length: fits }), () =>
+        publish(guest, big),
+      );
+      assert.lengthOf(versions, fits);
+      const review = { kind: "review", versionId: versions[0]!, marks: big, comments: [] } as const;
+      const sameIds = { ...review, marks: big.map((mark) => ({ ...mark, id: `m-${mark.id}` })) };
+      assert.strictEqual(
+        yield* reasonOf(Effect.andThen(save(guest, sameIds), publish(guest, big))),
+        "limit-reached",
+      );
+      // The owner can still say something small about it.
+      yield* save(owner, { ...review, marks: [box("ok")] });
     }),
   );
 });

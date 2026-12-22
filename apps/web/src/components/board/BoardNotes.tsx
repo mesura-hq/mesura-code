@@ -162,7 +162,7 @@ function SentNote({
       hint={
         resolved
           ? gt`Resolved by ${{ name: nameOf(note.resolvedBy) }}`
-          : note.marks.length > 0
+          : note.markCount > 0
             ? gt`Drawn over the version`
             : undefined
       }

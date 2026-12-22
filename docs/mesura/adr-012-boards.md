@@ -42,7 +42,19 @@ People take turns. Nobody edits a version someone else published, and there is n
 - **Figures are matched by element id.** Making a version keeps the ids, so comparing works. A figure
   that is cut and pasted gets a new id and reads as removed and added.
 - **Draft saves name the revision they replace.** Two devices of one person would otherwise
-  overwrite each other in silence.
+  overwrite each other in silence. The client makes each revision up, so a save whose answer was lost
+  can be repeated as the same save. A counter could not: publishing deletes the draft, and the next
+  draft would reuse its numbers.
+- **Unsaved work stays in the browser** when a page goes away before its save is confirmed, and is
+  resumed only over a revision it continues. Otherwise the person sees a conflict and chooses.
+- **A board has a storage budget, not only a size per drawing.** A guest can call the routes
+  directly, and a hundred drawings at the limit from one link would fill the host's database.
+- **The view carries no drawings.** It is read again after every change by everyone on the board, so
+  a version's figures and marks travel only when that version is opened.
+- **Stacking is the array's order.** Excalidraw's `index` is dropped, because a guest could send one
+  that contradicts the order and the editor refuses to open such a drawing.
+- **Access is checked again every 30 seconds on an open stream.** An expired link and a deleted
+  project send no notice of their own.
 
 ## Limits accepted
 
@@ -54,7 +66,9 @@ People take turns. Nobody edits a version someone else published, and there is n
 
 - Excalidraw loads its fonts by URL, from a public CDN by default. `apps/web/vite/excalidrawAssets.ts`
   ships them with the app and `excalidrawAssetPath.ts` points at them. The Chinese font is most of
-  their 13 MB; without it the package would ask the CDN when someone types Chinese.
+  their 13 MB.
+- The package also has the CDN as a hard-coded last resort for a font that fails to load. The same
+  plugin rewrites it to this app, and the build fails if a chunk still names the CDN.
 - `@excalidraw/mermaid-to-excalidraw` is aliased to a stub: boards offer no Mermaid import, and it
   brings a second Mermaid.
 - Excalidraw 0.18 supports React 19 but pins older Radix releases that do not say so, hence the

@@ -10,7 +10,10 @@ import {
   BOARD_MAX_PARTICIPANTS,
   BOARD_MAX_REPLIES,
   BOARD_MAX_VERSIONS,
+  BOARD_MAX_STORED_CHARS,
+  BOARD_MAX_TEXT_CHARS,
   BOARD_SCENE_MAX_CHARS,
+  BOARD_TEXT_MAX_LENGTH,
   BoardAccess,
   type BoardAction,
   type BoardActionResult,
@@ -28,6 +31,7 @@ import {
   type BoardShareInput,
   type BoardSummary,
   BoardVersionId,
+  type BoardVersionScene,
   type BoardView,
   type ProjectId,
 } from "@t3tools/contracts";
@@ -42,6 +46,7 @@ import * as Context from "effect/Context";
 import * as Digest from "effect/crypto/Digest";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
+import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as PubSub from "effect/PubSub";
@@ -69,7 +74,7 @@ export class BoardStore extends Context.Service<
     readonly readVersion: (
       caller: BoardCaller,
       versionId: BoardVersionId,
-    ) => Effect.Effect<ReadonlyArray<BoardElement>, BoardError>;
+    ) => Effect.Effect<BoardVersionScene, BoardError>;
     readonly readDraft: (
       caller: BoardCaller,
       reviewOf: BoardVersionId | null,
@@ -117,7 +122,9 @@ interface VersionRow {
 }
 
 const ACCESS_RANK: Record<BoardAccess, number> = { view: 0, annotate: 1, contribute: 2 };
-const NOTHING: BoardActionResult = { revision: null, versionId: null };
+const NOTHING: BoardActionResult = { versionId: null };
+/** How soon an open guest page notices that its link expired or its project was deleted. */
+const ACCESS_RECHECK_INTERVAL = Duration.seconds(30);
 
 const isAccess = Schema.is(BoardAccess);
 const ElementsJson = Schema.fromJsonString(Schema.Array(BoardElement));
@@ -234,7 +241,7 @@ const make = Effect.gen(function* () {
     participantId: BoardParticipantId,
     reviewOf: BoardVersionId | null,
   ) {
-    const [row] = yield* sql<{ readonly revision: number; readonly content: string }>`
+    const [row] = yield* sql<{ readonly revision: string; readonly content: string }>`
       SELECT revision, content_json AS "content" FROM mesura_board_drafts
       WHERE board_id = ${boardId} AND participant_id = ${participantId}
         AND review_of = ${draftKey(reviewOf)}
@@ -282,12 +289,12 @@ const make = Effect.gen(function* () {
       readonly authorId: string;
       readonly text: string;
       readonly anchor: string;
-      readonly marks: string;
+      readonly markCount: number;
       readonly createdAt: string;
       readonly resolvedBy: string | null;
     }>`
       SELECT id, version_id AS "versionId", author_id AS "authorId", text, anchor_json AS "anchor",
-        marks_json AS "marks", created_at AS "createdAt", resolved_by AS "resolvedBy"
+        mark_count AS "markCount", created_at AS "createdAt", resolved_by AS "resolvedBy"
       FROM mesura_board_annotations WHERE board_id = ${boardId} ORDER BY created_at, rowid
     `;
     const replies = yield* sql<{
@@ -303,21 +310,21 @@ const make = Effect.gen(function* () {
     `;
     const drafts = yield* sql<{
       readonly reviewOf: string;
-      readonly revision: number;
+      readonly revision: string;
       readonly updatedAt: string;
     }>`
       SELECT review_of AS "reviewOf", revision, updated_at AS "updatedAt"
       FROM mesura_board_drafts WHERE board_id = ${boardId} AND participant_id = ${me.id}
     `;
     const decodedAnnotations = yield* Effect.forEach(annotations, (row) =>
-      Effect.all({ anchor: decodeAnchor(row.anchor), marks: decodeElements(row.marks) }).pipe(
-        Effect.map(({ anchor, marks }) => ({
+      decodeAnchor(row.anchor).pipe(
+        Effect.map((anchor) => ({
           id: BoardAnnotationId.make(row.id),
           versionId: BoardVersionId.make(row.versionId),
           authorId: BoardParticipantId.make(row.authorId),
           text: row.text,
           anchor,
-          marks,
+          markCount: row.markCount,
           createdAt: row.createdAt,
           resolvedBy: row.resolvedBy === null ? null : BoardParticipantId.make(row.resolvedBy),
           replies: replies
@@ -366,7 +373,14 @@ const make = Effect.gen(function* () {
     versionId: BoardVersionId,
   ) {
     yield* resolveCaller(caller);
-    return yield* versionElements(caller.boardId, versionId);
+    const elements = yield* versionElements(caller.boardId, versionId);
+    const reviews = yield* sql<{ readonly marks: string }>`
+      SELECT marks_json AS "marks" FROM mesura_board_annotations
+      WHERE board_id = ${caller.boardId} AND version_id = ${versionId} AND mark_count > 0
+      ORDER BY created_at, rowid
+    `;
+    const marks = yield* Effect.forEach(reviews, (row) => decodeElements(row.marks));
+    return { elements, marks: marks.flat() };
   }, stored);
 
   const readDraft = Effect.fn("BoardStore.readDraft")(function* (
@@ -376,6 +390,39 @@ const make = Effect.gen(function* () {
     const { me } = yield* resolveCaller(caller);
     return yield* findDraft(caller.boardId, me.id, reviewOf);
   }, stored);
+
+  /** Refuses a drawing the board has no room left for. `replaced` is what it takes the place of. */
+  const requireRoom = Effect.fnUntraced(function* (
+    boardId: BoardId,
+    size: number,
+    replaced: number,
+  ) {
+    const stored = countOf(
+      yield* sql<{ readonly count: number }>`
+        SELECT
+          (SELECT COALESCE(SUM(size), 0) FROM mesura_board_versions WHERE board_id = ${boardId})
+          + (SELECT COALESCE(SUM(size), 0) FROM mesura_board_drafts WHERE board_id = ${boardId})
+          + (SELECT COALESCE(SUM(size), 0) FROM mesura_board_annotations
+              WHERE board_id = ${boardId}) AS count
+      `,
+    );
+    // Shrinking a drawing always goes through, so a full board can still be worked on.
+    if (size > replaced && stored - replaced + size > BOARD_MAX_STORED_CHARS)
+      return yield* fail("limit-reached");
+  });
+
+  const requireTextRoom = Effect.fnUntraced(function* (boardId: BoardId, added: number) {
+    const stored = countOf(
+      yield* sql<{ readonly count: number }>`
+        SELECT
+          (SELECT COALESCE(SUM(LENGTH(text)), 0) FROM mesura_board_annotations
+            WHERE board_id = ${boardId})
+          + (SELECT COALESCE(SUM(LENGTH(text)), 0) FROM mesura_board_replies
+              WHERE board_id = ${boardId}) AS count
+      `,
+    );
+    if (stored + added > BOARD_MAX_TEXT_CHARS) return yield* fail("limit-reached");
+  });
 
   const touch = Effect.fnUntraced(function* (boardId: BoardId, now: string) {
     yield* sql`UPDATE mesura_boards SET updated_at = ${now} WHERE id = ${boardId}`;
@@ -400,33 +447,32 @@ const make = Effect.gen(function* () {
     const json = yield* encodeContent(clean);
     if (json.length > BOARD_SCENE_MAX_CHARS) return yield* fail("too-large");
     const reviewOf = content.kind === "version" ? null : content.versionId;
-    const [existing] = yield* sql<{ readonly revision: number }>`
-      SELECT revision FROM mesura_board_drafts
+    const [existing] = yield* sql<{ readonly revision: string; readonly size: number }>`
+      SELECT revision, size FROM mesura_board_drafts
       WHERE board_id = ${boardId} AND participant_id = ${me.id}
         AND review_of = ${draftKey(reviewOf)}
     `;
+    // The same save again: its first answer was lost on the way.
+    if (existing?.revision === action.revision) return NOTHING;
     if ((existing?.revision ?? null) !== action.expectedRevision)
       return yield* fail("draft-changed");
-    // A clock-based revision: a draft discarded and started again never repeats an old number.
-    const revision = Math.max(
-      (existing?.revision ?? 0) + 1,
-      (yield* DateTime.now).epochMilliseconds,
-    );
+    yield* requireRoom(boardId, json.length, existing?.size ?? 0);
     yield* sql`
       INSERT INTO mesura_board_drafts
-        (board_id, participant_id, review_of, revision, content_json, updated_at)
-      VALUES (${boardId}, ${me.id}, ${draftKey(reviewOf)}, ${revision}, ${json}, ${yield* nowIso})
+        (board_id, participant_id, review_of, revision, content_json, size, updated_at)
+      VALUES (${boardId}, ${me.id}, ${draftKey(reviewOf)}, ${action.revision}, ${json},
+        ${json.length}, ${yield* nowIso})
       ON CONFLICT (board_id, participant_id, review_of) DO UPDATE SET
-        revision = excluded.revision, content_json = excluded.content_json,
+        revision = excluded.revision, content_json = excluded.content_json, size = excluded.size,
         updated_at = excluded.updated_at
     `;
-    return { ...NOTHING, revision };
+    return NOTHING;
   });
 
   const publish = Effect.fnUntraced(function* (
     boardId: BoardId,
     me: BoardParticipant,
-    expectedRevision: number,
+    expectedRevision: string,
   ) {
     yield* requireAccess(me, "contribute");
     const draft = yield* findDraft(boardId, me.id, null);
@@ -437,18 +483,20 @@ const make = Effect.gen(function* () {
     if (versions.length >= BOARD_MAX_VERSIONS) return yield* fail("limit-reached");
     const id = BoardVersionId.make(yield* newId);
     const now = yield* nowIso;
+    // It takes the place of the draft, whose size the board already carries.
+    const elementsJson = yield* encodeElements(draft.content.elements);
     yield* sql`
       INSERT INTO mesura_board_versions
-        (id, board_id, label, author_id, parent_id, elements_json, created_at)
+        (id, board_id, label, author_id, parent_id, elements_json, size, created_at)
       VALUES (${id}, ${boardId}, ${nextBoardVersionLabel(
         me.name ?? "",
         versions.map((version) => version.label),
       )}, ${me.id}, ${draft.content.parentVersionId},
-        ${yield* encodeElements(draft.content.elements)}, ${now})
+        ${elementsJson}, ${elementsJson.length}, ${now})
     `;
     yield* deleteDraft(boardId, me.id, null);
     yield* touch(boardId, now);
-    return { ...NOTHING, versionId: id };
+    return { versionId: id };
   });
 
   const sendReview = Effect.fnUntraced(function* (
@@ -469,28 +517,35 @@ const make = Effect.gen(function* () {
       `,
     );
     if (count + comments.length + 1 > BOARD_MAX_ANNOTATIONS) return yield* fail("limit-reached");
+    const drawnText = marks
+      .filter((mark) => mark.type === "text")
+      .map((mark) => boardElementText(boardElementId(mark), marks))
+      .join("\n")
+      .trim()
+      .slice(0, BOARD_TEXT_MAX_LENGTH);
+    yield* requireTextRoom(
+      boardId,
+      comments.reduce((total, comment) => total + comment.text.length, drawnText.length),
+    );
     const now = yield* nowIso;
     const insert = Effect.fnUntraced(function* (
       text: string,
       anchor: BoardAnchor,
       drawn: ReadonlyArray<BoardElement>,
     ) {
+      const marksJson = yield* encodeElements(drawn);
       yield* sql`
         INSERT INTO mesura_board_annotations
-          (id, board_id, version_id, author_id, text, anchor_json, marks_json, created_at)
+          (id, board_id, version_id, author_id, text, anchor_json, marks_json, mark_count, size,
+            created_at)
         VALUES (${yield* newId}, ${boardId}, ${action.versionId}, ${me.id}, ${text},
-          ${yield* encodeAnchor(anchor)}, ${yield* encodeElements(drawn)}, ${now})
+          ${yield* encodeAnchor(anchor)}, ${marksJson}, ${drawn.length}, ${marksJson.length}, ${now})
       `;
     });
     if (firstMark) {
       // One annotation for the whole drawing, reading as whatever was written in it.
-      const text = marks
-        .filter((mark) => mark.type === "text")
-        .map((mark) => boardElementText(boardElementId(mark), marks))
-        .join("\n")
-        .trim();
       yield* insert(
-        text,
+        drawnText,
         {
           elementId: null,
           x: Number(firstMark.x) + Number(firstMark.width),
@@ -531,6 +586,7 @@ const make = Effect.gen(function* () {
       `,
     );
     if (count >= BOARD_MAX_REPLIES) return yield* fail("limit-reached");
+    yield* requireTextRoom(boardId, action.text.length);
     const now = yield* nowIso;
     yield* sql`
       INSERT INTO mesura_board_replies (id, board_id, annotation_id, author_id, text, created_at)
@@ -561,9 +617,6 @@ const make = Effect.gen(function* () {
     switch (action.type) {
       case "draft.save":
         return yield* saveDraft(boardId, me, action);
-      case "draft.discard":
-        yield* deleteDraft(boardId, me.id, action.reviewOf);
-        return NOTHING;
       case "version.publish":
         return yield* publish(boardId, me, action.expectedRevision);
       case "review.send":
@@ -577,8 +630,7 @@ const make = Effect.gen(function* () {
 
   const act = Effect.fn("BoardStore.act")(function* (caller: BoardCaller, action: BoardAction) {
     const result = yield* sql.withTransaction(applyAction(caller, action));
-    if (action.type !== "draft.save" && action.type !== "draft.discard")
-      yield* announce(caller.boardId);
+    if (action.type !== "draft.save") yield* announce(caller.boardId);
     return result;
   }, stored);
 
@@ -716,20 +768,26 @@ const make = Effect.gen(function* () {
   const changesFor = Effect.fn("BoardStore.changesFor")(function* (caller: BoardCaller) {
     yield* resolveCaller(caller);
     const notice = { boardId: caller.boardId };
-    return Stream.unwrap(
+    const notices = Stream.unwrap(
       // Subscribed before the first notice, so a reader that loads on it misses nothing after.
       Effect.map(PubSub.subscribe(hub), (subscription) =>
         Stream.concat(Stream.make(notice), Stream.fromSubscription(subscription)),
       ),
-    ).pipe(
-      Stream.filter((change) => change.boardId === caller.boardId),
+    ).pipe(Stream.filter((change) => change.boardId === caller.boardId));
+    // An expiry and a deleted project announce nothing, so access is also checked on a clock.
+    const rechecks = Stream.tick(ACCESS_RECHECK_INTERVAL).pipe(Stream.map(() => null));
+    return notices.pipe(
+      Stream.merge(rechecks),
       Stream.mapEffect((change) =>
         resolveCaller(caller).pipe(
-          Effect.as(change),
-          Effect.orElseSucceed(() => null),
+          Effect.match({
+            onSuccess: () => ({ allowed: true, change }),
+            onFailure: () => ({ allowed: false, change }),
+          }),
         ),
       ),
-      Stream.takeWhile((change) => change !== null),
+      Stream.takeWhile(({ allowed }) => allowed),
+      Stream.flatMap(({ change }) => (change === null ? Stream.empty : Stream.make(change))),
     );
   }, stored);
 

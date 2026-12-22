@@ -3,8 +3,8 @@ import {
   BOARD_GUEST_ROUTE_PREFIX,
   BoardActionResult,
   BoardDraft,
-  BoardElement,
   type BoardRedeemRequest,
+  BoardVersionScene,
   BoardView,
 } from "@t3tools/contracts";
 import * as Schema from "effect/Schema";
@@ -12,7 +12,7 @@ import * as Schema from "effect/Schema";
 import { type BoardClient, BoardClientError, isBoardFailure } from "./boardClient";
 
 const decodeView = Schema.decodeUnknownSync(Schema.toCodecJson(BoardView));
-const decodeElements = Schema.decodeUnknownSync(Schema.toCodecJson(Schema.Array(BoardElement)));
+const decodeScene = Schema.decodeUnknownSync(Schema.toCodecJson(BoardVersionScene));
 const decodeDraft = Schema.decodeUnknownSync(Schema.toCodecJson(Schema.NullOr(BoardDraft)));
 const decodeResult = Schema.decodeUnknownSync(Schema.toCodecJson(BoardActionResult));
 const decodeFailure = Schema.decodeUnknownOption(Schema.Struct({ reason: Schema.String }));
@@ -54,7 +54,7 @@ export function createGuestBoardClient(boardId: string): BoardClient {
     new URLSearchParams({ [BOARD_GUEST_PARAM]: boardId, ...params }).toString();
   return {
     view: async () => decodeView(await request(`view?${query()}`)),
-    version: async (version) => decodeElements(await request(`version?${query({ version })}`)),
+    version: async (version) => decodeScene(await request(`version?${query({ version })}`)),
     draft: async (reviewOf) =>
       decodeDraft(await request(`draft?${query(reviewOf === null ? {} : { review: reviewOf })}`)),
     act: async (action) => decodeResult(await request(`act?${query()}`, action)),

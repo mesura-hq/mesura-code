@@ -19,7 +19,7 @@ const element = (id: string, extra: Record<string, unknown> = {}): BoardElement 
   ...extra,
 });
 const label = (id: string, containerId: string, text: string) =>
-  element(id, { type: "text", containerId, text, originalText: text });
+  element(id, { type: "text", containerId, text, originalText: text, fontSize: 20 });
 const arrow = (id: string, from: string, to: string) =>
   element(id, {
     type: "arrow",
@@ -49,6 +49,51 @@ describe("sanitizeBoardElements", () => {
     expect(kept[0]).toMatchObject({ x: 0, strokeColor: "#000" });
     expect(kept[0]).not.toHaveProperty("link");
     expect(kept[0]).not.toHaveProperty("customData");
+  });
+
+  it("keeps no field Excalidraw could not work with", () => {
+    const [box, text, stroke, ...rest] = sanitizeBoardElements([
+      element("box", {
+        groupIds: "not-a-list",
+        roundness: { type: "x" },
+        opacity: 9_000,
+        strokeWidth: "2",
+        boundElements: 7,
+        index: {},
+      }),
+      element("text", { type: "text", text: "Hi", fontSize: 20, lineHeight: -1, containerId: 3 }),
+      element("stroke", { type: "freedraw", points: [[0, 0]], pressures: ["a"] }),
+      element("bad-points", { type: "line", points: [[0, 0], [1]] }),
+      element("one-point", { type: "arrow", points: [[0, 0]] }),
+      element("no-size", { type: "text", text: "Hi" }),
+    ]);
+    expect(rest).toEqual([]);
+    expect(Object.keys(box!).toSorted()).toEqual(
+      [
+        "boundElements",
+        "height",
+        "id",
+        "isDeleted",
+        "locked",
+        "type",
+        "width",
+        "x",
+        "y",
+      ].toSorted(),
+    );
+    expect(text).not.toHaveProperty("lineHeight");
+    expect(text).not.toHaveProperty("containerId");
+    expect(stroke).not.toHaveProperty("pressures");
+  });
+
+  it("does not let a label or an arrow end on something that cannot hold it", () => {
+    const kept = sanitizeBoardElements([
+      element("a", { type: "text", text: "a", fontSize: 20, containerId: "b" }),
+      element("b", { type: "text", text: "b", fontSize: 20, containerId: "a" }),
+      arrow("one", "two", "one"),
+      arrow("two", "one", "two"),
+    ]);
+    expect(kept.every((item) => item.boundElements === null)).toBe(true);
   });
 
   it("unties an arrow from a figure that is not there and ties the rest both ways", () => {
@@ -112,6 +157,25 @@ describe("comparing and taking changes", () => {
       endBinding: null,
     });
     expect(byId(merged, "web")?.boundElements).toContainEqual({ id: "link", type: "arrow" });
+  });
+});
+
+describe("stacking", () => {
+  const front = [element("back"), element("middle"), element("front")];
+
+  it("reports the one figure that moved, and only when it touches what it passed", () => {
+    const sentBack = [element("front"), element("back"), element("middle")];
+    expect(compareBoardScenes(front, sentBack).map((change) => change.id)).toEqual(["front"]);
+    const apart = [element("back"), element("far", { x: 900 })];
+    expect(compareBoardScenes(apart, apart.toReversed())).toEqual([]);
+  });
+
+  it("takes the new order into a draft with figures of its own", () => {
+    const sentBack = [element("front"), element("back"), element("middle")];
+    const draft = [...front, element("mine")];
+    expect(
+      takeBoardChanges(draft, sentBack, compareBoardScenes(front, sentBack)).map((item) => item.id),
+    ).toEqual(["front", "back", "middle", "mine"]);
   });
 });
 

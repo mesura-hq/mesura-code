@@ -21,6 +21,7 @@ import { useRef, useState, type FormEvent } from "react";
 
 import { useLocalStorage } from "~/hooks/useLocalStorage";
 import {
+  boardsActPermissionAtom,
   boardsManagePermissionAtom,
   boardsOf,
   boardsSharePermissionAtom,
@@ -41,6 +42,7 @@ import { Input } from "../ui/input";
 import { Menu, MenuItem, MenuPopup, MenuTrigger } from "../ui/menu";
 import { Spinner } from "../ui/spinner";
 import { boardFailureText } from "./boardClient";
+import { BoardFailureNotice } from "./BoardFailureNotice";
 import { BoardShareDialog } from "./BoardShareDialog";
 import { BoardWorkspace, type BoardWorkspaceHandle } from "./BoardWorkspace";
 import { useBoard, useLoaded } from "./useBoard";
@@ -160,9 +162,7 @@ function BoardList({
       {loaded.status === "loading" ? (
         <Spinner />
       ) : loaded.status === "failed" ? (
-        <p role="alert" className="text-destructive text-sm">
-          {boardFailureText(loaded.error, messages)}
-        </p>
+        <BoardFailureNotice error={loaded.error} onRetry={loaded.retry} />
       ) : loaded.value.length === 0 ? (
         <p className="max-w-md text-muted-foreground text-sm">
           <T>
@@ -219,9 +219,12 @@ function OpenBoard({
   readonly onClose: () => void;
 }) {
   const gt = useGT();
-  const messages = useMessages();
   const [client] = useState(() => createOwnerBoardClient(environmentId, boardId));
-  const { view, error, refresh } = useBoard(client);
+  const { view: ownerView, error, refresh } = useBoard(client);
+  // A session that may only read this environment gets the owner's board without its actions.
+  const canAct = useAtomValue(boardsActPermissionAtom(environmentId));
+  const view: BoardView | null =
+    ownerView && !canAct ? { ...ownerView, me: { ...ownerView.me, access: "view" } } : ownerView;
   const canShare = useAtomValue(boardsSharePermissionAtom(environmentId));
   const canManage = useAtomValue(boardsManagePermissionAtom(environmentId));
   const workspaceRef = useRef<BoardWorkspaceHandle>(null);
@@ -278,18 +281,28 @@ function OpenBoard({
               ? {
                   label: gt`Add to message`,
                   icon: <MessageSquareShareIcon />,
-                  run: async (current, version, elements) => {
-                    const { boardNotesFile, exportBoardImage } = await import("./boardExport");
-                    await onAttachFile(() => exportBoardImage(current, version, elements));
-                    await onAttachFile(async () => boardNotesFile(current, version));
+                  run: async (current, version, readScene) => {
+                    const files = Promise.all([import("./boardExport"), readScene()]).then(
+                      async ([{ boardNotesFile, exportBoardImage }, scene]) => ({
+                        image: await exportBoardImage(current, version, scene),
+                        notes: boardNotesFile(current, version),
+                      }),
+                    );
+                    // Both at the click: each claims the message that is open right now.
+                    await Promise.all([
+                      onAttachFile(async () => (await files).image),
+                      onAttachFile(async () => (await files).notes),
+                    ]);
                   },
                 }
               : undefined
           }
         />
+      ) : error ? (
+        <BoardFailureNotice error={error} onRetry={() => void refresh()} />
       ) : (
-        <div className="flex flex-1 items-center justify-center p-6 text-muted-foreground text-sm">
-          {error ? boardFailureText(error, messages) : <Spinner />}
+        <div className="flex flex-1 items-center justify-center">
+          <Spinner />
         </div>
       )}
       {view && dialog === "share" ? (

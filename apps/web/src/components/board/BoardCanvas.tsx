@@ -82,16 +82,16 @@ export default function BoardCanvas({
       if (scene.length > 0)
         api.scrollToContent(scene, { fitToViewport: true, viewportZoomFactor: 0.8, maxZoom: 1 });
     }
-    if (!editable || !onElements) return;
     const hash = hashElementsVersion(scene);
-    if (lastHashRef.current === hash) return;
-    const first = lastHashRef.current === null;
-    lastHashRef.current = hash;
-    if (first) {
+    if (lastHashRef.current === null) {
+      lastHashRef.current = hash;
       const ids = new Set(backdrop.map(boardElementId));
       backdropRef.current = scene.filter((element) => ids.has(element.id));
       return;
     }
+    // Not remembered as seen, so an edit refused while something is sent is reported afterwards.
+    if (!editable || !onElements || lastHashRef.current === hash) return;
+    lastHashRef.current = hash;
     const drawnUnder = backdropRef.current;
     if (api && drawnUnder && drawnUnder.length > 0) {
       const current = new Map(scene.map((element) => [element.id, element]));

@@ -173,16 +173,19 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
     author_id TEXT NOT NULL,
     parent_id TEXT,
     elements_json TEXT NOT NULL,
+    size INTEGER NOT NULL,
     created_at TEXT NOT NULL,
     UNIQUE (board_id, label)
   )`,
+  // `size` columns count the characters of the drawing beside them, for the board's total.
   // `review_of` is the version under review, or an empty string for the author's next version.
   `CREATE TABLE IF NOT EXISTS mesura_board_drafts (
     board_id TEXT NOT NULL,
     participant_id TEXT NOT NULL,
     review_of TEXT NOT NULL,
-    revision INTEGER NOT NULL,
+    revision TEXT NOT NULL,
     content_json TEXT NOT NULL,
+    size INTEGER NOT NULL,
     updated_at TEXT NOT NULL,
     PRIMARY KEY (board_id, participant_id, review_of)
   )`,
@@ -194,6 +197,8 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
     text TEXT NOT NULL,
     anchor_json TEXT NOT NULL,
     marks_json TEXT NOT NULL,
+    mark_count INTEGER NOT NULL,
+    size INTEGER NOT NULL,
     created_at TEXT NOT NULL,
     resolved_by TEXT
   )`,

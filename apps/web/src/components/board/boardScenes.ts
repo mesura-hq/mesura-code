@@ -23,6 +23,9 @@ export const annotationsOn = (
 ): ReadonlyArray<BoardAnnotation> =>
   view.annotations.filter((annotation) => annotation.versionId === versionId);
 
+export const markCountOn = (view: BoardView, versionId: BoardVersionId): number =>
+  annotationsOn(view, versionId).reduce((total, annotation) => total + annotation.markCount, 0);
+
 /** The version a person most likely came to see: the newest by someone else, or the newest. */
 export const startingVersion = (view: BoardView): BoardVersion | null =>
   view.versions.findLast((version) => version.authorId !== view.me.id) ??
@@ -48,8 +51,8 @@ export function comparisonScene(
   return [...removed, ...to].map((element) => {
     const color = colors.get(boardElementId(element));
     return color
-      ? { ...element, index: null, strokeColor: color, opacity: 100 }
-      : { ...element, index: null, opacity: UNCHANGED_OPACITY };
+      ? { ...element, strokeColor: color, opacity: 100 }
+      : { ...element, opacity: UNCHANGED_OPACITY };
   });
 }
 
