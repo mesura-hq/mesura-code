@@ -3800,8 +3800,10 @@ export default function ChatView(props: ChatViewProps) {
       pendingAction,
     };
   };
+  const dictateHere = useStableCallback(() => dictateIntoChat(composerDraftTarget));
   useDictationComposer({
-    embedded,
+    serverThreadRef: isServerThread ? routeThreadRef : null,
+    sideChatHostRef: parentPanel?.hostRef ?? null,
     getShortcutContext: getShortcutContextStable,
     environmentId: routeThreadRef.environmentId,
     composerDraftTarget,
@@ -4651,9 +4653,7 @@ export default function ChatView(props: ChatViewProps) {
                                   ) : undefined
                                 }
                                 dictationStartControl={
-                                  <DictationStartButton
-                                    onBeforeStart={() => dictateIntoChat(composerDraftTarget)}
-                                  />
+                                  <DictationStartButton onBeforeStart={dictateHere} />
                                 }
                                 dictationStrip={<DictationRecordingStrip />}
                                 pinnedActions
