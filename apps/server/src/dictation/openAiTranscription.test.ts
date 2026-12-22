@@ -201,19 +201,18 @@ describe("openAiTranscription phase 1 fence", () => {
   );
 
   it.effect(
-    "dictation phase 1 AC2: a recording longer than 420 seconds is sent to whisper-1 with only the language line",
+    "dictation phase 1 AC2: a recording longer than 420 seconds is sent to gpt-transcribe with language hints and keywords, not an English prompt",
     () =>
       Effect.gen(function* () {
         const { exit, requests } = yield* transcribeWith([{ status: 200, body: "long talk" }], {
           durationMs: LONG_RECORDING_THRESHOLD_MS + 1,
+          vocabularyHints: ["Mesura", "a<b"],
         });
         assert.deepStrictEqual(exit, Exit.succeed("long talk"));
-        assert.strictEqual(fieldText(requests[0], "model"), "whisper-1");
-        assert.strictEqual(fieldText(requests[0], "temperature"), "0");
-        assert.isFalse(requests[0]!.fields.has("language"));
-        const prompt = fieldText(requests[0], "prompt");
-        assert.include(prompt, LANGUAGE_LINE);
-        assert.notMatch(prompt, /verbatim/i);
+        assert.strictEqual(fieldText(requests[0], "model"), "gpt-transcribe");
+        assert.isTrue(requests[0]!.fields.has("languages[]"));
+        assert.strictEqual(fieldText(requests[0], "keywords[]"), "Mesura");
+        assert.isFalse(requests[0]!.fields.has("prompt"));
       }),
   );
 
@@ -408,7 +407,7 @@ describe("openAiTranscription response format", () => {
 
   it.effect.each([
     { model: "gpt-4o-transcribe", durationMs: 60_000 },
-    { model: "whisper-1", durationMs: LONG_RECORDING_THRESHOLD_MS + 1 },
+    { model: "gpt-transcribe", durationMs: LONG_RECORDING_THRESHOLD_MS + 1 },
   ])("asks $model for json and reads the transcript out of it", ({ model, durationMs }) =>
     Effect.gen(function* () {
       const { exit, requests } = yield* transcribeWith([{ status: 200, raw: OPENAI_JSON }], {

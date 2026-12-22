@@ -1,11 +1,10 @@
 import type {
   DictationJob,
   DictationJobEvent,
-  DictationJobId,
   DictationMode,
   DictationStartInput,
 } from "@t3tools/contracts";
-import { DictationError } from "@t3tools/contracts";
+import { DictationError, DictationJobId } from "@t3tools/contracts";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -26,6 +25,7 @@ import { resolveAttachmentPathById } from "../attachmentStore.ts";
 import { ServerConfig } from "../config.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { DictationSilenceFilter } from "./DictationSilenceFilter.ts";
+import { LiveDictation } from "./LiveDictation.ts";
 import { makeOpenAiTranscription, OpenAiTranscriptionError } from "./openAiTranscription.ts";
 
 /**
@@ -41,7 +41,11 @@ export class DictationJobs extends Context.Service<
      * even if the caller goes away. Starting an id that already exists returns
      * that job, so a client may resend after a reconnect.
      */
-    readonly start: (input: DictationStartInput) => Effect.Effect<DictationJob>;
+    readonly start: (
+      input: DictationStartInput,
+      /** The auth session that asks: only its own live text may be used. */
+      owner?: string,
+    ) => Effect.Effect<DictationJob>;
     /** Starts a new attempt of a failed job from its stored audio. */
     readonly retry: (jobId: DictationJobId) => Effect.Effect<DictationJob, DictationError>;
     /** Stops a transcribing job, which ends failed. False when nothing was transcribing. */
@@ -73,6 +77,7 @@ const SUBSCRIBER_BUFFER = 16;
 const MISSING_KEY_FAILURE =
   "No OpenAI API key is configured. Add the OpenAI API key in Settings → Dictation.";
 const MISSING_AUDIO_FAILURE = "The recording is no longer on the server.";
+const INTERRUPTED_FAILURE = "The recording was cut off. Its text up to that point was kept.";
 const CANCELLED_FAILURE = "Cancelled.";
 const SETTINGS_UNREADABLE_FAILURE = "The server could not read its dictation settings.";
 const WHOLE_RECORDING_RETRY = "Retry sends the whole recording.";
@@ -84,6 +89,8 @@ interface TrackedJob {
   readonly attachmentId: string;
   /** Off after the filter heard no speech, so a retry sends the whole recording. */
   readonly filterSilence: boolean;
+  /** The live transcription this recording fed; spent by the first attempt. */
+  readonly live: Parameters<LiveDictation["Service"]["take"]>[0] | undefined;
   /** Increments per attempt, so a finished attempt never overwrites a newer one. */
   readonly attempt: number;
   /** The running attempt, from the settings read to the OpenAI answer. */
@@ -118,6 +125,7 @@ export const make = Effect.gen(function* () {
   const path = yield* Path.Path;
   const openAi = yield* makeOpenAiTranscription;
   const silenceFilter = yield* DictationSilenceFilter;
+  const liveDictation = yield* LiveDictation;
 
   // Plain state, changed only inside synchronous blocks: a change and its
   // notification happen together, so subscribers see changes in the order
@@ -274,6 +282,28 @@ export const make = Effect.gen(function* () {
   });
 
   /**
+   * The live transcript, when it covers the whole recording. A partial one stays on the job, so
+   * its text is not lost if transcribing the recording fails too.
+   */
+  const takeLiveText = Effect.fn(function* (jobId: DictationJobId) {
+    const live = yield* Effect.sync(() => {
+      const tracked = jobs.get(jobId);
+      if (!tracked?.live) return undefined;
+      jobs.set(jobId, { ...tracked, live: undefined });
+      return tracked.live;
+    });
+    if (!live) return null;
+    const outcome = yield* liveDictation.take(live);
+    if (outcome.kind === "complete" && outcome.text.length > 0) return outcome.text;
+    yield* Effect.sync(() => {
+      const tracked = jobs.get(jobId);
+      if (!tracked || outcome.text.length === 0) return;
+      jobs.set(jobId, { ...tracked, job: { ...tracked.job, text: outcome.text } });
+    });
+    return null;
+  });
+
+  /**
    * One attempt, run in `jobScope`: read the settings, publish the job's
    * first state, then transcribe. `published` completes once the first state
    * is out, whatever happens. A missing key ends the job here, so a client
@@ -315,6 +345,8 @@ export const make = Effect.gen(function* () {
       });
       yield* Deferred.succeed(published, undefined);
       if (!plan) return null;
+      const liveText = yield* takeLiveText(jobId);
+      if (liveText !== null) return liveText;
       const { audio, fileName, durationMs, filtered } = yield* transcriptionAudio(jobId, plan);
       return yield* openAi
         .transcribe({
@@ -396,7 +428,7 @@ export const make = Effect.gen(function* () {
   });
 
   const start: DictationJobs["Service"]["start"] = Effect.fn("DictationJobs.start")(
-    function* (input) {
+    function* (input, owner) {
       return yield* launch((nowMs) =>
         Effect.sync((): Claim => {
           const known = jobs.get(input.jobId);
@@ -414,6 +446,7 @@ export const make = Effect.gen(function* () {
             job,
             attachmentId: input.attachmentId,
             filterSilence: input.filterSilence ?? true,
+            live: input.live && owner !== undefined ? { ...input.live, owner } : undefined,
             attempt: 1,
             fiber: null,
           };
@@ -443,7 +476,7 @@ export const make = Effect.gen(function* () {
       return yield* launch(() =>
         Effect.suspend((): Effect.Effect<Claim, DictationError> => {
           const existing = jobs.get(jobId);
-          if (!existing || existing.job.status !== "failed") {
+          if (existing?.job.status !== "failed" || existing.job.retryable === false) {
             return Effect.fail(
               new DictationError({ detail: `No failed dictation job ${jobId} to retry.` }),
             );
@@ -451,12 +484,7 @@ export const make = Effect.gen(function* () {
           if (activeCountUnsafe() >= MAX_ACTIVE_JOBS) {
             return Effect.fail(new DictationError({ detail: CAPACITY_FAILURE }));
           }
-          const {
-            failure: _failure,
-            text: _text,
-            completedAt: _completedAt,
-            ...job
-          } = existing.job;
+          const { failure: _failure, completedAt: _completedAt, ...job } = existing.job;
           const next: TrackedJob = {
             ...existing,
             attempt: existing.attempt + 1,
@@ -497,6 +525,42 @@ export const make = Effect.gen(function* () {
       if (!job) return yield* new DictationError({ detail: `No dictation job ${jobId}.` });
       return job;
     },
+  );
+
+  // A client that never came back leaves its confirmed text in Transcriptions. There is no upload
+  // to retry from, so it is filed as failed.
+  yield* Queue.take(liveDictation.abandoned).pipe(
+    Effect.flatMap(({ text, durationMs }) =>
+      Effect.gen(function* () {
+        const nowMs = yield* Clock.currentTimeMillis;
+        const suffix = yield* Random.nextIntBetween(0, 0x7fffffff);
+        const id = DictationJobId.make(`live-${nowMs.toString(36)}-${suffix.toString(36)}`);
+        yield* Effect.sync(() => {
+          setUnsafe({
+            job: {
+              id,
+              target: null,
+              mode: "clipboard",
+              status: "failed",
+              text,
+              failure: INTERRUPTED_FAILURE,
+              retryable: false,
+              durationMs,
+              createdAt: isoAt(nowMs),
+              completedAt: isoAt(nowMs),
+            },
+            attachmentId: "",
+            filterSilence: false,
+            live: undefined,
+            attempt: 1,
+            fiber: null,
+          });
+          pruneUnsafe(nowMs, id);
+        });
+      }),
+    ),
+    Effect.forever,
+    Effect.forkIn(jobScope),
   );
 
   // Expiry runs while the server is idle too, not only when a job starts.

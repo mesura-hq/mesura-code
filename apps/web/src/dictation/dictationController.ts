@@ -29,6 +29,7 @@ import {
   appendDictationSlotToDraft,
   COMPOSER_DRAFT_STORAGE_KEY,
   type ComposerThreadTarget,
+  composerTargetKey,
   DraftId,
   fillDictationSlotInDraft,
   persistComposerDrafts,
@@ -55,6 +56,18 @@ import {
 } from "./recorder";
 import { appendDictationSlot } from "./dictationSlotEdits";
 import { startDictationTranscription, uploadDictationAudio } from "./dictationTransport";
+import {
+  type LiveRecordingReference,
+  type LiveCapture,
+  type LiveTranscription,
+  openLiveCapture,
+  startLiveTranscription,
+} from "./liveTranscription";
+import {
+  forgetStoppedTranscript,
+  useLiveDictationPreference,
+  useLiveTranscriptStore,
+} from "./liveTranscriptStore";
 import {
   guardRecordingScreen,
   type RecordingScreenGuard,
@@ -115,6 +128,8 @@ export interface DictationComposer {
 }
 
 let activeRecording: DictationRecording | null = null;
+/** The words of `activeRecording` while it runs; `null` when it has no live text. */
+let liveTranscription: LiveTranscription | null = null;
 let opening = false;
 let levelTimer: ReturnType<typeof setInterval> | null = null;
 let screenGuard: RecordingScreenGuard | null = null;
@@ -267,6 +282,16 @@ function recordingComposer(): DictationComposer | null {
   );
 }
 
+/** Tells the composers which of them shows the live words: the one the marker would go into. */
+function publishLiveTranscriptDraft() {
+  const composer = recordingComposer();
+  const onScreen = composer?.insertSlot && !composer.question;
+  const draftKey = onScreen ? composerTargetKey(composer.draftTarget) : null;
+  if (useLiveTranscriptStore.getState().draftKey !== draftKey) {
+    useLiveTranscriptStore.setState({ draftKey });
+  }
+}
+
 /**
  * A thread whose composer starts a recording as it mounts, for a launch that opens a thread to
  * dictate into. The next thread composer to mount spends it, so a launch the user walked away
@@ -292,9 +317,11 @@ export function registerDictationComposer(composer: DictationComposer): () => vo
   if (recordingThread && isComposerOfThread(composer, recordingThread.thread)) {
     takeComposerFocus(recordingThread.focus, composer);
   }
+  publishLiveTranscriptDraft();
   return () => {
     releaseComposerFocus(composerFocus, composer);
     if (recordingThread) releaseComposerFocus(recordingThread.focus, composer);
+    publishLiveTranscriptDraft();
   };
 }
 
@@ -309,6 +336,7 @@ export function reclaimDictationComposer(): void {
   if (!reclaiming) return;
   composerFocus.current = reclaiming;
   if (recordingThread?.focus.thread === reclaiming) recordingThread.focus.current = reclaiming;
+  publishLiveTranscriptDraft();
 }
 
 /** Where a job's marker lives, and what fills, removes and sends it there. */
@@ -464,11 +492,37 @@ function guardScreenForRecording() {
   });
 }
 
-async function openRecording(): Promise<DictationRecording | null> {
+/** Live text goes to the server that will own the job, so its key pays and its job finds it. */
+function installRecording({ recording, capture }: OpenedRecording) {
+  activeRecording = recording;
+  publishLiveTranscriptDraft();
+  const environmentId = recordingComposer()?.environmentId;
+  liveTranscription =
+    // Read again: the setting may have changed while the microphone opened.
+    environmentId && capture && useLiveDictationPreference.getState().enabled
+      ? startLiveTranscription(environmentId, recording.stream, capture)
+      : null;
+  if (!liveTranscription) capture?.close();
+}
+
+interface OpenedRecording {
+  readonly recording: DictationRecording;
+  readonly capture: LiveCapture | null;
+}
+
+function discardOpened({ recording, capture }: OpenedRecording) {
+  recording.discard();
+  capture?.close();
+}
+
+/** Live capture loads while the microphone opens, so it hears the recording's first word too. */
+async function openRecording(): Promise<OpenedRecording | null> {
   opening = true;
+  const capture = openLiveCapture();
   try {
-    return await openDictationRecording();
+    return { recording: await openDictationRecording(), capture };
   } catch (cause) {
+    capture?.close();
     reportError("Could not open the microphone", cause);
     return null;
   } finally {
@@ -503,13 +557,13 @@ async function openDictationSession(): Promise<void> {
   // Bound before the microphone opens: the user pressed record in this thread, and may leave it
   // while the browser asks for the microphone.
   const thread = bindRecordingThread();
-  const recording = await openRecording();
-  if (!recording || generation !== sessionGeneration) {
+  const opened = await openRecording();
+  if (!opened || generation !== sessionGeneration) {
     if (generation === sessionGeneration) recordingThread = null;
-    recording?.discard();
+    if (opened) discardOpened(opened);
     return;
   }
-  activeRecording = recording;
+  installRecording(opened);
   // A new recording replaces the last delivery result or failure in the widget.
   recordDictationDelivery(null);
   recordDictationFailure(null);
@@ -535,12 +589,15 @@ function endRecording() {
   screenGuard?.release();
   screenGuard = null;
   activeRecording = null;
+  liveTranscription = null;
   recordingThread = null;
+  publishLiveTranscriptDraft();
   useDictationSessionStore.setState({ session: null });
 }
 
 export function cancelDictation(): void {
   sessionGeneration += 1;
+  liveTranscription?.discard();
   activeRecording?.discard();
   endRecording();
   // A recording may have deferred a reappeared job; the keys are free for it now.
@@ -553,11 +610,13 @@ export function toggleDictationPause(): void {
   const now = Date.now();
   if (session.runningSince === null) {
     activeRecording.resume();
+    liveTranscription?.resume();
     useDictationSessionStore.setState({
       session: { ...session, runningSince: now, sampledAt: now },
     });
   } else {
     activeRecording.pause();
+    liveTranscription?.pause();
     useDictationSessionStore.setState({
       session: {
         ...session,
@@ -577,21 +636,23 @@ export async function restartDictation(): Promise<void> {
 async function restartDictationRecording(): Promise<void> {
   if (!activeRecording) return;
   const generation = ++sessionGeneration;
+  liveTranscription?.discard();
+  liveTranscription = null;
   activeRecording.discard();
   stopLevelPolling();
   activeRecording = null;
-  const recording = await openRecording();
+  const opened = await openRecording();
   // Read again: a cancel during the wait ended the session, a mode key changed it.
   const session = useDictationSessionStore.getState().session;
   if (generation !== sessionGeneration || !session) {
-    recording?.discard();
+    if (opened) discardOpened(opened);
     return;
   }
-  if (!recording) {
+  if (!opened) {
     endRecording();
     return;
   }
-  activeRecording = recording;
+  installRecording(opened);
   const now = Date.now();
   useDictationSessionStore.setState({
     session: {
@@ -610,7 +671,13 @@ async function restartDictationRecording(): Promise<void> {
  * The audio of jobs that have not reached the server yet, so a failed upload or start can be
  * retried. Only this tab holds it; after a reload such a job can only be discarded.
  */
-const unstartedAudio = new Map<string, { audio: DictationAudio; durationMs: number }>();
+const unstartedAudio = new Map<string, DictationJobAudio>();
+
+interface DictationJobAudio {
+  readonly audio: DictationAudio;
+  readonly durationMs: number;
+  readonly live: LiveRecordingReference | undefined;
+}
 
 /**
  * A job that never reached the server. A save-only job has no marker and is dropped. A marker
@@ -650,29 +717,27 @@ function failToStart(jobId: DictationJobId, host: DictationSlotHost, cause: unkn
 async function startDictationJob(
   jobId: DictationJobId,
   own: Pick<OwnDictationJob, "environmentId" | "target">,
-  audio: DictationAudio,
-  durationMs: number,
+  recorded: DictationJobAudio,
 ): Promise<void> {
-  const attachmentId = await uploadDictationJobAudio(jobId, own, audio, durationMs);
-  await startUploadedDictationJob(jobId, own, attachmentId, durationMs);
+  const attachmentId = await uploadDictationJobAudio(jobId, own, recorded);
+  await startUploadedDictationJob(jobId, own, attachmentId, recorded);
 }
 
 /** Keeps the audio for a retry, then uploads it. */
 function uploadDictationJobAudio(
   jobId: DictationJobId,
   own: Pick<OwnDictationJob, "environmentId">,
-  audio: DictationAudio,
-  durationMs: number,
+  recorded: DictationJobAudio,
 ): Promise<string> {
-  unstartedAudio.set(jobId, { audio, durationMs });
-  return uploadDictationAudio(own.environmentId, audio, jobId);
+  unstartedAudio.set(jobId, recorded);
+  return uploadDictationAudio(own.environmentId, recorded.audio, jobId);
 }
 
 async function startUploadedDictationJob(
   jobId: DictationJobId,
   own: Pick<OwnDictationJob, "environmentId" | "target">,
   attachmentId: string,
-  durationMs: number,
+  { durationMs, live }: Pick<DictationJobAudio, "durationMs" | "live">,
 ): Promise<void> {
   const { environmentId } = own;
   // A mode key pressed during the upload changed the record, not a server job.
@@ -684,6 +749,7 @@ async function startUploadedDictationJob(
     durationMs,
     mode,
     target,
+    ...(live ? { live } : {}),
   });
   unstartedAudio.delete(jobId);
   startedJobIds.add(jobId);
@@ -699,9 +765,11 @@ export async function stopDictation(): Promise<void> {
   const recording = activeRecording;
   if (!session || !recording) return;
   const composer = recordingComposer();
+  const listening = liveTranscription;
   sessionGeneration += 1;
   endRecording();
   if (!composer) {
+    listening?.discard();
     recording.discard();
     reportError("Open a thread to dictate into");
     return;
@@ -724,17 +792,24 @@ export async function stopDictation(): Promise<void> {
     ...(composer.thread ? { thread: composer.thread } : {}),
   });
   setDictationJobUnlisted(environmentId, jobId, true);
+  listening?.keepFor(jobId);
   lastJobRestored = true;
   useDictationSessionStore.setState({ lastJob: { environmentId, jobId } });
 
+  let live: LiveRecordingReference | undefined;
   await runDictationStop({
     jobId,
     mode: session.mode,
     placeMarker: (id) => placeDictationSlot(composer, id),
     armSend: () => host.armSend(),
-    finishRecording: () => recording.stop(),
-    upload: (id, audio) => uploadDictationJobAudio(id, composer, audio, durationMs),
-    start: (id, attachmentId) => startUploadedDictationJob(id, composer, attachmentId, durationMs),
+    finishRecording: async () => {
+      // Before the recorder: stopping it closes the microphone the last words come from.
+      if (listening) live = await listening.finish(durationMs);
+      return recording.stop();
+    },
+    upload: (id, audio) => uploadDictationJobAudio(id, composer, { audio, durationMs, live }),
+    start: (id, attachmentId) =>
+      startUploadedDictationJob(id, composer, attachmentId, { durationMs, live }),
     onFailed: (id, cause) => failToStart(id, host, cause),
   });
 }
@@ -835,7 +910,7 @@ export function retryDictationJob(jobId: string): void {
     const id = DictationJobId.make(jobId);
     updateOwnDictationJob(jobId, { notStarted: undefined });
     setDictationJobUnlisted(own.environmentId, jobId, true);
-    void startDictationJob(id, own, kept.audio, kept.durationMs).catch((cause: unknown) =>
+    void startDictationJob(id, own, kept).catch((cause: unknown) =>
       failToStart(id, slotHostFor(own), cause),
     );
     return;
@@ -852,6 +927,7 @@ export function discardDictationJob(jobId: string): void {
   if (!own) return;
   unstartedAudio.delete(jobId);
   slotHostFor(own).remove(jobId);
+  forgetStoppedTranscript(jobId);
   updateOwnDictationJob(jobId, { handled: true });
 }
 
@@ -1012,6 +1088,7 @@ async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Pro
   };
   if (own.mode === "clipboard") {
     host.remove(job.id);
+    forgetStoppedTranscript(job.id);
     if (!own.handled && (await copyTranscript(own.environmentId, job.text ?? ""))) {
       announceDelivered();
     }
@@ -1023,6 +1100,7 @@ async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Pro
     return;
   }
   const outcome = host.fill(job.id, job.text ?? "");
+  forgetStoppedTranscript(job.id);
   // The text is in the draft from here on, written through or not.
   if (outcome !== "missing") {
     host.markFilled(job.id);

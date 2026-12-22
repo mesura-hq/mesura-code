@@ -493,7 +493,7 @@ describe("search unification phase 5 guard: the widget without Hyprland rules", 
     widget.setFocusedWindow(null);
     widget.update(recording);
     expect(window.showInactive).toHaveBeenCalledTimes(1);
-    expect(window.setBounds).toHaveBeenCalledWith({ x: 2980, y: 1312, width: 440, height: 64 });
+    expect(window.setBounds).toHaveBeenCalledWith({ x: 2960, y: 1252, width: 480, height: 124 });
     expect(window.calls).toEqual([`setTitle:${DICTATION_WIDGET_TITLE}`, "showInactive"]);
   });
 });

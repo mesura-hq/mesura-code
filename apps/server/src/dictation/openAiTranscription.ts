@@ -10,14 +10,22 @@ export const OPENAI_TRANSCRIPTION_URL = "https://api.openai.com/v1/audio/transcr
 /** Points transcription at a local stub or a proxy; there is no UI for it. */
 const OPENAI_TRANSCRIPTION_URL_ENV = "T3CODE_DICTATION_OPENAI_URL";
 
-/** Past this length `gpt-4o-transcribe` silently truncates, so `whisper-1` takes over. */
+/**
+ * `gpt-4o-transcribe` stops at 2,048 output tokens, about nine minutes of fast speech, so past
+ * this length `gpt-transcribe` takes over. Not `whisper-1`: it translates a recording whose first
+ * 30 seconds are in another language and loops on pauses, more so with an English prompt.
+ */
 export const LONG_RECORDING_THRESHOLD_MS = 420_000;
 
+const LONG_RECORDING_MODEL = "gpt-transcribe";
+const LONG_RECORDING_LANGUAGES = ["es", "en"];
 const LANGUAGE_LINE = "The speaker primarily speaks English and Spanish.";
 const GPT_4O_INSTRUCTIONS =
   "Transcribe verbatim. Keep filler words and false starts. " +
   "Insert paragraph breaks at topic shifts.";
 const VOCABULARY_HINTS_MAX_LENGTH = 400;
+/** OpenAI refuses the request for one keyword with any of these. */
+export const KEYWORD_FORBIDDEN = /[<>\r\n]/u;
 const ATTEMPT_TIMEOUT = "110 seconds";
 const RETRY_DELAY = "2 seconds";
 const RETRIES = 2;
@@ -47,20 +55,18 @@ export interface OpenAiTranscription {
   ) => Effect.Effect<string, OpenAiTranscriptionError>;
 }
 
-/** Deduplicated and comma-joined, keeping only whole hints that fit in 400 characters. */
-function formatVocabularyHints(hints: ReadonlyArray<string>): string {
-  let joined = "";
+/** Deduplicated, keeping only whole hints that fit in 400 characters once comma-joined. */
+function selectVocabularyHints(hints: ReadonlyArray<string>): ReadonlyArray<string> {
+  const selected: string[] = [];
   for (const hint of new Set(hints.map((entry) => entry.trim()).filter(Boolean))) {
-    const candidate = joined.length === 0 ? hint : `${joined}, ${hint}`;
-    if (candidate.length > VOCABULARY_HINTS_MAX_LENGTH) break;
-    joined = candidate;
+    if ([...selected, hint].join(", ").length > VOCABULARY_HINTS_MAX_LENGTH) break;
+    selected.push(hint);
   }
-  return joined;
+  return selected;
 }
 
-function transcriptionPrompt(useWhisper: boolean, hints: ReadonlyArray<string>): string {
-  if (useWhisper) return LANGUAGE_LINE;
-  const spellings = formatVocabularyHints(hints);
+function transcriptionPrompt(hints: ReadonlyArray<string>): string {
+  const spellings = selectVocabularyHints(hints).join(", ");
   const prompt = `${GPT_4O_INSTRUCTIONS} ${LANGUAGE_LINE}`;
   return spellings.length > 0 ? `${prompt} Use these exact spellings: ${spellings}` : prompt;
 }
@@ -143,14 +149,21 @@ export const makeOpenAiTranscription: Effect.Effect<
   const transcribe = Effect.fn("OpenAiTranscription.transcribe")(function (
     request: OpenAiTranscriptionRequest,
   ) {
-    const useWhisper = request.durationMs > LONG_RECORDING_THRESHOLD_MS;
+    const isLong = request.durationMs > LONG_RECORDING_THRESHOLD_MS;
     const form = new FormData();
     form.append("file", new Blob([request.audio]), request.fileName);
-    form.append("model", useWhisper ? "whisper-1" : "gpt-4o-transcribe");
-    // gpt-4o-transcribe answers only in json; whisper-1 takes it too, so both parse one shape.
     form.append("response_format", "json");
-    form.append("prompt", transcriptionPrompt(useWhisper, request.vocabularyHints));
-    form.append("temperature", "0");
+    if (isLong) {
+      form.append("model", LONG_RECORDING_MODEL);
+      for (const language of LONG_RECORDING_LANGUAGES) form.append("languages[]", language);
+      for (const hint of selectVocabularyHints(request.vocabularyHints)) {
+        if (!KEYWORD_FORBIDDEN.test(hint)) form.append("keywords[]", hint);
+      }
+    } else {
+      form.append("model", "gpt-4o-transcribe");
+      form.append("prompt", transcriptionPrompt(request.vocabularyHints));
+      form.append("temperature", "0");
+    }
     const httpRequest = HttpClientRequest.post(transcriptionUrl).pipe(
       HttpClientRequest.bearerToken(request.apiKey),
       HttpClientRequest.bodyFormData(form),

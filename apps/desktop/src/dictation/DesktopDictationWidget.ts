@@ -94,6 +94,19 @@ export const make = Effect.gen(function* () {
       ),
   });
 
+  // `DesktopIpc` answers only the main window, so the widget's own two channels
+  // go through a guard for its window. Without them it never acknowledges and never shows.
+  let widgetContents: Electron.WebContents | null = null;
+  const widgetIpc = DesktopIpc.make(Electron.ipcMain, (event) =>
+    Effect.sync(
+      () =>
+        widgetContents !== null &&
+        !widgetContents.isDestroyed() &&
+        event.sender.id === widgetContents.id &&
+        event.senderFrame === widgetContents.mainFrame,
+    ),
+  );
+
   const widgetUrl = `${getDesktopUrl(environment.isDevelopment)}${WIDGET_PAGE_QUERY}`;
   const widget = createDictationWidgetWindow({
     createWindow: (options) => {
@@ -107,6 +120,7 @@ export const make = Effect.gen(function* () {
           sandbox: true,
         },
       });
+      widgetContents = window.webContents;
       window.setIgnoreMouseEvents(true);
       void window.loadURL(widgetUrl).catch(() => undefined);
       return window;
@@ -241,7 +255,7 @@ export const make = Effect.gen(function* () {
       }),
   });
 
-  yield* ipc.handle({
+  yield* widgetIpc.handle({
     channel: DICTATION_WIDGET_RENDERED_CHANNEL,
     handler: (raw) =>
       Effect.sync(() => {
@@ -250,7 +264,7 @@ export const make = Effect.gen(function* () {
   });
 
   // The widget page pulls the latest state when it starts listening.
-  yield* ipc.handle({
+  yield* widgetIpc.handle({
     channel: GET_DICTATION_WIDGET_STATE_CHANNEL,
     handler: () => Effect.sync(() => widget.state()),
   });

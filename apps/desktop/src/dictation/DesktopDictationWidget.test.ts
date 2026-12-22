@@ -13,7 +13,11 @@ import { DesktopEnvironment } from "../app/DesktopEnvironment.ts";
 import type { MesuraDesktopChannelIdentity } from "../app/mesuraChannel.ts";
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { PUBLISH_DICTATION_WIDGET_STATE_CHANNEL } from "../ipc/channels.ts";
+import {
+  DICTATION_WIDGET_RENDERED_CHANNEL,
+  GET_DICTATION_WIDGET_STATE_CHANNEL,
+  PUBLISH_DICTATION_WIDGET_STATE_CHANNEL,
+} from "../ipc/channels.ts";
 import {
   DesktopIpc,
   type DesktopIpcHandleListener,
@@ -21,15 +25,20 @@ import {
 } from "../ipc/DesktopIpc.ts";
 import { DesktopDictationWidget, layer as dictationWidgetLayer } from "./DesktopDictationWidget.ts";
 
-const { executeHyprctl, appEvents, listen } = vi.hoisted(() => ({
-  listen: vi.fn((_path: string, _active: boolean) => Effect.succeed(true)),
-  appEvents: new Map<string, () => void>(),
-  executeHyprctl: vi.fn(async (_file: string, args: ReadonlyArray<string>) =>
-    args[0] === "-j"
-      ? { stdout: args[1] === "status" ? '{"configProvider":"lua"}' : "[]" }
-      : { stdout: "ok" },
-  ),
-}));
+const { executeHyprctl, appEvents, listen, widgetFrame, widgetHandlers, showInactive } = vi.hoisted(
+  () => ({
+    widgetFrame: { name: "the widget page's main frame" },
+    widgetHandlers: new Map<string, (event: unknown, raw?: unknown) => unknown>(),
+    showInactive: vi.fn(),
+    listen: vi.fn((_path: string, _active: boolean) => Effect.succeed(true)),
+    appEvents: new Map<string, () => void>(),
+    executeHyprctl: vi.fn(async (_file: string, args: ReadonlyArray<string>) =>
+      args[0] === "-j"
+        ? { stdout: args[1] === "status" ? '{"configProvider":"lua"}' : "[]" }
+        : { stdout: "ok" },
+    ),
+  }),
+);
 
 vi.mock("electron", () => ({
   app: {
@@ -37,12 +46,29 @@ vi.mock("electron", () => ({
     on: (event: string, listener: () => void) => appEvents.set(event, listener),
     removeListener: (event: string) => appEvents.delete(event),
   },
+  ipcMain: {
+    handle: (channel: string, listener: (event: unknown, raw?: unknown) => unknown) =>
+      widgetHandlers.set(channel, listener),
+    removeHandler: (channel: string) => widgetHandlers.delete(channel),
+  },
+  screen: {
+    getCursorScreenPoint: () => ({ x: 0, y: 0 }),
+    getDisplayNearestPoint: () => ({ workArea: { x: 0, y: 0, width: 1920, height: 1080 } }),
+  },
   webContents: { fromId: () => undefined },
   BrowserWindow: class {
     static getFocusedWindow() {
       return null;
     }
-    readonly webContents = { send: () => undefined };
+    readonly webContents = {
+      id: 7,
+      mainFrame: widgetFrame,
+      isDestroyed: () => false,
+      send: () => undefined,
+    };
+    readonly showInactive = showInactive;
+    setBounds() {}
+    setTitle() {}
     setIgnoreMouseEvents() {}
     loadURL() {
       return Promise.resolve();
@@ -75,6 +101,7 @@ const SESSION_START = Date.parse("2026-11-23T00:00:00Z");
 
 const publishDictationSession = Effect.fn("test.publishDictationSession")(function* (
   channel: MesuraDesktopChannelIdentity["channel"],
+  whileShown: Effect.Effect<void> = Effect.void,
 ) {
   const handlers = new Map<string, DesktopIpcHandleListener>();
   const ipc = makeDesktopIpc(
@@ -139,6 +166,7 @@ const publishDictationSession = Effect.fn("test.publishDictationSession")(functi
         appEvents.get("browser-window-blur")!();
         await vi.runAllTimersAsync();
       });
+      yield* whileShown;
     }).pipe(
       Effect.provide(
         dictationWidgetLayer.pipe(
@@ -186,4 +214,23 @@ it.effect(
         ]),
       );
     }),
+);
+
+it.effect("the widget page is answered though it is not the app window, and then it shows", () =>
+  Effect.gen(function* () {
+    showInactive.mockClear();
+    yield* publishDictationSession(
+      "stable",
+      Effect.promise(async () => {
+        const widget = { sender: { id: 7 }, senderFrame: widgetFrame };
+        const state = widgetHandlers.get(GET_DICTATION_WIDGET_STATE_CHANNEL)!;
+        const shown = (await state(widget)) as { recording: boolean; ackSequence: number };
+        expect(shown.recording).toBe(true);
+        await expect(state({ sender: { id: 8 }, senderFrame: {} })).rejects.toThrow("Rejected");
+        expect(showInactive).not.toHaveBeenCalled();
+        await widgetHandlers.get(DICTATION_WIDGET_RENDERED_CHANNEL)!(widget, shown.ackSequence);
+        expect(showInactive).toHaveBeenCalledOnce();
+      }),
+    );
+  }),
 );

@@ -4,7 +4,9 @@ import { reclaimDictationComposer } from "../../dictation/dictationController";
 import { useMesuraComposerFocus } from "./useMesuraComposerFocus";
 import { useCommandHandlers } from "../../commands/commandRegistry";
 import { countPendingDictationSlots } from "@t3tools/shared/dictationSlots";
-import { armSendWhenReady } from "../../dictation/sendWhenReady";
+import { CollapsedDictatedPrompt } from "../../dictation/LiveTranscriptText";
+import { useLiveTranscriptInDraft } from "../../dictation/liveTranscriptStore";
+import { armSendWhenReady, useDraftHoldsDictation } from "../../dictation/sendWhenReady";
 import type { ContextWindowSnapshot } from "~/lib/contextWindow";
 import { getTriggerDisplayModelName } from "./providerIconUtils";
 import { ContextWindowMeter, ContextWindowMeterPlaceholder } from "./ContextWindowMeter";
@@ -1605,6 +1607,11 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
     !messageHasPreparingImages &&
     !isEditingQueuedMessage;
   const canArmSendWhenReady = countPendingDictationSlots(prompt) > 0;
+  const showsLiveTranscript = useLiveTranscriptInDraft(composerDraftTargetKey);
+  const draftHoldsDictation = useDraftHoldsDictation(composerDraftTarget);
+  // Mesura: the collapsed phone row grows for dictated text, which the user reads before sending.
+  const collapsedRowShowsDictation =
+    showsLiveTranscript || canArmSendWhenReady || (draftHoldsDictation && prompt.trim() !== "");
   const collapsedComposerPrimaryActionDisabled =
     phase === "running" ||
     isSendBusy ||
@@ -4738,7 +4745,18 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
                   onClick={expandMobileComposerStable}
                   aria-label={gt`Expand composer`}
                 >
-                  {prompt.trim() ? (
+                  {collapsedRowShowsDictation ? (
+                    <CollapsedDictatedPrompt recording={showsLiveTranscript}>
+                      {prompt.trim() ? (
+                        <CollapsedComposerPromptPreview
+                          prompt={prompt}
+                          skills={selectedProviderSkills}
+                          contextRecords={composerContextRecords}
+                          theme={resolvedTheme}
+                        />
+                      ) : null}
+                    </CollapsedDictatedPrompt>
+                  ) : prompt.trim() ? (
                     <CollapsedComposerPromptPreview
                       prompt={prompt}
                       skills={selectedProviderSkills}

@@ -12,6 +12,7 @@ import {
   toComposerThreadTarget,
 } from "./dictationController";
 import { useOwnDictationJobsStore } from "./dictationSessionStore";
+import { useLiveTranscriptStore } from "./liveTranscriptStore";
 import { disarmSendWhenReady, useSendWhenReadyArmed } from "./sendWhenReady";
 
 const WAVE_BARS = [0, 1, 2, 3, 4, 5] as const;
@@ -23,6 +24,9 @@ const WAVE_BARS = [0, 1, 2, 3, 4, 5] as const;
  */
 export function DictationSlotChip(props: { readonly jobId: string; readonly inert?: boolean }) {
   const own = useOwnDictationJobsStore((state) => state.jobs[props.jobId]);
+  // The words heard live stay in place until the job's text replaces the marker.
+  const heard = useLiveTranscriptStore((state) => state.stopped[props.jobId]);
+  const heardText = heard ? `${heard.confirmed} ${heard.provisional}`.trim() : "";
   const composer = use(ComposerContextActionsContext);
   const { jobs } = useDictationJobs(own?.environmentId ?? composer.environmentId);
   const job = jobs.find((candidate) => candidate.id === props.jobId);
@@ -67,7 +71,7 @@ export function DictationSlotChip(props: { readonly jobId: string; readonly iner
     );
   }
 
-  return (
+  const marker = (
     <span
       contentEditable={false}
       className="dictation-slot mx-0.5 h-[1.4em] items-center gap-1 rounded-sm px-0.5 align-middle text-search-label leading-none text-primary select-none"
@@ -89,6 +93,14 @@ export function DictationSlotChip(props: { readonly jobId: string; readonly iner
         />
       )}
     </span>
+  );
+  return heardText ? (
+    <span contentEditable={false} data-dictation-heard>
+      {heardText}
+      {marker}
+    </span>
+  ) : (
+    marker
   );
 }
 

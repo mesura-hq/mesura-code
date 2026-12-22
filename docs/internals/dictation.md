@@ -26,8 +26,46 @@ new epoch, or a snapshot revision at or past the job's), and release the mode ke
 otherwise hold `Alt+S` from the Hosts peek. Only a snapshot proves a job absent: pending upserts
 coalesce per job, so an upsert's revision does not mean every earlier change arrived. The engine
 choice in [`openAiTranscription.ts`](../../apps/server/src/dictation/openAiTranscription.ts)
-matches Symmetria Shell's: `gpt-4o-transcribe` silently truncates long audio, so recordings over
-420 s use `whisper-1`. No language parameter is sent, because the user mixes Spanish and English.
+sends recordings up to 420 s to `gpt-4o-transcribe`, which stops at 2,048 output tokens (about nine
+minutes of fast speech), and longer ones to `gpt-transcribe`. Do not go back to `whisper-1` for the
+long ones. On synthetic nine-minute recordings it failed in two ways:
+
+- It fixes the language in the first 30 seconds. Spanish after an English opening came back
+  translated into English, with or without a prompt.
+- The English prompt it was sent made it loop on pauses and drop sentences.
+
+## Live text
+
+While a client records, it also streams the audio to `/ws/dictation-live`, and
+[`LiveDictation`](../../apps/server/src/dictation/LiveDictation.ts) relays it to
+`gpt-live-transcribe`. It is separate from upstream's `/ws/voice` (local engines) and from voice
+calls. The `MediaRecorder` recording is still made and uploaded, so live text is only ever a faster
+way to the same job: `dictation.start` names the live session and its sample count, and the job uses
+the live text when it covers every sample. Otherwise it transcribes the upload.
+
+Two rules keep text from repeating or going missing across a dropped connection:
+
+- **OpenAI side.** [`liveTranscript.ts`](../../apps/server/src/dictation/liveTranscript.ts) cuts the
+  audio at pauses and commits each segment itself, because the model has no turn detection. A segment
+  keeps its audio until its text is confirmed, and a new connection resends only those. Confirmed
+  text never changes again; that is what the client shows as confirmed.
+- **Client side.** The client keeps each frame until the server acknowledges it, and the session
+  outlives the socket by ten minutes. A client that never returns leaves the confirmed text in
+  Transcriptions.
+
+Live capture and the recorder are two readers of one microphone. The client offers the live text to
+the job only when live capture is as long as the recording. Do not compare sample counts alone: both
+ends then agree on audio that starts late.
+
+The words show in the composer where the marker would go in, as an editor decoration
+([`composerLiveTranscript.tsx`](../../apps/web/src/dictation/composerLiveTranscript.tsx)). They are
+not draft text until the job fills the marker, so drafts, undo and Send never see provisional words.
+The strip shows them only when no composer on screen would take the marker: another thread is open,
+or a question card has focus.
+
+OpenAI bills each segment rounded up to a whole second, so shorter segments cost more. To run it
+without a key, use the stand-in in
+[`live-dictation-stand-in.ts`](../../apps/server/scripts/live-dictation-stand-in.ts).
 
 ## The marker token
 
@@ -106,8 +144,11 @@ path refuses to send while a button approval is pending, because free text canno
 ## The desktop widget
 
 When another app has focus, a small Electron window titled `mesura-dictation-overlay` shows the
-recording and its transcription. The main window's renderer publishes the state, so the widget
-opens no server connection of its own. Under Hyprland, the desktop applies named runtime rules
+recording, its latest words and its transcription. The main window's renderer publishes the state,
+so the widget opens no server connection of its own. The window shows only after its page
+acknowledges a render, and `DesktopIpc` answers only the main window, so the widget's two channels
+are registered with a guard of their own. When upstream added that rule (#34094), the widget silently
+stopped appearing: a widget that never shows usually means a refused acknowledgement. Under Hyprland, the desktop applies named runtime rules
 for that title through one `hyprctl` batch before the window first maps (`hyprlandWidgetRules.ts`):
 a base rule (float, pin, no focus, no frame, a fixed `size`, and a `move` to the bottom centre)
 and, per monitor, a placement rule selected by `match:workspace m[<monitor>]` whose `move` adds
