@@ -128,8 +128,10 @@ export interface DictationComposer {
    * question card's answer, or a queued message being edited.
    */
   readonly thread?: DictationThreadTarget;
-  /** A side chat's: whether its panel is open. It stays mounted while the panel slides away. */
-  readonly isOpen?: () => boolean;
+  /** Shown in the right panel of another chat. */
+  readonly isSideChat?: boolean;
+  /** A mounted chat may be hidden: its panel slides away, or a maximized panel covers it. */
+  readonly isVisible?: () => boolean;
 }
 
 let activeRecording: DictationRecording | null = null;
@@ -221,8 +223,11 @@ function isComposerOfThread(composer: DictationComposer, thread: DictationThread
 const mountedChats = new Set<DictationComposer>();
 /** What takes the next recording: the chat or question card the user was last in. */
 let selected: DictationComposer | null = null;
-/** The selected chat that just unmounted. A layout change mounts it again in the same commit. */
-let replacedChatKey: string | null = null;
+/**
+ * The draft of the chat the user last went into. It outlives that chat's composer, which a panel
+ * layout change unmounts and mounts again some time later.
+ */
+let chosenChatKey: string | null = null;
 
 const findChat = (matches: (chat: DictationComposer) => boolean): DictationComposer | null =>
   [...mountedChats].findLast(matches) ?? null;
@@ -235,9 +240,11 @@ const chatOfDraft = (target: ComposerThreadTarget) => {
   return findChat((chat) => composerTargetKey(chat.draftTarget) === key);
 };
 
-/** A question card is open while its chat is. */
-const isOpen = (composer: DictationComposer) =>
-  (composer.question ? chatOfThread(composerThread(composer)) : composer)?.isOpen?.() ?? true;
+/** The chat a composer sits in: a question card's, or itself. */
+const chatOf = (composer: DictationComposer) =>
+  composer.question ? chatOfThread(composerThread(composer)) : composer;
+
+const isVisible = (composer: DictationComposer) => chatOf(composer)?.isVisible?.() ?? true;
 
 const leftTheScreen = (chat: DictationComposer): DictationComposer => ({
   ...chat,
@@ -256,7 +263,7 @@ let recordingThread: {
 } | null = null;
 
 function bindRecordingThread() {
-  if (selected && !isOpen(selected)) selected = findChat(isOpen) ?? selected;
+  if (selected && !isVisible(selected)) selected = findChat(isVisible) ?? selected;
   const thread = selected ? composerThread(selected) : null;
   recordingThread =
     selected && thread
@@ -310,11 +317,13 @@ function selectsOnMount(chat: DictationComposer): boolean {
   const thread = composerThread(chat);
   if (selected.question && thread && isComposerOfThread(selected, thread)) return false;
   // A side chat waits until the user goes into it.
-  return !chat.isOpen || composerTargetKey(chat.draftTarget) === replacedChatKey;
+  return !chat.isSideChat || composerTargetKey(chat.draftTarget) === chosenChatKey;
 }
 
 function select(composer: DictationComposer) {
   selected = composer;
+  const chat = chatOf(composer);
+  if (chat) chosenChatKey = composerTargetKey(chat.draftTarget);
   if (recordingThread && isComposerOfThread(composer, recordingThread.thread)) {
     recordingThread.composer = composer;
   }
@@ -335,11 +344,7 @@ function mountChat(chat: DictationComposer) {
 function unmountChat(chat: DictationComposer) {
   mountedChats.delete(chat);
   if (selected === chat) {
-    selected = findChat(isOpen) ?? leftTheScreen(chat);
-    replacedChatKey = composerTargetKey(chat.draftTarget);
-    queueMicrotask(() => {
-      replacedChatKey = null;
-    });
+    selected = findChat(isVisible) ?? leftTheScreen(chat);
   }
   if (recordingThread?.composer === chat) {
     recordingThread.composer = chatOfThread(recordingThread.thread) ?? leftTheScreen(chat);
@@ -349,7 +354,7 @@ function unmountChat(chat: DictationComposer) {
 /** The question card lost focus or closed: its own chat takes over. */
 function releaseQuestion(card: DictationComposer) {
   const chat = chatOfThread(composerThread(card));
-  if (selected === card) selected = chat ?? findChat(isOpen);
+  if (selected === card) selected = chat ?? findChat(isVisible);
   if (recordingThread?.composer === card) recordingThread.composer = chat;
 }
 

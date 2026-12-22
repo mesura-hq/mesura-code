@@ -36,16 +36,21 @@ export function useDictationComposer(input: {
   readonly composerDraftTarget: ComposerThreadTarget;
   /** The server thread on screen, which a queued message's draft does not name. */
   readonly serverThreadRef: ScopedThreadRef | null;
-  /** The thread whose panel shows this side chat; `null` for the main chat. */
+  readonly embedded: boolean;
+  /** The thread whose panel shows this side chat; `null` for the main chat and a popped-out one. */
   readonly sideChatHostRef: ScopedThreadRef | null;
+  /** Whether a maximized right panel covers this chat. */
+  readonly isCovered: boolean;
   readonly getShortcutContext: (target: EventTarget | null) => ShortcutMatchContext;
   readonly composerRef: RefObject<ChatComposerHandle | null>;
   readonly readSubmissionContext: () => DirectedSubmissionContext | null;
 }): void {
   const { environmentId, composerDraftTarget, composerRef, readSubmissionContext } = input;
-  const { getShortcutContext, serverThreadRef, sideChatHostRef } = input;
-  const embedded = sideChatHostRef !== null;
-  const isPanelOpen = useStableCallback(() => isRightPanelOpen(sideChatHostRef));
+  const { embedded, getShortcutContext, isCovered, serverThreadRef, sideChatHostRef } = input;
+  const isSideChat = sideChatHostRef !== null;
+  const isVisible = useStableCallback(() =>
+    isSideChat ? isRightPanelOpen(sideChatHostRef) : !isCovered,
+  );
   const serverThreadId = serverThreadRef?.threadId;
   const ownsShortcuts = useConversationOwnsShortcuts();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the mounted chat's shortcut context for the app-wide capture listener
@@ -80,9 +85,10 @@ export function useDictationComposer(input: {
         ...(serverThreadId
           ? { thread: { kind: "thread", environmentId, threadId: serverThreadId } }
           : {}),
-        ...(embedded ? { isOpen: isPanelOpen } : {}),
+        isSideChat,
+        isVisible,
       }),
-    [composerDraftTarget, composerRef, embedded, environmentId, isPanelOpen, serverThreadId],
+    [composerDraftTarget, composerRef, environmentId, isSideChat, isVisible, serverThreadId],
   );
 }
 

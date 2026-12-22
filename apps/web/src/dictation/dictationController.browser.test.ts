@@ -250,7 +250,7 @@ describe("dictation beside a side chat", () => {
       target: sideThread,
       draftTarget: otherDraftTarget,
       insertSlot: insert,
-      isOpen: () => true,
+      isSideChat: true,
       ...composer,
     });
     extraRegistrations.push(release);
@@ -287,7 +287,7 @@ describe("dictation beside a side chat", () => {
     await using _browserFixture0 = await setupBrowserFixture0();
     let panelOpen = true;
     showThreadComposer(threadId, insert);
-    register({ isOpen: () => panelOpen });
+    register({ isVisible: () => panelOpen });
     reclaimDictationComposer(otherDraftTarget);
     expect(await recordedThread()).toBe(otherThreadId);
     panelOpen = false;
@@ -302,8 +302,9 @@ describe("dictation beside a side chat", () => {
 
     dictateIntoChat(otherDraftTarget);
     expect(await recordedThread()).toBe(otherThreadId);
-    // The panel changes layout: its chat mounts again in the same commit.
+    // The panel changes layout: its chat mounts again a moment later.
     unmountSideChat();
+    await settle();
     register();
     expect(await recordedThread()).toBe(otherThreadId);
 
@@ -322,6 +323,34 @@ describe("dictation beside a side chat", () => {
     cancelDictation();
 
     leaveQuestion();
+    expect(await recordedThread()).toBe(otherThreadId);
+  });
+
+  it("keeps the side chat when a layout change remounts it with its question card", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    showThreadComposer(threadId, insert);
+    const unmountSideChat = register();
+    const unmountQuestion = focusSideQuestion();
+    unmountSideChat();
+    unmountQuestion();
+    await settle();
+    register();
+    expect(await recordedThread()).toBe(otherThreadId);
+  });
+
+  it("goes to the side chat when its maximized panel covers the main chat", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    unregister();
+    extraRegistrations.push(
+      registerDictationComposer({
+        environmentId,
+        target: threadTarget(threadId),
+        draftTarget,
+        insertSlot: insert,
+        isVisible: () => false,
+      }),
+    );
+    register();
     expect(await recordedThread()).toBe(otherThreadId);
   });
 

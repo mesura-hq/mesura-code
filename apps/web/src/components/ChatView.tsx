@@ -3803,7 +3803,13 @@ export default function ChatView(props: ChatViewProps) {
   const dictateHere = useStableCallback(() => dictateIntoChat(composerDraftTarget));
   useDictationComposer({
     serverThreadRef: isServerThread ? routeThreadRef : null,
-    sideChatHostRef: parentPanel?.hostRef ?? null,
+    embedded,
+    // A popped-out thread is embedded too, and is its own host.
+    sideChatHostRef:
+      parentPanel && scopedThreadKey(parentPanel.hostRef) !== routeThreadKey
+        ? parentPanel.hostRef
+        : null,
+    isCovered: rightPanelMaximized,
     getShortcutContext: getShortcutContextStable,
     environmentId: routeThreadRef.environmentId,
     composerDraftTarget,
