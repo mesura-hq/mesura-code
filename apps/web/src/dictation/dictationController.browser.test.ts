@@ -68,6 +68,8 @@ import {
   cancelDictation,
   currentDictationTarget,
   deliverDictationJobs,
+  dictateIntoChat,
+  reclaimDictationComposer,
   registerDictationComposer,
   restartDictation,
   selectDictationMode,
@@ -230,6 +232,153 @@ describe("dictation after a reload", () => {
     expect(callsNamed("start")).toEqual([]);
   });
 });
+
+describe("dictation beside a side chat", () => {
+  const threadOf = () => useDictationSessionStore.getState().session?.thread?.threadId;
+  const insert = () => true;
+  const recordedThread = async () => {
+    await startDictation();
+    const thread = threadOf();
+    cancelDictation();
+    return thread;
+  };
+  const sideThread = { kind: "thread", environmentId, threadId: otherThreadId } as const;
+
+  function register(composer: Partial<Parameters<typeof registerDictationComposer>[0]> = {}) {
+    const release = registerDictationComposer({
+      environmentId,
+      target: sideThread,
+      draftTarget: otherDraftTarget,
+      insertSlot: insert,
+      isSecondary: true,
+      ...composer,
+    });
+    extraRegistrations.push(release);
+    return release;
+  }
+
+  function focusSideQuestion() {
+    const draftId = DraftId.make("side-question");
+    return register({
+      target: { kind: "draft", draftId },
+      draftTarget: draftId,
+      question: { requestKey: "side-request", questionId: "q" },
+      thread: sideThread,
+    });
+  }
+
+  it("goes to the chat still on screen after the side chat closes", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const inserted: string[] = [];
+    showThreadComposer(threadId, (slot) => inserted.push(slot) > 0);
+    const closeSideChat = register();
+    reclaimDictationComposer(otherDraftTarget);
+    closeSideChat();
+
+    await startDictation();
+    expect(threadOf()).toBe(threadId);
+    expect(useLiveTranscriptStore.getState().draftKey).toBe(composerTargetKey(draftTarget));
+    await stopDictation();
+    expect(inserted).toHaveLength(1);
+    expect(promptOf(otherDraftTarget)).toBe("");
+  });
+
+  it("skips a side chat whose panel is sliding away", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    let panelOpen = true;
+    showThreadComposer(threadId, insert);
+    register({ isAvailable: () => panelOpen });
+    reclaimDictationComposer(otherDraftTarget);
+    expect(await recordedThread()).toBe(otherThreadId);
+    panelOpen = false;
+    expect(await recordedThread()).toBe(threadId);
+  });
+
+  it("goes to the chat the user is in while both are open", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    showThreadComposer(threadId, insert);
+    const unmountSideChat = register();
+    expect(await recordedThread()).toBe(threadId);
+
+    dictateIntoChat(otherDraftTarget);
+    expect(await recordedThread()).toBe(otherThreadId);
+    // The panel changes layout: its chat mounts again a moment later.
+    unmountSideChat();
+    await settle();
+    register();
+    expect(await recordedThread()).toBe(otherThreadId);
+
+    reclaimDictationComposer(draftTarget);
+    expect(await recordedThread()).toBe(threadId);
+  });
+
+  it("returns from the side chat's question card to the side chat", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    showThreadComposer(threadId, insert);
+    register();
+    const leaveQuestion = focusSideQuestion();
+    await startDictation();
+    reclaimDictationComposer(otherDraftTarget);
+    expect(currentDictationTarget()).toEqual(sideThread);
+    cancelDictation();
+
+    leaveQuestion();
+    expect(await recordedThread()).toBe(otherThreadId);
+  });
+
+  it("keeps the side chat when a layout change remounts it with its question card", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    showThreadComposer(threadId, insert);
+    const unmountSideChat = register();
+    const unmountQuestion = focusSideQuestion();
+    unmountSideChat();
+    unmountQuestion();
+    await settle();
+    register();
+    expect(await recordedThread()).toBe(otherThreadId);
+  });
+
+  it("goes to the side chat when its maximized panel covers the main chat", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    unregister();
+    let maximized = true;
+    extraRegistrations.push(
+      registerDictationComposer({
+        environmentId,
+        target: threadTarget(threadId),
+        draftTarget,
+        insertSlot: insert,
+        isAvailable: () => !maximized,
+      }),
+    );
+    const closeSideChat = register();
+    expect(await recordedThread()).toBe(otherThreadId);
+    // The user never went into the side chat, so restoring the panel brings the main chat back.
+    maximized = false;
+    expect(await recordedThread()).toBe(threadId);
+
+    // A subagent's read-only chat has no editor to dictate into.
+    closeSideChat();
+    maximized = true;
+    register({ isAvailable: () => false });
+    expect(await recordedThread()).toBe(threadId);
+  });
+
+  it("keeps a recording in the queued message it started in", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const draftId = DraftId.make("queued-message");
+    const queued = { kind: "draft", draftId } as const;
+    register({ target: queued, draftTarget: draftId, thread: threadTarget(threadId) });
+    showThreadComposer(otherThreadId, insert);
+    reclaimDictationComposer(draftId);
+    await startDictation();
+    expect(threadOf()).toBe(threadId);
+    reclaimDictationComposer(otherDraftTarget);
+    expect(currentDictationTarget()).toEqual(queued);
+  });
+});
+
+const threadTarget = (id: ThreadId) => ({ kind: "thread", environmentId, threadId: id }) as const;
 
 describe("the composer that shows the live words", () => {
   const shownIn = () => useLiveTranscriptStore.getState().draftKey;

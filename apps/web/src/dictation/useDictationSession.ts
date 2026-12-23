@@ -1,5 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
 import { useEffect, useMemo, type RefObject } from "react";
 import { useShallow } from "zustand/react/shallow";
 
@@ -8,8 +8,10 @@ import { isKeybindingCaptureTarget } from "~/components/sidebar/AccountLimitsPan
 import type { ComposerThreadTarget } from "~/composerDraftStore";
 import { useConversationOwnsShortcuts } from "~/components/searches/conversationShortcutOwner";
 import { isInSideChatPane } from "~/lib/sideChatPane";
+import { useStableCallback } from "~/hooks/useStableCallback";
 import { matchesShortcut, resolveShortcutCommand, type ShortcutMatchContext } from "~/keybindings";
 import { isTerminalFocused } from "~/lib/terminalFocus";
+import { isRightPanelOpen } from "~/rightPanelStore";
 import { useDictationJobs } from "~/state/dictation";
 import { primaryServerKeybindingsAtom } from "~/state/server";
 import type { DirectedSubmissionContext } from "./directedComposerSubmission";
@@ -32,13 +34,25 @@ const shortcutContexts = new Set<ReadShortcutContext>();
 export function useDictationComposer(input: {
   readonly environmentId: EnvironmentId;
   readonly composerDraftTarget: ComposerThreadTarget;
+  /** The server thread on screen, which a queued message's draft does not name. */
+  readonly serverThreadRef: ScopedThreadRef | null;
   readonly embedded: boolean;
+  /** The thread whose panel shows this side chat; `null` for the main chat and a popped-out one. */
+  readonly sideChatHostRef: ScopedThreadRef | null;
+  /** Whether a maximized right panel covers this chat. */
+  readonly isCovered: boolean;
   readonly getShortcutContext: (target: EventTarget | null) => ShortcutMatchContext;
   readonly composerRef: RefObject<ChatComposerHandle | null>;
   readonly readSubmissionContext: () => DirectedSubmissionContext | null;
 }): void {
   const { environmentId, composerDraftTarget, composerRef, readSubmissionContext } = input;
-  const { embedded, getShortcutContext } = input;
+  const { embedded, getShortcutContext, isCovered, serverThreadRef, sideChatHostRef } = input;
+  const isSideChat = sideChatHostRef !== null;
+  const isAvailable = useStableCallback(
+    () =>
+      composerRef.current !== null && (isSideChat ? isRightPanelOpen(sideChatHostRef) : !isCovered),
+  );
+  const serverThreadId = serverThreadRef?.threadId;
   const ownsShortcuts = useConversationOwnsShortcuts();
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- register the mounted chat's shortcut context for the app-wide capture listener
   useEffect(() => {
@@ -69,8 +83,13 @@ export function useDictationComposer(input: {
               },
         draftTarget: composerDraftTarget,
         insertSlot: (slot) => composerRef.current?.insertDictationSlot(slot) ?? false,
+        ...(serverThreadId
+          ? { thread: { kind: "thread", environmentId, threadId: serverThreadId } }
+          : {}),
+        isSecondary: embedded,
+        isAvailable,
       }),
-    [composerDraftTarget, composerRef, environmentId],
+    [composerDraftTarget, composerRef, environmentId, embedded, isAvailable, serverThreadId],
   );
 }
 

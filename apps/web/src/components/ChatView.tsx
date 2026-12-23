@@ -15,6 +15,7 @@ import {
   openFactoryReportInRightPanel,
 } from "../factory/factoryRightPanel";
 import { DictationRecordingStrip, DictationStartButton } from "../dictation/DictationControls";
+import { dictateIntoChat } from "../dictation/dictationController";
 import { useDictationComposer } from "../dictation/useDictationSession";
 import type { DirectedSubmissionContext } from "../dictation/directedComposerSubmission";
 import { useRepositoryDefaults } from "../lib/t3ProjectFileDefaults";
@@ -3799,8 +3800,16 @@ export default function ChatView(props: ChatViewProps) {
       pendingAction,
     };
   };
+  const dictateHere = useStableCallback(() => dictateIntoChat(composerDraftTarget));
   useDictationComposer({
+    serverThreadRef: isServerThread ? routeThreadRef : null,
     embedded,
+    // A popped-out thread is embedded too, and is its own host.
+    sideChatHostRef:
+      parentPanel && scopedThreadKey(parentPanel.hostRef) !== routeThreadKey
+        ? parentPanel.hostRef
+        : null,
+    isCovered: rightPanelMaximized,
     getShortcutContext: getShortcutContextStable,
     environmentId: routeThreadRef.environmentId,
     composerDraftTarget,
@@ -4649,7 +4658,9 @@ export default function ChatView(props: ChatViewProps) {
                                     <span ref={setVoiceComposerControlsHost} className="contents" />
                                   ) : undefined
                                 }
-                                dictationStartControl={<DictationStartButton />}
+                                dictationStartControl={
+                                  <DictationStartButton onBeforeStart={dictateHere} />
+                                }
                                 dictationStrip={<DictationRecordingStrip />}
                                 pinnedActions
                                 onRespondToApproval={onRespondToApprovalStable}
