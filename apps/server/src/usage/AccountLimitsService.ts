@@ -32,6 +32,7 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
 import { HttpClient } from "effect/http";
 
+import { makeRecordLimitReadings } from "../usageAllocation/limitReadings.ts";
 import * as SubscriptionRegistry from "./SubscriptionRegistry.ts";
 import {
   makeSubscriptionHttpGet,
@@ -237,6 +238,8 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
   readonly registryChanges?: PubSub.Subscription<void>;
   readonly subscriptionChanges?: PubSub.Subscription<void>;
   readonly subscriptionReadTimeout?: Duration.Input;
+  /** Keeps the history of the readings, of which the cache file holds only the last. */
+  readonly recordReadings?: (snapshots: Iterable<AccountLimitsSnapshot>) => Effect.Effect<void>;
 }): Effect.fn.Return<AccountLimitsServiceShape, never, FileSystem.FileSystem | Path.Path> {
   const fileSystem = yield* FileSystem.FileSystem;
   const path = yield* Path.Path;
@@ -299,6 +302,7 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
   );
 
   const persist = Effect.fn("AccountLimitsService.persist")(function* () {
+    if (input.recordReadings !== undefined) yield* input.recordReadings(snapshots.values());
     const serialized = yield* encodeLimitsCache({
       version: ACCOUNT_LIMITS_CACHE_VERSION,
       snapshots: [...snapshots.values()].sort((left, right) =>
@@ -889,6 +893,7 @@ export const make = Effect.gen(function* () {
     listSubscriptions: listSubscriptionsFrom(subscriptions, httpClient),
     registryChanges,
     subscriptionChanges,
+    recordReadings: yield* makeRecordLimitReadings,
   });
 });
 

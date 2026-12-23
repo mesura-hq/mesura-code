@@ -40,6 +40,7 @@ import * as StableUpdateWorkEvidence from "./stableUpdates/workEvidence.ts";
 import * as StartThreadSearchChat from "./textGeneration/StartThreadSearchChat.ts";
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
 import { AccountLimitsService } from "./usage/AccountLimitsService.ts";
+import { UsageAllocationService } from "./usageAllocation/UsageAllocationService.ts";
 import { VcsProvisioningService } from "./vcs/VcsProvisioningService.ts";
 import * as WorkspaceFileWatcher from "./workspace/WorkspaceFileWatcher.ts";
 import { VoiceHistoryNotices, VoiceHistoryNoticesLive } from "./voice/voiceHistoryNotices.ts";
@@ -52,6 +53,7 @@ export const layerUnusedBrowserTakeovers = Layer.mock(
 /** For tests that serve the full WebSocket but do not exercise the fork's RPCs. */
 export const layerUnusedMesuraRpcServices = Layer.mergeAll(
   Layer.mock(AccountLimitsService)({}),
+  Layer.mock(UsageAllocationService)({}),
   Layer.mock(ClientPresence)({}),
   Layer.mock(DictationJobs)({}),
   Layer.mock(EditorSessionManager.EditorSessionManager)({}),
@@ -87,6 +89,7 @@ export const makeMesuraServerScope = Effect.fn("WsMesuraTestFixtures.makeServerS
     Layer.mock(PushSubscriptions)({}),
     Layer.mock(HostStatsService)({}),
     Layer.mock(AccountLimitsService)({}),
+    Layer.mock(UsageAllocationService)({}),
     Layer.mock(ReviewService.ReviewService)({}),
     VoiceHistoryNoticesLive,
     Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),

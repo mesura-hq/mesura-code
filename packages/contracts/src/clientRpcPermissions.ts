@@ -107,6 +107,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.boardsAct]: AuthOrchestrationOperateScope,
   [WS_METHODS.boardsManage]: AuthOrchestrationOperateScope,
   [WS_METHODS.boardsShare]: AuthAccessWriteScope,
+  [WS_METHODS.usageAllocationSave]: AuthOrchestrationOperateScope,
   // A guest link hands thread access to someone outside, like a pairing link.
   [WS_METHODS.guestShareCreate]: AuthAccessWriteScope,
 

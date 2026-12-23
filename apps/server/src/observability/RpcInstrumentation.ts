@@ -336,6 +336,8 @@ const RPC_AGGREGATES = {
   [WS_METHODS.boardsManage]: "boards",
   [WS_METHODS.boardsShare]: "boards",
   [WS_METHODS.subscribeBoard]: "boards",
+  [WS_METHODS.usageAllocationRead]: "server",
+  [WS_METHODS.usageAllocationSave]: "server",
   [WS_METHODS.fileManagerHost]: "file-manager",
   [WS_METHODS.fileManagerQuery]: "file-manager",
   [WS_METHODS.fileManagerMutate]: "file-manager",

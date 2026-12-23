@@ -310,8 +310,16 @@ export class UsageService extends Context.Service<
     readonly priceRecords: (
       records: ReadonlyArray<PricedRecord>,
     ) => Effect.Effect<ReadonlyArray<PricedUsage>, UsageReadError>;
+    /** Mesura: one exact scan whose buckets carry the group of their records as `sourcePath`. */
+    readonly readGrouped: (
+      input: UsageSummaryInput,
+      groupOf: UsageGrouping,
+    ) => Effect.Effect<UsageSummary, UsageReadError>;
   }
 >()("t3/usage/UsageService") {}
+
+/** Mesura: names the group a record counts in. A group never contains a NUL character. */
+export type UsageGrouping = (record: UsageRecord, filePath: string, sourceDir: string) => string;
 
 export const make = Effect.gen(function* () {
   const serviceScope = yield* Effect.scope;
@@ -1611,6 +1619,7 @@ export const make = Effect.gen(function* () {
     input: UsageSummaryInput,
     settings: ServerSettingsValue,
     provisional: boolean,
+    groupOf?: UsageGrouping,
   ) {
     if (input.sinceDay > input.untilDay) {
       return yield* new UsageReadError({
@@ -2107,9 +2116,12 @@ export const make = Effect.gen(function* () {
       const sessionIds = new Set<string>();
       let counted = false;
 
-      for (const file of filesByDir[index] ?? []) {
+      for (const [fileIndex, file] of (filesByDir[index] ?? []).entries()) {
+        // Mesura: groups cannot use the rollups, so this loop would hold the event loop.
+        if (groupOf !== undefined && fileIndex % 64 === 63) yield* Effect.yieldNow;
         const cached = activeCachedFiles.get(file);
         const canUseRollup =
+          groupOf === undefined &&
           isDaily &&
           cached !== undefined &&
           isIsolatedCachedFile(cached) &&
@@ -2185,7 +2197,7 @@ export const make = Effect.gen(function* () {
             eventOccurrences.set(key, occurrence);
             usageRecord = { ...record, dedupeKey: key + ":" + occurrence };
           }
-          if (aggregator.add(usageRecord, dir)) {
+          if (aggregator.add(usageRecord, groupOf?.(record, file.path, dir) ?? dir)) {
             counted = true;
             if (record.sessionId.length > 0) sessionIds.add(record.sessionId);
           }
@@ -2293,6 +2305,7 @@ export const make = Effect.gen(function* () {
     } satisfies UsageSummary;
 
     const isSettledSummary =
+      groupOf === undefined &&
       !fromMemory &&
       !staleFileSnapshot &&
       scanFileCacheVersion === fileCacheVersion &&
@@ -2395,6 +2408,15 @@ export const make = Effect.gen(function* () {
     return summary;
   });
 
+  const readGrouped = Effect.fn("UsageService.readGrouped")(function* (
+    { maxStaleMs: _maxStaleMs, ...input }: UsageSummaryInput,
+    groupOf: UsageGrouping,
+  ) {
+    const { summary } = yield* scanSummary(input, yield* readSettings, false, groupOf);
+    yield* schedulePersist;
+    return summary;
+  });
+
   const priceRecords = Effect.fn("UsageService.priceRecords")(function* (
     records: ReadonlyArray<PricedRecord>,
   ) {
@@ -2403,7 +2425,7 @@ export const make = Effect.gen(function* () {
     return records.map((record) => priceUsage(rates, record, overrides));
   });
 
-  return { readSummary, refreshRates, priceRecords, awaitPersisted } as const;
+  return { readSummary, readGrouped, refreshRates, priceRecords, awaitPersisted } as const;
 });
 
 const encodeRevisionPayload = Schema.encodeSync(Schema.fromJsonString(Schema.Unknown));
