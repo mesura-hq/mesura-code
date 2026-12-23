@@ -23343,6 +23343,10 @@
   "98f17d8fdd451bfb": ["Ohne bekannten Preis, daher ohne Gewicht: ", ["models"]],
   "66759e9ecfd6cff3": [["environment"], " ist offline, daher fehlt die Nutzung hier."],
   "af5672e5996463ce": ["Dieses Gerät darf die Nutzung von ", ["environment"], " nicht lesen."],
+  "324beb42adf2ac65": [
+    ["environment"],
+    " konnte einen Teil des Verlaufs nicht lesen, die Nutzung kann daher zu niedrig sein."
+  ],
   "b5be9b3ec9015f6a": [
     ["environment"],
     " konnte seine Projekte nicht melden. Eventuell ist ein Update nötig."

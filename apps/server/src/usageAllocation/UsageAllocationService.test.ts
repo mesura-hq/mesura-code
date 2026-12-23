@@ -16,6 +16,7 @@ import * as TestClock from "effect/testing/TestClock";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as ServerConfig from "../config.ts";
+import * as ClientTimeZone from "../orchestration-v2/ClientTimeZone.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as UsageService from "../usage/UsageService.ts";
@@ -97,6 +98,12 @@ const makeUsage = (sessions: { ids: readonly string[]; scans: number }) =>
 
 const layerTest = (sessions: { ids: readonly string[]; scans: number }) =>
   Layer.effect(UsageAllocationService.UsageAllocationService, UsageAllocationService.make).pipe(
+    Layer.provide(
+      Layer.succeed(ClientTimeZone.ClientTimeZone, {
+        get: Effect.succeed("UTC"),
+        report: () => Effect.void,
+      }),
+    ),
     Layer.provide(makeUsage(sessions)),
     Layer.provide(ServerSettings.layerTest({})),
     Layer.provideMerge(Sqlite.layerMemory),
@@ -119,8 +126,12 @@ const seedThread = Effect.gen(function* () {
   `;
 });
 
-const snapshot = (usedPercent: number, observedAt: string): AccountLimitsSnapshot => ({
-  subscription: { key: "openai:me@example.com", label: "me@example.com" },
+const snapshot = (
+  usedPercent: number,
+  observedAt: string,
+  account = "me@example.com",
+): AccountLimitsSnapshot => ({
+  subscription: { key: `openai:${account}`, label: account },
   reader: {
     providerInstanceId: ProviderInstanceId.make("codex"),
     driver: ProviderDriverKind.make("codex"),
@@ -151,13 +162,13 @@ describe("UsageAllocationService", () => {
       yield* TestClock.setTime(Date.parse("2026-12-10T00:00:00Z"));
       const service = yield* UsageAllocationService.UsageAllocationService;
 
-      const running = yield* service.read({ month: "2026-12" });
+      const running = yield* service.read({ timeZone: "UTC", month: "2026-12" });
       assert.isNull(running.storedAt);
 
       yield* service.storeFinishedMonths;
       const scans = sessions.scans;
       sessions.ids = [];
-      const november = yield* service.read({ month: "2026-11" });
+      const november = yield* service.read({ timeZone: "UTC", month: "2026-11" });
       assert.isNotNull(november.storedAt);
       assert.strictEqual(sessions.scans, scans);
       assert.deepStrictEqual(
@@ -172,13 +183,22 @@ describe("UsageAllocationService", () => {
         2,
       );
 
+      // The providers delete transcripts of their own accord, so a smaller scan has lost history.
+      sessions.ids = ["s1"];
+      const smaller = yield* service.read({ timeZone: "UTC", month: "2026-11", rescan: true });
+      assert.lengthOf(smaller.ledger.rows, 2);
+      sessions.ids = ["s1", "s2", "s3"];
+      const larger = yield* service.read({ timeZone: "UTC", month: "2026-11", rescan: true });
+      assert.lengthOf(larger.ledger.rows, 3);
+
       // September began before the 92 days that are kept, so a total of it would be partial.
-      assert.isNull((yield* service.read({ month: "2026-08" })).storedAt);
+      assert.isNull((yield* service.read({ timeZone: "UTC", month: "2026-08" })).storedAt);
 
       // Once November's own history starts being pruned, a new scan may not replace it.
+      sessions.ids = ["s1", "s2", "s3", "s4"];
       yield* TestClock.setTime(Date.parse("2027-03-01T00:00:00Z"));
-      const later = yield* service.read({ month: "2026-11", rescan: true });
-      assert.strictEqual(later.ledger.rows.length, 2);
+      const later = yield* service.read({ timeZone: "UTC", month: "2026-11", rescan: true });
+      assert.strictEqual(later.ledger.rows.length, 3);
     }).pipe(Effect.provide(layerTest(sessions)));
   });
 
@@ -193,7 +213,7 @@ describe("UsageAllocationService", () => {
       });
       yield* service.save({ records: [client("New", "2026-12-02T00:00:00.000Z")] });
       yield* service.save({ records: [client("Old", "2026-12-01T00:00:00.000Z")] });
-      const { records } = yield* service.read({ month: "2026-12" });
+      const { records } = yield* service.read({ timeZone: "UTC", month: "2026-12" });
       assert.deepStrictEqual(records, [client("New", "2026-12-02T00:00:00.000Z")]);
     }).pipe(Effect.provide(layerTest({ ids: [], scans: 0 }))),
   );
@@ -207,7 +227,7 @@ describe("UsageAllocationService", () => {
       yield* record([snapshot(10, "2026-11-02T00:05:00.000Z")]);
       yield* record([snapshot(12, "2026-11-02T00:10:00.000Z")]);
       const service = yield* UsageAllocationService.UsageAllocationService;
-      const { readings, ledger } = yield* service.read({ month: "2026-11" });
+      const { readings, ledger } = yield* service.read({ timeZone: "UTC", month: "2026-11" });
       assert.deepStrictEqual(
         readings.map((reading) => [reading.window, reading.usedPercent, reading.observedAt]),
         [
@@ -216,7 +236,16 @@ describe("UsageAllocationService", () => {
         ],
       );
       assert.strictEqual(ledger.accounts[0]?.subscription, "openai:me@example.com");
-      assert.lengthOf((yield* service.read({ month: "2026-12" })).readings, 0);
+
+      // The instance signs in as someone else in December, which leaves November's use alone.
+      yield* record([snapshot(1, "2026-12-01T09:00:00.000Z", "other@example.com")]);
+      const signIn = (month: string) =>
+        service
+          .read({ timeZone: "UTC", month, rescan: true })
+          .pipe(Effect.map((answer) => answer.ledger.accounts[0]?.subscription));
+      assert.strictEqual(yield* signIn("2026-11"), "openai:me@example.com");
+      assert.strictEqual(yield* signIn("2026-12"), "openai:other@example.com");
+      assert.lengthOf((yield* service.read({ timeZone: "UTC", month: "2026-12" })).readings, 0);
     }).pipe(Effect.provide(layerTest({ ids: ["s1"], scans: 0 }))),
   );
 });

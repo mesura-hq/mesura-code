@@ -31,11 +31,21 @@ split by capacity: one fee has no defined part in each meter.
 - **A month is stored once it is over** (`mesura_usage_months`). Usage history is pruned after 92
   days by default and Claude deletes transcripts after 30, so a month nobody opened would be lost.
   A month whose history began to be pruned is neither stored nor replaced: its total would be
-  partial. Stored months also keep the prices of the day they were stored.
+  partial. An unlimited retention is treated as 92 days here, because it says nothing about what an
+  earlier limit deleted, and a rescan with fewer tokens never replaces a stored month. Stored months
+  also keep the prices of the day they were stored.
 - **Readings are history only from the day this shipped.** Providers publish the current percentage
   and nothing else. One reading covers its cycle back to the previous reset.
 - **Rows carry an hour, not a cycle.** Cycles come from readings, and another machine can hold the
-  reading that this one missed.
+  reading that this one missed. A reset inside an hour, or a zone offset by half an hour, can put up
+  to an hour of use on the other side of a boundary.
+- **The highest reading of a cycle counts, not the last.** Sessions running at once deliver older
+  percentages late.
+- **Rows also carry the provider's session.** A transcript copied to another machine is the same
+  session there, and each of its hours counts once, on the machine where it is most complete.
+- **Of two servers reading one folder, the one that knows most threads counts it.** Usage takes the
+  newest scan instead. The totals differ only by what happened between both reads, and the newest
+  can be a dev server that knows no thread at all.
 - **Subagents, delegated tasks and native subagents count in the top-level thread.** A fork is its
   own thread. A session no thread knows (a factory's `claude -p` or `codex exec`) goes to the only
   thread of its worktree, else to the project, else to its folder as unassigned.

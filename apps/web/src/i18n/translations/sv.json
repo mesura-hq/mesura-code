@@ -23111,6 +23111,10 @@
   "98f17d8fdd451bfb": ["Utan känt pris, så de väger ingenting: ", ["models"]],
   "66759e9ecfd6cff3": [["environment"], " är offline, så dess användning saknas här."],
   "af5672e5996463ce": ["Den här enheten får inte läsa användningen på ", ["environment"], "."],
+  "324beb42adf2ac65": [
+    ["environment"],
+    " kunde inte läsa en del av sin historik, så användningen kan vara för låg."
+  ],
   "b5be9b3ec9015f6a": [
     ["environment"],
     " kunde inte rapportera sina projekt. Den kan behöva uppdateras."

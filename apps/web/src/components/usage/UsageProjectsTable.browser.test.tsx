@@ -32,10 +32,14 @@ const data: UsageAllocationMonth = {
       { kind: "thread", id: "a", title: "Thread A", project: "proposals" },
       { kind: "thread", id: "b", title: "Thread B", project: "proposals" },
     ],
+    sessions: [
+      { id: "s1", owner: 0 },
+      { id: "s2", owner: 1 },
+    ],
     accounts: [{ provider: "claude", subscription: "anthropic:me", label: "me" }],
     rows: [
-      { source: 0, owner: 0, account: 0, hour, tokens: 3e6, costUsd: 3, unpricedTokens: 0 },
-      { source: 0, owner: 1, account: 0, hour, tokens: 1e6, costUsd: 1, unpricedTokens: 0 },
+      { source: 0, session: 0, account: 0, hour, tokens: 3e6, costUsd: 3, unpricedTokens: 0 },
+      { source: 0, session: 1, account: 0, hour, tokens: 1e6, costUsd: 1, unpricedTokens: 0 },
     ],
     unpriced: [],
   },

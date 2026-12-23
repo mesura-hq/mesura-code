@@ -9,13 +9,14 @@ import { usageMonthShift } from "@t3tools/shared/usageAllocation";
 import * as Option from "effect/Option";
 import { ChevronLeftIcon, ChevronRightIcon, DownloadIcon, UsersIcon } from "lucide-react";
 import { T, useGT, useLocale, useMessages, Var } from "gt-react";
-import { useState } from "react";
+import { useEffect, useEffectEvent, useState } from "react";
 
 import { downloadTextFile } from "../../lib/downloadTextFile";
 import { usePrimaryEnvironmentId } from "../../state/environments";
 import {
   refreshUsageAllocation,
   saveUsageAllocation,
+  syncUsageAllocation,
   type AllocationSource,
   type UsageAllocationDecision,
   usageAllocationSavePermissionAtom,
@@ -70,6 +71,17 @@ export function UsageProjects() {
         : gt`Not saved on ${{ environments: failed.join(", ") }}. It catches up with your next change.`,
     });
   };
+
+  const settled = sources.every(({ state }) => state === "ready" || state === "partial");
+  const answers = settled
+    ? environments.map(({ environmentId, data }) => [environmentId, data.records])
+    : null;
+  const answersKey = JSON.stringify(answers);
+  const catchUp = useEffectEvent(() => void syncUsageAllocation(environments));
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- writes to the servers: an environment that was offline gets the decisions it missed
+  useEffect(() => {
+    if (answersKey !== "null") catchUp();
+  }, [answersKey]);
 
   const live =
     allocation === null
@@ -149,7 +161,7 @@ export function UsageProjects() {
             <CloseMonthButton
               environmentId={editableId}
               closed={closed !== null}
-              disabled={isCurrent || sources.some((source) => source.state !== "ready")}
+              disabled={isCurrent || !settled}
               onChange={(close) =>
                 void save({
                   kind: "close",
@@ -251,7 +263,9 @@ function MissingSources({ sources }: { readonly sources: readonly AllocationSour
       ? gt`${{ environment: source.label }} is offline, so its usage is missing here.`
       : source.state === "denied"
         ? gt`This device may not read the usage of ${{ environment: source.label }}.`
-        : gt`${{ environment: source.label }} could not report its projects. It may need an update.`;
+        : source.state === "partial"
+          ? gt`${{ environment: source.label }} could not read part of its history, so its usage may be low.`
+          : gt`${{ environment: source.label }} could not report its projects. It may need an update.`;
   const missing = sources.filter(({ state }) => state !== "ready" && state !== "loading");
   return missing.length === 0 ? null : (
     <ul className="flex flex-col gap-1 text-sm text-warning-foreground">

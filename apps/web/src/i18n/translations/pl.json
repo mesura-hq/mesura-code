@@ -24878,6 +24878,10 @@
   "98f17d8fdd451bfb": ["Bez znanej ceny, więc nie mają wagi: ", ["models"]],
   "66759e9ecfd6cff3": [["environment"], " jest offline, więc brakuje tu jego użycia."],
   "af5672e5996463ce": ["To urządzenie nie może odczytać użycia: ", ["environment"], "."],
+  "324beb42adf2ac65": [
+    ["environment"],
+    " nie może odczytać części historii, więc użycie może być zaniżone."
+  ],
   "b5be9b3ec9015f6a": [
     ["environment"],
     " nie może podać swoich projektów. Może wymagać aktualizacji."

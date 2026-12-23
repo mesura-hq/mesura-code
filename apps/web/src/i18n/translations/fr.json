@@ -23370,6 +23370,10 @@
   "98f17d8fdd451bfb": ["Sans prix connu, donc sans poids : ", ["models"]],
   "66759e9ecfd6cff3": [["environment"], " est hors ligne, son utilisation manque donc ici."],
   "af5672e5996463ce": ["Cet appareil ne peut pas lire l'utilisation de ", ["environment"], "."],
+  "324beb42adf2ac65": [
+    ["environment"],
+    " n'a pas pu lire une partie de son historique, son utilisation peut donc être sous-estimée."
+  ],
   "b5be9b3ec9015f6a": [
     ["environment"],
     " n'a pas pu indiquer ses projets. Une mise à jour est peut-être nécessaire."

@@ -30,6 +30,7 @@ function environment(
   uses: readonly Use[],
   extra: {
     readonly hostId?: string;
+    readonly subscription?: string;
     readonly records?: readonly UsageAllocationRecord[];
     readonly readings?: readonly UsageLimitReading[];
     readonly kind?: "thread" | "folder";
@@ -60,10 +61,13 @@ function environment(
         title: owner,
         project,
       })),
-      accounts: [{ provider: "claude", subscription: CLAUDE, label: "me@example.com" }],
-      rows: uses.map(([, , hour, costUsd], owner) => ({
+      sessions: uses.map(([owner], index) => ({ id: `${id}:${owner}`, owner: index })),
+      accounts: [
+        { provider: "claude", subscription: extra.subscription ?? CLAUDE, label: "me@example.com" },
+      ],
+      rows: uses.map(([, , hour, costUsd], session) => ({
         source: 0,
-        owner,
+        session,
         account: 0,
         hour: at(hour),
         tokens: costUsd * 1000,
@@ -146,6 +150,58 @@ describe("split by use", () => {
     );
     expect(allocation.costUsd).toBe(3);
     expect(allocation.projects.map((entry) => entry.project)).toEqual(["one"]);
+  });
+
+  it("counts a session copied to another machine once, with what each machine added", () => {
+    const server = environment("server", [
+      ["a", "one", "2026-11-02T00:00:00Z", 3],
+      ["a", "one", "2026-11-02T05:00:00Z", 2],
+    ]);
+    const laptop = environment("laptop", [
+      ["a", "one", "2026-11-02T00:00:00Z", 3],
+      ["a", "one", "2026-11-03T00:00:00Z", 4],
+    ]);
+    const sameSession = ({ data, ...rest }: AllocationEnvironment): AllocationEnvironment => ({
+      ...rest,
+      data: {
+        ...data,
+        ledger: {
+          ...data.ledger,
+          sessions: data.ledger.sessions.map((session) => ({ ...session, id: "copied" })),
+        },
+      },
+    });
+    expect(build(sameSession(server), sameSession(laptop)).costUsd).toBe(9);
+  });
+
+  it("keeps sign-ins without a known account apart by machine", () => {
+    const subscription = "#instance:codex";
+    const allocation = build(
+      environment("server", [["a", "one", "2026-11-02T00:00:00Z", 3]], { subscription }),
+      environment("laptop", [["b", "two", "2026-11-02T00:00:00Z", 1]], { subscription }),
+    );
+    expect(allocation.subscriptions.map((entry) => entry.costUsd)).toEqual([3, 1]);
+  });
+
+  it("weighs tokens when no model of the subscription has a price", () => {
+    const { data, ...rest } = environment(
+      "server",
+      [
+        ["a", "one", "2026-11-02T00:00:00Z", 3],
+        ["b", "two", "2026-11-02T00:00:00Z", 1],
+      ],
+      { records: [price(100)] },
+    );
+    const rows = data.ledger.rows.map((row) => ({
+      ...row,
+      costUsd: 0,
+      unpricedTokens: row.tokens,
+    }));
+    const [subscription] = build({
+      ...rest,
+      data: { ...data, ledger: { ...data.ledger, rows } },
+    }).subscriptions;
+    expect(subscription?.shares.map((share) => share.byUse)).toEqual([75, 25]);
   });
 
   it("has no split without a fee", () => {

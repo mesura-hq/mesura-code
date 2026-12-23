@@ -22962,6 +22962,10 @@
   "98f17d8fdd451bfb": ["Without a known price, so they weigh nothing: ", ["models"]],
   "66759e9ecfd6cff3": [["environment"], " is offline, so its usage is missing here."],
   "af5672e5996463ce": ["This device may not read the usage of ", ["environment"], "."],
+  "324beb42adf2ac65": [
+    ["environment"],
+    " could not read part of its history, so its usage may be low."
+  ],
   "b5be9b3ec9015f6a": [["environment"], " could not report its projects. It may need an update."],
   "cf35445cf16cfdcb": "Export",
   "e71927295ef77a6f": "Readable summary (.md)",

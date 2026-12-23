@@ -92,20 +92,29 @@ export const makeLimitReadingQueries = Effect.gen(function* () {
     `;
     return rows.map(toReading);
   });
-  /** The sign-in each provider instance used, as its newest reading names it. */
-  const readInstanceSubscriptions = sql<ReadingRow>`
-    SELECT *, MAX(observed_at) AS observed_at FROM mesura_usage_limit_readings
-    WHERE provider_instance_id IS NOT NULL GROUP BY provider_instance_id
+  /**
+   * Which sign-in a provider instance used at an instant. An instance can change accounts, so each
+   * reading names it from then on, and the first one names it for the time before.
+   */
+  const readSignIns = sql<ReadingRow>`
+    SELECT * FROM (
+      SELECT *, LAG(subscription) OVER (
+        PARTITION BY provider_instance_id ORDER BY observed_at
+      ) AS previous
+      FROM mesura_usage_limit_readings WHERE provider_instance_id IS NOT NULL
+    ) WHERE previous IS NOT subscription ORDER BY observed_at
   `.pipe(
-    Effect.map(
-      (rows) =>
-        new Map(
-          rows.map((row) => [
-            row.provider_instance_id!,
-            { subscription: row.subscription, label: row.label },
-          ]),
-        ),
-    ),
+    Effect.map((rows) => {
+      const changes = new Map<string, ReadingRow[]>();
+      for (const row of rows) {
+        const instance = row.provider_instance_id!;
+        changes.set(instance, [...(changes.get(instance) ?? []), row]);
+      }
+      return (instance: string, atMs: number) => {
+        const known = changes.get(instance);
+        return known?.findLast((row) => Date.parse(row.observed_at) <= atMs) ?? known?.[0];
+      };
+    }),
   );
-  return { readLimitReadings, readInstanceSubscriptions } as const;
+  return { readLimitReadings, readSignIns } as const;
 });

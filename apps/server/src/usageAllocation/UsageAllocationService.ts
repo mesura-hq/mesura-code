@@ -4,6 +4,7 @@
  * design in `docs/mesura/adr-013-usage-allocation.md`.
  */
 import {
+  unfoldableInstanceSubscription,
   UsageAllocationError,
   type UsageAllocationMonth,
   type UsageAllocationReadInput,
@@ -54,12 +55,20 @@ const FIRST_STORE_DELAY = Duration.minutes(5);
 const STORE_INTERVAL = Duration.hours(6);
 /** Where a transcript names its folder: the first records, never the conversation. */
 const TRANSCRIPT_HEAD_BYTES = 16 * 1024;
+const DEFAULT_RETENTION_DAYS = 92;
 const GROUP_SEPARATOR = "\u0001";
 
 /** The provider instance a session outside any thread ran under. */
 const DEFAULT_INSTANCES: Partial<Record<UsageProviderKind, string>> = { claude: "claudeAgent" };
 
 const decodeQuoted = Schema.decodeUnknownEffect(Schema.fromJsonString(Schema.String));
+const tokensOf = (ledger: UsageMonthLedger) =>
+  ledger.rows.reduce((total, row) => total + row.tokens, 0);
+/** No reading has named the account yet, so nothing says it is the one another machine uses. */
+const unidentifiedSignIn = (instanceId: string) => {
+  const { key, label } = unfoldableInstanceSubscription({ instanceId, label: instanceId });
+  return { subscription: key, label };
+};
 const LedgerJson = Schema.fromJsonString(UsageMonthLedger);
 const decodeLedger = Schema.decodeUnknownEffect(LedgerJson);
 const encodeLedger = Schema.encodeEffect(LedgerJson);
@@ -87,7 +96,7 @@ export const make = Effect.gen(function* () {
   const usage = yield* UsageService.UsageService;
   const settings = yield* ServerSettings.ServerSettingsService;
   const clientTimeZone = yield* ClientTimeZone.ClientTimeZone;
-  const { readInstanceSubscriptions, readLimitReadings } = yield* makeLimitReadingQueries;
+  const { readSignIns, readLimitReadings } = yield* makeLimitReadingQueries;
   const scanLock = yield* Semaphore.make(1);
   const places = new Map<string, SessionPlace>();
   let recent: { readonly ledger: UsageMonthLedger; readonly readAtMs: number } | null = null;
@@ -170,8 +179,10 @@ export const make = Effect.gen(function* () {
     return place;
   });
 
-  const scanMonth = Effect.fn("UsageAllocationService.scanMonth")(function* (month: string) {
-    const timeZone = (yield* clientTimeZone.get) ?? DateTime.zoneToString(DateTime.zoneMakeLocal());
+  const scanMonth = Effect.fn("UsageAllocationService.scanMonth")(function* (
+    month: string,
+    timeZone: string,
+  ) {
     const attribution = yield* loadAttribution();
     const nextMonth = DateTime.makeUnsafe(`${usageMonthShift(month, 1)}-01T00:00:00Z`);
     const lastDay = DateTime.formatIso(DateTime.subtract(nextMonth, { days: 1 })).slice(0, 10);
@@ -190,7 +201,7 @@ export const make = Effect.gen(function* () {
           attribution.session(record.sessionId) === undefined ? filePath : "",
         ].join(GROUP_SEPARATOR),
     );
-    const subscriptions = yield* readInstanceSubscriptions;
+    const signInAt = yield* readSignIns;
 
     const sourceIndex = new Map(
       summary.sources.map(({ fingerprint }, index) => [
@@ -199,6 +210,7 @@ export const make = Effect.gen(function* () {
       ]),
     );
     const owners: UsageOwner[] = [];
+    const sessions: UsageMonthLedger["sessions"][number][] = [];
     const accounts: UsageMonthLedger["accounts"][number][] = [];
     const indexOf = <A>(list: A[], indexes: Map<string, number>, key: string, value: () => A) => {
       let index = indexes.get(key);
@@ -209,6 +221,7 @@ export const make = Effect.gen(function* () {
       return index;
     };
     const ownerIndexes = new Map<string, number>();
+    const sessionIndexes = new Map<string, number>();
     const accountIndexes = new Map<string, number>();
     const rows = new Map<
       string,
@@ -226,15 +239,24 @@ export const make = Effect.gen(function* () {
       const owner = session?.owner ?? attribution.place(yield* placeOf(transcriptPath));
       const instance =
         session?.providerInstanceId ?? DEFAULT_INSTANCES[bucket.provider] ?? bucket.provider;
-      const known = subscriptions.get(instance);
+      const known = signInAt(instance, Number(hour) * HOUR_MS);
       const account = {
         provider: bucket.provider,
-        subscription: known?.subscription ?? `instance:${instance}`,
-        label: known?.label ?? instance,
+        ...(known === undefined
+          ? unidentifiedSignIn(instance)
+          : { subscription: known.subscription, label: known.label }),
       };
       const row = {
         source,
-        owner: indexOf(owners, ownerIndexes, `${owner.kind}:${owner.id}`, () => owner),
+        session: indexOf(
+          sessions,
+          sessionIndexes,
+          `${bucket.provider}:${sessionId}:${owner.kind}:${owner.id}`,
+          () => ({
+            id: sessionId,
+            owner: indexOf(owners, ownerIndexes, `${owner.kind}:${owner.id}`, () => owner),
+          }),
+        ),
         account: indexOf(
           accounts,
           accountIndexes,
@@ -278,6 +300,7 @@ export const make = Effect.gen(function* () {
         readAt: summary.readAt,
         sources: summary.sources.map(({ fingerprint, status }) => ({ fingerprint, status })),
         owners,
+        sessions,
         accounts,
         rows: [...rows.values()],
         unpriced: [...unpriced.values()],
@@ -300,15 +323,16 @@ export const make = Effect.gen(function* () {
   ) {
     const nowMs = yield* Clock.currentTimeMillis;
     const { startsAt, endsAt } = usageMonthBounds(month, timeZone);
-    const { usageHistoryRetentionDays: days } = yield* settings.getSettings;
-    return (
-      nowMs >= endsAt + SETTLE_MS && (days === "unlimited" || startsAt >= nowMs - days * DAY_MS)
-    );
+    const { usageHistoryRetentionDays: kept } = yield* settings.getSettings;
+    // Unlimited says nothing about what an earlier limit already deleted.
+    const days = kept === "unlimited" ? DEFAULT_RETENTION_DAYS : kept;
+    return nowMs >= endsAt + SETTLE_MS && startsAt >= nowMs - days * DAY_MS;
   });
 
   /** The stored month, or a scan that also stores it once the month is over. */
   const loadMonth = Effect.fn("UsageAllocationService.loadMonth")(function* (
     month: string,
+    timeZone: string,
     rescan: boolean,
   ) {
     const stored = yield* readStored(month);
@@ -316,10 +340,17 @@ export const make = Effect.gen(function* () {
       return stored;
     }
     const nowMs = yield* Clock.currentTimeMillis;
-    if (!rescan && recent?.ledger.month === month && nowMs - recent.readAtMs < FRESH_MS) {
+    if (
+      !rescan &&
+      recent?.ledger.month === month &&
+      recent.ledger.timeZone === timeZone &&
+      nowMs - recent.readAtMs < FRESH_MS
+    ) {
       return { ledger: recent.ledger, storedAt: null };
     }
-    const { ledger, complete } = yield* scanMonth(month);
+    const { ledger, complete } = yield* scanMonth(month, stored?.ledger.timeZone ?? timeZone);
+    // A provider deletes its own transcripts too, so a smaller scan has lost history.
+    if (stored !== null && tokensOf(ledger) < tokensOf(stored.ledger)) return stored;
     recent = { ledger, readAtMs: yield* Clock.currentTimeMillis };
     if (!complete || ledger.rows.length === 0 || !(yield* canStore(month, ledger.timeZone))) {
       return { ledger, storedAt: null };
@@ -333,8 +364,8 @@ export const make = Effect.gen(function* () {
   }, scanLock.withPermit);
 
   const read = Effect.fn("UsageAllocationService.read")(
-    function* ({ month, rescan }: UsageAllocationReadInput) {
-      const { ledger, storedAt } = yield* loadMonth(month, rescan === true);
+    function* ({ month, timeZone, rescan }: UsageAllocationReadInput) {
+      const { ledger, storedAt } = yield* loadMonth(month, timeZone, rescan === true);
       const { startsAt, endsAt } = usageMonthBounds(month, ledger.timeZone);
       const rows = yield* sql<{ readonly record_json: string }>`
         SELECT record_json FROM mesura_usage_allocation_records
@@ -373,7 +404,9 @@ export const make = Effect.gen(function* () {
   );
 
   const storeFinishedMonths = Effect.gen(function* () {
-    const timeZone = (yield* clientTimeZone.get) ?? "UTC";
+    const timeZone = yield* clientTimeZone.get;
+    // The server's own zone can put a day in another month, and a stored month keeps its zone.
+    if (timeZone === null) return;
     let month = (yield* DateTime.now).pipe(DateTime.formatIso).slice(0, 7);
     // Newest first until the first month that is too old; the current one is not over yet.
     for (let checked = 0; checked < 12; checked += 1) {
@@ -382,7 +415,7 @@ export const make = Effect.gen(function* () {
         if (checked === 0) continue;
         return;
       }
-      yield* loadMonth(month, false);
+      yield* loadMonth(month, timeZone, false);
     }
   }).pipe(
     Effect.catchCause((cause) => Effect.logWarning("Could not store a month of usage.", { cause })),

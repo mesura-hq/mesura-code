@@ -7,6 +7,7 @@
  */
 import {
   type EnvironmentId,
+  isFoldableSubscriptionKey,
   type UsageAllocationMonth,
   type UsageAllocationRecord,
   usageAllocationRecordKey,
@@ -38,9 +39,9 @@ export interface AllocationUse {
 export interface AllocationShare extends AllocationUse {
   readonly project: string | null;
   readonly clientId: string | null;
-  /** Of the subscription's API-equivalent cost, 0 to 1. */
+  /** Of the subscription's API-equivalent cost, or of its tokens when none has a price. 0 to 1. */
   readonly useShare: number;
-  /** Null without a fee, or when the subscription has no priced use to weigh. */
+  /** Null without a fee. */
   readonly byUse: number | null;
   /** Null without a fee or a weekly reading. */
   readonly byCapacity: number | null;
@@ -179,7 +180,8 @@ export function weeklyCycles(
     if (!Number.isFinite(endsAt)) continue;
     const startsAt = endsAt - WEEK_MINUTES * 60_000;
     const current = cycles.at(-1);
-    // Providers move a reset time by seconds between readings of one window.
+    // Providers move a reset time by seconds between readings of one window. The highest reading
+    // counts, not the last: sessions running at once deliver older percentages late.
     if (current !== undefined && Math.abs(endsAt - current.endsAt) < HOUR_MS) {
       current.usedPercent = Math.max(current.usedPercent, usedPercent);
       continue;
@@ -245,7 +247,8 @@ function claimSources(environments: readonly AllocationEnvironment[]): ReadonlyS
   const candidates = environments.flatMap(({ data: { ledger } }, environment) => {
     const threadTokens = ledger.sources.map(() => 0);
     for (const row of ledger.rows) {
-      if (ledger.owners[row.owner]?.kind === "thread") threadTokens[row.source]! += row.tokens;
+      const owner = ledger.owners[ledger.sessions[row.session]?.owner ?? -1];
+      if (owner?.kind === "thread") threadTokens[row.source]! += row.tokens;
     }
     return ledger.sources.map((source, index) => ({
       id: `${environment}:${index}`,
@@ -262,6 +265,41 @@ function claimSources(environments: readonly AllocationEnvironment[]): ReadonlyS
   for (const { key, id } of candidates) if (!owners.has(key)) owners.set(key, id);
   return new Set(owners.values());
 }
+
+const copyKey = (provider: string, sessionId: string, hour: number) =>
+  `${provider}\0${sessionId}\0${hour}`;
+
+/**
+ * A transcript copied to another machine is in both ledgers. Each hour of such a session counts
+ * where it is most complete, so a session that went on after the copy keeps both of its parts.
+ */
+function largestCopies(
+  environments: readonly AllocationEnvironment[],
+  claimed: ReadonlySet<string>,
+): ReadonlyMap<string, { readonly environment: number; readonly tokens: number }> {
+  const largest = new Map<string, { environment: number; tokens: number }>();
+  if (environments.length < 2) return largest;
+  for (const [environment, { data }] of environments.entries()) {
+    const { ledger } = data;
+    const own = new Map<string, number>();
+    for (const row of ledger.rows) {
+      const session = ledger.sessions[row.session];
+      const account = ledger.accounts[row.account];
+      if (!session?.id || account === undefined) continue;
+      if (!claimed.has(`${environment}:${row.source}`)) continue;
+      const key = copyKey(account.provider, session.id, row.hour);
+      own.set(key, (own.get(key) ?? 0) + row.tokens);
+    }
+    for (const [key, tokens] of own) {
+      if (tokens > (largest.get(key)?.tokens ?? -1)) largest.set(key, { environment, tokens });
+    }
+  }
+  return largest;
+}
+
+/** A sign-in the provider did not name is one machine's: two of them are two subscriptions. */
+const scopedKey = (subscription: string, environmentId: string) =>
+  isFoldableSubscriptionKey(subscription) ? subscription : `${subscription}@${environmentId}`;
 
 function splitByCapacity(
   fee: number,
@@ -355,6 +393,8 @@ export function buildUsageAllocation(
   >();
   const unpriced = new Map<string, UsageAllocation["unpriced"][number]>();
 
+  const copies = largestCopies(environments, claimed);
+
   for (const [environmentIndex, { environmentId, label, data }] of environments.entries()) {
     const { ledger } = data;
     const counted = ledger.sources.map((_, index) => claimed.has(`${environmentIndex}:${index}`));
@@ -373,9 +413,12 @@ export function buildUsageAllocation(
       };
     });
     for (const row of ledger.rows) {
-      const owner = owners[row.owner];
+      const session = ledger.sessions[row.session];
+      const owner = owners[session?.owner ?? -1];
       const account = ledger.accounts[row.account];
       if (!counted[row.source] || owner === undefined || account === undefined) continue;
+      const copy = copies.get(copyKey(account.provider, session!.id, row.hour));
+      if (copy !== undefined && copy.environment !== environmentIndex) continue;
       addUse(total, row);
       addUse(
         getOrAdd(threads, `${environmentId}:${owner.owner.kind}:${owner.owner.id}`, () => ({
@@ -398,12 +441,16 @@ export function buildUsageAllocation(
       addUse(group, row);
       const day = getOrAdd(days, row.hour, () => dayOf.format(row.hour * HOUR_MS));
       addUse(getOrAdd(group.daily, day, noUse), row);
-      const subscription = getOrAdd(subscriptions, account.subscription, () => ({
-        ...noUse(),
-        label: account.label,
-        provider: account.provider,
-        lines: new Map(),
-      }));
+      const subscription = getOrAdd(
+        subscriptions,
+        scopedKey(account.subscription, environmentId),
+        () => ({
+          ...noUse(),
+          label: account.label,
+          provider: account.provider,
+          lines: new Map(),
+        }),
+      );
       addUse(subscription, row);
       const line = getOrAdd(subscription.lines, key, () => ({
         ...noUse(),
@@ -425,7 +472,12 @@ export function buildUsageAllocation(
     projects.get(pairKey(thread.project, thread.clientId))?.threads.push(thread);
   }
 
-  const readings = environments.flatMap(({ data }) => data.readings);
+  const readings = environments.flatMap(({ environmentId, data }) =>
+    data.readings.map((reading) => ({
+      ...reading,
+      subscription: scopedKey(reading.subscription, environmentId),
+    })),
+  );
   const close = records.get(`close:${month}`);
   return {
     ...total,
@@ -449,13 +501,10 @@ export function buildUsageAllocation(
             ? { amount: price.amount, currency: price.currency }
             : null;
         const ordered = [...lines.values()].sort(byCost);
+        // Without any known price, tokens are the only weight left.
+        const weigh = (part: AllocationUse) => (use.costUsd > 0 ? part.costUsd : part.tokens);
         const byUse =
-          fee === null || use.costUsd <= 0
-            ? null
-            : splitToCents(
-                fee.amount,
-                ordered.map((line) => line.costUsd),
-              );
+          fee === null || weigh(use) <= 0 ? null : splitToCents(fee.amount, ordered.map(weigh));
         const own = readings.filter((reading) => reading.subscription === key);
         const cycles = weeklyCycles(own);
         const overlaps = cycles?.filter(
@@ -478,7 +527,7 @@ export function buildUsageAllocation(
           fee,
           shares: ordered.map(({ hours: _hours, ...line }, index) => ({
             ...line,
-            useShare: use.costUsd > 0 ? line.costUsd / use.costUsd : 0,
+            useShare: weigh(use) > 0 ? weigh(line) / weigh(use) : 0,
             byUse: byUse?.[index] ?? null,
             byCapacity: fee === null ? null : (capacity?.parts[index] ?? null),
           })),

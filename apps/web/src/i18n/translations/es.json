@@ -23267,6 +23267,10 @@
   "98f17d8fdd451bfb": ["Sin precio conocido, por lo que no pesan en el reparto: ", ["models"]],
   "66759e9ecfd6cff3": [["environment"], " está sin conexión, así que falta su uso."],
   "af5672e5996463ce": ["Este dispositivo no puede leer el uso de ", ["environment"], "."],
+  "324beb42adf2ac65": [
+    ["environment"],
+    " no pudo leer parte de su historial, así que su uso puede ser menor al real."
+  ],
   "b5be9b3ec9015f6a": [
     ["environment"],
     " no pudo informar sus proyectos. Puede necesitar una actualización."

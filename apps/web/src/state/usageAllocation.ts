@@ -52,8 +52,14 @@ const decidedAtom = Atom.make<readonly UsageAllocationRecord[]>([]).pipe(
 export interface AllocationSource {
   readonly environmentId: EnvironmentId;
   readonly label: string;
-  readonly state: "loading" | "ready" | "offline" | "denied" | "failed";
+  /** `partial` answered but could not read some of its history. */
+  readonly state: "loading" | "ready" | "partial" | "offline" | "denied" | "failed";
 }
+
+const monthInput = (month: string) => ({
+  month,
+  timeZone: Intl.DateTimeFormat().resolvedOptions().timeZone,
+});
 
 const monthAtom = Atom.family((month: string) =>
   Atom.make((get) => {
@@ -72,10 +78,23 @@ const monthAtom = Atom.family((month: string) =>
         add(session.waiting ? "loading" : "denied");
         continue;
       }
-      const result = get(readMonth({ environmentId, input: { month } }));
+      const result = get(readMonth({ environmentId, input: monthInput(month) }));
       const data = AsyncResult.getOrElse(result, () => null);
       if (data !== null) environments.push({ environmentId, label, data });
-      add(data !== null ? "ready" : result._tag === "Failure" ? "failed" : "loading");
+      // An answer from before a failed refresh is still shown, but it is not this month's state.
+      add(
+        result.waiting
+          ? "loading"
+          : result._tag === "Failure"
+            ? "failed"
+            : data === null
+              ? "loading"
+              : data.ledger.sources.some(
+                    ({ status }) => status === "partial" || status === "failed",
+                  )
+                ? "partial"
+                : "ready",
+      );
     }
     return { sources, environments };
   }).pipe(Atom.withLabel(`web-usage-allocation:month:${month}`)),
@@ -108,10 +127,10 @@ export async function refreshUsageAllocation(
   await Promise.all(
     environments.map(async ({ environmentId, data }) => {
       if (data.storedAt !== null) {
-        const target = { environmentId, input: { month, rescan: true } };
+        const target = { environmentId, input: { ...monthInput(month), rescan: true } };
         await runAtomCommand(appAtomRegistry, rescanMonth, target, { reportFailure: false });
       }
-      appAtomRegistry.refresh(readMonth({ environmentId, input: { month } }));
+      appAtomRegistry.refresh(readMonth({ environmentId, input: monthInput(month) }));
     }),
   );
 }
@@ -119,10 +138,59 @@ export async function refreshUsageAllocation(
 type Undated<Record> = Record extends unknown ? Omit<Record, "updatedAt"> : never;
 export type UsageAllocationDecision = Undated<UsageAllocationRecord>;
 
+/** What this window already stored in each environment since its last answer. */
+const storedHere = new Set<string>();
+const storedKey = (environmentId: EnvironmentId, record: UsageAllocationRecord) =>
+  JSON.stringify([environmentId, usageAllocationRecordKey(record), record.updatedAt]);
+
+/** The records each environment lacks, or has only in an older version, removals included. */
+function missingRecords(environments: readonly AllocationEnvironment[]) {
+  const merged = mergeAllocationRecords([
+    ...environments.map(({ data }) => data.records),
+    appAtomRegistry.get(decidedAtom),
+  ]);
+  return environments.map((environment) => {
+    const own = new Map(
+      environment.data.records.map((record) => [
+        usageAllocationRecordKey(record),
+        record.updatedAt,
+      ]),
+    );
+    const missing = [...merged].flatMap(([key, record]) =>
+      own.get(key) === record.updatedAt ||
+      storedHere.has(storedKey(environment.environmentId, record))
+        ? []
+        : [record],
+    );
+    return { environment, missing };
+  });
+}
+
 /**
- * Saves the decisions in every given environment, with whatever each one lacks of the others', so
- * an environment that was offline catches up. Answers the labels of those that did not save.
+ * Gives every environment the records it lacks, so one that was offline catches up with what was
+ * decided meanwhile. Answers the labels of those that did not save.
  */
+export async function syncUsageAllocation(
+  environments: readonly AllocationEnvironment[],
+): Promise<readonly string[]> {
+  const results = await Promise.all(
+    missingRecords(environments).map(async ({ environment: { environmentId, label }, missing }) => {
+      if (missing.length === 0) return null;
+      const result = await runAtomCommand(
+        appAtomRegistry,
+        saveRecords,
+        { environmentId, input: { records: missing } },
+        { reportFailure: false },
+      );
+      if (result._tag !== "Success") return label;
+      for (const record of missing) storedHere.add(storedKey(environmentId, record));
+      return null;
+    }),
+  );
+  return results.filter((label) => label !== null);
+}
+
+/** Saves the decisions in every given environment. Answers the labels of those that did not. */
 export async function saveUsageAllocation(
   environments: readonly AllocationEnvironment[],
   decisions: readonly UsageAllocationDecision[],
@@ -131,30 +199,23 @@ export async function saveUsageAllocation(
   const records = decisions.map(
     (decision) => ({ ...decision, updatedAt }) as UsageAllocationRecord,
   );
-  const before = appAtomRegistry.get(decidedAtom);
-  const decided = [...mergeAllocationRecords([before, records]).values()];
-  appAtomRegistry.set(decidedAtom, decided);
-  const merged = mergeAllocationRecords([...environments.map(({ data }) => data.records), decided]);
-  const results = await Promise.all(
-    environments.map(async ({ environmentId, label, data }) => {
-      const own = new Map(
-        data.records.map((record) => [usageAllocationRecordKey(record), record.updatedAt]),
-      );
-      const missing = [...merged].flatMap(([key, record]) =>
-        own.get(key) === record.updatedAt ? [] : [record],
-      );
-      const result = await runAtomCommand(
-        appAtomRegistry,
-        saveRecords,
-        { environmentId, input: { records: missing } },
-        { reportFailure: false },
-      );
-      return result._tag === "Success" ? null : label;
-    }),
-  );
-  const failed = results.filter((label) => label !== null);
-  // Kept nowhere, the decision must not look saved.
-  if (failed.length === environments.length) appAtomRegistry.set(decidedAtom, before);
+  const before = mergeAllocationRecords([appAtomRegistry.get(decidedAtom)]);
+  appAtomRegistry.set(decidedAtom, [
+    ...mergeAllocationRecords([appAtomRegistry.get(decidedAtom), records]).values(),
+  ]);
+  const failed = await syncUsageAllocation(environments);
+  if (failed.length === environments.length) {
+    // Kept nowhere, these decisions must not look saved. Later ones stay.
+    const own = new Set(records);
+    appAtomRegistry.set(
+      decidedAtom,
+      appAtomRegistry.get(decidedAtom).flatMap((record) => {
+        if (!own.has(record)) return [record];
+        const earlier = before.get(usageAllocationRecordKey(record));
+        return earlier === undefined ? [] : [earlier];
+      }),
+    );
+  }
   return failed;
 }
 

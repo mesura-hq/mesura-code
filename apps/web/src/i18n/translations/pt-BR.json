@@ -23267,6 +23267,10 @@
   "98f17d8fdd451bfb": ["Sem preço conhecido, portanto não pesam no rateio: ", ["models"]],
   "66759e9ecfd6cff3": [["environment"], " está offline, então o uso dele não aparece aqui."],
   "af5672e5996463ce": ["Este dispositivo não pode ler o uso de ", ["environment"], "."],
+  "324beb42adf2ac65": [
+    ["environment"],
+    " não conseguiu ler parte do histórico, então o uso pode estar abaixo do real."
+  ],
   "b5be9b3ec9015f6a": [
     ["environment"],
     " não conseguiu informar os projetos. Pode precisar de uma atualização."

@@ -36,10 +36,17 @@ export const UsageAllocationAccount = Schema.Struct({
 });
 export type UsageAllocationAccount = typeof UsageAllocationAccount.Type;
 
+/** `id` is the provider's, so a transcript copied to another machine is seen to be the same one. */
+export const UsageAllocationSession = Schema.Struct({
+  id: Schema.String,
+  owner: NonNegativeInt,
+});
+export type UsageAllocationSession = typeof UsageAllocationSession.Type;
+
 /** Epoch hours, so weekly windows can be cut from the rows after they are stored. */
 export const UsageAllocationRow = Schema.Struct({
   source: NonNegativeInt,
-  owner: NonNegativeInt,
+  session: NonNegativeInt,
   account: NonNegativeInt,
   hour: NonNegativeInt,
   tokens: Schema.Number,
@@ -65,6 +72,7 @@ export const UsageMonthLedger = Schema.Struct({
     Schema.Struct({ fingerprint: UsageSourceFingerprint, status: UsageSourceStatus }),
   ),
   owners: Schema.Array(UsageOwner),
+  sessions: Schema.Array(UsageAllocationSession),
   accounts: Schema.Array(UsageAllocationAccount),
   rows: Schema.Array(UsageAllocationRow),
   unpriced: Schema.Array(UsageUnpricedModel),
@@ -125,6 +133,8 @@ export type UsageAllocationRecord = typeof UsageAllocationRecord.Type;
 
 export const UsageAllocationReadInput = Schema.Struct({
   month: UsageMonth,
+  /** Where the month starts and ends. A stored month keeps the zone it was stored in. */
+  timeZone: Schema.String,
   /**
    * Scan again instead of answering a stored month, for an agent whose history was allowed after
    * the month was stored. A month whose history was already pruned keeps its stored answer.
