@@ -250,7 +250,7 @@ describe("dictation beside a side chat", () => {
       target: sideThread,
       draftTarget: otherDraftTarget,
       insertSlot: insert,
-      isSideChat: true,
+      isSecondary: true,
       ...composer,
     });
     extraRegistrations.push(release);
@@ -287,7 +287,7 @@ describe("dictation beside a side chat", () => {
     await using _browserFixture0 = await setupBrowserFixture0();
     let panelOpen = true;
     showThreadComposer(threadId, insert);
-    register({ isVisible: () => panelOpen });
+    register({ isAvailable: () => panelOpen });
     reclaimDictationComposer(otherDraftTarget);
     expect(await recordedThread()).toBe(otherThreadId);
     panelOpen = false;
@@ -341,17 +341,27 @@ describe("dictation beside a side chat", () => {
   it("goes to the side chat when its maximized panel covers the main chat", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
     unregister();
+    let maximized = true;
     extraRegistrations.push(
       registerDictationComposer({
         environmentId,
         target: threadTarget(threadId),
         draftTarget,
         insertSlot: insert,
-        isVisible: () => false,
+        isAvailable: () => !maximized,
       }),
     );
-    register();
+    const closeSideChat = register();
     expect(await recordedThread()).toBe(otherThreadId);
+    // The user never went into the side chat, so restoring the panel brings the main chat back.
+    maximized = false;
+    expect(await recordedThread()).toBe(threadId);
+
+    // A subagent's read-only chat has no editor to dictate into.
+    closeSideChat();
+    maximized = true;
+    register({ isAvailable: () => false });
+    expect(await recordedThread()).toBe(threadId);
   });
 
   it("keeps a recording in the queued message it started in", async () => {

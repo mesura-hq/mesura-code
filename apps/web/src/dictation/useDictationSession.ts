@@ -48,8 +48,9 @@ export function useDictationComposer(input: {
   const { environmentId, composerDraftTarget, composerRef, readSubmissionContext } = input;
   const { embedded, getShortcutContext, isCovered, serverThreadRef, sideChatHostRef } = input;
   const isSideChat = sideChatHostRef !== null;
-  const isVisible = useStableCallback(() =>
-    isSideChat ? isRightPanelOpen(sideChatHostRef) : !isCovered,
+  const isAvailable = useStableCallback(
+    () =>
+      composerRef.current !== null && (isSideChat ? isRightPanelOpen(sideChatHostRef) : !isCovered),
   );
   const serverThreadId = serverThreadRef?.threadId;
   const ownsShortcuts = useConversationOwnsShortcuts();
@@ -85,10 +86,10 @@ export function useDictationComposer(input: {
         ...(serverThreadId
           ? { thread: { kind: "thread", environmentId, threadId: serverThreadId } }
           : {}),
-        isSideChat,
-        isVisible,
+        isSecondary: embedded,
+        isAvailable,
       }),
-    [composerDraftTarget, composerRef, environmentId, isSideChat, isVisible, serverThreadId],
+    [composerDraftTarget, composerRef, environmentId, embedded, isAvailable, serverThreadId],
   );
 }
 

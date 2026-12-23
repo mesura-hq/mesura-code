@@ -128,10 +128,13 @@ export interface DictationComposer {
    * question card's answer, or a queued message being edited.
    */
   readonly thread?: DictationThreadTarget;
-  /** Shown in the right panel of another chat. */
-  readonly isSideChat?: boolean;
-  /** A mounted chat may be hidden: its panel slides away, or a maximized panel covers it. */
-  readonly isVisible?: () => boolean;
+  /** A side chat or a popped-out thread: it takes dictation once the user goes into it. */
+  readonly isSecondary?: boolean;
+  /**
+   * Whether a recording can start here now. A mounted chat may show no editor (a subagent's), sit
+   * in a panel that slides away, or be covered by a maximized one.
+   */
+  readonly isAvailable?: () => boolean;
 }
 
 let activeRecording: DictationRecording | null = null;
@@ -244,7 +247,7 @@ const chatOfDraft = (target: ComposerThreadTarget) => {
 const chatOf = (composer: DictationComposer) =>
   composer.question ? chatOfThread(composerThread(composer)) : composer;
 
-const isVisible = (composer: DictationComposer) => chatOf(composer)?.isVisible?.() ?? true;
+const isAvailable = (composer: DictationComposer) => chatOf(composer)?.isAvailable?.() ?? true;
 
 const leftTheScreen = (chat: DictationComposer): DictationComposer => ({
   ...chat,
@@ -263,12 +266,12 @@ let recordingThread: {
 } | null = null;
 
 function bindRecordingThread() {
-  if (selected && !isVisible(selected)) selected = findChat(isVisible) ?? selected;
-  const thread = selected ? composerThread(selected) : null;
+  // For this recording alone: the user's choice stands once its chat is available again.
+  const composer =
+    selected && !isAvailable(selected) ? (findChat(isAvailable) ?? selected) : selected;
+  const thread = composer ? composerThread(composer) : null;
   recordingThread =
-    selected && thread
-      ? { thread, environmentId: selected.environmentId, composer: selected }
-      : null;
+    composer && thread ? { thread, environmentId: composer.environmentId, composer } : null;
   return thread;
 }
 
@@ -316,8 +319,7 @@ function selectsOnMount(chat: DictationComposer): boolean {
   if (!selected?.insertSlot) return true;
   const thread = composerThread(chat);
   if (selected.question && thread && isComposerOfThread(selected, thread)) return false;
-  // A side chat waits until the user goes into it.
-  return !chat.isSideChat || composerTargetKey(chat.draftTarget) === chosenChatKey;
+  return !chat.isSecondary || composerTargetKey(chat.draftTarget) === chosenChatKey;
 }
 
 function select(composer: DictationComposer) {
@@ -344,7 +346,7 @@ function mountChat(chat: DictationComposer) {
 function unmountChat(chat: DictationComposer) {
   mountedChats.delete(chat);
   if (selected === chat) {
-    selected = findChat(isVisible) ?? leftTheScreen(chat);
+    selected = findChat(isAvailable) ?? leftTheScreen(chat);
   }
   if (recordingThread?.composer === chat) {
     recordingThread.composer = chatOfThread(recordingThread.thread) ?? leftTheScreen(chat);
@@ -354,7 +356,7 @@ function unmountChat(chat: DictationComposer) {
 /** The question card lost focus or closed: its own chat takes over. */
 function releaseQuestion(card: DictationComposer) {
   const chat = chatOfThread(composerThread(card));
-  if (selected === card) selected = chat ?? findChat(isVisible);
+  if (selected === card) selected = chat ?? findChat(isAvailable);
   if (recordingThread?.composer === card) recordingThread.composer = chat;
 }
 
