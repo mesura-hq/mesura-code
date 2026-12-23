@@ -33,14 +33,23 @@ const VISIBLE_THREADS = 20;
 const lineKey = (line: Pick<AllocationProject, "project" | "clientId">) =>
   JSON.stringify([line.project, line.clientId]);
 
-/** The line's shares, each beside the subscription it is a share of. */
+/** What the lines hold of each subscription together. */
 const sharesOf = (allocation: UsageAllocation, lines: readonly AllocationProject[]) => {
   const keys = new Set(lines.map(lineKey));
-  return allocation.subscriptions.flatMap((subscription) =>
-    subscription.shares
-      .filter((share) => keys.has(lineKey(share)))
-      .map((share) => ({ subscription, share })),
-  );
+  return allocation.subscriptions.flatMap((subscription) => {
+    const shares = subscription.shares.filter((share) => keys.has(lineKey(share)));
+    if (shares.length === 0) return [];
+    const total = (split: "byUse" | "byCapacity") => {
+      const amounts = shares.flatMap((share) => (share[split] === null ? [] : [share[split]]));
+      return amounts.length === 0 ? null : amounts.reduce((sum, amount) => sum + amount, 0);
+    };
+    const share = {
+      useShare: shares.reduce((sum, { useShare }) => sum + useShare, 0),
+      byUse: total("byUse"),
+      byCapacity: total("byCapacity"),
+    };
+    return [{ subscription, share }];
+  });
 };
 const amountsOf = (
   shares: ReturnType<typeof sharesOf>,
@@ -293,7 +302,7 @@ function GroupDetail({
       <ul className="flex flex-col gap-1 text-xs">
         {shares.map(({ subscription, share }) => (
           <li
-            key={`${subscription.key}:${lineKey(share)}`}
+            key={subscription.key}
             className="flex flex-wrap items-baseline gap-x-2 text-muted-foreground tabular-nums"
           >
             <span className="text-foreground">
