@@ -6,7 +6,7 @@ const GAP_FRAMES = 10;
 const MAX_SCATTERED_SHARE = 0.02;
 
 export interface LiveCaptureGaps {
-  /** The most audio lost within one second. */
+  /** The most audio lost within one second of captured audio. */
   readonly longestGapMs: number;
   /** All the audio lost between the first frame and the last. */
   readonly scatteredMs: number;
@@ -46,8 +46,10 @@ export function liveCaptureFault(
   durationMs: number,
 ): "gap" | "edge" | "scattered" | null {
   if (longestGapMs > MAX_GAP_MS) return "gap";
-  // The recorder and live capture start and stop a moment apart, and their clocks drift.
-  if (Math.abs(edgeMs) > MAX_GAP_MS + durationMs * 0.0005) return "edge";
+  // A slow audio clock counts as crumbs; only a fast one makes live capture run long.
+  const driftMs = edgeMs < 0 ? durationMs * 0.0005 : 0;
+  // Together: when a stall also shortens the capture delay, part of its gap shows up as edge.
+  if (longestGapMs + Math.abs(edgeMs) > MAX_GAP_MS + driftMs) return "edge";
   if (scatteredMs > MAX_GAP_MS + durationMs * MAX_SCATTERED_SHARE) return "scattered";
   return null;
 }

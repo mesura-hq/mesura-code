@@ -356,7 +356,7 @@ export function startLiveTranscription(
     void cancelLiveSession(environmentId, sessionId, current);
   };
 
-  /** The recording is transcribed again from its upload: slower, and paid twice. */
+  /** The job falls back to the uploaded recording: slower, and paid twice. */
   const refuse = (reasonCode: string, message: string, detail: Record<string, unknown>) => {
     cancelOnServer();
     end("unavailable", message);
@@ -406,25 +406,26 @@ export function startLiveTranscription(
       keepStoppedTranscript(id, shown);
     },
     finish: async (durationMs) => {
-      if (ended) {
-        // Without a reason, the user turned live text off.
-        if (shown.reason !== null) return refuse("ended", shown.reason, { durationMs });
-        cancelOnServer();
-        return undefined;
-      }
-      if (node === null) {
-        return refuse("too-short", "The recording was too short for live text.", { durationMs });
-      }
       const isFlushed = await new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => resolve(false), FLUSH_TIMEOUT_MS);
         flushed = () => {
           clearTimeout(timer);
           resolve(true);
         };
-        post("flush");
+        if (ended || node === null) flushed();
+        else post("flush");
       });
+      if (ended) {
+        // Without a reason, the user turned live text off, perhaps during the flush.
+        if (shown.reason !== null) return refuse("ended", shown.reason, { durationMs });
+        cancelOnServer();
+        return undefined;
+      }
       releaseAudio();
       finishing = true;
+      if (isFlushed && recordedSamples === 0) {
+        return refuse("no-audio", "Live capture heard no audio.", { durationMs });
+      }
       const gaps = measureLiveCaptureGaps(lagsMs, capturedMs(), durationMs);
       const fault = isFlushed ? liveCaptureFault(gaps, durationMs) : "flush";
       if (fault !== null) {
@@ -438,7 +439,7 @@ export function startLiveTranscription(
       }
       if (ready) send({ type: "finish", samples: recordedSamples });
       setTimeout(() => end("finished"), DRAIN_TIMEOUT_MS);
-      return recordedSamples > 0 && !ended ? { sessionId, samples: recordedSamples } : undefined;
+      return { sessionId, samples: recordedSamples };
     },
     discard,
   };

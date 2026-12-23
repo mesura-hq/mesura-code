@@ -57,6 +57,15 @@ describe("live capture gaps", () => {
     expect(fault).toBe("gap");
   });
 
+  it("finds a stretch that also shortened the capture delay", () => {
+    const { gaps, fault } = capture(NINE_MINUTES, {
+      lostMs: (frame) => (frame === 3_000 ? 500 : 0) + (frame % 25 === 24 ? 10 : 0),
+      lateMs: (frame) => (frame < 3_000 ? 260 : 0),
+    });
+    expect(gaps.longestGapMs).toBeLessThan(300);
+    expect(fault).toBe("edge");
+  });
+
   it("does not take a stall that catches up for a loss", () => {
     const lateMs = (frame: number) => (frame >= 100 && frame < 120 ? (120 - frame) * 100 : 0);
     expect(capture(600, { lateMs })).toEqual({

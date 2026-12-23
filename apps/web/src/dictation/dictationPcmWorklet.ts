@@ -20,6 +20,8 @@ class DictationPcmProcessor extends AudioWorkletProcessor {
   private length = 0;
   private stoppedAt: number | null = null;
   private pausedMs = 0;
+  /** Set when audio is taken: a flush handled late must not make the last frame look late. */
+  private recordingMs = 0;
 
   constructor() {
     super();
@@ -41,16 +43,14 @@ class DictationPcmProcessor extends AudioWorkletProcessor {
   private publish() {
     const samples = this.frame.slice(0, this.length);
     this.length = 0;
-    const frame: DictationPcmFrame = {
-      samples,
-      recordingMs: (this.stoppedAt ?? Date.now()) - this.pausedMs,
-    };
+    const frame: DictationPcmFrame = { samples, recordingMs: this.recordingMs };
     this.port.postMessage(frame, [samples.buffer]);
   }
 
   process(inputs: Float32Array[][]): boolean {
     const channels = inputs[0];
     if (this.stoppedAt !== null || !channels?.[0]) return true;
+    this.recordingMs = Date.now() - this.pausedMs;
     for (let index = 0; index < channels[0].length; index += 1) {
       let sample = 0;
       for (const channel of channels) sample += channel[index]! / channels.length;

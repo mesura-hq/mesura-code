@@ -76,3 +76,8 @@ it("offers nothing once the user turned live text off", async () => {
   setLiveDictationEnabled(false);
   expect(await recording.finish()).toBeUndefined();
 });
+
+it("offers nothing when live capture heard nothing, however short the recording", async () => {
+  using recording = await setup();
+  expect(await recording.finish()).toBeUndefined();
+});
