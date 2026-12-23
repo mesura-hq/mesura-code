@@ -11,9 +11,12 @@ import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
 import { randomUUID } from "~/lib/utils";
+import { reportClientFailure } from "~/observability/clientFailures";
 import { runEnvironmentSpeech } from "~/speech/runEnvironmentSpeech";
 import { readPreparedConnection } from "~/state/session";
+import type { DictationPcmFrame } from "./dictationPcmWorklet";
 import workletUrl from "./dictationPcmWorklet.ts?worker&url";
+import { liveCaptureFault, measureLiveCaptureGaps } from "./liveCaptureGaps";
 import {
   type LiveTranscript,
   keepStoppedTranscript,
@@ -31,7 +34,7 @@ export interface LiveTranscription {
   readonly keepFor: (jobId: string) => void;
   /**
    * Sends the last audio. `undefined` when this recording has no live text to use, which includes
-   * live capture having missed part of the `durationMs` recorded.
+   * live capture having missed words of the `durationMs` recorded.
    */
   readonly finish: (durationMs: number) => Promise<LiveRecordingReference | undefined>;
   readonly discard: () => void;
@@ -49,11 +52,6 @@ const DRAIN_TIMEOUT_MS = 60_000;
 /** Audio held for a lost connection, about 29 MB; past it the recording is transcribed whole. */
 const MAX_HELD_SAMPLES = 10 * 60 * DICTATION_LIVE_SAMPLE_RATE;
 
-/**
- * How far live capture and the recorder may differ. They start and stop a moment apart, and their
- * clocks drift; past this, one of them holds words the other does not.
- */
-const captureToleranceMs = (durationMs: number) => 300 + durationMs * 0.0005;
 /** The server keeps an abandoned recording this long before it files its text. */
 const CANCEL_RETRY_MS = 10 * 60_000;
 
@@ -147,6 +145,8 @@ export function startLiveTranscription(
 ): LiveTranscription {
   const sessionId = randomUUID();
   let node: AudioWorkletNode | null = null;
+  /** Held: a browser that collects it while the context is suspended leaves the worklet deaf. */
+  let source: MediaStreamAudioSourceNode | null = null;
   let flushed: (() => void) | null = null;
   let socket: WebSocket | null = null;
   let ready = false;
@@ -159,6 +159,8 @@ export function startLiveTranscription(
   let ended = false;
   let finishing = false;
   let recordedSamples = 0;
+  /** Per frame, how far the captured audio trails the recording's clock. */
+  const lagsMs: number[] = [];
   let acknowledgedSamples = 0;
   let held: { readonly start: number; readonly frame: Int16Array<ArrayBuffer> }[] = [];
   let reconnectDelayMs = 250;
@@ -182,6 +184,8 @@ export function startLiveTranscription(
   useLiveTranscriptStore.setState({ transcript: shown });
 
   const releaseAudio = () => {
+    source?.disconnect();
+    source = null;
     node?.disconnect();
     node?.port.close();
     node = null;
@@ -303,10 +307,13 @@ export function startLiveTranscription(
     );
   }
 
-  const onFrame = (frame: Int16Array<ArrayBuffer>) => {
+  const capturedMs = () => (recordedSamples / DICTATION_LIVE_SAMPLE_RATE) * 1_000;
+
+  const onFrame = ({ samples: frame, recordingMs }: DictationPcmFrame) => {
     if (ended) return;
     held.push({ start: recordedSamples, frame });
     recordedSamples += frame.length;
+    lagsMs.push(recordingMs - capturedMs());
     if (recordedSamples - acknowledgedSamples > MAX_HELD_SAMPLES) {
       end("unavailable", "The connection was lost for too long.");
       return;
@@ -322,11 +329,12 @@ export function startLiveTranscription(
     const worklet = new AudioWorkletNode(opened, "mesura-dictation-pcm");
     node = worklet;
     if (paused) post("pause");
-    worklet.port.onmessage = ({ data }: MessageEvent<Int16Array<ArrayBuffer> | "flushed">) => {
+    worklet.port.onmessage = ({ data }: MessageEvent<DictationPcmFrame | "flushed">) => {
       if (data === "flushed") flushed?.();
       else onFrame(data);
     };
-    opened.createMediaStreamSource(stream).connect(worklet);
+    source = opened.createMediaStreamSource(stream);
+    source.connect(worklet);
     // The processor emits silence; the connection keeps the graph running.
     worklet.connect(opened.destination);
     await opened.resume();
@@ -346,6 +354,23 @@ export function startLiveTranscription(
     if (current) socket = null;
     ready = false;
     void cancelLiveSession(environmentId, sessionId, current);
+  };
+
+  /** The recording is transcribed again from its upload: slower, and paid twice. */
+  const refuse = (reasonCode: string, message: string, detail: Record<string, unknown>) => {
+    cancelOnServer();
+    end("unavailable", message);
+    reportClientFailure({
+      kind: "dictation",
+      reasonCode,
+      message,
+      surface: "live-dictation",
+      environmentId,
+      // Two recordings within minutes are two reports, each with its own numbers.
+      resource: sessionId,
+      detail,
+    });
+    return undefined;
   };
 
   const discard = () => {
@@ -381,10 +406,14 @@ export function startLiveTranscription(
       keepStoppedTranscript(id, shown);
     },
     finish: async (durationMs) => {
-      if (ended || node === null) {
+      if (ended) {
+        // Without a reason, the user turned live text off.
+        if (shown.reason !== null) return refuse("ended", shown.reason, { durationMs });
         cancelOnServer();
-        end("unavailable", "The recording was too short for live text.");
         return undefined;
+      }
+      if (node === null) {
+        return refuse("too-short", "The recording was too short for live text.", { durationMs });
       }
       const isFlushed = await new Promise<boolean>((resolve) => {
         const timer = setTimeout(() => resolve(false), FLUSH_TIMEOUT_MS);
@@ -396,11 +425,16 @@ export function startLiveTranscription(
       });
       releaseAudio();
       finishing = true;
-      const capturedMs = (recordedSamples / DICTATION_LIVE_SAMPLE_RATE) * 1_000;
-      if (!isFlushed || Math.abs(durationMs - capturedMs) > captureToleranceMs(durationMs)) {
-        cancelOnServer();
-        end("unavailable", "Live capture did not match the recording.");
-        return undefined;
+      const gaps = measureLiveCaptureGaps(lagsMs, capturedMs(), durationMs);
+      const fault = isFlushed ? liveCaptureFault(gaps, durationMs) : "flush";
+      if (fault !== null) {
+        return refuse(`capture-${fault}`, "Live capture did not match the recording.", {
+          durationMs,
+          capturedMs: Math.round(capturedMs()),
+          longestGapMs: Math.round(gaps.longestGapMs),
+          scatteredMs: Math.round(gaps.scatteredMs),
+          edgeMs: Math.round(gaps.edgeMs),
+        });
       }
       if (ready) send({ type: "finish", samples: recordedSamples });
       setTimeout(() => end("finished"), DRAIN_TIMEOUT_MS);

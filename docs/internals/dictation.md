@@ -53,9 +53,13 @@ Two rules keep text from repeating or going missing across a dropped connection:
   outlives the socket by ten minutes. A client that never returns leaves the confirmed text in
   Transcriptions.
 
-Live capture and the recorder are two readers of one microphone. The client offers the live text to
-the job only when live capture is as long as the recording. Do not compare sample counts alone: both
-ends then agree on audio that starts late.
+Live capture and the recorder are two readers of one microphone, and on an Android phone live capture
+loses about 0.4% of the audio. The client offers the live text to the job when that loss is in crumbs,
+which cost no words in tests up to 2%, and refuses it when a whole stretch is missing
+([`liveCaptureGaps.ts`](../../apps/web/src/dictation/liveCaptureGaps.ts)). Do not go back to
+comparing lengths: a long phone recording then always waits for a second, paid transcription. Do not
+compare sample counts alone either: both ends then agree on audio that starts late. Each refusal is a
+`dictation` [client failure](client-failures.md) with the measured gaps.
 
 The words show in the composer where the marker would go in, as an editor decoration
 ([`composerLiveTranscript.tsx`](../../apps/web/src/dictation/composerLiveTranscript.tsx)). They are
