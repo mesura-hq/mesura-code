@@ -52,6 +52,13 @@ const DRAIN_TIMEOUT_MS = 60_000;
 /** Audio held for a lost connection, about 29 MB; past it the recording is transcribed whole. */
 const MAX_HELD_SAMPLES = 10 * 60 * DICTATION_LIVE_SAMPLE_RATE;
 
+/**
+ * The worklet has only the wall clock, and a clock set back during the recording hides a hole. The
+ * page also has a clock nobody sets.
+ */
+const MAX_CLOCK_STEP_MS = 100;
+const wallClockOffsetMs = () => Date.now() - performance.now();
+
 /** The server keeps an abandoned recording this long before it files its text. */
 const CANCEL_RETRY_MS = 10 * 60_000;
 
@@ -161,6 +168,7 @@ export function startLiveTranscription(
   let recordedSamples = 0;
   /** Per frame, how far the captured audio trails the recording's clock. */
   const lagsMs: number[] = [];
+  const startOffsetMs = wallClockOffsetMs();
   let acknowledgedSamples = 0;
   let held: { readonly start: number; readonly frame: Int16Array<ArrayBuffer> }[] = [];
   let reconnectDelayMs = 250;
@@ -427,7 +435,10 @@ export function startLiveTranscription(
         return refuse("no-audio", "Live capture heard no audio.", { durationMs });
       }
       const gaps = measureLiveCaptureGaps(lagsMs, capturedMs(), durationMs);
-      const fault = isFlushed ? liveCaptureFault(gaps, durationMs) : "flush";
+      const clockStepMs = wallClockOffsetMs() - startOffsetMs;
+      const isClockSteady = Math.abs(clockStepMs) <= MAX_CLOCK_STEP_MS;
+      const captureFault = isClockSteady ? liveCaptureFault(gaps, durationMs) : "clock";
+      const fault = isFlushed ? captureFault : "flush";
       if (fault !== null) {
         return refuse(`capture-${fault}`, "Live capture did not match the recording.", {
           durationMs,
@@ -435,6 +446,7 @@ export function startLiveTranscription(
           longestGapMs: Math.round(gaps.longestGapMs),
           scatteredMs: Math.round(gaps.scatteredMs),
           edgeMs: Math.round(gaps.edgeMs),
+          clockStepMs: Math.round(clockStepMs),
         });
       }
       if (ready) send({ type: "finish", samples: recordedSamples });

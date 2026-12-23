@@ -70,6 +70,13 @@ it("refuses the live text of a recording with a hole", async () => {
   expect(await recording.finish()).toBeUndefined();
 });
 
+it("refuses the live text when the clock was set back during the recording", async () => {
+  using recording = await setup();
+  recording.hear(100);
+  using _clock = vi.spyOn(Date, "now").mockReturnValue(0);
+  expect(await recording.finish()).toBeUndefined();
+});
+
 it("offers nothing once the user turned live text off", async () => {
   using recording = await setup();
   recording.hear(100);
