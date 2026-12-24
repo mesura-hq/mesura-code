@@ -2327,6 +2327,69 @@ describe("MessagesTimeline thread find", () => {
     });
     expect(scroller.scrollTop).toBeGreaterThan(0);
   });
+  it("keeps the rows in view when older rows load with a long message that folds", async () => {
+    setup();
+    const props = baseProps();
+    const loaded = Array.from({ length: 16 }, (_, index) =>
+      message(
+        `Turn ${index + 1}\n\n${"body line\n\n".repeat(4)}`,
+        { role: index % 2 === 0 ? "user" : "assistant" },
+        `loaded-${index}`,
+      ),
+    );
+    const older = [
+      message("line\n".repeat(400), {}, "older-long-prompt"),
+      message("Older reply.", { role: "assistant" }, "older-reply"),
+    ];
+    const timeline = (entries: Entry[]) => (
+      <div style={{ height: 480, width: 720 }}>
+        <MessagesTimeline {...props} liveFollowEnabled={false} timelineEntries={entries} />
+      </div>
+    );
+    await using screen = await render(timeline(loaded));
+    const row = (id: string) =>
+      screen.container.querySelector<HTMLElement>(`[data-message-id="${id}"]`);
+    const scroller = props.listRef.current!.getScrollableNode()!;
+    await vi.waitFor(() => {
+      expect(scroller.scrollTop).toBeGreaterThan(scroller.clientHeight);
+      // The minimap marks turns only after the opening position settles.
+      expect(screen.container.querySelector('[data-in-view="true"]')).not.toBeNull();
+    });
+    const end = scroller.scrollTop;
+    await userEvent.wheel(scroller, { delta: { y: -100 } });
+    await vi.waitFor(() => expect(scroller.scrollTop).toBeLessThan(end));
+    await userEvent.wheel(scroller, { delta: { y: -100_000 } });
+    await vi.waitFor(() => {
+      expect(scroller.scrollTop).toBe(0);
+      expect(row("loaded-0")).not.toBeNull();
+    });
+    const top = row("loaded-0")!.getBoundingClientRect().top;
+
+    await screen.rerender(timeline([...older, ...loaded]));
+    await vi.waitFor(() => {
+      const folded = row("older-long-prompt")!;
+      expect(folded.querySelector('[data-user-message-collapsed="true"]')).not.toBeNull();
+      expect(props.listRef.current!.getState().sizeAtIndex(0)).toBeLessThan(600);
+    });
+
+    await vi.waitFor(() => {
+      expect(scroller.scrollTop).toBeLessThan(scroller.scrollHeight - scroller.clientHeight - 1);
+      expect(row("loaded-0")?.getBoundingClientRect().top).toBeCloseTo(top, 0);
+    });
+  });
+  it("shows a message in full when its source is long but it renders short", async () => {
+    setup();
+    await using screen = await renderTimeline([
+      message(`See [the report](https://example.com/${"a".repeat(12_000)}).`),
+    ]);
+    const body = await vi.waitFor(() => {
+      const node = screen.container.querySelector<HTMLElement>("[data-user-message-body]");
+      expect(node?.textContent).toContain("the report");
+      return node!;
+    });
+    await vi.waitFor(() => expect(body.dataset.userMessageCollapsed).toBe("false"));
+    expect(screen.buttons("Show full message")).toHaveLength(0);
+  });
   it("prefetches a detached history gap when scrolling down toward it", async () => {
     setup();
     const entries = Array.from({ length: 16 }, (_, index) =>
