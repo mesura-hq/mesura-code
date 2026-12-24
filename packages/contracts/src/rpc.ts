@@ -215,6 +215,12 @@ import {
   BoardView,
 } from "./board.ts";
 import {
+  UsageAllocationError,
+  UsageAllocationMonth,
+  UsageAllocationReadInput,
+  UsageAllocationSaveInput,
+} from "./usageAllocation.ts";
+import {
   AssetAccessError,
   AssetCreateUrlInput,
   AssetCreateUrlResult,
@@ -689,6 +695,10 @@ export const WS_METHODS = {
   boardsManage: "boards.manage",
   boardsShare: "boards.share",
   subscribeBoard: "boards.subscribe",
+
+  // Mesura: a month's usage by thread, and how its subscriptions' fees split.
+  usageAllocationRead: "usage.allocation.read",
+  usageAllocationSave: "usage.allocation.save",
   fileManagerHost: "fileManager.host",
   fileManagerQuery: "fileManager.query",
   fileManagerMutate: "fileManager.mutate",
@@ -2253,6 +2263,18 @@ const WsSubscribeBoardRpc = Rpc.make(WS_METHODS.subscribeBoard, {
   stream: true,
 });
 
+const WsUsageAllocationReadRpc = Rpc.make(WS_METHODS.usageAllocationRead, {
+  payload: UsageAllocationReadInput,
+  success: UsageAllocationMonth,
+  error: Schema.Union([UsageAllocationError, EnvironmentAuthorizationError]),
+});
+
+const WsUsageAllocationSaveRpc = Rpc.make(WS_METHODS.usageAllocationSave, {
+  payload: UsageAllocationSaveInput,
+  success: Schema.Void,
+  error: Schema.Union([UsageAllocationError, EnvironmentAuthorizationError]),
+});
+
 const WsFileManagerHostRpc = Rpc.make(WS_METHODS.fileManagerHost, {
   payload: Schema.Struct({}),
   success: FileManagerHostInfo,
@@ -3641,6 +3663,8 @@ const MesuraWsRpcGroup = RpcGroup.make(
   WsBoardsManageRpc,
   WsBoardsShareRpc,
   WsSubscribeBoardRpc,
+  WsUsageAllocationReadRpc,
+  WsUsageAllocationSaveRpc,
   WsFileManagerHostRpc,
   WsFileManagerQueryRpc,
   WsFileManagerMutateRpc,

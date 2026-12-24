@@ -271,6 +271,9 @@ export const RPC_REQUIRED_SCOPES = {
   [WS_METHODS.boardsAct]: AuthOrchestrationOperateScope,
   [WS_METHODS.boardsManage]: AuthOrchestrationOperateScope,
   [WS_METHODS.boardsShare]: AuthAccessWriteScope,
+  // Mesura: the same reading as the Usage page, which needs diagnostics.
+  [WS_METHODS.usageAllocationRead]: AuthDiagnosticsReadScope,
+  [WS_METHODS.usageAllocationSave]: AuthOrchestrationOperateScope,
   // Mesura: the file manager's query reaches any readable path on the host
   // (list, describe, read-text, preview grants), not only a project's, like
   // filesystem.browse. Reads need filesystem:read; writes need filesystem:write.

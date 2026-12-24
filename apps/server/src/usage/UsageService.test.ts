@@ -562,6 +562,10 @@ describe("UsageService", () => {
         const restarted = yield* UsageService.make;
         const restored = yield* restarted.readSummary(WINDOW);
         assert.deepStrictEqual(restored.buckets, rewritten.buckets);
+        // Mesura: grouping changes where usage is reported, never how much of it there is.
+        const grouped = yield* restarted.readGrouped(WINDOW, (record) => record.sessionId);
+        assert.strictEqual(totalOutputTokens(grouped), totalOutputTokens(restored));
+        assert.isFalse(grouped.buckets.some((bucket) => bucket.sourcePath?.includes("/")));
         assert.strictEqual(
           restored.sources.find((source) => source.fingerprint.provider === "codex")
             ?.malformedRecords,

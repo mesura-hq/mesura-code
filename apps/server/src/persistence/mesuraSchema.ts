@@ -213,6 +213,31 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_mesura_board_replies_board ON mesura_board_replies(board_id)`,
+  // Usage allocation (`usageAllocation/`). A ledger is one finished month as `UsageMonthLedger`
+  // JSON, a reading one change of an account-limits window, a record one user decision.
+  `CREATE TABLE IF NOT EXISTS mesura_usage_months (
+    month TEXT PRIMARY KEY NOT NULL,
+    ledger_json TEXT NOT NULL,
+    stored_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS mesura_usage_limit_readings (
+    subscription TEXT NOT NULL,
+    label TEXT NOT NULL,
+    provider_instance_id TEXT,
+    window_key TEXT NOT NULL,
+    window_minutes INTEGER,
+    used_percent REAL NOT NULL,
+    resets_at TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    PRIMARY KEY (subscription, window_key, observed_at)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_usage_limit_readings_reset
+    ON mesura_usage_limit_readings(resets_at)`,
+  `CREATE TABLE IF NOT EXISTS mesura_usage_allocation_records (
+    record_key TEXT PRIMARY KEY NOT NULL,
+    record_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   // Failures clients reported (`clientFailures/ClientFailureLog.ts`), kept 7 days and at most
   // 5000 rows. The session columns are copied from `auth_sessions` when the report arrives.
   `CREATE TABLE IF NOT EXISTS mesura_client_failures (

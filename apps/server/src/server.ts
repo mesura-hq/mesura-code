@@ -282,6 +282,8 @@ import * as CursorAccountReader from "@t3tools/provider-cursor/server/CursorAcco
 import * as CursorUsageAccounts from "@t3tools/provider-cursor/server/CursorUsageAccounts";
 import * as UsageService from "./usage/UsageService.ts";
 import * as AccountLimitsService from "./usage/AccountLimitsService.ts";
+import * as UsageAllocationService from "./usageAllocation/UsageAllocationService.ts";
+import * as ClientTimeZone from "./orchestration-v2/ClientTimeZone.ts";
 import * as SubscriptionRegistry from "./usage/SubscriptionRegistry.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ThreadViewers from "./orchestration-v2/ThreadViewers.ts";
@@ -410,6 +412,10 @@ const layerSubscriptionRegistry = SubscriptionRegistry.layer.pipe(
 // discovery at boot.
 const layerAccountLimits = AccountLimitsService.layer.pipe(
   Layer.provide(layerSubscriptionRegistry),
+);
+// Mesura: shares the scan cache of the Usage page's service, by layer memoization.
+const layerUsageAllocation = UsageAllocationService.layer.pipe(
+  Layer.provide(Layer.mergeAll(layerUsage, layerServerSettings, ClientTimeZone.layer)),
 );
 
 const layerResourceDiagnostics = Layer.mergeAll(
@@ -933,6 +939,7 @@ const layerRuntimeCoreDependenciesBase = Layer.mergeAll(
   layerPushDispatcher,
   AgentImageSnapshots.layer.pipe(Layer.provide(RuntimeLayer.layerEventSink)),
   layerAccountLimits,
+  layerUsageAllocation,
   layerHostStats,
   // Mesura: follows Software Factory runs for the MCP tool, the WebSocket and startup alike.
   FactoryRunTracker.layer.pipe(

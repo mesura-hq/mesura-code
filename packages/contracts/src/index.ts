@@ -43,6 +43,7 @@ export * from "./projectClone.ts";
 export * from "./dictation.ts";
 export * from "./pushNotifications.ts";
 export * from "./board.ts";
+export * from "./usageAllocation.ts";
 export * from "./speech.ts";
 export * from "./pullRequest.ts";
 export * from "./pullRequestReviewGuide.ts";

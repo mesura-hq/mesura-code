@@ -656,6 +656,10 @@
       "types": "./src/mcpApp.ts",
       "import": "./src/mcpApp.ts"
     },
+    "./usageAllocation": {
+      "types": "./src/usageAllocation.ts",
+      "import": "./src/usageAllocation.ts"
+    },
     "./boardScene": {
       "types": "./src/boardScene.ts",
       "import": "./src/boardScene.ts"

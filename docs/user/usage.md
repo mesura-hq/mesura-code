@@ -15,6 +15,21 @@ Usage aggregates history across Codex, Claude Code, Grok Build, OpenCode, Antigr
 - **Custom data directories**: Honors `CODEX_HOME`, `CLAUDE_CONFIG_DIR`, `GROK_HOME`, `PI_CODING_AGENT_DIR` / `PI_CODING_AGENT_SESSION_DIR`, `OPENCODE_DATA_DIR`, `ANTIGRAVITY_DATA_DIR`, and `XDG_DATA_HOME` (Muse). Use absolute or `~/` paths. Set `T3CODE_HOST_ID` to pin a container's host identity.
 - **Exclusions**: Codex and Claude Code 2.0.63+ text-generation runs (titles, commits, PR text, review guides) are not included.
 
+## Usage by project and client
+
+Open **Usage → Projects** to see what each project used in a month and its part of every subscription's fee.
+
+1. Enter each subscription's **Monthly fee** for that month. Mesura Code never guesses it.
+2. Open a project to choose its client. A thread can have its own client or project, for a repository that serves several. Add clients with **Clients**; **Mesura (general)** and **Personal / outside Mesura** are always there.
+3. When the month is over, select **Close month** to keep a copy that later changes do not alter. **Export** gives a readable summary or the data as JSON.
+
+A thread includes its subagents, delegated tasks and factory runs. API prices only weigh the use of each model; they are not what you paid.
+
+- **Split by use** shares the whole fee by each project's part of the subscription's use, unassigned use included.
+- **Split by capacity** charges only the part of each week's allowance that was used. The rest is **Idle capacity**. It needs weekly readings, which Mesura Code keeps from the first version with this view on; earlier days show as **Without a reading**. Subscriptions with several weekly limits, such as Antigravity, do not have it.
+
+Connect every machine that uses the subscription before you read or close a month: a machine that is offline makes every share wrong, and the view says so. Each finished month is stored on its machine a few minutes after the server starts, so it stays after usage history is deleted.
+
 ## Custom model prices and filtering
 
 - **Custom prices & model mapping**: Open the environment dropdown on **Usage → Model prices** (or click **Set price** on an unpriced model) to set USD per million input/output/cache tokens, or set **Map to** to merge a preview/alias model ID into a target model's totals.

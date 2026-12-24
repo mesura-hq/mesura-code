@@ -55,6 +55,7 @@ import { StableUpdateWorkEvidence } from "./stableUpdates/workEvidence.ts";
 import * as StartThreadSearchChat from "./textGeneration/StartThreadSearchChat.ts";
 import { makeReasonThreadSearch } from "./textGeneration/ThreadSearchReasoning.ts";
 import { AccountLimitsService } from "./usage/AccountLimitsService.ts";
+import { UsageAllocationService } from "./usageAllocation/UsageAllocationService.ts";
 import { VoiceHistoryNotices } from "./voice/voiceHistoryNotices.ts";
 import * as WorkspaceFileWatcher from "./workspace/WorkspaceFileWatcher.ts";
 import { projectFileFailureContext } from "./ws.ts";
@@ -165,6 +166,7 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
     const clientPresence = yield* ClientPresence;
     const hostStats = yield* HostStatsService;
     const accountLimits = yield* AccountLimitsService;
+    const usageAllocation = yield* UsageAllocationService;
     const review = yield* ReviewService.ReviewService;
     const providerRetryNow = yield* ProviderRetryNow.ProviderRetryNow;
     const voiceHistoryNotices = yield* VoiceHistoryNotices;
@@ -443,6 +445,8 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
       [WS_METHODS.boardsShare]: (input) => boards.share(input),
       [WS_METHODS.subscribeBoard]: (input) =>
         Stream.unwrap(boards.changesFor(BoardStore.asOwner(input.boardId))),
+      [WS_METHODS.usageAllocationRead]: usageAllocation.read,
+      [WS_METHODS.usageAllocationSave]: usageAllocation.save,
 
       // The Symmetria file manager's bridge. A session belongs to the
       // connection that opened it, so every call carries the RPC client id

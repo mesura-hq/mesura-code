@@ -379,9 +379,9 @@ it("renders the composer footer controls in one group, in order", () => {
     "onSubmitMessage={props.onSubmitMessage}",
     "the extracted send control loses submit",
   );
-  assert.include(
+  assert.match(
     read("apps/web/src/components/ChatView.tsx"),
-    "dictationStartControl={<DictationStartButton />}",
+    /dictationStartControl=\{\s*<DictationStartButton\b/,
     "ChatView no longer supplies the footer microphone",
   );
 });
