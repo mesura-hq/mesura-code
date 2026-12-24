@@ -74,3 +74,17 @@ apps/web/src/i18n/translations/fr.json:generic-api-key:3605
 apps/web/src/i18n/translations/fr.json:generic-api-key:7922
 apps/web/src/i18n/translations/fr.json:generic-api-key:9594
 apps/web/src/i18n/translations/sv.json:generic-api-key:6009
+
+# The same hash keys, in the catalogs as the two merge commits of the 2026-12-24 sync wrote them.
+e95a1f003e0061b5cf53bc3f97769c06eae21135:b/apps/web/src/i18n/translations/en.json:generic-api-key:40048
+e95a1f003e0061b5cf53bc3f97769c06eae21135:b/apps/web/src/i18n/translations/en.json:generic-api-key:40049
+32cf7b080012959cf2eb0844273ad7c3147f4c85:b/apps/web/src/i18n/translations/en.json:generic-api-key:6210
+32cf7b080012959cf2eb0844273ad7c3147f4c85:b/apps/web/src/i18n/translations/en.json:generic-api-key:10455
+32cf7b080012959cf2eb0844273ad7c3147f4c85:b/apps/web/src/i18n/translations/en.json:generic-api-key:36908
+32cf7b080012959cf2eb0844273ad7c3147f4c85:b/apps/web/src/i18n/translations/de.json:generic-api-key:36908
+32cf7b080012959cf2eb0844273ad7c3147f4c85:b/apps/web/src/i18n/translations/es.json:generic-api-key:36922
+32cf7b080012959cf2eb0844273ad7c3147f4c85:b/apps/web/src/i18n/translations/fr.json:generic-api-key:36702
+32cf7b080012959cf2eb0844273ad7c3147f4c85:b/apps/web/src/i18n/translations/zh.json:generic-api-key:33521
+32cf7b080012959cf2eb0844273ad7c3147f4c85:b/apps/web/src/i18n/translations/pt-BR.json:generic-api-key:36857
+32cf7b080012959cf2eb0844273ad7c3147f4c85:b/apps/web/src/i18n/translations/pl.json:generic-api-key:44594
+32cf7b080012959cf2eb0844273ad7c3147f4c85:b/apps/web/src/i18n/translations/sv.json:generic-api-key:36856
