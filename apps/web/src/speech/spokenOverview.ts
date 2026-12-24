@@ -1,16 +1,17 @@
 /** Mesura: reads a short overview of a reply with the read-aloud player, in the reply's language. */
+import { useAtomValue } from "@effect/atom-react";
 import type { ReadAloudSource } from "@t3tools/client-runtime/read-aloud";
 import {
   createEnvironmentRpcCommand,
   runAtomCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ReadAloudSettings } from "@t3tools/contracts/readAloud";
 import {
-  type EnvironmentId,
-  type ReadAloudSettings,
   SPOKEN_OVERVIEW_WS_METHODS,
   type SpokenOverviewInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/spokenOverview";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { getClientSettings } from "~/hooks/useSettings";
@@ -44,6 +45,15 @@ export const readAloudSettingsFor = (
   environmentId: EnvironmentId,
 ): ReadAloudSettings =>
   settings.environmentId === null ? { ...settings, environmentId } : settings;
+
+/**
+ * Whether this client may make speech where `settings` make it, which can be another environment
+ * than the one that owns the thread. Speech asks the same permission as an overview.
+ */
+export const useCanMakeSpeech = (settings: ReadAloudSettings): boolean => {
+  const allowed = useAtomValue(writeSpokenOverviewCommand.permissionAtom(settings.environmentId));
+  return settings.provider === "system" || allowed;
+};
 
 /** Writes the overview of `reply`, to read with the settings in force once it is written. */
 export const spokenOverviewSource =

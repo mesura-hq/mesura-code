@@ -1,5 +1,5 @@
 import { matchPaymentDomain } from "@t3tools/shared/paymentDomains";
-import { constVoid } from "effect/Function";
+import * as Function from "effect/Function";
 import type { Page } from "playwright-core";
 
 export interface PaymentNavigationBlock {
@@ -43,7 +43,9 @@ export async function installPaymentNavigationGuard(
       await cdp.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" });
       // Fail closed: an unanswered request would hang the tab, an unchecked one could reach a payment.
     })().catch(() =>
-      cdp.send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" }).catch(constVoid),
+      cdp
+        .send("Fetch.failRequest", { requestId, errorReason: "BlockedByClient" })
+        .catch(Function.constVoid),
     );
   });
   // Sub-resources never pause, so pages keep their normal loading cost.

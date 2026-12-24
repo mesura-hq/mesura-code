@@ -2,7 +2,7 @@
  * Mesura: what a board's drawing is once it leaves the editor. The server stores only what
  * `sanitizeBoardElements` rebuilds, and both sides compare and combine versions with the rest.
  */
-import { BOARD_SCENE_MAX_CHARS, type BoardElement } from "@t3tools/contracts";
+import { BOARD_SCENE_MAX_CHARS, type BoardElement } from "@t3tools/contracts/board";
 
 type Rule = (value: unknown) => unknown;
 

@@ -54,7 +54,7 @@ export function useSeenOnScreen(ref: RefObject<HTMLElement | null>): boolean {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: subscribes to an IntersectionObserver and visibilitychange, removed on unmount
   useEffect(() => {
     const element = ref.current;
-    if (element === null) return undefined;
+    if (element === null || typeof IntersectionObserver === "undefined") return undefined;
     const observer = new IntersectionObserver(([entry]) =>
       setOnScreen(entry?.isIntersecting ?? true),
     );

@@ -3,7 +3,7 @@
  * its current turn ends. The server queue stores, orders, holds and shows the pair; a failed
  * compaction holds the follow-up until the user releases the queue.
  */
-import { CommandId, MessageId, RunId, type ThreadId } from "@t3tools/contracts";
+import { CommandId, MessageId, RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

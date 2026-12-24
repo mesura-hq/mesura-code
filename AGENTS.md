@@ -35,7 +35,7 @@ Where this fork already differs from upstream is listed in `.factory/` and in th
 - **Delete the native mobile paths right after merging**, before resolving anything else: `node scripts/remove-native-mobile.ts`. About one upstream commit in five touches the native apps this fork removed, so every sync brings some back — as modify/delete conflicts, as new files that merge without any conflict, and as patch entries that break `pnpm install`. The script removes all three; the order of steps and what to do when pnpm names a new native patch are in `docs/mesura/adr-008-remove-native-mobile.md`.
 
 - **Read the conflict surface before merging**, as the intersection of what upstream touched and what we touched: `git diff --name-only <last-sha>..upstream/main` against `…<last-sha>..HEAD`, then `comm -12`. It is far smaller than either side. The first sync had 104 upstream files and 240 of ours, 11 in common, and one real conflict.
-- **Use the Node version in `.nvmrc` via nvm.** Node 26.14.0 with Electron 44.10.1 passes installation and extraction. Electron 44 downloads its binary through `node apps/desktop/node_modules/electron/install.js`; verify the extracted directory and `apps/desktop/node_modules/.bin/electron --version`. An older Node 26 install silently truncated an Electron archive, so a successful package install alone is insufficient. Skip `pnpm install` when the lockfile did not change.
+- **Use the Node version in `.nvmrc` via nvm.** Node 26.15.1 with Electron 44.13.3 passes installation and extraction. Electron 44 downloads its binary through `node apps/desktop/node_modules/electron/install.js`; verify the extracted directory and `apps/desktop/node_modules/.bin/electron --version`. An older Node 26 install silently truncated an Electron archive, so a successful package install alone is insufficient. Skip `pnpm install` when the lockfile did not change.
 - **Never run bare `pnpm test`** — it exhausts the machine's RAM. Run per package, serially, with `--max-workers`. Watch the path depth: `apps/*` and `packages/*` need `../../node_modules`, but `tests/` and `scripts/` need `../node_modules`. With the wrong depth the command prints nothing and reads as a pass.
 - **gitleaks does not scan merge commits.** Pointing it at one reports `0 commits scanned` and `no leaks found`, which reads as a pass. Scan the upstream range instead, which is where the content came from.
 
@@ -130,12 +130,13 @@ Domain terms (environment, project, thread, turn, provider, checkpoint, and this
 
 ## Hit every surface
 
-The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling frontend work done, walk this list and say which entries applied:
+The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling any feature or fix done, walk this list and say which entries applied. In a pull request, that answer goes in the template's **Surfaces** section, without its two native mobile lines:
 
 - **Entry points.** A behavior reachable from the chat view is usually also reachable from Settings, the command palette, a keybinding, and the right panel's surface launcher. Fixing one is not fixing the feature.
-- **Clients.** Web, desktop (wraps web, adds Electron shell/IPC), and the web app at a phone's width. Shared logic lives in `packages/client-runtime`. There is no native mobile client: never write a native version of a feature.
+- **Clients.** Web, desktop (wraps web, adds Electron shell/IPC), and the web app at a phone's width. There is no native mobile client: never write a native version of a feature.
+- **Shared logic.** Non-rendering logic goes in `packages/client-runtime`, never a new copy in an app. Before fixing such logic in one app, search the other app and `client-runtime` for a copy, and fix every copy or replace them with the shared version.
 - **Providers.** Codex, Claude, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx, and ACP Registry each have an adapter. Provider-shaped features need a decision per adapter, even if the decision is "not supported here".
-- **Agents.** A capability a user can trigger is usually one an agent should reach through MCP tools, and scheduled tasks run the same paths. That only works when it is a service method, not handler code.
+- **Agents.** A capability a user can trigger is usually one an agent should reach through MCP tools, and scheduled tasks run the same paths. That only works when it is a service method, not handler code. A new field on a user command reaches the matching MCP tool's input too.
 - **Contracts.** Anything crossing the wire is typed in `packages/contracts`. Change the schema and the server, web, and desktop all follow.
 - **Reverse states.** If you added a way in, add the way out and the way to see it. Snooze needs unsnooze. Close needs reopen. A one-way door is a bug.
 - **Connection modes.** Local, remote/relay, and tunnel behave differently. Multi-device and multi-environment cases are real.
@@ -144,7 +145,7 @@ The most common defect in this repo is a change that works on the path you teste
 
 ## Dev servers
 
-- `vp i` installs, under Node 26.14.0 (`.nvmrc`). Worktrees get this from the t3.json setup script; if module resolution looks broken, it probably did not run. Where `vp` is not on PATH, the setup fails silently, and its later steps (the `.env` links, the dep-cache warm) never run. Install with the main checkout's copy, `main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"; "$main/node_modules/.bin/vp" i`, then run the rest of `t3.json`'s `Setup Worktree` command with this worktree's `node_modules/.bin` on PATH and `T3CODE_PROJECT_ROOT="$main"`.
+- `vp i` installs, under Node 26.15.1 (`.nvmrc`). Worktrees get this from the t3.json setup script; if module resolution looks broken, it probably did not run. Where `vp` is not on PATH, the setup fails silently, and its later steps (the `.env` links, the dep-cache warm) never run. Install with the main checkout's copy, `main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"; "$main/node_modules/.bin/vp" i`, then run the rest of `t3.json`'s `Setup Worktree` command with this worktree's `node_modules/.bin` on PATH and `T3CODE_PROJECT_ROOT="$main"`.
 - Setup runs in the background. While `.t3/setup-running` names a live PID, wait for it and do not run `vp i`. It ends with `.t3/setup-done` or `.t3/setup-failed` (with the error tail). With no marker at all, setup never ran here, so run `vp i` yourself.
 - `vp run dev` starts server and web. In a worktree, state defaults to that worktree's gitignored `.t3`, which deliberately outranks an ambient `T3CODE_HOME` so you cannot land on shared state by accident. An explicit `--home-dir` still wins.
 - Ports derive from the worktree path and are stable across restarts, but read the real ones from the `[dev-runner]` line since occupied ports shift.
@@ -210,7 +211,7 @@ An empty database is a bad test. Seed your worktree's `.t3` with a copy of real 
   });
   ```
 
-- [15_testing.md](docs/internals/15_testing.md) is upstream's account of what to test, waiting for work and web browser tests, written for review bots too. For a bug a user can reproduce in the web client, `vp run scenarios:prove` shows it failing on base and passing on the fix in the real app; see [Scenarios](docs/internals/15_testing.md#scenarios).
+- [15_testing.md](docs/internals/15_testing.md) is upstream's account of what to test, where server tests live, waiting for work and web browser tests, written for review bots too. For a bug a user can reproduce in the web client, `vp run scenarios:prove` shows it failing on base and passing on the fix in the real app; see [Scenarios](docs/internals/15_testing.md#scenarios).
 - **Verify a user-visible frontend change before reporting it done**, so what reaches the developer differs on taste rather than on whether it works. Use targeted tests and the isolated instance below for this app's UI. `test-t3-app` sets the client up. Walk the flow as a user would, and check layout, visual hierarchy and ergonomics, not only that it renders. Anything a phone shows gets one more look at a phone's viewport in the headless browser (Playwright's `devices['Pixel 7']`), because the phone is a primary surface.
 - **Then leave that instance running** under the workload runner (see Dev servers), handing over the pairing URL with its token — the developer tests from a browser, so that is the default. When only the desktop shell shows the change, do every step up to the window and hand over the exact command; opening a window is theirs to run. Stop only what you started, by the unit name or the PID you captured.
 - Real agent turns cost money. To watch a turn stream through the pipeline and UI, use the free `Replay (dev)` provider that `vp run dev` registers. Use a real provider only when the change depends on that provider's behavior, and then its cheapest model, such as Haiku for Claude or Luna for Codex.
@@ -312,6 +313,7 @@ Read the matching doc before changing code in that area.
 - Tests: [15_testing.md](docs/internals/15_testing.md)
 - Wire budgets, server metrics, performance: [16_performance-regressions.md](docs/internals/16_performance-regressions.md)
 - Repository and package scripts: [17_scripts.md](docs/internals/17_scripts.md)
+- Client parity: [18_client-parity.md](docs/internals/18_client-parity.md). Its shared-logic and agent-reach rules apply here; its two native mobile clients do not exist in this fork
 - This fork's features: [dictation.md](docs/internals/dictation.md), [editor-session.md](docs/internals/editor-session.md), [file-tree.md](docs/internals/file-tree.md), [file-manager.md](docs/internals/file-manager.md), [pane-focus.md](docs/internals/pane-focus.md), [thread-link-browser.md](docs/internals/thread-link-browser.md)
 
 ## Taste

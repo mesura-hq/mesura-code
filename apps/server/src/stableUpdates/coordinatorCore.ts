@@ -1,9 +1,8 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Unique attempt id generation uses Node crypto matching standalone installers.
 import * as NodeCrypto from "node:crypto";
 
+import type { AuthSessionId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  type AuthSessionId,
-  type RunId,
   STABLE_UPDATE_BLOCKER_WAIT_MS,
   STABLE_UPDATE_QUIET_PERIOD_MS,
   type StableUpdateAttempt,
@@ -17,8 +16,7 @@ import {
   type StableUpdatePullRequestInterval,
   type StableUpdateStatusSnapshot,
   type StableUpdateSupervisorReport,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import type { StableUpdateHostRole } from "@t3tools/shared/stableUpdateInstaller";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

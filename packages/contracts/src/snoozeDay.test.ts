@@ -1,8 +1,8 @@
-// Entry point: `snoozeDaysAhead` from the `@t3tools/contracts` package root, the day rule the
+// Entry point: `snoozeDaysAhead` from `@t3tools/contracts/snoozeDay`, the day rule the
 // sidebar presets and the server snooze resolver share.
 import { expect, it } from "vite-plus/test";
 
-import * as Contracts from "./index.ts";
+import * as Contracts from "./snoozeDay.ts";
 
 const WEEKDAYS = [
   "sunday",

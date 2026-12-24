@@ -11,9 +11,8 @@ import {
   type AccountLimitsAccount,
   type AccountLimitsSummary,
   type AccountLimitsWindow,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountLimits";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -30,7 +29,7 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { ServerConfig } from "../config.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 
 import { makeRecordLimitReadings } from "../usageAllocation/limitReadings.ts";
 import * as SubscriptionRegistry from "./SubscriptionRegistry.ts";
@@ -268,8 +267,12 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
     Duration.fromInputUnsafe(input.freshnessTtl ?? DEFAULT_FRESHNESS_TTL),
   );
   const listEligibleInstances = input.listInstances.pipe(
-    Effect.map((instances) =>
-      instances.filter((instance) => instance.enabled && instance.readAccountLimits !== undefined),
+    Effect.flatMap(
+      Effect.filter((instance) =>
+        instance.enabled && instance.readAccountLimits !== undefined
+          ? (instance.accountLimitsAllowed ?? Effect.succeed(true))
+          : Effect.succeed(false),
+      ),
     ),
   );
 

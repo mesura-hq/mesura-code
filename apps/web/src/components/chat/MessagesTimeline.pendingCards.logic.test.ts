@@ -10,12 +10,8 @@ import {
   makeFactoryPlanPayload,
   makeFactoryRunSummary,
 } from "@t3tools/client-runtime/factory/testing";
-import {
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { expect, it } from "vite-plus/test";
 
 import { makeFactoryMessageItem, projectFactoryTurnItems } from "../../factory/factoryTestFixtures";
@@ -144,9 +140,9 @@ it("keeps the full pending plan after replies, sent messages and working rows, t
   expect(approved.at(-1)?.id).not.toBe(planRow.id);
   const previous = computeStableMessagesTimelineRows(initialRows, { byId: new Map(), result: [] });
   const moved = computeStableMessagesTimelineRows(next, previous);
-  expect(moved.byId.get(planRow.id)).toBe(planRow);
+  expect(moved.result[moved.byId.get(planRow.id)!]).toBe(planRow);
   const reordered = computeStableMessagesTimelineRows([...initialRows].reverse(), previous);
-  expect(reordered.byId.get(initialRows[0]!.id)).toBe(initialRows[0]);
+  expect(reordered.result[reordered.byId.get(initialRows[0]!.id)!]).toBe(initialRows[0]);
 });
 
 it("moves only the newest presentation and never revives an older plan after the newest approval", () => {

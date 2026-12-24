@@ -5,7 +5,7 @@ import {
   FILE_MANAGER_READ_CHANNELS,
   FILE_MANAGER_WRITE_CHANNELS,
   type FileManagerFailureCode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fileManager";
 import { describe, expect, it } from "@effect/vitest";
 import { expectTypeOf } from "vite-plus/test";
 

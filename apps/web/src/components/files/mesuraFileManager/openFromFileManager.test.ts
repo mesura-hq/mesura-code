@@ -12,6 +12,13 @@ describe("decideOpenFromFileManager", () => {
     });
   });
 
+  it("opens a file in a project folder named ~, not in the home folder", () => {
+    expect(decideOpenFromFileManager(cwd, `${cwd}/~/example.txt`)).toEqual({
+      kind: "editor",
+      relativePath: "./~/example.txt",
+    });
+  });
+
   it("hands a file outside the project to the host", () => {
     expect(decideOpenFromFileManager(cwd, "/home/dev/notes.md")).toEqual({ kind: "host" });
     // A sibling whose name merely starts with the project's is outside it.

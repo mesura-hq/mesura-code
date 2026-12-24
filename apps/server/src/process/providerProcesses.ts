@@ -4,8 +4,8 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import type { ProviderSessionId } from "@t3tools/contracts";
-import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import type { ProviderSessionId } from "@t3tools/contracts/baseSchemas";
+import * as PosixProcessTree from "@t3tools/provider-acp/server/posixProcessTree";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
@@ -19,6 +19,11 @@ import * as ProcessLauncher from "./ProcessLauncher.ts";
 
 const ProcessIdentity = Schema.Struct({
   pid: Schema.Int.check(Schema.isBetween({ minimum: 2, maximum: Number.MAX_SAFE_INTEGER })),
+  startTime: Schema.String,
+});
+// Servers in containers may run as PID 1; child entries stay >= 2 so signals never target PID 1.
+const OwnerIdentity = Schema.Struct({
+  pid: Schema.Int.check(Schema.isBetween({ minimum: 1, maximum: Number.MAX_SAFE_INTEGER })),
   startTime: Schema.String,
 });
 export type ProcessIdentity = typeof ProcessIdentity.Type;
@@ -116,7 +121,7 @@ const OwnershipRecord = Schema.Struct({
   instanceId: Schema.String,
   hostname: Schema.String,
   stateDir: Schema.String,
-  owner: ProcessIdentity,
+  owner: OwnerIdentity,
   processes: Schema.Array(Schema.Struct({ ...ProcessIdentity.fields, pgid: Schema.Int })),
 });
 const decodeRecord = Schema.decodeUnknownSync(Schema.fromJsonString(OwnershipRecord));
@@ -183,11 +188,10 @@ const make = Effect.gen(function* () {
   const directory = NodePath.join(stateDir, "provider-processes");
   const hostname = NodeOS.hostname();
   const boot = NodeFS.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-  const controller = AcpSessionRuntime.makePosixProcessTreeController(platform);
+  const controller = PosixProcessTree.makePosixProcessTreeController(platform);
   const identity = (pid: number) => {
     const observed = controller.identity(pid);
-    if (observed === undefined || AcpSessionRuntime.posixProcessIsZombie(observed))
-      return undefined;
+    if (observed === undefined || PosixProcessTree.posixProcessIsZombie(observed)) return undefined;
     return { ...observed, startTime: `${boot}:${observed.startTime}` };
   };
   const matches = (expected: ProcessIdentity) =>
@@ -242,7 +246,7 @@ const make = Effect.gen(function* () {
     for (const survivor of record.processes) {
       if (survivor.pid === process.pid || !matches(survivor)) continue;
       // Never infer ownership from argv, executable names, or group membership.
-      // As in the ACP controller, starttime blocks reuse between observations.
+      // The starttime blocks PID reuse between observations.
       // Node has no pidfd_send_signal, so the final read-to-signal race remains.
       kill(survivor);
       for (let attempt = 0; matches(survivor) && !survived; attempt++) {

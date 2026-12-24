@@ -3,7 +3,7 @@
  * `name`, not upstream's `title`, so a project label and a thread title never share one word.
  * ⚠ Keep project CONFIGURATION off this struct: the excluded-field list below is asserted.
  */
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 
 import { NonEmptyText } from "./primitives.ts";

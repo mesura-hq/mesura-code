@@ -1,6 +1,10 @@
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 import type { MessageResolver } from "../i18n/messages";
-import { resolveModelMark } from "./modelMark";
+import { resolveModelMark as resolveLocalizedModelMark } from "./modelMark";
+
+const resolveModelMark = (input: Parameters<typeof resolveLocalizedModelMark>[0]) =>
+  resolveLocalizedModelMark(input, mSource);
 
 describe("resolveModelMark", () => {
   it.each([
@@ -220,7 +224,7 @@ describe("resolveModelMark", () => {
     });
 
     const spanish = ((value: unknown) => (value === "Model" ? "Modelo" : value)) as MessageResolver;
-    expect(resolveModelMark({ modelId: "", displayName: "" }, spanish)).toEqual({
+    expect(resolveLocalizedModelMark({ modelId: "", displayName: "" }, spanish)).toEqual({
       lab: null,
       labLabel: null,
       letter: "M",

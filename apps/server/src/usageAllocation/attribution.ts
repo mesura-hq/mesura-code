@@ -2,7 +2,7 @@
  * Mesura: which thread, or at least which project, a provider session worked for. Pure over rows
  * the service reads, so the rules can be tested without a server.
  */
-import type { UsageOwner } from "@t3tools/contracts";
+import type { UsageOwner } from "@t3tools/contracts/usageAllocation";
 
 export interface AttributionThread {
   readonly threadId: string;

@@ -1,7 +1,10 @@
 // Entry point: voiceHistoryState.ts, the state VoiceHistoryPanel delegates to. Notices are folded
 // before they become atom state, refreshes are planned from that fold, and one serialized reader
 // owns each selected call's transcript.
-import type { VoiceCallSummary, VoiceTranscriptFragment } from "@t3tools/contracts";
+import type {
+  VoiceCallSummary,
+  VoiceTranscriptFragment,
+} from "@t3tools/contracts/voiceConversation";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

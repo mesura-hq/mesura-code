@@ -4,13 +4,12 @@
  * `mesura_push_announced`: resolving a newer request can resurface an already-announced one.
  * Keys present at boot count as announced; a key held while a client is active never sends.
  */
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  EnvironmentId,
   OrchestrationV2DomainEvent,
   OrchestrationV2ThreadShell,
   OrchestrationV2TurnItem,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import { projectThreadAwarenessV2 } from "@t3tools/shared/agentAwareness";
 import { turnItemUpdateCanEndBackgroundWork } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 import * as Cause from "effect/Cause";

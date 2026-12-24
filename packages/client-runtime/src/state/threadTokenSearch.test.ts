@@ -262,7 +262,6 @@ describe("the package export map", () => {
     // The module itself is proven to exist by this file importing it above:
     // a missing file fails every other test here before this one runs.
     const entry = manifest.exports["./state/thread-token-search"];
-    expect(entry.default).toBe("./src/state/threadTokenSearch.ts");
-    expect(entry.types).toBe(entry.default);
+    expect(entry).toBe("./src/state/threadTokenSearch.ts");
   });
 });

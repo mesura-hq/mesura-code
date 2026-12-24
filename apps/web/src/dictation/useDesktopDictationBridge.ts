@@ -1,4 +1,7 @@
-import { DICTATION_KEYBINDING_COMMANDS, type DictationKeybindingCommand } from "@t3tools/contracts";
+import {
+  DICTATION_KEYBINDING_COMMANDS,
+  type DictationKeybindingCommand,
+} from "@t3tools/contracts/keybindings";
 import { useEffect } from "react";
 
 import { currentDictationTarget, runDictationKeybindingCommand } from "./dictationController";

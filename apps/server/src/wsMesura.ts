@@ -4,23 +4,21 @@
  * `WsRpcGroupMesura` in `packages/contracts/src/rpc.ts`), and a separate file because `ws.ts`
  * conflicts at every upstream sync.
  */
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
+import { OPEN_KOSMOS_THREAD } from "@t3tools/contracts/kosmosThread";
+import { ProjectReadFileError } from "@t3tools/contracts/project";
+import { WS_METHODS, WsRpcGroupMesura } from "@t3tools/contracts/rpc";
+import { SPOKEN_OVERVIEW_WS_METHODS } from "@t3tools/contracts/spokenOverview";
 import {
-  ORCHESTRATION_PROTOCOL_VERSION,
-  OrchestrationSearchThreadsError,
-  ProjectReadFileError,
-  OPEN_KOSMOS_THREAD,
-  type RunId,
   STABLE_UPDATES_WS_METHODS,
   type StableUpdateClientWorkReportInput,
   StableUpdateCoordinatorError,
   type StableUpdateRetryLocalTurnInput,
-  type ThreadId,
-  THREAD_SEARCH_WS_METHODS,
-  SPOKEN_OVERVIEW_WS_METHODS,
-  VOICE_WS_METHODS,
-  WS_METHODS,
-  WsRpcGroupMesura,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
+import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
+import { THREAD_SEARCH_WS_METHODS } from "@t3tools/contracts/threadSearchEvidence";
+import { VOICE_WS_METHODS } from "@t3tools/contracts/voiceConversation";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

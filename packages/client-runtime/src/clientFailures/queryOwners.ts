@@ -2,8 +2,8 @@
  * Mesura: the environment a query atom reads from, recorded where the atom is built, so a failed
  * query is reported to that environment. Held weakly: the record goes when the atom does.
  */
-import type { EnvironmentId } from "@t3tools/contracts";
-import type { Atom } from "effect/reactivity";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type * as Atom from "effect/reactivity/Atom";
 
 const queryOwners = new WeakMap<Atom.Atom<unknown>, EnvironmentId>();
 

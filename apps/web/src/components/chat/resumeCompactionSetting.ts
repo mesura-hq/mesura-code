@@ -2,7 +2,7 @@ import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
   type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
 import { resolveIdleCompaction, type ServerSettings } from "@t3tools/contracts/settings";
 
 const CLAUDE_DRIVER_KIND = ProviderDriverKind.make("claudeAgent");

@@ -31,6 +31,7 @@ interface RecordedRegistration {
   readonly copies: Array<{ readonly source: string; readonly destination: string }>;
   readonly icons: Array<{ readonly path: string; readonly bytes: ReadonlyArray<number> }>;
   readonly renames: Array<{ readonly from: string; readonly to: string }>;
+  readonly links: Array<{ readonly target: string; readonly path: string }>;
 }
 
 const ICON_BYTES = new Uint8Array([137, 80, 78, 71, 13, 10, 26, 10]);
@@ -39,6 +40,7 @@ const CURRENT_HANDLER = DesktopLinuxUrlHandler.renderAppImageUrlHandler({
   appImagePath: "/home/alice/Applications/Mesura-Code.AppImage",
   executablePath: process.execPath,
   pid: process.pid,
+  t3Home: Option.none(),
 });
 
 const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {}) =>
@@ -53,6 +55,7 @@ const makeEnvironment = (path: Path.Path, overrides: Record<string, unknown> = {
     linuxApplicationsDir: "/home/alice/.local/share/applications",
     desktopLauncherPath: Option.none(),
     appImagePath: Option.some("/home/alice/Applications/Mesura-Code.AppImage"),
+    configuredT3Home: Option.none(),
     path,
     ...overrides,
   } as unknown as DesktopEnvironment.DesktopEnvironment["Service"]);
@@ -137,6 +140,10 @@ const layerHandler = (
                 ? (input.existingHandler ?? CURRENT_HANDLER)
                 : (input.existingEntry ?? ""),
             ),
+          symlink: (target, path) =>
+            Effect.sync(() => {
+              recorded.links.push({ target, path });
+            }),
           rename: (from, to) =>
             Effect.sync(() => {
               recorded.renames.push({ from, to });
@@ -207,6 +214,7 @@ const emptyRecording = (): RecordedRegistration => ({
   copies: [],
   icons: [],
   renames: [],
+  links: [],
 });
 
 describe("DesktopLinuxUrlHandler", () => {
@@ -318,8 +326,20 @@ describe("DesktopLinuxUrlHandler", () => {
       yield* runRegister(recorded, { existingHandler: "" });
 
       assert.equal(recorded.files[0]?.content, CURRENT_HANDLER);
+      assert.notInclude(CURRENT_HANDLER, "T3CODE_HOME");
       assert.deepEqual(recorded.renames, [{ from: recorded.files[0]?.path, to: HANDLER_PATH }]);
       assert.include(recorded.files[1]?.content, `Exec=${HANDLER_PATH} %U`);
+
+      const refreshed = emptyRecording();
+      yield* runRegister(refreshed, {
+        existingHandler: CURRENT_HANDLER,
+        environment: { configuredT3Home: Option.some("/home/alice/T3's $HOME") },
+      });
+      assert.include(
+        refreshed.files[0]?.content,
+        `[ -n "$T3CODE_HOME" ] || export T3CODE_HOME='/home/alice/T3'"'"'s $HOME'`,
+      );
+      assert.deepEqual(refreshed.renames, [{ from: refreshed.files[0]?.path, to: HANDLER_PATH }]);
     });
   });
 
@@ -441,6 +461,30 @@ describe("DesktopLinuxUrlHandler", () => {
       );
       assert.deepEqual(unpackaged.commands, []);
     });
+  });
+
+  it.effect("registers a .deb install in a path with spaces so generic xdg-open finds it", () => {
+    const recorded = emptyRecording();
+    const execPath = process.execPath;
+
+    return Effect.gen(function* () {
+      process.execPath = "/opt/T3 Code (Beta)/t3code";
+      yield* runRegister(recorded, { environment: { appImagePath: Option.none() } });
+
+      // xdg-open's generic path takes the first Exec word without unquoting it.
+      const entry = recorded.files.find(({ path }) => path.endsWith(".desktop"))?.content ?? "";
+      const command = /^Exec=(\S+)/mu.exec(entry)?.[1];
+      assert.match(command ?? "", /^\/[^"]*\/[^/"]+$/u);
+      assert.notEqual(command, "/opt/T3");
+      assert.equal(recorded.links[0]?.target, process.execPath);
+      assert.deepEqual(recorded.renames, [{ from: recorded.links[0]?.path, to: command }]);
+    }).pipe(
+      Effect.ensuring(
+        Effect.sync(() => {
+          process.execPath = execPath;
+        }),
+      ),
+    );
   });
 
   it.effect("never fails startup when registration cannot complete", () => {

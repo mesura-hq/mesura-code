@@ -3,13 +3,12 @@
  * Any harness and model can fill any role; the defaults are sf-team's. Clients build their route
  * picker from here only.
  */
+import type { ProviderOptionChoice } from "@t3tools/contracts/model";
 import {
   defaultInstanceIdForDriver,
   ProviderDriverKind,
-  type ProviderOptionChoice,
-  type ServerProvider,
-  type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import * as Schema from "effect/Schema";
 
 export const FactoryHarness = Schema.Literals(["claude", "codex"]);

@@ -3,7 +3,7 @@
  * The server keeps them in the shell snapshot for the popup, so client lists drop them here.
  * Results are cached per input array, and an input without search items comes back unchanged.
  */
-import { THREAD_SEARCH_PROJECT_ID } from "@t3tools/contracts";
+import { THREAD_SEARCH_PROJECT_ID } from "@t3tools/contracts/threadSearchTools";
 
 const threadCache = new WeakMap<ReadonlyArray<unknown>, ReadonlyArray<unknown>>();
 const projectCache = new WeakMap<ReadonlyArray<unknown>, ReadonlyArray<unknown>>();

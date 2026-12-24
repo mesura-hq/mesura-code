@@ -7,7 +7,7 @@ import { act, type Screen } from "../test/render";
 // the file. Boundaries are shared in `test/appRootFenceMocks.tsx`.
 
 import { describe, expect, it, vi } from "vite-plus/test";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 

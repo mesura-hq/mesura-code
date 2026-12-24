@@ -2,7 +2,8 @@ import { resolveAssetUrl } from "@t3tools/client-runtime/state/assets";
 import { attachmentUploadError } from "@t3tools/client-runtime/state/attachment-uploads";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
 import { uploadDictationRecording } from "@t3tools/client-runtime/dictation";
-import type { DictationJobId, DictationStartInput, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DictationJobId, DictationStartInput } from "@t3tools/contracts/dictation";
 import * as Effect from "effect/Effect";
 
 import { getClientSettings } from "~/hooks/useSettings";

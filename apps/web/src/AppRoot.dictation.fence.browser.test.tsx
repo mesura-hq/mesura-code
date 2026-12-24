@@ -1,5 +1,5 @@
 import { threadContextRecord } from "@t3tools/shared/composerContextReferences";
-import { formatInlineContextReference } from "./lib/composerContextReferences";
+import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
 import { threadContextReference } from "./lib/composerContextRecords";
 import { questionAttachmentDraftId } from "./questionAttachments";
 import { page, userEvent } from "vite-plus/test/browser";
@@ -20,22 +20,26 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   RuntimeRequestId,
-  DictationJobId,
   EnvironmentId,
   ProjectId,
   ThreadId,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  DictationJobId,
   type DictationJob,
   type DictationMode,
   type DictationTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
+import {
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import { findDictationSlots, formatDictationSlot } from "@t3tools/shared/dictationSlots";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { AllSelection, NodeSelection, TextSelection } from "@tiptap/pm/state";
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import type { AppRouter } from "./router";
 
 const fixture = vi.hoisted(() => ({
@@ -196,7 +200,7 @@ vi.mock("./state/server", async (importOriginal) => {
   };
 });
 vi.mock("./hooks/useSettings", async (importOriginal) => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const settings = { ...DEFAULT_CLIENT_SETTINGS, ...DEFAULT_SERVER_SETTINGS };
   return {
@@ -249,11 +253,14 @@ vi.mock("@legendapp/list/react", () => ({
 }));
 
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/threads";
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  ThreadSyncError,
+} from "@t3tools/client-runtime/state/threads";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
-import { EnvironmentAuthInvalidError } from "@t3tools/contracts";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import { AppRoot } from "./AppRoot";
 import { AppSidebarLayout } from "./components/AppSidebarLayout";
 import ChatView from "./components/ChatView";
@@ -279,7 +286,7 @@ import { setDictationMediaBackend } from "./dictation/recorder";
 import { __setClientSettingsForTests, getClientSettings } from "./hooks/useSettings";
 
 import { dictationEnvironment } from "./state/dictation";
-import { threadEnvironment } from "./state/threads";
+import { startComposerTurn, threadEnvironment } from "./state/threads";
 
 import {
   appRootFence,
@@ -359,6 +366,7 @@ async function setupBrowserFixture0() {
     [dictationEnvironment.retry, "retry"],
     [dictationEnvironment.cancel, "cancel"],
     [dictationEnvironment.setMode, "setMode"],
+    [startComposerTurn, "startTurn"],
     [threadEnvironment.startTurn, "startTurn"],
     [threadEnvironment.respondToUserInput, "respond"],
   ]);
@@ -1311,7 +1319,7 @@ interface StartedTurn {
     readonly commandId?: string;
     readonly message: {
       readonly text: string;
-      readonly context?: import("@t3tools/contracts").OrchestrationMessageContext;
+      readonly context?: import("@t3tools/contracts/composerContext").OrchestrationMessageContext;
       readonly attachments: ReadonlyArray<Record<string, unknown>>;
     };
   };
@@ -1959,7 +1967,10 @@ describe("dictation phase 5 fence", () => {
     await recordInMode("send");
     const { jobId } = startedJob(0).input;
     await navigateAwayFromThread();
-    await setThreadState({ status: "synchronizing", error: Option.some("socket closed") });
+    await setThreadState({
+      status: "synchronizing",
+      error: Option.some(new ThreadSyncError({ detail: "socket closed" })),
+    });
 
     await pushJobs([job(jobId, { status: "completed", mode: "submit", text: "y resume" })]);
     expect(turnStarts()).toHaveLength(0);

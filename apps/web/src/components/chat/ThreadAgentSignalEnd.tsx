@@ -1,4 +1,4 @@
-import type { ThreadAgentSignal } from "@t3tools/contracts";
+import type { ThreadAgentSignal } from "@t3tools/contracts/threadAgentSignal";
 
 import { Button } from "../ui/button";
 import { ComposerBanner } from "./ComposerBanner";

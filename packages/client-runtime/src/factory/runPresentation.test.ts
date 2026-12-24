@@ -4,7 +4,7 @@
  * the card frame, and that the sidebar row draws this label.
  */
 /// <reference types="vite-plus/client" />
-import type { FactoryRunShellSummary, FactoryRunSummary } from "@t3tools/contracts";
+import type { FactoryRunShellSummary, FactoryRunSummary } from "@t3tools/contracts/factory";
 import { describe, expect, it } from "vite-plus/test";
 
 import eventsJsonl from "../../../shared/src/fixtures/factory-events.v1.jsonl?raw";

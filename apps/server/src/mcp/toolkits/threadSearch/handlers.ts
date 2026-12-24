@@ -1,4 +1,4 @@
-import { ThreadSearchToolError } from "@t3tools/contracts";
+import { ThreadSearchToolError } from "@t3tools/contracts/threadSearchTools";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

@@ -1,5 +1,5 @@
 /** Provider payload normalization for account subscription limits. */
-import type { AccountLimitsMeter, AccountLimitsWindow } from "@t3tools/contracts";
+import type { AccountLimitsMeter, AccountLimitsWindow } from "@t3tools/contracts/accountLimits";
 import * as DateTime from "effect/DateTime";
 
 const FIVE_HOUR_MINUTES = 5 * 60;

@@ -45,3 +45,17 @@ function isHighSurrogate(code: number): boolean {
 function isLowSurrogate(code: number): boolean {
   return code >= 0xdc00 && code <= 0xdfff;
 }
+
+/**
+ * The disk text an edit replaces. Monaco drops a BOM and keeps one line ending, so a model that
+ * differs from the loaded text only there still shows that text; a save naming the model's own
+ * text would be refused as changed on disk.
+ */
+export function replacedFileText(shown: string, loaded: string): string {
+  if (shown === loaded) return loaded;
+  return withoutMonacoNormalization(shown) === withoutMonacoNormalization(loaded) ? loaded : shown;
+}
+
+function withoutMonacoNormalization(text: string): string {
+  return text.replace(/^\uFEFF/, "").replace(/\r\n?/g, "\n");
+}

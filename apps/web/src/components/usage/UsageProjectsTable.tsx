@@ -1,4 +1,4 @@
-import type { UsageOwner } from "@t3tools/contracts";
+import type { UsageOwner } from "@t3tools/contracts/usageAllocation";
 import type {
   AllocationClient,
   AllocationProject,

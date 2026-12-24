@@ -1,7 +1,10 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import * as Cause from "effect/Cause";
-import { EditorSessionLookupError, EditorSessionSpawnError } from "@t3tools/contracts";
+import {
+  EditorSessionLookupError,
+  EditorSessionSpawnError,
+} from "@t3tools/contracts/editorSession";
 
 import {
   describeFallback,

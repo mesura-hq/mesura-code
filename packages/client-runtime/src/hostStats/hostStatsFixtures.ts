@@ -15,14 +15,14 @@ import {
   type HostStatsHostView,
   type HostStatsSubscription,
 } from "./projectHostStats.ts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   HOST_STATS_CONTRACT_VERSION,
   toHostStatsBucketColumns,
   type HostStatsBucket,
   type HostStatsSample,
-  type ServerConfig,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostStats";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 
 export const SECOND = 1_000;

@@ -3,14 +3,10 @@
  * Working section. Mirrors the 2026-11-01 thread whose agent asked a question, delegated two
  * tasks and ended its turn, then ran again when a task finished.
  */
-import {
-  EnvironmentId,
-  ProviderInstanceId,
-  RunId,
-  ThreadId,
-  type FactoryRunShellSummary,
-  type ThreadAgentSignal,
-} from "@t3tools/contracts";
+import { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { FactoryRunShellSummary } from "@t3tools/contracts/factory";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ThreadAgentSignal } from "@t3tools/contracts/threadAgentSignal";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createInboxReturnTracker, isThreadWorking } from "./threadInbox.ts";

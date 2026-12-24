@@ -316,8 +316,12 @@ it("modal keys seam guard: the vimMode setting is in the client schema and its p
   const settings = read(file);
   const schema = region(settings, "export const ClientSettingsSchema", "});", file);
   assert.include(schema, tokens("vimMode: Schema.Boolean"), "ClientSettingsSchema lost vimMode");
-  const patch = region(settings, "export const ClientSettingsPatch", "});", file);
-  assert.include(patch, tokens("vimMode: Schema.optionalKey"), "ClientSettingsPatch lost vimMode");
+  // Upstream derives the patch from the settings type, so vimMode is in it by construction.
+  assert.include(
+    settings,
+    tokens("export type ClientSettingsPatch = Partial<ClientSettings>;"),
+    "ClientSettingsPatch no longer covers every client setting, vimMode included",
+  );
 });
 
 it("modal keys seam guard: Settings shows the Vim mode row and search finds it", () => {
@@ -418,7 +422,12 @@ it("modal keys seam guard: a cite in Vim mode lands at the prompt's end and focu
 it("modal keys seam guard: a consumed draft clears the composer undo history", () => {
   const file = "apps/web/src/composerDraftStore.ts";
   // The implementation, not the store type's declaration of the same name.
-  const clear = region(read(file), "clearComposerContent: (threadRef) =>", "set((state)", file);
+  const clear = region(
+    read(file),
+    "clearComposerContent: (threadRef, options) =>",
+    "set((state)",
+    file,
+  );
   assert.include(
     clear,
     tokens("clearComposerUndoHistory("),
@@ -866,7 +875,7 @@ it("modal keys seam guard round 2: launcher rows close the launcher and keep foc
   );
   for (const fragment of [
     "runPanelLauncherAction(chosen)",
-    "reportUnavailable(m(chosen.label), chosen.disabledReason)",
+    "reportUnavailable(current.messages(chosen.label), chosen.disabledReason)",
     "current.runAction(chosen, true)",
   ]) {
     assert.include(letters, tokens(fragment), `the launcher's letter handler lost ${fragment}`);
@@ -915,7 +924,7 @@ it("modal keys seam guard round 2: the launcher answers every letter and shows w
   for (const fragment of [
     "panelActions?: readonly PanelLauncherAction[];",
     "const panelActions = props.panelActions ?? [];",
-    "useRef({ actions, runAction, panelActions, panelOpen: props.panelOpen, })",
+    "useRef({ actions, messages, runAction, panelActions, panelOpen: props.panelOpen, })",
     "const launcherOpen = props.launcherOpen;",
     "rootRef.current = node;",
   ]) {
@@ -927,7 +936,7 @@ it("modal keys seam guard round 2: the launcher answers every letter and shows w
   assert.include(
     currentActions,
     tokens(
-      "shortcutActionsRef.current = { actions, runAction, panelActions, panelOpen: props.panelOpen };",
+      "shortcutActionsRef.current = { actions, messages, runAction, panelActions, panelOpen: props.panelOpen, };",
     ),
     "the launcher's layout effect no longer updates its current actions and panel state",
   );
@@ -953,7 +962,8 @@ it("modal keys seam guard round 2: the launcher answers every letter and shows w
     file,
   );
   for (const fragment of [
-    "if (event.defaultPrevented || document.querySelector(LAUNCHER_SHORTCUT_BLOCKING_LAYERS)) return false;",
+    // A key pressed in another window, such as a thread pop-out, belongs to that window.
+    "if (event.defaultPrevented || eventDocument(event) !== view.document || view.document.querySelector(LAUNCHER_SHORTCUT_BLOCKING_LAYERS)) return false;",
     "const current = shortcutActionsRef.current;",
     "current.actions.map((entry) => ({ ...entry, available: true }))",
     "current.panelActions.map((entry) => ({ ...entry, available: true }))",
@@ -964,7 +974,7 @@ it("modal keys seam guard round 2: the launcher answers every letter and shows w
   const unavailable = blockAfter(letters, "if (!chosen.available)", file);
   for (const call of [
     "closePanelLauncher()",
-    "reportUnavailable(m(chosen.label), chosen.disabledReason)",
+    "reportUnavailable(current.messages(chosen.label), chosen.disabledReason)",
   ]) {
     assert.include(unavailable, tokens(call), `an unavailable row's letter no longer runs ${call}`);
   }
@@ -984,12 +994,12 @@ it("modal keys seam guard round 2: the launcher answers every letter and shows w
   );
   // The letters are read in the capture phase, ahead of app-level handlers,
   // and the key engine reaches the same handler.
-  const registration = region(source, "registerLauncherKeyHandler(handler)", "}, []);", file);
+  const registration = region(source, "registerLauncherKeyHandler(handler)", "}, [view]);", file);
   for (const fragment of [
     "const listener = (event: KeyboardEvent) => void handler(event);",
-    'window.addEventListener("keydown", listener, true);',
+    'view.addEventListener("keydown", listener, true);',
     "unregister();",
-    'window.removeEventListener("keydown", listener, true);',
+    'view.removeEventListener("keydown", listener, true);',
   ]) {
     assert.include(
       registration,
@@ -1263,11 +1273,17 @@ it("modal keys seam guard round 2: a terminal close confirmation opens on Confir
     tokens("initialFocus: options?.initialFocus,"),
     "the confirm dialog store drops the requested initial focus",
   );
-  assert.include(
-    region(store, "function confirmingState(", "}", "apps/web/src/confirmDialog.ts"),
-    tokens("initialFocus: pending.initialFocus,"),
-    "the shown confirmation no longer carries its initial focus",
-  );
+  const showNext = region(store, "function showNext()", "function reset()", "confirmDialog.ts");
+  for (const fragment of [
+    "const { message, variant, initialFocus, details } = next;",
+    'publish({ status: "confirming", message, variant, initialFocus, details });',
+  ]) {
+    assert.include(
+      showNext,
+      tokens(fragment),
+      "the shown confirmation no longer carries its initial focus",
+    );
+  }
   const host = read("apps/web/src/components/ConfirmDialogHost.tsx");
   for (const fragment of [
     'state.initialFocus === "confirm"',
@@ -1325,7 +1341,7 @@ it("modal keys seam guard: a window regaining focus leaves the chat buffer its k
     region(
       read(file),
       "const onWindowFocus = () => {",
-      'window.addEventListener("focus", onWindowFocus);',
+      'view.addEventListener("focus", onWindowFocus);',
       file,
     ),
     tokens("!chatBufferHoldsKeys()"),

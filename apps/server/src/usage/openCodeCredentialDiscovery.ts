@@ -4,7 +4,10 @@
  *
  * @module usage/openCodeCredentialDiscovery
  */
-import { ACCOUNT_LIMITS_VENDOR_NAME, type AccountLimitsNamespace } from "@t3tools/contracts";
+import {
+  ACCOUNT_LIMITS_VENDOR_NAME,
+  type AccountLimitsNamespace,
+} from "@t3tools/contracts/accountLimits";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

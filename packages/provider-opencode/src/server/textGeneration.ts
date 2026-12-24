@@ -5,12 +5,10 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
-import {
-  NonNegativeInt,
-  ProviderDriverKind,
-  settingsSecretLiteral,
-  TextGenerationError,
-} from "@t3tools/contracts";
+import { NonNegativeInt } from "@t3tools/contracts/baseSchemas";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import { settingsSecretLiteral } from "@t3tools/contracts/settingsSecretValue";
 import { brokenVersionDetail } from "@t3tools/provider-core/server/compatibility";
 import type { OpenCodeSettings } from "../settings.ts";
 import { getModelSelectionStringOptionValue } from "@t3tools/shared/model";
@@ -233,8 +231,8 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
      */
     let ownedSession:
       | {
-          readonly client: ReturnType<
-            OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]
+          readonly client: Effect.Success<
+            ReturnType<OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]>
           >;
           readonly sessionID: Promise<string | undefined>;
         }
@@ -256,7 +254,7 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
         if (broken !== undefined) {
           return yield* new TextGenerationError({ operation: input.operation, detail: broken });
         }
-        const client = openCodeRuntime.createOpenCodeSdkClient({
+        const client = yield* openCodeRuntime.createOpenCodeSdkClient({
           baseUrl: server.url,
           directory: input.cwd,
           ...(server.serverPassword !== undefined ? { serverPassword: server.serverPassword } : {}),

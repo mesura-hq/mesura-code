@@ -1,4 +1,4 @@
-import type { DictationTarget } from "@t3tools/contracts";
+import type { DictationTarget } from "@t3tools/contracts/dictation";
 import { RotateCcwIcon, XIcon } from "lucide-react";
 import { use } from "react";
 

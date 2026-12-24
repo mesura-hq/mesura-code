@@ -1,20 +1,20 @@
 // oxlint-disable effecttsgo/node-builtin-import -- SHA-256 token hashing uses node:crypto synchronously for deterministic SQLite key lookups.
 import * as NodeCrypto from "node:crypto";
 
+import { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2ProviderThread,
+  OrchestrationV2Run,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import { type ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   isStableUpdateManagedThreadId,
-  MessageId,
-  ModelSelection,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2ProviderThread,
-  type OrchestrationV2Run,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2TurnItem,
-  type ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
   StableUpdateInstallationOutcome,
   StableUpdateSupervisorActionOutcome,
   StableUpdateSupervisorAuditStatus,
@@ -22,8 +22,7 @@ import {
   StableUpdateSupervisorHostStatus,
   type StableUpdateSupervisorActionRecord,
   type StableUpdateSupervisorReport,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import type * as DateTime from "effect/DateTime";

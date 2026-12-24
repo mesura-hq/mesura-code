@@ -1,4 +1,4 @@
-import type { BoardDraftContent } from "@t3tools/contracts";
+import type { BoardDraftContent } from "@t3tools/contracts/board";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 
 import { BoardClientError } from "./boardClient";

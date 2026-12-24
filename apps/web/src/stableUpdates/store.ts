@@ -12,19 +12,16 @@ import {
   type StableUpdatePersistedOperation,
 } from "@t3tools/client-runtime/stable-updates";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthEnvironmentMaintainScope,
-  type EnvironmentId,
-  type RunId,
-  type StableUpdateAttempt,
-  type StableUpdateStatusSnapshot,
-  type StableUpdateSupervisorReport,
-  type ThreadId,
-} from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import { AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  StableUpdateAttempt,
+  StableUpdateStatusSnapshot,
+  StableUpdateSupervisorReport,
+} from "@t3tools/contracts/stableUpdates";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-react";
 
-import { m } from "../i18n/messages";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readEnvironment, useEnvironments } from "../state/environments";
@@ -239,6 +236,7 @@ function createIdempotencyKey(revision: string): string {
   return `su-${revision.slice(0, 8)}-${randomUUID()}`;
 }
 
+/** The fallback is a `msg()` string: the views resolve what this returns with `useMessages()`. */
 function extractFailureMessage(error: unknown): string {
   if (
     typeof error === "object" &&
@@ -248,7 +246,7 @@ function extractFailureMessage(error: unknown): string {
   ) {
     return (error as { message: string }).message;
   }
-  return thrownErrorMessage(error) ?? m(msg("Stable update action failed."));
+  return thrownErrorMessage(error) ?? msg("Stable update action failed.");
 }
 
 function isCoordinatorUnavailableError(error: unknown): boolean {

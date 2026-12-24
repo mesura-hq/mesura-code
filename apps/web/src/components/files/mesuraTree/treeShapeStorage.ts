@@ -1,5 +1,5 @@
 import type { TreeShape } from "@symmetria/fm-ui/tree";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 
 import { createSchemaLocalStorage } from "./schemaLocalStorage";

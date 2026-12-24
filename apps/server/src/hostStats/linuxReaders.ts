@@ -1,9 +1,10 @@
-import type { HostStatsGpu } from "@t3tools/contracts";
+import type { HostStatsGpu } from "@t3tools/contracts/hostStats";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { withNullsOnFailure } from "./readerGuard.ts";
 

@@ -1,7 +1,5 @@
 import type { createReadAloudController } from "@t3tools/client-runtime/read-aloud";
-import { msg } from "gt-react";
-
-import { m } from "~/i18n/messages";
+import { getMessages, msg } from "gt-react";
 
 type ReadAloudPlayer = Pick<
   ReturnType<typeof createReadAloudController>,
@@ -25,7 +23,11 @@ export function controlReadAloudFromMediaSession(player: ReadAloudPlayer) {
       status === "loading" || status === "playing" || (status === "paused" && !otherMediaPlays);
     if (active !== controlling) {
       controlling = active;
-      session.metadata = active ? new MediaMetadata({ title: m(msg("Reading aloud")) }) : null;
+      session.metadata = null;
+      if (active)
+        void getMessages().then((m) => {
+          if (controlling) session.metadata = new MediaMetadata({ title: m(msg("Reading aloud")) });
+        });
       session.setActionHandler("play", active ? () => void player.resume() : null);
       session.setActionHandler("pause", active ? () => player.pause() : null);
       session.setActionHandler("stop", active ? () => player.stop() : null);

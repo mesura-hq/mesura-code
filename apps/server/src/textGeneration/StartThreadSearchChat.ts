@@ -4,13 +4,12 @@
  * One starter serves the whole server: its lock and prepared-workspace record must be shared by
  * every WebSocket connection, or two clients' first searches race to initialize the workspace.
  */
+import { CommandId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   THREAD_SEARCH_DEFAULT_TITLE,
   THREAD_SEARCH_PROJECT_ID,
-  ThreadId,
   ThreadSearchToolError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchTools";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";

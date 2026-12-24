@@ -51,9 +51,9 @@ it("factory routes shared module is exported for the web client", () => {
   assert.isTrue(exists(SHARED_ROUTES), `${SHARED_ROUTES} exists`);
   assert.isTrue(exists(SHARED_APPROVAL), `${SHARED_APPROVAL} exists`);
   const manifest = JSON.parse(read("packages/client-runtime/package.json")) as {
-    exports: Record<string, { default?: string }>;
+    exports: Record<string, string>;
   };
-  const targets = Object.values(manifest.exports).map((entry) => entry.default);
+  const targets = Object.values(manifest.exports);
   assert.include(targets, "./src/factory/routes.ts");
   assert.include(targets, "./src/factory/planApproval.ts");
 });

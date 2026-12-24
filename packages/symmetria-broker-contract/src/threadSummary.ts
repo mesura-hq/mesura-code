@@ -4,13 +4,8 @@
  * what it did not mean to include. A thread is addressed by `threadId` and `projectId` only:
  * a reused process id or pane slot would deliver a dictation to the wrong thread.
  */
-import {
-  IsoDateTime,
-  ProjectId,
-  ThreadId,
-  ThreadTokenUsageSnapshot,
-  TurnId,
-} from "@t3tools/contracts";
+import { IsoDateTime, ProjectId, ThreadId, TurnId } from "@t3tools/contracts/baseSchemas";
+import { ThreadTokenUsageSnapshot } from "@t3tools/contracts/providerRuntime";
 import * as Schema from "effect/Schema";
 
 import { NonEmptyText } from "./primitives.ts";

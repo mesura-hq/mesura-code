@@ -1,14 +1,9 @@
 import { assert, describe, it } from "@effect/vitest";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  type AccountLimitsSnapshot,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type UsageAllocationRecord,
-  type UsageBucket,
-  UsageDay,
-  type UsageSummary,
-} from "@t3tools/contracts";
+import type { AccountLimitsSnapshot } from "@t3tools/contracts/accountLimits";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { type UsageBucket, UsageDay, type UsageSummary } from "@t3tools/contracts/usage";
+import type { UsageAllocationRecord } from "@t3tools/contracts/usageAllocation";
 import type { UsageRecord } from "@t3tools/provider-core/server/usage";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

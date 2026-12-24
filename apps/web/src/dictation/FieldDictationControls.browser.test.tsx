@@ -1,4 +1,5 @@
-import { DictationJobId, EnvironmentId, type DictationJob } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DictationJobId, type DictationJob } from "@t3tools/contracts/dictation";
 import { useRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 

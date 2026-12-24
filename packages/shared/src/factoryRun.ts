@@ -13,7 +13,7 @@ import {
   type FactoryRunState,
   type FactoryRunStatus,
   type FactoryRunSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
 import * as Exit from "effect/Exit";
 
 import { deriveFactoryRunTrace, encodeFactoryTraceStrip } from "./factoryRunTrace.ts";

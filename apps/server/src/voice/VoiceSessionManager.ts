@@ -1,11 +1,11 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-timers -- this promise-based manager owns and clears a bounded Node timer.
 import * as NodeTimers from "node:timers";
-import {
-  isKosmosThread,
-  type VoiceConversationLanguage,
-  type VoiceConversationMode,
-  type VoiceConversationPreferences,
-} from "@t3tools/contracts";
+import { isKosmosThread } from "@t3tools/contracts/kosmosThread";
+import type {
+  VoiceConversationLanguage,
+  VoiceConversationMode,
+  VoiceConversationPreferences,
+} from "@t3tools/contracts/voiceConversation";
 import { voiceSpeakingInstructions } from "@t3tools/shared/voice-conversation-prompts";
 import * as Context from "effect/Context";
 

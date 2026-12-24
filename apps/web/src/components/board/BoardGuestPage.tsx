@@ -4,7 +4,7 @@ import {
   BOARD_PAGE_PATH,
   BoardId,
   type BoardView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useState, type FormEvent, type ReactNode } from "react";
 

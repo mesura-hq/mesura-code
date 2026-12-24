@@ -1,4 +1,4 @@
-import type { ProjectFileWatchEvent } from "@t3tools/contracts";
+import type { ProjectFileWatchEvent } from "@t3tools/contracts/project";
 
 /**
  * A watch event the panel owes but could not act on yet, because a local save

@@ -17,9 +17,9 @@ import {
   EnvironmentId,
   ThreadId,
   ProjectId,
-  type OrchestrationV2ThreadProjection,
   ApprovalRequestId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import {
   makeFenceThreadProjection,
   makeFenceThreadShell,

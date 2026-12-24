@@ -3,23 +3,23 @@
  * `request` path over one fake RPC session per environment.
  */
 import { describe, expect, it } from "@effect/vitest";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   IssueTrackerKind,
   type IssueDetail,
   type IssueListEntry,
   type IssueListInput,
   type IssueListResult,
   type IssueRef,
-  ProjectId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import {
   AVAILABLE_CONNECTION_STATE,
@@ -32,6 +32,7 @@ import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { createIssueEnvironmentAtoms } from "./issues.ts";
+import * as PullRequestRefreshes from "./pullRequestRefreshes.ts";
 
 const firstEnvironmentId = EnvironmentId.make("issues-environment-a");
 const secondEnvironmentId = EnvironmentId.make("issues-environment-b");
@@ -145,7 +146,11 @@ const makeTwoEnvironmentRuntime = Effect.fn("TestIssueQueries.makeRuntime")(func
     followStream: (id, stream) =>
       Stream.provideService(stream, EnvironmentSupervisor, supervisors.get(id)!),
   } as EnvironmentRegistry["Service"]);
-  const runtime = Atom.runtime(Layer.succeed(EnvironmentRegistry, environments));
+  const runtime = Atom.runtime(
+    PullRequestRefreshes.layer.pipe(
+      Layer.provideMerge(Layer.succeed(EnvironmentRegistry, environments)),
+    ),
+  );
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
   const { detail, list } = createIssueEnvironmentAtoms(runtime);

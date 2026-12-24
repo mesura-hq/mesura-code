@@ -8,13 +8,9 @@ import { flushBrowserTasks } from "./test/browserTasks";
 import { installKeyEngine } from "./keys/keyEngine";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import {
-  AuthPreviewOperateScope,
-  AuthTerminalOperateScope,
-  EnvironmentId,
-  ThreadId,
-  type PreviewSessionSnapshot,
-} from "@t3tools/contracts";
+import { AuthPreviewOperateScope, AuthTerminalOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PreviewSessionSnapshot } from "@t3tools/contracts/preview";
 
 const closeBoundary = vi.hoisted(() => ({ close: vi.fn(), browserAvailable: false }));
 const fenceMocks = vi.hoisted(() => () => import("./test/appRootFenceMocks"));
@@ -88,7 +84,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { applyPreviewDesktopState } from "./previewStateStore";
 import { ConfirmDialogHost } from "./components/ConfirmDialogHost";
 import { previewEnvironment } from "./state/preview";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { createDeferredPromise } from "./test/threadLinkFixture";
 import { dispatchMenuAction } from "./shortcuts/dispatcher";

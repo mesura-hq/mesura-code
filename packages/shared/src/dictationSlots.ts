@@ -1,4 +1,5 @@
-import { DICTATION_CONTEXT_KIND, type DictationJobId } from "@t3tools/contracts";
+import { DICTATION_CONTEXT_KIND } from "@t3tools/contracts/composerContext";
+import type { DictationJobId } from "@t3tools/contracts/dictation";
 
 import {
   collectComposerContextReferences,

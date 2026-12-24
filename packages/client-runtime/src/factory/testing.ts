@@ -2,27 +2,22 @@
  * `factory.plan` and `factory.run` activities as the server writes them. Each test reads the plan
  * and events fixtures itself, since web and this package load a file differently.
  */
+import { RunId, ThreadId, TurnItemId, type TurnId } from "@t3tools/contracts/baseSchemas";
 import {
   FACTORY_PLAN_ACTIVITY_KIND,
   FACTORY_REPORT_ACTIVITY_KIND,
   FACTORY_RUN_ACTIVITY_KIND,
   factoryReportActivityId,
   factoryRunActivityId,
-  RunId,
-  ThreadId,
-  TurnItemId,
   type FactoryThreadCard,
-  type OrchestrationV2TurnItem,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type FactoryPlanActivityPayload,
   type FactoryReportActivityPayload,
   type FactoryRunState,
   type FactoryRunSummary,
-  type ServerProvider,
-  type ServerProviderModel,
-  type TurnId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider, ServerProviderModel } from "@t3tools/contracts/server";
 import {
   emptyFactoryRunState,
   foldFactoryRunLine,

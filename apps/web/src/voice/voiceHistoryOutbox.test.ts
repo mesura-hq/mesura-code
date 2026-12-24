@@ -7,7 +7,8 @@ import type {
   VoiceHistoryPendingBatch,
   VoiceHistoryPendingStore,
 } from "@t3tools/client-runtime/voice-conversation/history";
-import { EnvironmentId, ThreadId, type VoiceConversationSettings } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { VoiceConversationSettings } from "@t3tools/contracts/voiceConversation";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {

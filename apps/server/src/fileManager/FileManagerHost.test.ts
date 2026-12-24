@@ -13,7 +13,7 @@ import {
   decodeRenameReply,
   decodeTransferReply,
 } from "@symmetria/fm-core/contract";
-import type { FileManagerEvent, FileManagerReply } from "@t3tools/contracts";
+import type { FileManagerEvent, FileManagerReply } from "@t3tools/contracts/fileManager";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

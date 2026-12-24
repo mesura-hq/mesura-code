@@ -5,21 +5,24 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import { CommandId, type ProjectId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import {
+  defaultInstanceIdForDriver,
+  ProviderDriverKind,
+  ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   AntigravitySettings,
   ClaudeSettings,
   CodexSettings,
-  CommandId,
-  defaultInstanceIdForDriver,
+  type ServerSettings as ServerSettingsValue,
+} from "@t3tools/contracts/settings";
+import { settingsSecretLiteral } from "@t3tools/contracts/settingsSecretValue";
+import {
   isStableUpdateSupervisorThreadId,
   makeStableUpdateAuditThreadId,
-  type ModelSelection,
-  type ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProvider,
-  type ServerSettings as ServerSettingsValue,
-  settingsSecretLiteral,
   STABLE_UPDATE_SOURCE_REPO_ENV,
   STABLE_UPDATE_SUPERVISOR_MCP_SERVER_NAME,
   STABLE_UPDATE_SUPERVISOR_MODEL_CHAIN,
@@ -30,8 +33,7 @@ import {
   type StableUpdateSupervisorModelStep,
   type StableUpdateSupervisorProviderResult,
   type StableUpdateSupervisorReport,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {

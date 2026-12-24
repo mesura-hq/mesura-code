@@ -4,13 +4,9 @@
  * store and the ownership records are real.
  */
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import {
-  DictationJobId,
-  EnvironmentId,
-  ThreadId,
-  ProviderDriverKind,
-  type DictationMode,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DictationJobId, type DictationMode } from "@t3tools/contracts/dictation";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { findDictationSlots } from "@t3tools/shared/dictationSlots";
 import { cdp, page, userEvent } from "vite-plus/test/browser";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -147,7 +143,7 @@ function threadRow(variant: "card" | "slim", width = 280) {
         dropVerb={null}
         dragOverPinned={false}
         sweepAction={null}
-        snoozeWakeLabelText={null}
+        snoozedUntil={null}
         wokeAt={null}
         isActive
         isRouteThread
@@ -287,7 +283,7 @@ describe("the sidebar's recording mark", () => {
       await using screen = await render(threadRow(variant, width));
       const stop = screen.getByRole("button", { name: /^Stop recording/ });
       await expect.element(stop).toBeVisible();
-      const title = screen.container.querySelector<HTMLElement>("span[dir]")!;
+      const title = screen.getByText(LONG_TITLE, { exact: true }).element();
       const indicator = stop.element();
       expect(
         title.compareDocumentPosition(indicator) & Node.DOCUMENT_POSITION_FOLLOWING,

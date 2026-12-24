@@ -1,6 +1,6 @@
 // Entry point: buildVoiceTurnInput, the turn ChatView's dispatchVoiceRequest starts for each
 // voice request.
-import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import {

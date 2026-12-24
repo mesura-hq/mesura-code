@@ -11,15 +11,12 @@ import {
 } from "@tanstack/react-router";
 import { page, userEvent } from "vite-plus/test/browser";
 import { expect, it, vi } from "vite-plus/test";
-import {
-  EnvironmentId,
-  ProjectId,
-  RunId,
-  ThreadId,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-  type ThreadAgentSignal,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ThreadAgentSignal } from "@t3tools/contracts/threadAgentSignal";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import * as DateTime from "effect/DateTime";
 import { makeFenceThreadProjection, makeFenceThreadShell } from "./test/fenceThreadShell";
@@ -72,7 +69,7 @@ vi.mock("./hooks/useHandleNewThread", async () => ({
 }));
 vi.mock("./hooks/useThreadActions", () => ({
   canTurnThreadIntoProject: () => false,
-  useAcknowledgeThreadWoke: () => fixture.acknowledgeWoke,
+  useMarkThreadVisited: () => fixture.acknowledgeWoke,
   useThreadActions: () => ({
     settleThread: fixture.settleThread,
     pinThread: async () => ({ _tag: "Success", value: undefined }),

@@ -4,7 +4,8 @@
  * default branch still reaches the next sweep. Runs on a real repository.
  */
 import { describe, expect, it } from "@effect/vitest";
-import { SourceControlProviderKind, ProjectId, type ChangeRequest } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { SourceControlProviderKind, type ChangeRequest } from "@t3tools/contracts/sourceControl";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 
@@ -36,7 +37,12 @@ const BASE_GIT_PROCESSES_PER_SWEEP = 262;
  */
 const BASE_PROVIDER_LOOKUPS_PER_SWEEP = 30;
 
-const branchName = (index: number) => `feature/sweep-${String(index).padStart(2, "0")}`;
+/** A pull request worktree's branch: only those take a differently named upstream as their head. */
+const PULL_REQUEST_BRANCH = 30;
+const branchName = (index: number) =>
+  index === PULL_REQUEST_BRANCH
+    ? `t3code/pr-${index}/sweep`
+    : `feature/sweep-${String(index).padStart(2, "0")}`;
 const pullRequestUrl = (index: number) => `https://github.com/acme/widgets/pull/${index + 1}`;
 
 interface ProviderCall {
@@ -143,7 +149,7 @@ describe("PR sweep local git cost", () => {
     Effect.scoped(
       Effect.gen(function* () {
         const sweep = yield* makeSucceedingSweep;
-        const branch = branchName(30);
+        const branch = branchName(PULL_REQUEST_BRANCH);
         git(sweep.repo, ["update-ref", "refs/remotes/origin/renamed-upstream", "HEAD"]);
         git(sweep.repo, ["config", `branch.${branch}.merge`, "refs/heads/renamed-upstream"]);
         const before = sweep.providerCalls.length;

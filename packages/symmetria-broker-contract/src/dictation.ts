@@ -11,7 +11,7 @@ import {
   MessageId,
   ThreadId,
   TurnId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 
 import { NonEmptyText, NonNegativeInteger, SymmetriaDraftVersion } from "./primitives.ts";

@@ -1,16 +1,10 @@
 import type { StartThreadTurnInput } from "@t3tools/client-runtime/operations";
-import {
-  type CommandId,
-  type DictationTarget,
-  type EnvironmentId,
-  type MessageId,
-  type OrchestrationMessageContext,
-  type ModelSelection,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-  type ServerProvider,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { CommandId, EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import type { DictationTarget } from "@t3tools/contracts/dictation";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { DEFAULT_INTERACTION_MODE } from "../types";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";

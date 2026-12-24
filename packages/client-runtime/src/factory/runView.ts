@@ -12,7 +12,7 @@ import {
   type FactoryRunState,
   type FactoryRunStreamItem,
   type FactoryRunVerdict,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
 
 import {
   factoryClockText,

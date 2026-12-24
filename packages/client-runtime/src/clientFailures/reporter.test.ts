@@ -1,5 +1,6 @@
 // Entry point: makeClientFailureReporter, driven through report and flush.
-import { type ClientFailureReport, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ClientFailureReport } from "@t3tools/contracts/clientFailures";
 import { expect, it, vi } from "vite-plus/test";
 
 const owner = EnvironmentId.make("fence-resource-owner");

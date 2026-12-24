@@ -1,7 +1,8 @@
 // Thread attention phase 6: the dock's policy, as pure functions in `pinnedActionDock.logic.ts`.
 // What only a browser shows is in `PinnedActionDock.browser.test.tsx`.
 import type { ThreadPendingApproval } from "@t3tools/client-runtime/state/thread-requests";
-import { RuntimeRequestId, type ThreadAgentSignal } from "@t3tools/contracts";
+import { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadAgentSignal } from "@t3tools/contracts/threadAgentSignal";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

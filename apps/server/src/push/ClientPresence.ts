@@ -5,7 +5,7 @@
  * In memory only: a restart forgets every report, which reads as nobody
  * active, and clients report again on their next change.
  */
-import type { PushPresenceRecorded } from "@t3tools/contracts";
+import type { PushPresenceRecorded } from "@t3tools/contracts/pushNotifications";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

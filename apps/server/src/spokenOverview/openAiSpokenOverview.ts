@@ -1,9 +1,10 @@
-import { SpokenOverviewError, type SpokenOverviewResult } from "@t3tools/contracts";
+import { SpokenOverviewError, type SpokenOverviewResult } from "@t3tools/contracts/spokenOverview";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Base64 from "effect/encoding/Base64";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { SPOKEN_OVERVIEW_INSTRUCTIONS } from "./spokenOverviewPrompt.ts";
 

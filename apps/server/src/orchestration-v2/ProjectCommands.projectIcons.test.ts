@@ -2,13 +2,9 @@
 // image only while its job token, generation, captured root and starting icon
 // fields still hold; a manual write naming a stale root is refused.
 import { describe, expect, it } from "@effect/vitest";
-import {
-  type ApplicationProjectEvent,
-  CommandId,
-  EventId,
-  ProjectId,
-  type ProjectIconDiscoveryState,
-} from "@t3tools/contracts";
+import type { ApplicationProjectEvent } from "@t3tools/contracts/applicationEvent";
+import { CommandId, EventId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectIconDiscoveryState } from "@t3tools/contracts/project";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

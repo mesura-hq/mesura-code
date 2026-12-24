@@ -1,6 +1,7 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   type BoardDraftContent,
   type BoardElement,
@@ -10,8 +11,7 @@ import {
   BOARD_MAX_STORED_CHARS,
   BOARD_INVITE_TTL_MS,
   BOARD_SCENE_MAX_CHARS,
-  ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";

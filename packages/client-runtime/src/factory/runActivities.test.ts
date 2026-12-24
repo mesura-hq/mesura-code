@@ -3,7 +3,8 @@
  * These fixtures carry the factory_card payload the v2 projection stores.
  */
 /// <reference types="vite-plus/client" />
-import { ThreadId, type FactoryThreadCard } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { FactoryThreadCard } from "@t3tools/contracts/factory";
 import { describe, expect, it } from "vite-plus/test";
 import eventsJsonl from "../../../shared/src/fixtures/factory-events.v1.jsonl?raw";
 import { deriveFactoryTimelineItemsFromTurnItems } from "./planActivities.js";

@@ -5,9 +5,9 @@
 import {
   type AccountLimitsSnapshot,
   accountLimitsWindowKey,
-  ProviderInstanceId,
-  type UsageLimitReading,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountLimits";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { UsageLimitReading } from "@t3tools/contracts/usageAllocation";
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 

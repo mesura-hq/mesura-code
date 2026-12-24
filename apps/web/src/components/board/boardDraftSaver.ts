@@ -1,4 +1,4 @@
-import type { BoardDraftContent } from "@t3tools/contracts";
+import type { BoardDraftContent } from "@t3tools/contracts/board";
 
 import { randomUUID } from "~/lib/utils";
 

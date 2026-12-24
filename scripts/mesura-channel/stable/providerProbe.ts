@@ -138,7 +138,7 @@ interface ProbeRunnerModule {
 // Dynamic runtime URL keeps `scripts/tsconfig.json` isolated from `apps/server/src/orchestration-v2/*`
 // while running the exact server Phase 1 lifecycle and real Codex/Claude adapters in-process.
 const PROBE_RUNNER_MODULE_URL = new URL(
-  "../../../apps/server/src/orchestration-v2/testkit/StableUpdateProviderProbe.ts",
+  "../../../apps/server/testkit/StableUpdateProviderProbe.ts",
   import.meta.url,
 ).href;
 

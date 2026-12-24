@@ -3,13 +3,12 @@ import {
   PrimaryConnectionTarget,
   type ConnectionCatalogEntry,
 } from "@t3tools/client-runtime/connection";
-import type {
-  EnvironmentId,
-  PreviewOpenLinkTargetResult,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { PreviewOpenLinkTargetResult } from "@t3tools/contracts/preview";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { applyPreviewServerEvent, readThreadPreviewState } from "~/previewStateStore";
 import { createPreviewNavigationTransport } from "~/browser/previewNavigationTransport";

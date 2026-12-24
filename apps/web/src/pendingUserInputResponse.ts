@@ -1,10 +1,6 @@
-import type {
-  RuntimeRequestId,
-  EnvironmentId,
-  ThreadId,
-  UserInputAttachments,
-  UserInputQuestion,
-} from "@t3tools/contracts";
+import type { RuntimeRequestId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UserInputAttachments } from "@t3tools/contracts/providerPolicy";
+import type { UserInputQuestion } from "@t3tools/contracts/providerRuntime";
 import { withVoicedPrefix } from "@t3tools/shared/dictationSlots";
 
 import type { ComposerFileAttachment, ComposerImageAttachment } from "./composerDraftStore";

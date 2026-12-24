@@ -3,7 +3,8 @@
  * every use; a spent token replayed past the retry window revokes the session (RFC 9700). Renewal
  * keeps the session id. The design is in `docs/internals/environment-auth.md`.
  */
-import { AuthMcpClientAccess, type AuthSessionId } from "@t3tools/contracts";
+import { AuthMcpClientAccess } from "@t3tools/contracts/auth";
+import type { AuthSessionId } from "@t3tools/contracts/baseSchemas";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Digest from "effect/crypto/Digest";

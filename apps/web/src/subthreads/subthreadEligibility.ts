@@ -1,11 +1,11 @@
 import { msg } from "gt-react";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   isListedThreadLineage,
   isProviderNativeSubagentThread,
   type OrchestrationV2Subagent,
   type OrchestrationV2ThreadShell,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 export const SUBTHREAD_ACCESS_REQUIRED = msg(
   "Choose a permission mode other than Supervised on the source thread and a provider that supports it.",

@@ -1,9 +1,7 @@
-import { ComposerContextId } from "@t3tools/contracts";
-import type {
-  ComposerContextClipboardFragment,
-  ComposerContextRecord,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import { ComposerContextId } from "@t3tools/contracts/composerContext";
+import type { ComposerContextRecord } from "@t3tools/contracts/composerContext";
+import type { ComposerContextClipboardFragment } from "@t3tools/contracts/composerContextClipboard";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   COMPOSER_CONTEXT_CLIPBOARD_MIME,
   decodeComposerContextFragment,
@@ -17,7 +15,7 @@ import {
 } from "@t3tools/shared/composerContextReferences";
 import { isDictationContextKind } from "@t3tools/shared/dictationSlots";
 
-import { restorePastedMarkdownLinks } from "~/markdown-clipboard";
+import { restorePastedMarkdownLinks } from "@t3tools/shared/markdownClipboard";
 import { readThreadShell } from "~/state/entities";
 
 const threadTitle = (ref: ScopedThreadRef) => readThreadShell(ref)?.title;
@@ -36,7 +34,7 @@ export function readPastedComposerClipboard(
   plainTextOnly = false,
 ) {
   const plain = readPastedPlainText(clipboardData);
-  if (plainTextOnly || !plain) return { text: plain, context: null };
+  if (plainTextOnly || !plain) return { text: plain, context: null, hasCopiedContext: false };
   const html = clipboardData.getData("text/html");
   const text = restorePastedMarkdownLinks(plain, html);
   const copied =
@@ -46,7 +44,7 @@ export function readPastedComposerClipboard(
   const source =
     copied?.source ??
     (threads.records[0] ? { environmentId: threads.records[0].environmentId } : null);
-  if (source === null) return { text, context: null };
+  if (source === null) return { text, context: null, hasCopiedContext: false };
   const pastedIds = new Set<string>(
     collectComposerContextReferences(threads.text)
       .filter((occurrence) => !isDictationContextKind(occurrence.kind))
@@ -69,7 +67,9 @@ export function readPastedComposerClipboard(
     source,
     records: [...records.values()].filter((record) => pastedIds.has(record.contextId)),
   };
-  return { text, context };
+  const hasCopiedContext =
+    copied?.records.some((record) => pastedIds.has(record.contextId)) ?? false;
+  return { text, context, hasCopiedContext };
 }
 
 export type PastedComposerClipboard = ReturnType<typeof readPastedComposerClipboard>;

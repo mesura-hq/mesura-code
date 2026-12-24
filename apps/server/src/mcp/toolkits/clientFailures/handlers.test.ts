@@ -1,15 +1,10 @@
 // Entry points: production MCP toolkit registration and the fork WebSocket RPC handler layer.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import {
-  AuthDiagnosticsReadScope,
-  AuthSessionId,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  WS_METHODS,
-  WsRpcGroupMesura,
-  type ClientFailureReport,
-} from "@t3tools/contracts";
+import { AuthDiagnosticsReadScope } from "@t3tools/contracts/auth";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ClientFailureReport } from "@t3tools/contracts/clientFailures";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS, WsRpcGroupMesura } from "@t3tools/contracts/rpc";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
@@ -17,10 +12,11 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as RpcTest from "effect/rpc/RpcTest";
 import * as TestClock from "effect/testing/TestClock";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import * as RpcAuthorization from "../../../auth/RpcAuthorization.ts";
-import { rpcInstrumentationLayer } from "../../../observability/RpcInstrumentation.ts";
+import { makeRpcInstrumentationLayer } from "../../../observability/RpcInstrumentation.ts";
 import { layerWsRpcMesura } from "../../../wsMesura.ts";
 import { makeMesuraServerScope } from "../../../wsMesura.testkit.ts";
 import * as McpHttpServer from "../../McpHttpServer.ts";
@@ -119,7 +115,7 @@ it.effect("client failures fence AC6: an agent sees the same rows as the RPC for
         Layer.mergeAll(
           layerWsRpcMesura.pipe(Layer.provide(services)),
           RpcAuthorization.layer([AuthDiagnosticsReadScope]),
-          rpcInstrumentationLayer,
+          makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
         ),
       ),
     );

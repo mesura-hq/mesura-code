@@ -5,11 +5,11 @@
  * empty mock, for tests that never report.
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 
 import { AgentImageSnapshots } from "./agentImageSnapshots/AgentImageSnapshots.ts";
 import { ServerSecretStore } from "./auth/ServerSecretStore.ts";

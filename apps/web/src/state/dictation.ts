@@ -2,7 +2,8 @@ import {
   createDictationEnvironmentAtoms,
   type DictationJobsCursor,
 } from "@t3tools/client-runtime/dictation";
-import type { DictationJob, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DictationJob } from "@t3tools/contracts/dictation";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useEnvironmentQuery } from "./query";
