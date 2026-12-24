@@ -709,3 +709,34 @@ it("drops text that arrives after a stop, and reports text that could not be mad
   expect(controller.getSnapshot()).toEqual({ id: "2", status: "error", error: "No key." });
   expect(prepare).not.toHaveBeenCalled();
 });
+
+it("keeps the reading picked last when an older one's text arrives while it prepares", async () => {
+  const written = deferred<string>();
+  const math = deferred<(tex: string) => string>();
+  const heard: string[] = [];
+  const controller = createReadAloudController(
+    async (text) => {
+      heard.push(text);
+      return {
+        play: async () => {},
+        pause: () => {},
+        stop: () => {},
+        finished: Promise.resolve(),
+      };
+    },
+    undefined,
+    (markdown) => (markdown.includes("$x$") ? math.promise : undefined),
+  );
+  const settings = { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "system" as const };
+  const older = controller.toggle(
+    "1",
+    async () => ({ markdown: await written.promise, settings }),
+    settings,
+  );
+  const newer = controller.start("2", "Formula: $x$.", settings);
+  written.resolve("Older overview.");
+  await older;
+  math.resolve(() => "ex");
+  await newer;
+  expect(heard).toEqual(["Formula: ex."]);
+});

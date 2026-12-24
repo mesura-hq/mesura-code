@@ -16,9 +16,13 @@ export function controlReadAloudFromMediaSession(player: ReadAloudPlayer) {
   if (!("mediaSession" in navigator)) return;
   const session = navigator.mediaSession;
   let controlling = false;
-  player.subscribe(() => {
+  // A page video that starts pauses the reading, and the controls then belong to the video.
+  let otherMediaPlays = false;
+  const update = () => {
     const { status } = player.getSnapshot();
-    const active = status === "loading" || status === "playing" || status === "paused";
+    if (status !== "paused") otherMediaPlays = false;
+    const active =
+      status === "loading" || status === "playing" || (status === "paused" && !otherMediaPlays);
     if (active !== controlling) {
       controlling = active;
       session.metadata = active ? new MediaMetadata({ title: m(msg("Reading aloud")) }) : null;
@@ -27,5 +31,16 @@ export function controlReadAloudFromMediaSession(player: ReadAloudPlayer) {
       session.setActionHandler("stop", active ? () => player.stop() : null);
     }
     session.playbackState = !active ? "none" : status === "paused" ? "paused" : "playing";
-  });
+  };
+  player.subscribe(update);
+  // Media events do not bubble. The reading's own audio is never in the document.
+  document.addEventListener(
+    "play",
+    () => {
+      player.pause();
+      otherMediaPlays = true;
+      update();
+    },
+    true,
+  );
 }

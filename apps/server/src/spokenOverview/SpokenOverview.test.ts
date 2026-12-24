@@ -3,7 +3,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
-  type OrchestrationV2ProjectedTurnItem,
+  MessageId,
   type OrchestrationV2TurnItem,
   RunId,
   ThreadId,
@@ -28,8 +28,11 @@ const replyId = TurnItemId.make("reply");
 const renderId = TurnItemId.make("render");
 const attachmentId = "thread-00000000-0000-4000-8000-000000000001-html";
 
+const foreignAttachmentId = attachmentId.replace("thread-", "other-");
+
 const reply = {
   id: replyId,
+  messageId: MessageId.make("message"),
   type: "assistant_message",
   runId,
   status: "completed",
@@ -43,6 +46,12 @@ const render = {
   status: "completed",
   toolName: "mcp__t3-code__html_render",
   output: { htmlRender: { attachmentId, title: "Costos", height: 400 } },
+};
+/** Tool output that names a page stored for another thread. */
+const foreignRender = {
+  ...render,
+  id: TurnItemId.make("foreign"),
+  output: { htmlRender: { attachmentId: foreignAttachmentId, title: "Ajena", height: 400 } },
 };
 
 const written = (value: unknown) => ({
@@ -77,9 +86,6 @@ const harness = (options: {
     [replyId, options.item ?? reply],
     [renderId, render],
   ]);
-  const rows = [render, reply].map(
-    (item, position) => ({ position, item }) as unknown as OrchestrationV2ProjectedTurnItem,
-  );
   const layer = SpokenOverview.layer.pipe(
     Layer.provide(
       Layer.mergeAll(
@@ -107,18 +113,10 @@ const harness = (options: {
         Layer.succeed(ThreadManagementService.ThreadManagementService, {
           getTurnItem: ({ itemId }) =>
             Effect.succeed({ item: (items.get(itemId) ?? null) as OrchestrationV2TurnItem | null }),
-          getTimelinePage: (_threadId, page) =>
+          getThreadRecords: (_threadId, _fields, filter) =>
             Effect.succeed({
-              items:
-                page.itemId !== undefined
-                  ? rows.slice(1)
-                  : page.view === "activity" && page.beforePosition !== undefined
-                    ? rows.slice(0, 1)
-                    : [],
-              totalItems: rows.length,
-              hasMore: false,
-              hasEarlier: false,
-            }),
+              turnItems: filter?.turnItemRunId === runId ? [render, foreignRender] : [],
+            } as never),
         } as Partial<ThreadManagementService.ThreadManagementServiceShape> as ThreadManagementService.ThreadManagementServiceShape),
       ),
     ),
@@ -149,6 +147,10 @@ it.effect("summarizes the reply, its run's page and its images once, with the vo
       `${attachmentsDir}/${attachmentId}.html`,
       "<body><h1>Total 1650 USD</h1></body>",
     );
+    yield* fileSystem.writeFileString(
+      `${attachmentsDir}/${foreignAttachmentId}.html`,
+      "<body>Secreto ajeno</body>",
+    );
     expect(yield* write).toEqual(OVERVIEW);
     expect(yield* write).toEqual(OVERVIEW);
     expect(requests).toHaveLength(1);
@@ -156,6 +158,7 @@ it.effect("summarizes the reply, its run's page and its images once, with the vo
     const [message] = JSON.parse(requests[0]!.body).input;
     expect(message.content[0].text).toContain("Listo.");
     expect(message.content[0].text).toContain('<html_page title="Costos">\nTotal 1650 USD.');
+    expect(message.content[0].text).not.toMatch(/ajen[ao]/i);
     expect(message.content[1]).toMatchObject({
       type: "input_image",
       image_url: "data:image/png;base64,AQID",

@@ -32,12 +32,15 @@ function decodeEntity(entity: string, name: string): string {
   return code <= MAX_CODE_POINT ? String.fromCodePoint(code) : entity;
 }
 
-/** The visible text of an HTML document on one line, cut to `maxLength`. */
+/**
+ * The text of an HTML document on one line, chart labels in its SVG included, cut to `maxLength`.
+ * It reads markup only: text a script draws is missing, and text CSS hides is not.
+ */
 export function htmlToVisibleText(html: string, maxLength: number): string {
   const text = html
-    .replace(/<(script|style|noscript|template|svg|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
+    .replace(/<(script|style|noscript|template|head)\b[^>]*>[\s\S]*?<\/\1\s*>/gi, " ")
     .replace(/<!--[\s\S]*?-->/g, " ")
-    .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr)\b[^>]*>/gi, ". ")
+    .replace(/<(br|\/p|\/div|\/li|\/h[1-6]|\/tr|\/text)\b[^>]*>/gi, ". ")
     .replace(/<[^>]+>/g, " ")
     .replace(/&(#\d+|#x[0-9a-f]+|[a-z]+);/gi, decodeEntity)
     .replace(/\s+/g, " ")

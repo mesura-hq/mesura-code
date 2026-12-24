@@ -463,8 +463,11 @@ export function createReadAloudController(
   } | null = null;
   // Counts starts and user stops, so a start still waiting for its words knows it was superseded.
   let requests = 0;
+  // Whether the active reading is still waiting for its text, so nothing of it can be heard yet.
+  let makingText = false;
   const release = () => {
     reading = null;
+    makingText = false;
     stopFollowing();
     active?.abort();
     active = null;
@@ -495,6 +498,8 @@ export function createReadAloudController(
     keepPaused = false,
   ) => {
     const request = ++requests;
+    // Text still being made for an earlier request must not arrive and replace this one.
+    if (makingText) release();
     // Only replies with formulas or emoji wait for their words, so others start in the same turn.
     const pendingMath = prepareMath(markdown);
     const pendingEmoji = prepareReadAloudEmoji(markdown);
@@ -600,10 +605,13 @@ export function createReadAloudController(
     release();
     const owner = new AbortController();
     active = owner;
+    makingText = true;
     publish({ id, status: "loading" });
     try {
       const made = await source(owner.signal);
-      if (active === owner) await start(id, made.markdown, made.settings, undefined, false, true);
+      if (active !== owner) return;
+      makingText = false;
+      await start(id, made.markdown, made.settings, undefined, false, true);
     } catch (error) {
       if (active !== owner) return;
       release();

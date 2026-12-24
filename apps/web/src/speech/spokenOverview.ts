@@ -19,7 +19,7 @@ import { appAtomRegistry } from "~/rpc/atomRegistry";
 /** The reply an overview is written for, on the environment that owns its thread. */
 export type OverviewReply = SpokenOverviewInput & { readonly environmentId: EnvironmentId };
 
-const writeSpokenOverviewCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
+export const writeSpokenOverviewCommand = createEnvironmentRpcCommand(connectionAtomRuntime, {
   label: "environment-data:spoken-overview:write",
   tag: SPOKEN_OVERVIEW_WS_METHODS.write,
   concurrency: {

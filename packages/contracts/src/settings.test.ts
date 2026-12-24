@@ -539,6 +539,15 @@ it("turns read aloud on once for settings saved before overviews, and keeps a la
     ...DEFAULT_READ_ALOUD_SETTINGS,
     speed: 1.25,
   });
+  expect(
+    readAloud({
+      ...old,
+      provider: "openai",
+      environmentId: "env",
+      model: "gpt-4o-mini-tts",
+      voice: "marin",
+    }),
+  ).toEqual(DEFAULT_READ_ALOUD_SETTINGS);
   expect(readAloud({ ...old, provider: "system" })).toMatchObject({
     provider: "system",
     summarize: true,

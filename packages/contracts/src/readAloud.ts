@@ -67,7 +67,8 @@ export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettings = {
 };
 /**
  * Mesura: settings saved without `summarize` predate read aloud being on by default. Clients save
- * every setting at once, so their `off` is upstream's old default, not a choice to turn it off.
+ * every setting at once, so their `off` is upstream's old default, not a choice to turn it off. A
+ * retired provider also reads as `off`, and its model and voice mean nothing to the local one.
  */
 export const ReadAloudPreference = Schema.Struct({
   ...ReadAloudSettings.fields,
@@ -78,7 +79,13 @@ export const ReadAloudPreference = Schema.Struct({
     SchemaTransformation.transform({
       decode: ({ summarize, ...saved }) =>
         summarize === undefined && saved.provider === "off"
-          ? { ...saved, provider: DEFAULT_READ_ALOUD_SETTINGS.provider, summarize: true }
+          ? {
+              ...DEFAULT_READ_ALOUD_SETTINGS,
+              speed: saved.speed,
+              language: saved.language,
+              skipCodeBlocks: saved.skipCodeBlocks,
+              backgroundPlayback: saved.backgroundPlayback,
+            }
           : { ...saved, summarize: summarize ?? true },
       encode: (settings) => settings,
     }),

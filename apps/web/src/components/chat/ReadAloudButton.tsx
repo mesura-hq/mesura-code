@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 import { Volume2Icon } from "lucide-react";
@@ -10,6 +11,7 @@ import {
   readAloudSettingsFor,
   spokenOverviewId,
   spokenOverviewSource,
+  writeSpokenOverviewCommand,
 } from "../../speech/spokenOverview";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
@@ -37,7 +39,9 @@ export function ReadAloudButton({
 }) {
   const savedSettings = useClientSettings((value) => value.readAloud);
   const settings = readAloudSettingsFor(savedSettings, environmentId);
-  const overview = settings.summarize ? overviewReply : null;
+  // Without permission to spend the environment's OpenAI key, the reply is read as written.
+  const canWriteOverview = useAtomValue(writeSpokenOverviewCommand.permissionAtom(environmentId));
+  const overview = settings.summarize && canWriteOverview ? overviewReply : null;
   const state = useSyncExternalStore(
     readAloudController.subscribe,
     readAloudController.getSnapshot,

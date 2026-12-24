@@ -9,6 +9,12 @@ it("keeps a page's visible text and drops its head, scripts, styles and markup",
   expect(htmlToVisibleText(html, 200)).toBe("Plan & cost. Three options. A. B ✓.");
 });
 
+it("keeps the labels of a chart drawn in SVG", () => {
+  const html =
+    '<body><svg><path d="M0 0L9 9"/><text x="1">Enero 40%</text><text x="2">Febrero 60%</text></svg></body>';
+  expect(htmlToVisibleText(html, 200)).toBe("Enero 40%. Febrero 60%.");
+});
+
 it("cuts long text and leaves an impossible character reference as written", () => {
   expect(htmlToVisibleText(`<p>${"word ".repeat(50)}</p>`, 10)).toBe("word word …");
   expect(htmlToVisibleText("<b>&#99999999;</b>", 50)).toBe("&#99999999;");

@@ -3,9 +3,11 @@
  * response, the HTML pages its run published and the images it shows, in the response's language.
  */
 import {
+  type RunId,
   SpokenOverviewError,
   type SpokenOverviewInput,
   type SpokenOverviewResult,
+  type ThreadId,
 } from "@t3tools/contracts";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Cache from "effect/Cache";
@@ -17,7 +19,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 
 import { AgentImageSnapshots } from "../agentImageSnapshots/AgentImageSnapshots.ts";
-import { resolveAttachmentPathById } from "../attachmentStore.ts";
+import { resolveAttachmentPathById, threadHtmlRenderAttachmentIds } from "../attachmentStore.ts";
 import { ServerConfig } from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
@@ -33,9 +35,6 @@ const MAX_IMAGES = 4;
 const MAX_PAGES = 3;
 const MAX_PAGE_TEXT = 6_000;
 const MAX_RESPONSE_TEXT = 24_000;
-/** Timeline rows around the response searched for pages the same run published. */
-const ROWS_BEFORE = 120;
-const ROWS_AFTER = 20;
 const CACHE_CAPACITY = 200;
 const CACHE_TTL = Duration.hours(12);
 
@@ -69,46 +68,29 @@ export const make = Effect.gen(function* () {
     ),
   );
 
-  /** The pages `html_render` published in the response's run, oldest first. */
+  /** The last pages `html_render` published in the response's run, oldest first. */
   const readPages = Effect.fn("SpokenOverview.readPages")(
-    function* (input: SpokenOverviewInput, runId: string) {
-      const located = yield* threads.getTimelinePage(input.threadId, {
-        itemId: input.itemId,
-        limit: 1,
+    function* (threadId: ThreadId, runId: RunId) {
+      const { turnItems } = yield* threads.getThreadRecords(threadId, ["turnItems"], {
+        turnItemRunId: runId,
+        turnItemTypes: ["dynamic_tool"],
+        turnItemStatuses: ["completed"],
       });
-      const position = located.items[0]?.position;
-      if (position === undefined) return [];
-      // Without the activity view a page holds messages only, never tool items.
-      const [before, after] = yield* Effect.all([
-        threads.getTimelinePage(input.threadId, {
-          beforePosition: position,
-          view: "activity",
-          limit: ROWS_BEFORE,
-        }),
-        threads.getTimelinePage(input.threadId, {
-          afterPosition: position,
-          view: "activity",
-          limit: ROWS_AFTER,
-        }),
-      ]);
+      const renders = turnItems.flatMap((item) => {
+        if (item.type !== "dynamic_tool") return [];
+        const render = htmlRenderFromToolItem(item);
+        // The id comes from tool output, so it must name an attachment of this thread.
+        return render && threadHtmlRenderAttachmentIds(threadId, [item]).length > 0 ? [render] : [];
+      });
       const pages: Array<SpokenOverviewPage> = [];
-      for (const { item: row } of [...before.items, ...after.items]) {
-        if (pages.length === MAX_PAGES) break;
-        if (row.runId !== runId || row.type !== "dynamic_tool" || row.status !== "completed") {
-          continue;
-        }
-        // Timeline pages may trim tool output; the item read returns it whole.
-        const { item } = yield* threads.getTurnItem({ threadId: input.threadId, itemId: row.id });
-        const render = item?.type === "dynamic_tool" ? htmlRenderFromToolItem(item) : undefined;
-        const filePath =
-          render &&
-          resolveAttachmentPathById({ attachmentsDir, attachmentId: render.attachmentId });
-        if (!render || !filePath) continue;
+      for (const { attachmentId, title } of renders.slice(-MAX_PAGES)) {
+        const filePath = resolveAttachmentPathById({ attachmentsDir, attachmentId });
+        if (!filePath) continue;
         const html = yield* fileSystem
           .readFileString(filePath)
           .pipe(Effect.orElseSucceed(() => ""));
-        const visibleText = htmlToVisibleText(html, MAX_PAGE_TEXT);
-        if (visibleText) pages.push({ title: render.title, visibleText });
+        // A page with no text in its markup, such as a drawn chart, is still worth its title.
+        pages.push({ title, visibleText: htmlToVisibleText(html, MAX_PAGE_TEXT) });
       }
       return pages;
     },
@@ -131,8 +113,11 @@ export const make = Effect.gen(function* () {
     const responseText = item.text.trim().slice(0, MAX_RESPONSE_TEXT);
     const [pages, images] = yield* Effect.all(
       [
-        item.runId === null ? Effect.succeed([]) : readPages(input, item.runId),
-        agentImages.readShown(input.threadId, responseText, MAX_IMAGES),
+        item.runId === null ? Effect.succeed([]) : readPages(input.threadId, item.runId),
+        agentImages.readShown(
+          { threadId: input.threadId, messageId: item.messageId, text: responseText },
+          MAX_IMAGES,
+        ),
       ],
       { concurrency: "unbounded" },
     );

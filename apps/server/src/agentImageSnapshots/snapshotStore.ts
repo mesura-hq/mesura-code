@@ -175,21 +175,6 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
     Effect.catchCause(() => Effect.logWarning("Agent image snapshot cleanup failed")),
   );
 
-  const newestDigest = Effect.fn("AgentImageSnapshots.newestDigest")(function* (
-    threadId: ThreadId,
-    sourcePath: string,
-  ) {
-    const [row] = yield* sql<{
-      digest: string;
-    }>`
-        SELECT s.digest FROM mesura_agent_image_snapshots s
-        JOIN orchestration_v2_projection_threads t USING(thread_id)
-        WHERE s.thread_id = ${threadId} AND s.source_path = ${sourcePath} AND t.deleted_at IS NULL
-        ORDER BY s.captured_at DESC, s.rowid DESC LIMIT 1
-      `;
-    return row && validDigest.test(row.digest) ? row.digest : null;
-  });
-
   const read = Effect.fn("AgentImageSnapshots.read")(
     function* (threadId: ThreadId, sourcePath: string, digest: string) {
       const mimeType = guestHostImageType(sourcePath);
@@ -207,11 +192,14 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
     Effect.orElseSucceed(() => null),
   );
 
-  /** The newest kept copy even while the file exists: the image as the agent showed it. */
+  /** The copy kept for message `sourceId`: the image as that message showed it, not as it is now. */
   const readKept = Effect.fn("AgentImageSnapshots.readKept")(
-    function* (threadId: ThreadId, sourcePath: string) {
-      const digest = yield* newestDigest(threadId, sourcePath);
-      return digest && (yield* read(threadId, sourcePath, digest));
+    function* (threadId: ThreadId, sourceId: string, sourcePath: string) {
+      const [row] = yield* sql<{ digest: string }>`
+        SELECT digest FROM mesura_agent_image_snapshots
+        WHERE thread_id = ${threadId} AND source_path = ${sourcePath} AND source_id = ${sourceId}
+      `;
+      return row ? yield* read(threadId, sourcePath, row.digest) : null;
     },
     Effect.orElseSucceed(() => null),
   );
@@ -220,8 +208,15 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
     function* (threadId: ThreadId, sourcePath: string) {
       const mimeType = guestHostImageType(sourcePath);
       if (!mimeType || (yield* internal(sourcePath))) return null;
-      const digest = yield* newestDigest(threadId, sourcePath);
-      if (!digest) return null;
+      const [row] = yield* sql<{
+        digest: string;
+      }>`
+        SELECT s.digest FROM mesura_agent_image_snapshots s
+        JOIN orchestration_v2_projection_threads t USING(thread_id)
+        WHERE s.thread_id = ${threadId} AND s.source_path = ${sourcePath} AND t.deleted_at IS NULL
+        ORDER BY s.captured_at DESC, s.rowid DESC LIMIT 1
+      `;
+      if (!row || !validDigest.test(row.digest)) return null;
       // realpath also reports ENOENT for a dangling link. Require a missing entry under a canonical directory.
       let current = sourcePath;
       while (true) {
@@ -240,11 +235,11 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
         current = parent;
       }
       const header = yield* readImage(
-        path.join(directory, digest),
+        path.join(directory, row.digest),
         mimeType,
         IMAGE_DIMENSIONS_HEADER_BYTES,
       );
-      return header ? { digest, dimensions: readImageDimensions(header) } : null;
+      return header ? { digest: row.digest, dimensions: readImageDimensions(header) } : null;
     },
     Effect.orElseSucceed(() => null),
   );
