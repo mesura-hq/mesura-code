@@ -11,6 +11,8 @@ import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
 import { FetchHttpClient } from "effect/http";
 
+import { AgentImageSnapshots } from "./agentImageSnapshots/AgentImageSnapshots.ts";
+import { ServerSecretStore } from "./auth/ServerSecretStore.ts";
 import * as ServerConfig from "./config.ts";
 import { DictationJobs } from "./dictation/DictationJobs.ts";
 import * as EditorSessionManager from "./editor/Manager.ts";
@@ -36,6 +38,7 @@ import { PushSubscriptions } from "./push/PushSubscriptions.ts";
 import * as ReviewService from "./review/ReviewService.ts";
 import * as SqlitePersistence from "./persistence/Sqlite.ts";
 import * as ServerSettings from "./serverSettings.ts";
+import { SpokenOverview } from "./spokenOverview/SpokenOverview.ts";
 import * as StableUpdateWorkEvidence from "./stableUpdates/workEvidence.ts";
 import * as StartThreadSearchChat from "./textGeneration/StartThreadSearchChat.ts";
 import * as TextGeneration from "./textGeneration/TextGeneration.ts";
@@ -64,6 +67,7 @@ export const layerUnusedMesuraRpcServices = Layer.mergeAll(
   Layer.mock(KosmosThread)({}),
   Layer.mock(ProviderRetryNow.ProviderRetryNow)({}),
   Layer.mock(PushSubscriptions)({}),
+  Layer.mock(SpokenOverview)({}),
   Layer.mock(StartThreadSearchChat.StartThreadSearchChat)({}),
   Layer.mock(TextGeneration.TextGeneration)({}),
   Layer.mock(ThreadSearchBroker.ThreadSearchBroker)({}),
@@ -93,9 +97,11 @@ export const makeMesuraServerScope = Effect.fn("WsMesuraTestFixtures.makeServerS
     Layer.mock(ReviewService.ReviewService)({}),
     VoiceHistoryNoticesLive,
     Layer.mock(RepositoryIdentityResolver.RepositoryIdentityResolver)({}),
-    FetchHttpClient.layer,
   );
   const starterDependencies = Layer.mergeAll(
+    Layer.mock(AgentImageSnapshots)({}),
+    Layer.mock(ServerSecretStore)({}),
+    FetchHttpClient.layer,
     Layer.mock(ProjectStore.ProjectStoreV2)({ listShells: () => Effect.succeed([]) }),
     Layer.mock(ProviderRegistry)({ getProviders: Effect.succeed([]) }),
     Layer.mock(ManagedProjectFolders)({ namedProjectsRoot: "/unused" }),

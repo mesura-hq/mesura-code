@@ -47,12 +47,15 @@ export const ReadAloudSettings = Schema.Struct({
   language: Schema.String.check(Schema.isMinLength(2), Schema.isMaxLength(16)),
   skipCodeBlocks: Schema.Boolean,
   backgroundPlayback: Schema.Boolean.pipe(Schema.withDecodingDefault(Effect.succeed(true))),
+  /** Mesura: the button beside a reply reads a short overview of it instead of the reply itself. */
+  summarize: Schema.Boolean,
 });
 export type ReadAloudSettings = typeof ReadAloudSettings.Type;
 /** The speeds clients offer, within the settings' range. */
 export const READ_ALOUD_SPEEDS = [0.75, 1, 1.25, 1.5] as const;
 export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettings = {
-  provider: "off",
+  // Mesura: on without setup, on the environment that owns the thread being read.
+  provider: "local",
   environmentId: null,
   model: "",
   voice: "",
@@ -60,8 +63,26 @@ export const DEFAULT_READ_ALOUD_SETTINGS: ReadAloudSettings = {
   language: "auto",
   skipCodeBlocks: true,
   backgroundPlayback: true,
+  summarize: true,
 };
-export const ReadAloudPreference = ReadAloudSettings.pipe(
+/**
+ * Mesura: settings saved without `summarize` predate read aloud being on by default. Clients save
+ * every setting at once, so their `off` is upstream's old default, not a choice to turn it off.
+ */
+export const ReadAloudPreference = Schema.Struct({
+  ...ReadAloudSettings.fields,
+  summarize: Schema.optionalKey(Schema.Boolean),
+}).pipe(
+  Schema.decodeTo(
+    Schema.toType(ReadAloudSettings),
+    SchemaTransformation.transform({
+      decode: ({ summarize, ...saved }) =>
+        summarize === undefined && saved.provider === "off"
+          ? { ...saved, provider: DEFAULT_READ_ALOUD_SETTINGS.provider, summarize: true }
+          : { ...saved, summarize: summarize ?? true },
+      encode: (settings) => settings,
+    }),
+  ),
   Schema.withDecodingDefault(Effect.succeed(DEFAULT_READ_ALOUD_SETTINGS)),
 );
 /** The environment splits longer text for providers with smaller input limits. */

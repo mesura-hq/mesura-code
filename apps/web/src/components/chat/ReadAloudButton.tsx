@@ -1,9 +1,16 @@
 import { useEffect, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 import { Volume2Icon } from "lucide-react";
+import type { EnvironmentId } from "@t3tools/contracts";
 import { useClientSettings } from "../../hooks/useSettings";
 import { readAloudButtonAction } from "@t3tools/client-runtime/read-aloud";
 import { readAloudController, warmReadAloud } from "../../speech/readAloud";
+import {
+  type OverviewReply,
+  readAloudSettingsFor,
+  spokenOverviewId,
+  spokenOverviewSource,
+} from "../../speech/spokenOverview";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
@@ -15,16 +22,37 @@ export function toastReadAloudError(id: string, title: string) {
     toastManager.add({ type: "error", title, description: result.error });
 }
 
-export function ReadAloudButton({ id, text }: { id: string; text: string }) {
-  const settings = useClientSettings((value) => value.readAloud);
+export function ReadAloudButton({
+  id: replyId,
+  text,
+  environmentId,
+  overviewReply,
+}: {
+  id: string;
+  text: string;
+  /** Owns the thread, and makes the speech when no environment is chosen in Settings. */
+  environmentId: EnvironmentId;
+  /** Absent for a reply the environment cannot look up, which is then read as written. */
+  overviewReply: OverviewReply | null;
+}) {
+  const savedSettings = useClientSettings((value) => value.readAloud);
+  const settings = readAloudSettingsFor(savedSettings, environmentId);
+  const overview = settings.summarize ? overviewReply : null;
   const state = useSyncExternalStore(
     readAloudController.subscribe,
     readAloudController.getSnapshot,
   );
+  // An overview loads the voice while it is written, so replies on screen keep none in memory.
+  const warmOnView = overview === null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loading the environment's local model while replies are on screen hides its startup from the first click.
-  useEffect(() => warmReadAloud(settings), [settings]);
+  useEffect(() => {
+    if (warmOnView) warmReadAloud(readAloudSettingsFor(savedSettings, environmentId));
+  }, [warmOnView, savedSettings, environmentId]);
   const gt = useGT();
   if (settings.provider === "off") return null;
+  // "Read from here" reads the reply itself, and this button stops that too.
+  const readingReply = readAloudButtonAction(state, replyId) !== "read";
+  const id = overview && !readingReply ? spokenOverviewId(replyId) : replyId;
   const action = readAloudButtonAction(state, id);
   const reading = action !== "read";
   const label =
@@ -32,7 +60,9 @@ export function ReadAloudButton({ id, text }: { id: string; text: string }) {
       ? gt`Stop reading`
       : action === "resume"
         ? gt`Resume reading`
-        : gt`Read aloud`;
+        : overview
+          ? gt`Read an overview aloud`
+          : gt`Read aloud`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -45,7 +75,12 @@ export function ReadAloudButton({ id, text }: { id: string; text: string }) {
             aria-label={label}
             aria-pressed={reading}
             onClick={async () => {
-              await readAloudController.toggle(id, text, settings);
+              if (overview && action === "read") warmReadAloud(settings);
+              await readAloudController.toggle(
+                id,
+                overview ? spokenOverviewSource(overview) : text,
+                settings,
+              );
               toastReadAloudError(id, gt`Could not read aloud`);
             }}
           >

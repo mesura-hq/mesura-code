@@ -130,6 +130,8 @@ function BarButton(props: {
             size="icon-xs"
             variant="ghost"
             aria-label={props.label}
+            // Focus would expand a phone's collapsed composer and move the button from under the tap.
+            onPointerDown={(event) => event.preventDefault()}
             onClick={props.onClick}
           >
             {props.children}

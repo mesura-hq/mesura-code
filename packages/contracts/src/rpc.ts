@@ -1,6 +1,12 @@
 import { ModelSelection } from "./modelSelection.ts";
 import { OPEN_KOSMOS_THREAD, OpenKosmosThreadError } from "./kosmosThread.ts";
 import {
+  SPOKEN_OVERVIEW_WS_METHODS,
+  SpokenOverviewError,
+  SpokenOverviewInput,
+  SpokenOverviewResult,
+} from "./spokenOverview.ts";
+import {
   STABLE_UPDATES_WS_METHODS,
   StableUpdateAttempt,
   StableUpdateAuthorizeInput,
@@ -3566,6 +3572,12 @@ const WsProviderRetryNowRpc = Rpc.make(WS_METHODS.providerRetryNow, {
   error: Schema.Union([ProviderRetryNowError, EnvironmentAuthorizationError]),
 });
 
+const WsSpokenOverviewWriteRpc = Rpc.make(SPOKEN_OVERVIEW_WS_METHODS.write, {
+  payload: SpokenOverviewInput,
+  success: SpokenOverviewResult,
+  error: Schema.Union([SpokenOverviewError, EnvironmentAuthorizationError]),
+});
+
 const WsOpenKosmosThreadRpc = Rpc.make(OPEN_KOSMOS_THREAD, {
   payload: Schema.Struct({ suggestedModel: Schema.NullOr(ModelSelection) }),
   success: Schema.Struct({ threadId: ThreadId }),
@@ -3636,6 +3648,7 @@ const MesuraWsRpcGroup = RpcGroup.make(
   WsStableUpdatesReportClientWorkRpc,
   WsProviderRetryNowRpc,
   WsVoiceSubscribeHistoryRpc,
+  WsSpokenOverviewWriteRpc,
   WsFactoryReadRunUsageRpc,
   WsReportClientTimeZoneRpc,
   WsClientFailuresReportRpc,

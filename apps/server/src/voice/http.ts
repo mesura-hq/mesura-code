@@ -1,4 +1,3 @@
-import * as Config from "effect/Config";
 import {
   AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
@@ -10,7 +9,6 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import * as Redacted from "effect/Redacted";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 import * as HttpEffect from "effect/http/HttpEffect";
 import * as HttpServerResponse from "effect/http/HttpServerResponse";
@@ -18,6 +16,7 @@ import { ServerSecretStore } from "../auth/ServerSecretStore.ts";
 import { failEnvironmentNotFound, requireEnvironmentScope } from "../auth/http.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
 import { ProjectionVoiceCallRepository } from "../persistence/Services/ProjectionVoiceCalls.ts";
+import { makeReadVoiceOpenAiKey, VOICE_OPENAI_KEY_SECRET_NAME } from "./voiceOpenAiKey.ts";
 import { readVoiceThreadContext } from "./voiceThreadContext.ts";
 import { VoiceHistory, voiceOwnerKeyOf } from "./VoiceHistory.ts";
 import {
@@ -27,7 +26,6 @@ import {
   VoiceSessionManagerConfig,
 } from "./VoiceSessionManager.ts";
 
-const SECRET_NAME = "voice-openai-api-key";
 const noCache = HttpEffect.appendPreResponseHandler((_request, response) =>
   Effect.succeed(HttpServerResponse.setHeader(response, "cache-control", "no-store")),
 );
@@ -94,16 +92,7 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
     });
     yield* Effect.addFinalizer(() => Effect.promise(() => sessions.close()));
 
-    const fallbackApiKey = yield* Config.Redacted("OPENAI_API_KEY").pipe(
-      Config.withDefault(Redacted.make("")),
-      Effect.orDie,
-    );
-    const readKey = Effect.gen(function* () {
-      const saved = yield* secrets.get(SECRET_NAME).pipe(Effect.mapError(() => safeError(null)));
-      return Option.isSome(saved)
-        ? new TextDecoder().decode(saved.value)
-        : Redacted.value(fallbackApiKey).trim();
-    });
+    const readKey = (yield* makeReadVoiceOpenAiKey).pipe(Effect.mapError(() => safeError(null)));
     const settings = Effect.gen(function* () {
       const principal = yield* EnvironmentAuthenticatedPrincipal;
       return {
@@ -142,8 +131,8 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
           }
           yield* (
             key
-              ? secrets.set(SECRET_NAME, new TextEncoder().encode(key))
-              : secrets.remove(SECRET_NAME)
+              ? secrets.set(VOICE_OPENAI_KEY_SECRET_NAME, new TextEncoder().encode(key))
+              : secrets.remove(VOICE_OPENAI_KEY_SECRET_NAME)
           ).pipe(Effect.mapError(() => safeError(null)));
           return yield* settings;
         }),

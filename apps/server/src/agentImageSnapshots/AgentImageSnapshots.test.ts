@@ -392,6 +392,31 @@ it.effect(
     }).pipe(Effect.provide(base)),
 );
 
+it.effect(
+  "reads the images a reply shows as it showed them, whether their files changed or are gone",
+  () =>
+    Effect.gen(function* () {
+      const h = yield* setup();
+      yield* Effect.gen(function* () {
+        yield* h.wait("startup");
+        const other = new Uint8Array([...png, 1]);
+        yield* h.fs.writeFile(h.path.join(h.root, "other.png"), other);
+        const markdown = `![](other.png) ![never kept](missing.png) ![shot](${h.file})`;
+        yield* h.message("reply", markdown);
+        yield* h.wait("reply");
+        yield* h.fs.writeFile(h.path.join(h.root, "other.png"), new Uint8Array([...png, 2]));
+        yield* h.fs.remove(h.file);
+        const { readShown } = yield* Snapshots.AgentImageSnapshots;
+        expect(yield* readShown(h.threadId, markdown, 4)).toEqual([
+          { bytes: other, mimeType: "image/png" },
+          { bytes: png, mimeType: "image/png" },
+        ]);
+        expect(yield* readShown(h.threadId, markdown, 1)).toHaveLength(1);
+        expect(yield* readShown(ThreadId.make("other"), markdown, 4)).toEqual([]);
+      }).pipe(Effect.provide(h.service()));
+    }).pipe(Effect.provide(base)),
+);
+
 it.effect("captures theme variants and binds each grant to the bytes at mint time", () =>
   Effect.gen(function* () {
     const h = yield* setup();

@@ -531,6 +531,22 @@ describe("browser payment domains", () => {
   });
 });
 
+it("turns read aloud on once for settings saved before overviews, and keeps a later off", () => {
+  const { summarize: _summarize, ...old } = DEFAULT_READ_ALOUD_SETTINGS;
+  const readAloud = (saved: unknown) => decodeClientSettings({ readAloud: saved }).readAloud;
+  expect(readAloud(undefined)).toEqual(DEFAULT_READ_ALOUD_SETTINGS);
+  expect(readAloud({ ...old, provider: "off", speed: 1.25 })).toEqual({
+    ...DEFAULT_READ_ALOUD_SETTINGS,
+    speed: 1.25,
+  });
+  expect(readAloud({ ...old, provider: "system" })).toMatchObject({
+    provider: "system",
+    summarize: true,
+  });
+  const turnedOff = { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "off", summarize: false };
+  expect(readAloud(turnedOff)).toEqual(turnedOff);
+});
+
 it.each(["chatgpt", "openai"])(
   "disables retired %s read aloud without resetting other preferences",
   (provider) => {

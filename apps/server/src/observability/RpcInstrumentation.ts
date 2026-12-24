@@ -4,6 +4,7 @@ import {
   STABLE_UPDATES_WS_METHODS,
   THREAD_SEARCH_WS_METHODS,
   VOICE_WS_METHODS,
+  SPOKEN_OVERVIEW_WS_METHODS,
   WS_METHODS,
   type WsRpcGroup,
 } from "@t3tools/contracts";
@@ -352,6 +353,7 @@ const RPC_AGGREGATES = {
   [WS_METHODS.subscribeHostStats]: "server",
   [WS_METHODS.providerRetryNow]: "orchestration",
   [VOICE_WS_METHODS.subscribeVoiceHistory]: "voice",
+  [SPOKEN_OVERVIEW_WS_METHODS.write]: "voice",
   [WS_METHODS.clientFailuresReport]: "clientFailures",
   [WS_METHODS.clientFailuresList]: "clientFailures",
   [STABLE_UPDATES_WS_METHODS.authorize]: "server",

@@ -651,3 +651,61 @@ it("toggles a reply's reading: read, cancel while speech is made, stop, and resu
   await controller.toggle("1", "reply", settings);
   expect(controller.getSnapshot().status).toBe("idle");
 });
+
+it("shows a reading as loading while its text is made, then reads it with the settings that came with it", async () => {
+  const written = deferred<string>();
+  const finished = deferred<void>();
+  const started = deferred<void>();
+  const heard: Array<{ text: string; language: string }> = [];
+  const controller = createReadAloudController(async (text, { language }) => {
+    heard.push({ text, language });
+    return {
+      play: async () => started.resolve(),
+      pause: () => {},
+      stop: () => finished.resolve(),
+      finished: finished.promise,
+    };
+  });
+  const settings = { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "system" as const };
+  const reading = controller.toggle(
+    "1",
+    async () => ({ markdown: await written.promise, settings: { ...settings, language: "es" } }),
+    settings,
+  );
+  expect(controller.getSnapshot()).toEqual({ id: "1", status: "loading" });
+  // A pause made while the text is written holds the reading until the user resumes.
+  controller.pause();
+  written.resolve("Listo.");
+  await vi.waitFor(() => expect(heard).toEqual([{ text: "Listo.", language: "es" }]));
+  expect(controller.getSnapshot().status).toBe("paused");
+  await controller.resume();
+  await started.promise;
+  expect(controller.isReading("1")).toBe(true);
+  controller.stop();
+  await reading;
+});
+
+it("drops text that arrives after a stop, and reports text that could not be made", async () => {
+  const written = deferred<string>();
+  const prepare = vi.fn<Parameters<typeof createReadAloudController>[0]>();
+  const controller = createReadAloudController(prepare);
+  const settings = { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "system" as const };
+  let aborted = false;
+  const stopped = controller.toggle(
+    "1",
+    async (signal) => {
+      signal.addEventListener("abort", () => (aborted = true));
+      return { markdown: await written.promise, settings };
+    },
+    settings,
+  );
+  await controller.toggle("1", "reply", settings);
+  expect(aborted).toBe(true);
+  written.resolve("Too late.");
+  await stopped;
+  expect(controller.getSnapshot()).toEqual({ id: null, status: "idle" });
+
+  await controller.toggle("2", () => Promise.reject(new Error("No key.")), settings);
+  expect(controller.getSnapshot()).toEqual({ id: "2", status: "error", error: "No key." });
+  expect(prepare).not.toHaveBeenCalled();
+});

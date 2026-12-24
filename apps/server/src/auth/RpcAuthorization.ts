@@ -23,6 +23,7 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   VOICE_WS_METHODS,
+  SPOKEN_OVERVIEW_WS_METHODS,
   AuthPreviewOperateScope,
   AuthRelayReadScope,
   AuthRelayWriteScope,
@@ -65,6 +66,8 @@ export const RPC_REQUIRED_SCOPES = {
   // Runs the environment's text model, like the other model-driven operations.
   [THREAD_SEARCH_WS_METHODS.reasonThreadSearch]: AuthOrchestrationOperateScope,
   [OPEN_KOSMOS_THREAD]: AuthOrchestrationOperateScope,
+  // Mesura: writing an overview spends the environment's OpenAI key.
+  [SPOKEN_OVERVIEW_WS_METHODS.write]: AuthOrchestrationOperateScope,
   // Search conversations: starting one creates a thread, and a client that
   // answers `find_threads` runs searches on the agent's behalf.
   [THREAD_SEARCH_WS_METHODS.startThreadSearchChat]: AuthOrchestrationOperateScope,
