@@ -14,14 +14,12 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
-import { HttpClient } from "effect/http";
 import * as Socket from "effect/socket/Socket";
 
 import { upstreamWebSocketConstructor } from "../device/DeviceHubProxy.ts";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { LiveTranscript } from "./liveTranscript.ts";
 import { KEYWORD_FORBIDDEN } from "./openAiTranscription.ts";
-import { readSpokenCorrection, type SpokenCorrection } from "./spokenCorrection.ts";
 
 const OPENAI_REALTIME_URL = "wss://api.openai.com/v1/realtime?intent=transcription";
 /** Points live transcription at a local stand-in; there is no UI for it. */
@@ -90,8 +88,6 @@ export class LiveDictation extends Context.Service<
       readonly sessionId: string;
       readonly owner: string;
     }) => Effect.Effect<void>;
-    /** PROTOTYPE. What the end of `text` corrects; `null` when it corrects nothing or on failure. */
-    readonly correct: (text: string) => Effect.Effect<SpokenCorrection | null>;
     /** Stops transcribing for a client whose access ended; its confirmed text is kept. */
     readonly stopAll: (owner: string) => Effect.Effect<void>;
     /**
@@ -151,7 +147,6 @@ interface SessionState {
 /** @public */
 export const make = Effect.gen(function* () {
   const settings = yield* ServerSettingsService;
-  const httpClient = yield* HttpClient.HttpClient;
   const realtimeUrl = yield* Config.String(OPENAI_REALTIME_URL_ENV).pipe(
     Config.withDefault(OPENAI_REALTIME_URL),
     Effect.orElseSucceed(() => OPENAI_REALTIME_URL),
@@ -552,19 +547,7 @@ export const make = Effect.gen(function* () {
     return outcome;
   });
 
-  const correct: LiveDictation["Service"]["correct"] = Effect.fn("LiveDictation.correct")(
-    function* (text) {
-      const { openAiApiKey } = (yield* settings.getSettings).dictation;
-      if (openAiApiKey.length === 0) return null;
-      return yield* readSpokenCorrection(httpClient, openAiApiKey, text);
-    },
-    Effect.timeout("6 seconds"),
-    Effect.catchCause((cause) =>
-      Effect.logWarning("spoken correction failed", { cause }).pipe(Effect.as(null)),
-    ),
-  );
-
-  return LiveDictation.of({ open, correct, cancel, stopAll, take, abandoned });
+  return LiveDictation.of({ open, cancel, stopAll, take, abandoned });
 });
 
 export const layer = Layer.effect(LiveDictation, make);

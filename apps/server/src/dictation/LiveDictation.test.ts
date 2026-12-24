@@ -5,7 +5,6 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Queue from "effect/Queue";
-import { FetchHttpClient } from "effect/http";
 
 import * as ServerSettings from "../serverSettings.ts";
 import * as LiveDictation from "./LiveDictation.ts";
@@ -25,7 +24,6 @@ const standInFor = (options: Omit<LiveStandInOptions, "hear">) =>
 const serviceAt = (url: string, openAiApiKey = "sk-test") =>
   Layer.build(
     LiveDictation.layer.pipe(
-      Layer.provide(FetchHttpClient.layer),
       Layer.provide(
         ServerSettings.layerTest({ dictation: { openAiApiKey, vocabularyHints: ["Mesura"] } }),
       ),

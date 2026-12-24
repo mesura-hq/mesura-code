@@ -4,10 +4,13 @@ import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
+  acceptLiveDoubt,
   applySpokenCorrection,
   beginLiveWords,
   hearTranscript,
   liveWordsPlugin,
+  markLiveDoubts,
+  readLiveDoubts,
   readLiveWords,
   removeLiveWords,
   resumeLiveWords,
@@ -171,5 +174,55 @@ describe("live words in a draft", () => {
     other.apply(resumeLiveWords(other.state, "a", parked));
     other.hear("Uno diploy tres cuatro");
     expect(other.text).toBe("Uno deploy tres y algo cuatro");
+  });
+});
+
+describe("doubted words", () => {
+  const doubted = () => {
+    const d = draft();
+    d.hear("", "el diploy queda y el merch espera");
+    d.apply(
+      markLiveDoubts(d.state, "a", 0, 7, [
+        { word: "diploy", likely: "deploy" },
+        { word: "merch", likely: "merge" },
+      ]),
+    );
+    return d;
+  };
+  const words = (d: ReturnType<typeof draft>) => readLiveDoubts(d.state).map(({ word }) => word);
+
+  it("stay marked while more words arrive and punctuation lands", () => {
+    const d = doubted();
+    d.hear("El diploy queda, y el merch, espera.", "Bueno");
+    expect(words(d)).toEqual(["diploy", "merch"]);
+  });
+
+  it("are settled by the suggestion, which the final text keeps", () => {
+    const d = doubted();
+    d.apply(acceptLiveDoubt(d.state, readLiveDoubts(d.state)[0]!));
+    expect(words(d)).toEqual(["merch"]);
+    d.hear("El diploy queda y el merch espera.");
+    expect(d.text).toBe("El deploy queda y el merch espera.");
+  });
+
+  it("are settled by any edit of the word, by hand or by a later transcript", () => {
+    const d = doubted();
+    d.replace("diploy", "despliegue");
+    d.hear("", "el diploy queda y el merge espera");
+    expect(words(d)).toEqual([]);
+  });
+
+  it("never mark a word the user wrote, part of a word, or an accent", () => {
+    const d = draft();
+    d.hear("", "el diploy y el comité");
+    d.replace("diploy", "deploi");
+    d.apply(
+      markLiveDoubts(d.state, "a", 0, 5, [
+        { word: "deploi", likely: "deploy" },
+        { word: "comit", likely: "commit" },
+        { word: "El", likely: "el" },
+      ]),
+    );
+    expect(words(d)).toEqual([]);
   });
 });

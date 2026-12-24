@@ -1,7 +1,7 @@
 import { createInitialContext, processKeystroke, type VimContext } from "@vimee/core";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
-import { redo, undo } from "@tiptap/pm/history";
+import { closeHistory, redo, undo } from "@tiptap/pm/history";
 import { TextSelection } from "@tiptap/pm/state";
 
 import { collapseExpandedComposerCursor, expandCollapsedComposerCursor } from "~/composer-logic";
@@ -14,7 +14,12 @@ import {
   serializeEditorDoc,
 } from "~/composer-rich-text-doc";
 
-import { draftHasLiveWords } from "~/dictation/liveWords";
+import {
+  acceptLiveDoubt,
+  doubtAtCaret,
+  draftHasLiveWords,
+  readLiveDoubts,
+} from "~/dictation/liveWords";
 
 import type { KeySurface } from "../keyEngine";
 import { updateKeyEngineSnapshot, type EngineModeLabel } from "../keyEngineStore";
@@ -532,6 +537,9 @@ function handleNormalKey(token: string): boolean {
     stepUndoHistory(current, token === "u" ? undoComposerChange : redoComposerChange);
     return true;
   }
+  if (context.phase === "idle" && !isVisual() && token === "<CR>" && acceptDoubtAtCursor(current)) {
+    return true;
+  }
   const key = vimKey(token);
   if (key === null) return false;
 
@@ -701,6 +709,40 @@ const composerFlashProvider: FlashProvider = {
     paint();
   },
 };
+
+function placeCursorAt(current: Session, position: number): void {
+  const { snapshot } = current;
+  const offset = clampToCharacter(snapshot, offsetAtPmPosition(snapshot, position));
+  context = contextAt(positionOf(snapshot.text, offset));
+  paint();
+}
+
+/** To the next or previous word dictation doubts, around the draft's ends. */
+function moveToDoubt(direction: 1 | -1): void {
+  const current = currentSession();
+  if (!current) return;
+  const cursor = pmPositionAt(current.snapshot, currentOffset());
+  const doubts = readLiveDoubts(current.editor.state);
+  const target =
+    direction === 1
+      ? (doubts.find((doubt) => doubt.from > cursor) ?? doubts[0])
+      : (doubts.findLast((doubt) => doubt.to <= cursor) ?? doubts.at(-1));
+  if (target) placeCursorAt(current, target.from);
+  else updateKeyEngineSnapshot({ notice: "no doubtful words" });
+}
+
+/** Writes what was probably said, and goes on to the next doubt so Enter can be pressed again. */
+function acceptDoubtAtCursor(current: Session): boolean {
+  const { editor } = current;
+  const doubt = doubtAtCaret(editor.state);
+  if (!doubt) return false;
+  editor.view.dispatch(closeHistory(acceptLiveDoubt(editor.state, doubt)));
+  const next = currentSession();
+  if (!next) return true;
+  const following = readLiveDoubts(editor.state).find((other) => other.from > doubt.from);
+  placeCursorAt(next, following?.from ?? doubt.from);
+  return true;
+}
 
 interface ComposerWord {
   readonly start: number;
@@ -916,6 +958,10 @@ export const composerSurface: KeySurface = {
   },
   runCommand(command) {
     if (mode !== "normal") return false;
+    if (command === "dictation.nextDoubt" || command === "dictation.previousDoubt") {
+      moveToDoubt(command === "dictation.nextDoubt" ? 1 : -1);
+      return true;
+    }
     if (command === "flash.words") {
       pickWordStart();
       return true;

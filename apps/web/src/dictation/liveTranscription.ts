@@ -4,6 +4,7 @@ import {
   DICTATION_LIVE_SAMPLE_RATE,
   type DictationLiveCommand,
   DictationLiveEvent,
+  type DictationReview,
   type DictationStartInput,
   type EnvironmentId,
 } from "@t3tools/contracts";
@@ -77,22 +78,50 @@ async function openLiveSocket(environmentId: EnvironmentId): Promise<WebSocket> 
   return socket;
 }
 
-/** PROTOTYPE. Asks the server what the end of `text` corrects. Its own socket: this is rare. */
-export async function readSpokenCorrection(environmentId: EnvironmentId, text: string) {
-  const socket = await openLiveSocket(environmentId);
-  return await new Promise<Extract<DictationLiveEvent, { type: "correction" }>["correction"]>(
-    (resolve) => {
-      const command: DictationLiveCommand = { type: "correct", text };
-      socket.addEventListener("open", () => socket.send(JSON.stringify(command)));
-      socket.addEventListener("message", ({ data }) => {
-        const event = Option.getOrNull(decodeEvent(data));
-        if (event?.type !== "correction") return;
-        resolve(event.correction);
-        socket.close();
-      });
-      socket.addEventListener("close", () => resolve(null));
-    },
+export interface DictationReviewer {
+  /** What the model says of `text`, which follows `before`; `null` when it could not be asked. */
+  readonly review: (before: string, text: string) => Promise<DictationReview | null>;
+  readonly close: () => void;
+}
+
+/** PROTOTYPE. One recording's line to the model that reads its words, on a socket of its own. */
+export function openDictationReviewer(environmentId: EnvironmentId): DictationReviewer {
+  const waiting = new Map<number, (review: DictationReview | null) => void>();
+  let lastId = 0;
+  const end = () => {
+    for (const resolve of waiting.values()) resolve(null);
+    waiting.clear();
+  };
+  const opening = openLiveSocket(environmentId).then(
+    (socket) =>
+      new Promise<WebSocket | null>((resolve) => {
+        socket.addEventListener("open", () => resolve(socket));
+        socket.addEventListener("close", () => {
+          resolve(null);
+          end();
+        });
+        socket.addEventListener("message", ({ data }) => {
+          const event = Option.getOrNull(decodeEvent(data));
+          if (event?.type !== "review") return;
+          waiting.get(event.id)?.(event.review);
+          waiting.delete(event.id);
+        });
+      }),
+    () => null,
   );
+  const review = async (before: string, text: string) => {
+    const socket = await opening;
+    if (socket?.readyState !== WebSocket.OPEN) return null;
+    const id = (lastId += 1);
+    const command: DictationLiveCommand = { type: "review", id, before, text };
+    return await new Promise<DictationReview | null>((resolve) => {
+      waiting.set(id, resolve);
+      socket.send(JSON.stringify(command));
+    });
+  };
+  // Empty: only starts the model, which takes a few seconds.
+  void review("", "");
+  return { review, close: () => void opening.then((socket) => socket?.close()) };
 }
 
 /** Asks once over `socket`, and closes it. */

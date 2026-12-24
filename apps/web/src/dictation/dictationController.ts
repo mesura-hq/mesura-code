@@ -70,6 +70,7 @@ import {
   missingLiveWords,
   placeLiveDraftMarker,
   prepareLiveDraft,
+  settleLiveDraft,
   stopLiveDraft,
 } from "./liveDraft";
 import {
@@ -1188,6 +1189,8 @@ async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Pro
     if (persistComposerDrafts()) settle();
     return;
   }
+  const settling = settleLiveDraft(job.id, job.text ?? "");
+  if (settling) await settling;
   const outcome = fillJobText(job.id, job.text ?? "", host);
   forgetStoppedTranscript(job.id);
   // The text is in the draft from here on, written through or not.

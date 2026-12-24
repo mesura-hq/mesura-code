@@ -13,6 +13,7 @@ import * as Socket from "effect/socket/Socket";
 
 import * as EnvironmentAuth from "../auth/EnvironmentAuth.ts";
 import * as SessionStore from "../auth/SessionStore.ts";
+import { openDictationReviewer } from "./dictationReview.ts";
 import { LiveDictation, type LiveSession } from "./LiveDictation.ts";
 
 const decodeCommand = Schema.decodeUnknownEffect(Schema.fromJsonString(DictationLiveCommand));
@@ -27,6 +28,7 @@ export const runLiveDictationSocket = Effect.fn("LiveDictation.runSocket")(funct
   const reader = yield* socket.reader;
   const send = (event: DictationLiveEvent) => writer.write(JSON.stringify(event));
   let session: LiveSession | undefined;
+  let reviewer: ReturnType<typeof openDictationReviewer> | undefined;
   const receive = Effect.fnUntraced(function* (frame: string | Uint8Array) {
     if (typeof frame !== "string") {
       const isPcm16 = frame.byteLength > 0 && frame.byteLength % 2 === 0;
@@ -43,9 +45,15 @@ export const runLiveDictationSocket = Effect.fn("LiveDictation.runSocket")(funct
         .pipe(Effect.tapError(({ reason }) => send({ type: "unavailable", reason })));
       session = opened;
       yield* opened.follow(send).pipe(Effect.ignore, Effect.forkScoped);
-    } else if (command.type === "correct") {
-      yield* live.correct(command.text).pipe(
-        Effect.flatMap((correction) => send({ type: "correction", correction })),
+    } else if (command.type === "review") {
+      const { id, before, text } = command;
+      reviewer ??= yield* Effect.cached(openDictationReviewer());
+      yield* reviewer.pipe(
+        Effect.flatMap(({ review }) => (text === "" ? Effect.succeed(null) : review(before, text))),
+        Effect.catchCause((cause) =>
+          Effect.logWarning("dictation review failed", { cause }).pipe(Effect.as(null)),
+        ),
+        Effect.flatMap((review) => send({ type: "review", id, review })),
         Effect.ignore,
         Effect.forkScoped,
       );

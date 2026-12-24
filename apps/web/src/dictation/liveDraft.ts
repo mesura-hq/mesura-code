@@ -5,13 +5,14 @@ import { closeHistory } from "@tiptap/pm/history";
 
 import { composerSurface } from "~/keys/composer/composerSurface";
 import { randomUUID } from "~/lib/utils";
-import { readSpokenCorrection } from "./liveTranscription";
+import { type DictationReviewer, openDictationReviewer } from "./liveTranscription";
 import { literalLineContent } from "./literalDictationContent";
 import { type LiveTranscript, useLiveTranscriptStore } from "./liveTranscriptStore";
 import {
   applySpokenCorrection,
   beginLiveWords,
   liveWordsText,
+  markLiveDoubts,
   endLiveWords,
   hearTranscript,
   placeAfterLiveWords,
@@ -30,8 +31,14 @@ import { splitWords, wordChanges } from "./wordChanges";
 interface LiveDraft {
   readonly id: string;
   readonly draftKey: string;
+  readonly reviewer: DictationReviewer | null;
   transcript: LiveTranscript;
   parked: ParkedLiveWords | null;
+  /** How many of its words the model was already asked about. */
+  reviewed: number;
+  /** The question on its way; the next one waits for it. */
+  asking: Promise<void> | null;
+  reviewTimer: ReturnType<typeof setTimeout> | null;
 }
 
 interface AttachedEditor {
@@ -80,40 +87,97 @@ function hear(draft: LiveDraft) {
   }
   const tr = hearTranscript(editor.state, draft.id, draft.transcript);
   dispatch(editor, tr);
-  if (tr?.docChanged) listenForCorrection(draft, editor);
+  if (tr?.docChanged) scheduleReview(draft);
 }
 
-/** Phrases that may open a spoken correction. Only these ask the model, which then decides. */
+/** Phrases that may open a spoken correction: without one the model's correction is not taken. */
 const CORRECTION_CUE =
-  /(?<!\p{L})(?:perd[oó]n|quise decir|quiero decir|mejor dicho|correcci[oó]n|corrijo|correg[ií]|me equivoqu[eé]|i meant?|correction|no,? \S+ no)(?!\p{L})/giu;
-/** A correction ends with a pause: asking before it would cut it short. */
-const CORRECTION_PAUSE_MS = 900;
-const CORRECTION_CONTEXT = 600;
+  /(?<!\p{L})(?:perd[oó]n|quise decir|quiero decir|mejor dicho|correcci[oó]n|corrijo|correg[ií]|me equivoqu[eé]|i meant?|correction|no,? \S+ no)(?!\p{L})/iu;
+/** Words are reviewed at a pause, which also ends a spoken correction, or in groups without one. */
+const REVIEW_PAUSE_MS = 800;
+const REVIEW_WORDS = 14;
+/** The newest words may still be half heard. */
+const UNSETTLED_WORDS = 2;
+const CONTEXT_WORDS = 40;
+/** How long the final text waits for a correction said right before Stop. */
+const LAST_REVIEW_MS = 3_000;
 let environmentId: EnvironmentId | null = null;
-let correctionTimer: ReturnType<typeof setTimeout> | null = null;
-let cuesHandled = 0;
 
-/** The server that transcribes the next recording also reads its spoken corrections. */
+/** The server that transcribes the next recording also reviews its words. */
 export function prepareLiveDraft(environment: EnvironmentId | undefined): void {
   environmentId = environment ?? null;
-  cuesHandled = 0;
 }
 
-function listenForCorrection(draft: LiveDraft, editor: Editor) {
-  if (correctionTimer !== null) clearTimeout(correctionTimer);
-  const heard = `${draft.transcript.confirmed} ${draft.transcript.provisional}`;
-  const cues = [...heard.matchAll(CORRECTION_CUE)].length;
-  if (cues <= cuesHandled || environmentId === null) return;
-  const environment = environmentId;
-  correctionTimer = setTimeout(() => {
-    correctionTimer = null;
-    cuesHandled = cues;
-    const text = liveWordsText(editor.state, draft.id).slice(-CORRECTION_CONTEXT);
-    void readSpokenCorrection(environment, text).then((correction) => {
-      if (!correction || editorOf(draft) !== editor) return;
-      dispatch(editor, applySpokenCorrection(editor.state, draft.id, correction));
+const wordCount = (draft: LiveDraft, editor: Editor) =>
+  readLiveWords(editor.state, draft.id)?.words.length ?? 0;
+
+const stopReviewTimer = (draft: LiveDraft) => {
+  if (draft.reviewTimer !== null) clearTimeout(draft.reviewTimer);
+  draft.reviewTimer = null;
+};
+
+/** Whether the words not reviewed yet may correct others. */
+function maySayCorrection(draft: LiveDraft, editor: Editor): boolean {
+  const first = Math.max(0, draft.reviewed - UNSETTLED_WORDS);
+  return CORRECTION_CUE.test(liveWordsText(editor.state, draft.id, first));
+}
+
+function scheduleReview(draft: LiveDraft) {
+  stopReviewTimer(draft);
+  const editor = editorOf(draft);
+  if (!editor || draft.reviewer === null || draft.asking) return;
+  const count = wordCount(draft, editor);
+  const waiting = count - draft.reviewed;
+  if (waiting <= 0) return;
+  if (waiting >= REVIEW_WORDS + UNSETTLED_WORDS && !maySayCorrection(draft, editor)) {
+    review(draft, count - UNSETTLED_WORDS);
+    return;
+  }
+  draft.reviewTimer = setTimeout(() => review(draft, wordCount(draft, editor)), REVIEW_PAUSE_MS);
+}
+
+/** Asks about the words up to `last`, then marks and corrects what the answer names. */
+function review(draft: LiveDraft, last: number) {
+  stopReviewTimer(draft);
+  const editor = editorOf(draft);
+  const first = Math.min(draft.reviewed, last);
+  if (!editor || draft.reviewer === null || first === last) return;
+  const { state } = editor;
+  const before = liveWordsText(state, draft.id, Math.max(0, first - CONTEXT_WORDS), first);
+  const text = liveWordsText(state, draft.id, first, last);
+  draft.reviewed = last;
+  draft.asking = draft.reviewer
+    .review(before, text)
+    .then(async (answer) => {
+      if (!answer) return;
+      while (isAiming(editor)) await new Promise((resolve) => setTimeout(resolve, HELD_RETRY_MS));
+      if (editorOf(draft) !== editor) return;
+      if (answer.correction && CORRECTION_CUE.test(`${before} ${text}`)) {
+        dispatch(editor, applySpokenCorrection(editor.state, draft.id, answer.correction));
+      }
+      // A later transcript may have split or joined words before these ones.
+      const from = Math.max(0, first - UNSETTLED_WORDS);
+      const to = Math.min(wordCount(draft, editor), last + UNSETTLED_WORDS);
+      dispatch(editor, markLiveDoubts(editor.state, draft.id, from, to, answer.doubts));
+    })
+    .finally(() => {
+      draft.asking = null;
+      scheduleReview(draft);
     });
-  }, CORRECTION_PAUSE_MS);
+}
+
+/** Reviews every word left. */
+async function finishReview(draft: LiveDraft): Promise<void> {
+  if (draft.asking) await draft.asking;
+  const editor = editorOf(draft);
+  if (editor) review(draft, wordCount(draft, editor));
+  if (draft.asking) await draft.asking;
+  stopReviewTimer(draft);
+}
+
+function endReview(draft: LiveDraft) {
+  stopReviewTimer(draft);
+  draft.reviewer?.close();
 }
 
 /** The editor on screen for `draftKey`. Detaching keeps what its document says of the words. */
@@ -155,7 +219,16 @@ useLiveTranscriptStore.subscribe((state, previous) => {
   if (!recording) {
     const attached = draftKey ? editors.get(draftKey) : undefined;
     if (!draftKey || !attached) return;
-    recording = { id: randomUUID(), draftKey, transcript, parked: null };
+    recording = {
+      id: randomUUID(),
+      draftKey,
+      reviewer: environmentId === null ? null : openDictationReviewer(environmentId),
+      transcript,
+      parked: null,
+      reviewed: 0,
+      asking: null,
+      reviewTimer: null,
+    };
     dispatch(
       attached.editor,
       beginLiveWords(attached.editor.state, recording.id, attached.hasCaret()),
@@ -169,6 +242,7 @@ useLiveTranscriptStore.subscribe((state, previous) => {
 function abandon() {
   const draft = recording;
   recording = null;
+  if (draft) endReview(draft);
   const editor = draft && editorOf(draft);
   if (editor) dispatch(editor, removeLiveWords(editor.state, draft.id));
 }
@@ -195,8 +269,7 @@ export function placeLiveDraftMarker(jobId: DictationJobId, marker: string): boo
   const node = editor.schema.nodeFromJSON(content);
   const tr = placeAfterLiveWords(editor.state, draft.id, node);
   dispatch(editor, tr);
-  if (!tr) return false;
-  return true;
+  return tr !== null;
 }
 
 /** How a finished job reaches a draft no editor shows: only the words it does not have yet. */
@@ -209,6 +282,20 @@ export function missingLiveWords(jobId: string, text: string): string | null {
   return splitWords(text)
     .slice(last.newFrom + (last.oldTo - last.oldFrom))
     .join(" ");
+}
+
+/**
+ * Before the final text lands: a correction said right before Stop is applied first, so a draft
+ * that sends itself does not send the correction as words. `null` when there is nothing to wait for.
+ */
+export function settleLiveDraft(jobId: string, text: string): Promise<void> | null {
+  const draft = stopped.get(jobId);
+  const editor = draft && editorOf(draft);
+  if (!editor || draft.reviewer === null) return null;
+  dispatch(editor, hearTranscript(editor.state, draft.id, { confirmed: text, provisional: "" }));
+  if (!maySayCorrection(draft, editor)) return null;
+  const tooLong = new Promise<void>((resolve) => setTimeout(resolve, LAST_REVIEW_MS));
+  return Promise.race([finishReview(draft), tooLong]);
 }
 
 /**
@@ -230,7 +317,11 @@ export function deliverLiveDraft(jobId: string, text: string): boolean {
     tr.delete(spaced ? from - 1 : from, from + node.nodeSize);
   });
   dispatch(editor, tr.setMeta("addToHistory", false));
-  dispatch(editor, closeHistory(endLiveWords(editor.state, draft.id)));
+  dispatch(editor, closeHistory(editor.state.tr));
+  void finishReview(draft).finally(() => {
+    endReview(draft);
+    if (editorOf(draft) === editor) dispatch(editor, endLiveWords(editor.state, draft.id));
+  });
   return true;
 }
 
@@ -238,6 +329,7 @@ export function deliverLiveDraft(jobId: string, text: string): boolean {
 export function forgetLiveDraft(jobId: string): void {
   const draft = stopped.get(jobId);
   stopped.delete(jobId);
+  if (draft) endReview(draft);
   const editor = draft && editorOf(draft);
   if (editor) dispatch(editor, endLiveWords(editor.state, draft.id));
 }

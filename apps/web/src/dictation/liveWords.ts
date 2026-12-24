@@ -32,6 +32,14 @@ export interface LiveWords {
   readonly confirmedCount: number;
 }
 
+/** A word that was probably misheard, until the user settles it or it changes. */
+export interface LiveDoubt {
+  readonly word: string;
+  readonly likely: string;
+  readonly from: number;
+  readonly to: number;
+}
+
 type LiveWordsById = Readonly<Record<string, LiveWords>>;
 
 interface LiveWordsPluginState {
@@ -40,13 +48,16 @@ interface LiveWordsPluginState {
   readonly typing: boolean;
   /** Words landed in this document: `u` must use the editor's history, which steps over them. */
   readonly landed: boolean;
+  /** In document order. They outlive the recording. */
+  readonly doubts: ReadonlyArray<LiveDoubt>;
 }
 
 export const liveWordsKey = new PluginKey<LiveWordsPluginState>("mesura-live-words");
 
+const DOUBTS = "mesura-dictation-doubts";
 const SPOKEN_CORRECTION = "mesura-spoken-correction";
 
-const NONE: LiveWordsPluginState = { regions: {}, typing: false, landed: false };
+const NONE: LiveWordsPluginState = { regions: {}, typing: false, landed: false, doubts: [] };
 
 export function liveWordsPlugin(): Plugin<LiveWordsPluginState> {
   return new Plugin<LiveWordsPluginState>({
@@ -54,15 +65,25 @@ export function liveWordsPlugin(): Plugin<LiveWordsPluginState> {
     state: {
       init: () => NONE,
       apply: (tr, previous) => {
+        const doubts =
+          (tr.getMeta(DOUBTS) as ReadonlyArray<LiveDoubt> | undefined) ??
+          (tr.docChanged && previous.doubts.length > 0
+            ? carryDoubts(previous.doubts, tr.mapping, tr.doc)
+            : previous.doubts);
         const written = tr.getMeta(liveWordsKey) as LiveWordsById | undefined;
-        if (written) return { regions: written, typing: previous.typing, landed: true };
+        if (written) return { regions: written, typing: previous.typing, landed: true, doubts };
         const typing = tr.getMeta(SPOKEN_CORRECTION)
           ? previous.typing
           : tr.docChanged || (previous.typing && !tr.selectionSet);
-        if (!tr.docChanged) return typing === previous.typing ? previous : { ...previous, typing };
+        if (!tr.docChanged) {
+          return typing === previous.typing && doubts === previous.doubts
+            ? previous
+            : { ...previous, typing, doubts };
+        }
         return {
           typing,
           landed: previous.landed,
+          doubts,
           regions: Object.fromEntries(
             Object.entries(previous.regions).map(([id, region]) => [
               id,
@@ -111,6 +132,26 @@ const characterAt = (doc: ProseMirrorNode, position: number) =>
   position < 0 || position >= doc.content.size
     ? ""
     : doc.textBetween(position, position + 1, "\n", "\uFFFC");
+
+/** A doubt stands for the word as heard: any change to that word settles it. */
+function carryDoubts(
+  doubts: ReadonlyArray<LiveDoubt>,
+  mapping: Mappable,
+  doc: ProseMirrorNode,
+): ReadonlyArray<LiveDoubt> {
+  return doubts.flatMap((doubt) => {
+    const from = mapping.map(doubt.from, 1);
+    const to = mapping.map(doubt.to, -1);
+    const isSame =
+      to > from &&
+      doc.textBetween(from, to, "\n", "\uFFFC") === doubt.word &&
+      !isLetter(characterAt(doc, from - 1)) &&
+      !isLetter(characterAt(doc, to));
+    return isSame ? [{ ...doubt, from, to }] : [];
+  });
+}
+
+const isLetter = (character: string) => /[\p{L}\p{N}]/u.test(character);
 
 const isInk = (character: string) => character !== "" && !/\s/.test(character);
 
@@ -294,12 +335,13 @@ export function removeLiveWords(state: EditorState, id: string): Transaction | n
   return writeRegion(tr, state, id, null);
 }
 
-/** The words as the draft shows them now, with the position of each character. */
-function shownWords(state: EditorState, region: LiveWords) {
-  const start = region.words[0]?.from ?? region.end;
+/** Words `[first, last)` as the draft shows them now, with the position of each character. */
+function shownWords(state: EditorState, region: LiveWords, first = 0, last = region.words.length) {
+  const start = region.words[first]?.from ?? region.end;
+  const end = last < region.words.length ? region.words[last]!.from : region.end;
   let text = "";
   const positions: number[] = [];
-  state.doc.nodesBetween(start, region.end, (node, position) => {
+  state.doc.nodesBetween(start, Math.max(start, end), (node, position) => {
     if (!node.isText) {
       if (text && node.isTextblock) {
         text += "\n";
@@ -308,7 +350,7 @@ function shownWords(state: EditorState, region: LiveWords) {
       return;
     }
     const from = Math.max(0, start - position);
-    const to = Math.min(node.text!.length, region.end - position);
+    const to = Math.min(node.text!.length, end - position);
     for (let index = from; index < to; index += 1) {
       text += node.text![index];
       positions.push(position + index);
@@ -317,9 +359,75 @@ function shownWords(state: EditorState, region: LiveWords) {
   return { text, positions };
 }
 
-export function liveWordsText(state: EditorState, id: string): string {
+export function liveWordsText(
+  state: EditorState,
+  id: string,
+  first?: number,
+  last?: number,
+): string {
   const region = readLiveWords(state, id);
-  return region ? shownWords(state, region).text : "";
+  return region ? shownWords(state, region, first, last).text : "";
+}
+
+export function readLiveDoubts(state: EditorState): ReadonlyArray<LiveDoubt> {
+  return liveWordsKey.getState(state)?.doubts ?? [];
+}
+
+/** The doubt the caret touches. */
+export function doubtAtCaret(state: EditorState): LiveDoubt | null {
+  const { from, to, empty } = state.selection;
+  if (!empty) return null;
+  return readLiveDoubts(state).find((doubt) => doubt.from <= from && to <= doubt.to) ?? null;
+}
+
+const writeDoubts = (tr: Transaction, doubts: ReadonlyArray<LiveDoubt>) =>
+  tr
+    .setMeta(
+      DOUBTS,
+      doubts.toSorted((left, right) => left.from - right.from),
+    )
+    .setMeta("addToHistory", false);
+
+/** Marks the doubted words among `[first, last)`, except the ones the user already changed. */
+export function markLiveDoubts(
+  state: EditorState,
+  id: string,
+  first: number,
+  last: number,
+  found: ReadonlyArray<{ readonly word: string; readonly likely: string }>,
+): Transaction | null {
+  const region = readLiveWords(state, id);
+  if (!region || found.length === 0) return null;
+  const { text, positions } = shownWords(state, region, first, last);
+  const known = readLiveDoubts(state);
+  const added: LiveDoubt[] = [];
+  for (const { word, likely } of found) {
+    if (word === "" || likely === "" || word.toLowerCase() === likely.toLowerCase()) continue;
+    let at = text.indexOf(word);
+    while (at >= 0 && (isLetter(text[at - 1] ?? "") || isLetter(text[at + word.length] ?? ""))) {
+      at = text.indexOf(word, at + 1);
+    }
+    if (at < 0) continue;
+    const from = positions[at]!;
+    const to = positions[at + word.length - 1]! + 1;
+    const isTaken =
+      region.words.some((heard) => heard.owned && heard.from < to && from < heard.to) ||
+      [...known, ...added].some((doubt) => doubt.from < to && from < doubt.to);
+    if (!isTaken) added.push({ word, likely, from, to });
+  }
+  return added.length > 0 ? writeDoubts(state.tr, [...known, ...added]) : null;
+}
+
+/** Writes what was probably said, as an edit of the user's that undo takes back. */
+export function acceptLiveDoubt(state: EditorState, doubt: LiveDoubt): Transaction {
+  return state.tr.insertText(doubt.likely, doubt.from, doubt.to);
+}
+
+export function dismissLiveDoubt(state: EditorState, doubt: LiveDoubt): Transaction {
+  return writeDoubts(
+    state.tr,
+    readLiveDoubts(state).filter((other) => other.from !== doubt.from),
+  );
 }
 
 /**

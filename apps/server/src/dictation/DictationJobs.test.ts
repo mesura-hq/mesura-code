@@ -139,7 +139,6 @@ const startDictationJobs = (options: HarnessOptions = {}) =>
       LiveDictation,
       LiveDictation.of({
         open: () => Effect.die("not used by jobs"),
-        correct: () => Effect.die("not used by jobs"),
         cancel: () => Effect.die("not used by jobs"),
         stopAll: () => Effect.die("not used by jobs"),
         take: () => Effect.succeed(options.live ?? { kind: "incomplete", text: "" }),

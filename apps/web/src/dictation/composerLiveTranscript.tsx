@@ -6,6 +6,7 @@ import { createPortal } from "react-dom";
 
 import { attachLiveDraftEditor, isRecordingLiveWords } from "./liveDraft";
 import { useLiveTranscriptInDraft } from "./liveTranscriptStore";
+import { LiveDoubtHint } from "./LiveDoubtHint";
 import { LiveTranscriptInline } from "./LiveTranscriptText";
 import { caretFollowsWords, liveWordsKey, liveWordsPlugin } from "./liveWords";
 
@@ -40,9 +41,17 @@ export const ComposerLiveTranscriptExtension = Extension.create({
 });
 
 function liveWordsDecorations(state: EditorState, host: LiveTranscriptHost | undefined) {
-  const regions = Object.entries(liveWordsKey.getState(state)?.regions ?? {});
-  if (regions.length === 0) return null;
-  const decorations: Decoration[] = [];
+  const live = liveWordsKey.getState(state);
+  const regions = Object.entries(live?.regions ?? {});
+  const doubts = live?.doubts ?? [];
+  if (regions.length === 0 && doubts.length === 0) return null;
+  const decorations = doubts.map((doubt) =>
+    Decoration.inline(doubt.from, doubt.to, {
+      class:
+        "underline decoration-destructive decoration-wavy decoration-from-font underline-offset-4",
+      "data-dictation-doubt": doubt.likely,
+    }),
+  );
   for (const [id, region] of regions) {
     for (const word of region.words.slice(region.confirmedCount)) {
       if (word.owned || word.to <= word.from) continue;
@@ -87,9 +96,13 @@ export function ComposerLiveTranscript(props: {
       detach?.();
     };
   }, [editor, draftKey, hasCaret]);
-  return shown && props.editor ? (
-    <PlacedLiveTranscript editor={props.editor} hasCaret={props.hasCaret} />
-  ) : null;
+  if (!editor) return null;
+  return (
+    <>
+      {shown ? <PlacedLiveTranscript editor={editor} hasCaret={hasCaret} /> : null}
+      <LiveDoubtHint editor={editor} />
+    </>
+  );
 }
 
 function PlacedLiveTranscript(props: {

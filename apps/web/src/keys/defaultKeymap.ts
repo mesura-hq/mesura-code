@@ -21,6 +21,8 @@ export type EngineCommand =
   | "composer.toggleExpanded"
   | "flash.jump"
   | "flash.words"
+  | "dictation.nextDoubt"
+  | "dictation.previousDoubt"
   | "pane.resizeMode";
 
 interface CommandEntry {
@@ -79,6 +81,20 @@ const NATIVE: ReadonlyArray<CommandEntry & { readonly command: EngineCommand }> 
     command: "flash.jump",
     title: "Flash",
     mode: ["normal", "visual"],
+    scope: "composer",
+  },
+  {
+    keys: "]d",
+    command: "dictation.nextDoubt",
+    title: "Next doubtful word",
+    mode: "normal",
+    scope: "composer",
+  },
+  {
+    keys: "[d",
+    command: "dictation.previousDoubt",
+    title: "Previous doubtful word",
+    mode: "normal",
     scope: "composer",
   },
   {
