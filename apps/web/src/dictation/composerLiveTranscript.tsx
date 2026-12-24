@@ -1,11 +1,13 @@
 import { type Editor, Extension } from "@tiptap/core";
-import { type EditorState, Plugin, Selection } from "@tiptap/pm/state";
+import { type EditorState, Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { attachLiveDraftEditor, isRecordingLiveWords } from "./liveDraft";
 import { useLiveTranscriptInDraft } from "./liveTranscriptStore";
 import { LiveTranscriptInline } from "./LiveTranscriptText";
+import { caretFollowsWords, liveWordsKey, liveWordsPlugin } from "./liveWords";
 
 interface LiveTranscriptHost {
   readonly element: HTMLElement;
@@ -16,8 +18,8 @@ interface LiveTranscriptHost {
 const hosts = new WeakMap<Editor, LiveTranscriptHost>();
 
 /**
- * Draws the recording's words where the marker would go in now. They are a decoration, never
- * document text: nothing is saved, sent or undone until the job fills the marker.
+ * Greys the words that may still change and marks where the next one lands. The words themselves
+ * are draft text (`liveWords.ts`).
  */
 export const ComposerLiveTranscriptExtension = Extension.create({
   name: "mesura-live-transcript",
@@ -28,30 +30,40 @@ export const ComposerLiveTranscriptExtension = Extension.create({
         props: {
           decorations: (state) => {
             const host = hosts.get(editor);
-            return host ? liveTranscriptDecoration(state, host) : null;
+            return liveWordsDecorations(state, host);
           },
         },
       }),
+      liveWordsPlugin(),
     ];
   },
 });
 
-function liveTranscriptDecoration(state: EditorState, host: LiveTranscriptHost): DecorationSet {
-  const position = host.hasCaret() ? state.selection.from : Selection.atEnd(state.doc).from;
-  const $position = state.doc.resolve(position);
-  const before = $position.parent.textBetween(0, $position.parentOffset, undefined, "\uFFFC");
-  const after = $position.parent.textBetween(
-    $position.parentOffset,
-    $position.parent.content.size,
-    undefined,
-    "\uFFFC",
-  );
-  host.element.toggleAttribute("data-space-before", /\S$/.test(before));
-  host.element.toggleAttribute("data-space-after", /^\S/.test(after));
-  // A negative side leaves the caret after the words, as if they were typed.
-  return DecorationSet.create(state.doc, [
-    Decoration.widget(position, host.element, { key: "mesura-live-transcript", side: -1 }),
-  ]);
+function liveWordsDecorations(state: EditorState, host: LiveTranscriptHost | undefined) {
+  const regions = Object.entries(liveWordsKey.getState(state)?.regions ?? {});
+  if (regions.length === 0) return null;
+  const decorations: Decoration[] = [];
+  for (const [id, region] of regions) {
+    for (const word of region.words.slice(region.confirmedCount)) {
+      if (word.owned || word.to <= word.from) continue;
+      decorations.push(
+        Decoration.inline(word.from, word.to, {
+          class: "text-muted-foreground italic",
+          "data-dictation-provisional": "",
+        }),
+      );
+    }
+    if (!host || !isRecordingLiveWords(id)) continue;
+    const { parent, parentOffset } = state.doc.resolve(region.end);
+    const before = parent.textBetween(0, parentOffset, undefined, "\uFFFC");
+    host.element.toggleAttribute("data-space-before", /\S$/.test(before));
+    host.element.toggleAttribute("data-empty", region.words.length === 0);
+    host.element.toggleAttribute("data-caret-away", !caretFollowsWords(state, region));
+    decorations.push(
+      Decoration.widget(region.end, host.element, { key: "mesura-live-transcript", side: -1 }),
+    );
+  }
+  return DecorationSet.create(state.doc, decorations);
 }
 
 export function ComposerLiveTranscript(props: {
@@ -60,6 +72,21 @@ export function ComposerLiveTranscript(props: {
   readonly hasCaret: () => boolean;
 }) {
   const shown = useLiveTranscriptInDraft(props.draftKey);
+  const { editor, draftKey, hasCaret } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: hands the draft's editor to the recording that writes into it, and takes it back
+  useLayoutEffect(() => {
+    if (!editor || draftKey === undefined) return;
+    let detach: (() => void) | null = null;
+    let left = false;
+    // The composer puts the draft into the editor in this same commit, after this effect.
+    queueMicrotask(() => {
+      if (!left && !editor.isDestroyed) detach = attachLiveDraftEditor(draftKey, editor, hasCaret);
+    });
+    return () => {
+      left = true;
+      detach?.();
+    };
+  }, [editor, draftKey, hasCaret]);
   return shown && props.editor ? (
     <PlacedLiveTranscript editor={props.editor} hasCaret={props.hasCaret} />
   ) : null;
@@ -72,8 +99,7 @@ function PlacedLiveTranscript(props: {
   const { editor, hasCaret } = props;
   const [element] = useState(() => {
     const created = document.createElement("span");
-    created.className =
-      "data-space-before:before:content-['_'] data-space-after:after:content-['_']";
+    created.className = "group/live data-space-before:before:content-['_']";
     return created;
   });
 
@@ -110,6 +136,8 @@ function keepNewestWordsInView(scroller: HTMLElement, words: HTMLElement): () =>
     following = hiddenHeight() <= 4;
   };
   const follow = () => {
+    // The user is editing further up: the newest words must not take the view from them.
+    if (words.hasAttribute("data-caret-away")) return;
     const hidden = following ? hiddenHeight() : 0;
     if (hidden > 0) scroller.scrollTop += Math.ceil(hidden);
   };
@@ -117,7 +145,7 @@ function keepNewestWordsInView(scroller: HTMLElement, words: HTMLElement): () =>
   follow();
   const observer = new MutationObserver(follow);
   scroller.addEventListener("scroll", onScroll, { passive: true });
-  observer.observe(words, { childList: true, characterData: true, subtree: true });
+  observer.observe(scroller, { childList: true, characterData: true, subtree: true });
   return () => {
     scroller.removeEventListener("scroll", onScroll);
     observer.disconnect();

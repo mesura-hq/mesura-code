@@ -20,6 +20,7 @@ export type EngineCommand =
   | "chat.nextUserMessage"
   | "composer.toggleExpanded"
   | "flash.jump"
+  | "flash.words"
   | "pane.resizeMode";
 
 interface CommandEntry {
@@ -77,6 +78,13 @@ const NATIVE: ReadonlyArray<CommandEntry & { readonly command: EngineCommand }> 
     keys: "s",
     command: "flash.jump",
     title: "Flash",
+    mode: ["normal", "visual"],
+    scope: "composer",
+  },
+  {
+    keys: "S",
+    command: "flash.words",
+    title: "Pick words",
     mode: ["normal", "visual"],
     scope: "composer",
   },

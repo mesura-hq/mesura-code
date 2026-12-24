@@ -115,6 +115,11 @@ export const DictationLiveCommand = Schema.Union([
     type: Schema.Literal("cancel"),
     sessionId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
   }),
+  /** PROTOTYPE. Asks whether the end of `text` is a spoken correction of what comes before it. */
+  Schema.Struct({
+    type: Schema.Literal("correct"),
+    text: TrimmedNonEmptyString.check(Schema.isMaxLength(2_000)),
+  }),
 ]);
 export type DictationLiveCommand = typeof DictationLiveCommand.Type;
 
@@ -138,6 +143,19 @@ export const DictationLiveEvent = Schema.Union([
     status: DictationLiveStatus,
   }),
   Schema.Struct({ type: Schema.Literal("finished") }),
+  /** PROTOTYPE. The answer to `correct`; `null` when it is not a correction. */
+  Schema.Struct({
+    type: Schema.Literal("correction"),
+    correction: Schema.NullOr(
+      Schema.Struct({
+        /** Exact words of the text, and what replaces them. */
+        wrong: Schema.String,
+        right: Schema.String,
+        /** The words that only gave the correction, which leave the text. */
+        spoken: Schema.String,
+      }),
+    ),
+  }),
   /** Live text ended; the recording itself continues and is transcribed whole when it stops. */
   Schema.Struct({ type: Schema.Literal("unavailable"), reason: Schema.String }),
 ]);

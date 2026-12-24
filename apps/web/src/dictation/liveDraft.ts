@@ -1,0 +1,251 @@
+import type { DictationJobId, EnvironmentId } from "@t3tools/contracts";
+import type { Editor } from "@tiptap/core";
+import type { Transaction } from "@tiptap/pm/state";
+import { closeHistory } from "@tiptap/pm/history";
+
+import { composerSurface } from "~/keys/composer/composerSurface";
+import { randomUUID } from "~/lib/utils";
+import { readSpokenCorrection } from "./liveTranscription";
+import { literalLineContent } from "./literalDictationContent";
+import { type LiveTranscript, useLiveTranscriptStore } from "./liveTranscriptStore";
+import {
+  applySpokenCorrection,
+  beginLiveWords,
+  liveWordsText,
+  endLiveWords,
+  hearTranscript,
+  placeAfterLiveWords,
+  type ParkedLiveWords,
+  readLiveWords,
+  removeLiveWords,
+  resumeLiveWords,
+} from "./liveWords";
+import { splitWords, wordChanges } from "./wordChanges";
+
+/**
+ * PROTOTYPE. Keeps a recording's words in the draft it dictates into, as text the user can edit
+ * while more arrives, from the recording's start until its job delivers the final text.
+ */
+
+interface LiveDraft {
+  readonly id: string;
+  readonly draftKey: string;
+  transcript: LiveTranscript;
+  parked: ParkedLiveWords | null;
+}
+
+interface AttachedEditor {
+  readonly editor: Editor;
+  readonly hasCaret: () => boolean;
+}
+
+const editors = new Map<string, AttachedEditor>();
+let recording: LiveDraft | null = null;
+/** Stopped recordings whose job has not delivered yet. */
+const stopped = new Map<string, LiveDraft>();
+let heldTimer: ReturnType<typeof setTimeout> | null = null;
+const HELD_RETRY_MS = 120;
+
+const allDrafts = () => (recording ? [recording, ...stopped.values()] : [...stopped.values()]);
+
+function editorOf(draft: LiveDraft): Editor | null {
+  const editor = editors.get(draft.draftKey)?.editor;
+  return editor && !editor.isDestroyed && !draft.parked ? editor : null;
+}
+
+const dispatch = (editor: Editor, tr: Transaction | null) => {
+  if (tr) editor.view.dispatch(tr);
+};
+
+/**
+ * Whether the user is aiming at the text: labels, a selection or a half-typed command would end
+ * up on other words. The words wait, and land together afterwards.
+ */
+function isAiming(editor: Editor): boolean {
+  if (editor.view.composing) return true;
+  if (!editor.view.hasFocus()) return false;
+  if (!editor.state.selection.empty) return true;
+  return composerSurface.mode() === "visual" || composerSurface.isPending();
+}
+
+function hear(draft: LiveDraft) {
+  const editor = editorOf(draft);
+  if (!editor) return;
+  if (isAiming(editor)) {
+    heldTimer ??= setTimeout(() => {
+      heldTimer = null;
+      for (const waiting of allDrafts()) hear(waiting);
+    }, HELD_RETRY_MS);
+    return;
+  }
+  const tr = hearTranscript(editor.state, draft.id, draft.transcript);
+  dispatch(editor, tr);
+  if (tr?.docChanged) listenForCorrection(draft, editor);
+}
+
+/** Phrases that may open a spoken correction. Only these ask the model, which then decides. */
+const CORRECTION_CUE =
+  /(?<!\p{L})(?:perd[oó]n|quise decir|quiero decir|mejor dicho|correcci[oó]n|corrijo|correg[ií]|me equivoqu[eé]|i meant?|correction|no,? \S+ no)(?!\p{L})/giu;
+/** A correction ends with a pause: asking before it would cut it short. */
+const CORRECTION_PAUSE_MS = 900;
+const CORRECTION_CONTEXT = 600;
+let environmentId: EnvironmentId | null = null;
+let correctionTimer: ReturnType<typeof setTimeout> | null = null;
+let cuesHandled = 0;
+
+/** The server that transcribes the next recording also reads its spoken corrections. */
+export function prepareLiveDraft(environment: EnvironmentId | undefined): void {
+  environmentId = environment ?? null;
+  cuesHandled = 0;
+}
+
+function listenForCorrection(draft: LiveDraft, editor: Editor) {
+  if (correctionTimer !== null) clearTimeout(correctionTimer);
+  const heard = `${draft.transcript.confirmed} ${draft.transcript.provisional}`;
+  const cues = [...heard.matchAll(CORRECTION_CUE)].length;
+  if (cues <= cuesHandled || environmentId === null) return;
+  const environment = environmentId;
+  correctionTimer = setTimeout(() => {
+    correctionTimer = null;
+    cuesHandled = cues;
+    const text = liveWordsText(editor.state, draft.id).slice(-CORRECTION_CONTEXT);
+    void readSpokenCorrection(environment, text).then((correction) => {
+      if (!correction || editorOf(draft) !== editor) return;
+      dispatch(editor, applySpokenCorrection(editor.state, draft.id, correction));
+    });
+  }, CORRECTION_PAUSE_MS);
+}
+
+/** The editor on screen for `draftKey`. Detaching keeps what its document says of the words. */
+export function attachLiveDraftEditor(
+  draftKey: string,
+  editor: Editor,
+  hasCaret: () => boolean,
+): () => void {
+  editors.set(draftKey, { editor, hasCaret });
+  for (const draft of allDrafts()) {
+    if (draft.draftKey !== draftKey || !draft.parked) continue;
+    dispatch(editor, resumeLiveWords(editor.state, draft.id, draft.parked));
+    draft.parked = null;
+    hear(draft);
+  }
+  return () => {
+    if (editors.get(draftKey)?.editor !== editor) return;
+    for (const draft of allDrafts()) {
+      if (draft.draftKey !== draftKey || draft.parked) continue;
+      const region = readLiveWords(editor.state, draft.id);
+      if (region) draft.parked = { region, doc: editor.state.doc };
+    }
+    editors.delete(draftKey);
+  };
+}
+
+useLiveTranscriptStore.subscribe((state, previous) => {
+  const { transcript, draftKey } = state;
+  for (const [jobId, draft] of stopped) {
+    const latest = state.stopped[jobId];
+    if (!latest || latest === draft.transcript) continue;
+    draft.transcript = latest;
+    hear(draft);
+  }
+  if (transcript === null) {
+    if (previous.transcript !== null && recording) abandon();
+    return;
+  }
+  if (!recording) {
+    const attached = draftKey ? editors.get(draftKey) : undefined;
+    if (!draftKey || !attached) return;
+    recording = { id: randomUUID(), draftKey, transcript, parked: null };
+    dispatch(
+      attached.editor,
+      beginLiveWords(attached.editor.state, recording.id, attached.hasCaret()),
+    );
+  } else if (recording.transcript === transcript) return;
+  recording.transcript = transcript;
+  hear(recording);
+});
+
+/** Cancelled, restarted, or live text was turned off: the words go. */
+function abandon() {
+  const draft = recording;
+  recording = null;
+  const editor = draft && editorOf(draft);
+  if (editor) dispatch(editor, removeLiveWords(editor.state, draft.id));
+}
+
+/** The recording's words belong to `jobId` from here on. False when it has none in a draft. */
+export function stopLiveDraft(jobId: DictationJobId, keepsWords: boolean): boolean {
+  if (!recording) return false;
+  if (!keepsWords) {
+    abandon();
+    return false;
+  }
+  stopped.set(jobId, recording);
+  recording = null;
+  return true;
+}
+
+/** Puts the job's marker right after its words, wherever the caret is. */
+export function placeLiveDraftMarker(jobId: DictationJobId, marker: string): boolean {
+  const draft = stopped.get(jobId);
+  const editor = draft && editorOf(draft);
+  if (!editor) return false;
+  dispatch(editor, hearTranscript(editor.state, draft.id, draft.transcript));
+  const [content] = literalLineContent(marker);
+  const node = editor.schema.nodeFromJSON(content);
+  const tr = placeAfterLiveWords(editor.state, draft.id, node);
+  dispatch(editor, tr);
+  if (!tr) return false;
+  return true;
+}
+
+/** How a finished job reaches a draft no editor shows: only the words it does not have yet. */
+export function missingLiveWords(jobId: string, text: string): string | null {
+  const draft = stopped.get(jobId);
+  if (!draft?.parked) return null;
+  const heard = draft.parked.region.words.map((word) => word.heard);
+  const last = wordChanges(heard, splitWords(text)).at(-1);
+  if (!last || last.oldTo < heard.length) return "";
+  return splitWords(text)
+    .slice(last.newFrom + (last.oldTo - last.oldFrom))
+    .join(" ");
+}
+
+/**
+ * Brings the words to the job's final text, keeping every edit, and takes the marker out. False
+ * when the words are not in an editor.
+ */
+export function deliverLiveDraft(jobId: string, text: string): boolean {
+  const draft = stopped.get(jobId);
+  if (!draft) return false;
+  const editor = editorOf(draft);
+  if (!editor) return false;
+  stopped.delete(jobId);
+  dispatch(editor, hearTranscript(editor.state, draft.id, { confirmed: text, provisional: "" }));
+  const { tr, doc } = editor.state;
+  doc.descendants((node, position) => {
+    if (node.attrs.contextId !== jobId) return;
+    const from = tr.mapping.map(position);
+    const spaced = doc.textBetween(Math.max(0, position - 1), position, "\n", "\uFFFC") === " ";
+    tr.delete(spaced ? from - 1 : from, from + node.nodeSize);
+  });
+  dispatch(editor, tr.setMeta("addToHistory", false));
+  dispatch(editor, closeHistory(endLiveWords(editor.state, draft.id)));
+  return true;
+}
+
+/** The job is over without its text: the words stay as they are, as plain draft text. */
+export function forgetLiveDraft(jobId: string): void {
+  const draft = stopped.get(jobId);
+  stopped.delete(jobId);
+  const editor = draft && editorOf(draft);
+  if (editor) dispatch(editor, endLiveWords(editor.state, draft.id));
+}
+
+/** Whether the job's words are in the draft already, so its marker shows none. */
+export const isLiveDraftJob = (jobId: string): boolean => stopped.has(jobId);
+
+/** Whether `draftKey` shows the words of the recording in progress. */
+export const isRecordingInto = (draftKey: string): boolean => recording?.draftKey === draftKey;
+
+export const isRecordingLiveWords = (id: string): boolean => recording?.id === id;

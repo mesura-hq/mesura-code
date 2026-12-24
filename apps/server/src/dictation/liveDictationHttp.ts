@@ -43,6 +43,12 @@ export const runLiveDictationSocket = Effect.fn("LiveDictation.runSocket")(funct
         .pipe(Effect.tapError(({ reason }) => send({ type: "unavailable", reason })));
       session = opened;
       yield* opened.follow(send).pipe(Effect.ignore, Effect.forkScoped);
+    } else if (command.type === "correct") {
+      yield* live.correct(command.text).pipe(
+        Effect.flatMap((correction) => send({ type: "correction", correction })),
+        Effect.ignore,
+        Effect.forkScoped,
+      );
     } else if (command.type === "finish") yield* session?.finish(command.samples) ?? Effect.void;
     else {
       yield* live.cancel({ sessionId: command.sessionId, owner });

@@ -77,6 +77,24 @@ async function openLiveSocket(environmentId: EnvironmentId): Promise<WebSocket> 
   return socket;
 }
 
+/** PROTOTYPE. Asks the server what the end of `text` corrects. Its own socket: this is rare. */
+export async function readSpokenCorrection(environmentId: EnvironmentId, text: string) {
+  const socket = await openLiveSocket(environmentId);
+  return await new Promise<Extract<DictationLiveEvent, { type: "correction" }>["correction"]>(
+    (resolve) => {
+      const command: DictationLiveCommand = { type: "correct", text };
+      socket.addEventListener("open", () => socket.send(JSON.stringify(command)));
+      socket.addEventListener("message", ({ data }) => {
+        const event = Option.getOrNull(decodeEvent(data));
+        if (event?.type !== "correction") return;
+        resolve(event.correction);
+        socket.close();
+      });
+      socket.addEventListener("close", () => resolve(null));
+    },
+  );
+}
+
 /** Asks once over `socket`, and closes it. */
 const requestCancel = (socket: WebSocket, sessionId: string) =>
   new Promise<boolean>((resolve) => {
@@ -284,7 +302,7 @@ export function startLiveTranscription(
       return;
     }
     if (event.type === "finished") end("finished");
-    else end("unavailable", event.reason);
+    else if (event.type === "unavailable") end("unavailable", event.reason);
   };
 
   function connect() {

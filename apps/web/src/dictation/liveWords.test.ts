@@ -1,0 +1,175 @@
+import { Schema } from "@tiptap/pm/model";
+import { history, undo } from "@tiptap/pm/history";
+import { EditorState, TextSelection, type Transaction } from "@tiptap/pm/state";
+import { describe, expect, it } from "vite-plus/test";
+
+import {
+  applySpokenCorrection,
+  beginLiveWords,
+  hearTranscript,
+  liveWordsPlugin,
+  readLiveWords,
+  removeLiveWords,
+  resumeLiveWords,
+} from "./liveWords";
+import { wordChanges } from "./wordChanges";
+
+const schema = new Schema({
+  nodes: {
+    doc: { content: "paragraph+" },
+    paragraph: { content: "text*", toDOM: () => ["p", 0] },
+    text: {},
+  },
+});
+
+function draft(text = "", caret = text.length) {
+  const paragraph = schema.node("paragraph", null, text ? [schema.text(text)] : []);
+  let state = EditorState.create({
+    doc: schema.node("doc", null, [paragraph]),
+    plugins: [history(), liveWordsPlugin()],
+  });
+  const apply = (tr: Transaction | null) => {
+    if (tr) state = state.apply(tr);
+  };
+  apply(state.tr.setSelection(TextSelection.create(state.doc, caret + 1)));
+  apply(beginLiveWords(state, "a", true));
+  return {
+    apply,
+    get state() {
+      return state;
+    },
+    get text() {
+      return state.doc.textContent;
+    },
+    get caret() {
+      return state.selection.from - 1;
+    },
+    hear: (confirmed: string, provisional = "") =>
+      apply(hearTranscript(state, "a", { confirmed, provisional })),
+    replace(from: string, to: string) {
+      const at = state.doc.textContent.indexOf(from) + 1;
+      apply(state.tr.insertText(to, at, at + from.length));
+    },
+    moveTo: (offset: number) =>
+      apply(state.tr.setSelection(TextSelection.create(state.doc, offset + 1))),
+  };
+}
+
+describe("wordChanges", () => {
+  it("aligns on the words both texts share", () => {
+    expect(wordChanges(["a", "b", "c", "d"], ["a", "x", "c", "d", "e"])).toEqual([
+      { oldFrom: 1, oldTo: 2, newFrom: 1, newTo: 2 },
+      { oldFrom: 4, oldTo: 4, newFrom: 4, newTo: 5 },
+    ]);
+  });
+});
+
+describe("live words in a draft", () => {
+  it("arrive as text and carry a caret that has not moved away", () => {
+    const d = draft("Hola.");
+    d.hear("", "el di");
+    d.hear("", "el diploy queda");
+    expect(d.text).toBe("Hola. el diploy queda");
+    expect(d.caret).toBe(d.text.length);
+  });
+
+  it("keep the space on both sides in the middle of a draft", () => {
+    const d = draft("antes después", 5);
+    d.hear("", "uno");
+    d.hear("uno dos");
+    expect(d.text).toBe("antes uno dos después");
+  });
+
+  it("never write again a word the user changed, and still finish the others", () => {
+    const d = draft();
+    d.hear("", "el diploy queda para el juev");
+    d.replace("diploy", "deploy");
+    d.hear("", "el diploy queda para el jueves");
+    d.hear("El diploi queda para el jueves.");
+    expect(d.text).toBe("El deploy queda para el jueves.");
+  });
+
+  it("keep a word the user made longer", () => {
+    const d = draft();
+    d.hear("", "las casa rojas");
+    d.apply(d.state.tr.insertText("s", 9));
+    d.hear("Las casa, rojas.");
+    expect(d.text).toBe("Las casas rojas.");
+  });
+
+  it("keep words the user deleted out, and put what follows after them", () => {
+    const d = draft();
+    d.hear("", "bueno eh el jueves");
+    d.replace("eh ", "");
+    d.hear("Bueno, eh el jueves vemos.");
+    expect(d.text).toBe("Bueno, el jueves vemos.");
+  });
+
+  it("keep text the user added between them", () => {
+    const d = draft();
+    d.hear("", "el deploy queda");
+    d.replace("deploy", "deploy (de la web)");
+    d.hear("El deploy queda listo.");
+    expect(d.text).toBe("El deploy (de la web) queda listo.");
+  });
+
+  it("leave a caret that moved away where it is", () => {
+    const d = draft();
+    d.hear("", "uno dos tres");
+    d.moveTo(5);
+    d.hear("", "uno dos tres cuatro");
+    expect(d.caret).toBe(5);
+    expect(d.text).toBe("uno dos tres cuatro");
+  });
+
+  it("do not split what the user is typing at their end", () => {
+    const d = draft();
+    d.hear("", "uno dos");
+    d.apply(d.state.tr.insertText(", y"));
+    d.hear("", "uno dos tres");
+    expect(d.text).toBe("uno dos, y tres");
+    expect(d.caret).toBe("uno dos, y".length);
+  });
+
+  it("are not undone with the user's edit", () => {
+    const d = draft();
+    d.hear("", "el diploy queda");
+    d.replace("diploy", "deploy");
+    d.hear("", "el diploy queda para el jueves");
+    undo(d.state, d.apply);
+    expect(d.text).toBe("el diploy queda para el jueves");
+  });
+
+  it("leave with their recording", () => {
+    const d = draft("Hola.");
+    d.hear("", "uno dos");
+    d.apply(removeLiveWords(d.state, "a"));
+    expect(d.text).toBe("Hola.");
+  });
+
+  it("take a spoken correction, and the final text does not bring it back", () => {
+    const d = draft();
+    d.hear("", "el diploy queda para el jueves perdón quise decir deploy");
+    d.apply(
+      applySpokenCorrection(d.state, "a", {
+        wrong: "diploy",
+        right: "deploy",
+        spoken: "perdón quise decir deploy",
+      }),
+    );
+    expect(d.text).toBe("el deploy queda para el jueves");
+    d.hear("El diploy queda para el jueves, perdón, quise decir deploy. Avisá.");
+    expect(d.text).toBe("El deploy queda para el jueves, Avisá.");
+  });
+
+  it("find their place again in a rebuilt document", () => {
+    const d = draft();
+    d.hear("uno diploy tres");
+    d.replace("diploy", "deploy");
+    const parked = { region: readLiveWords(d.state, "a")!, doc: d.state.doc };
+    const other = draft("uno deploy tres y algo");
+    other.apply(resumeLiveWords(other.state, "a", parked));
+    other.hear("Uno diploy tres cuatro");
+    expect(other.text).toBe("Uno deploy tres y algo cuatro");
+  });
+});

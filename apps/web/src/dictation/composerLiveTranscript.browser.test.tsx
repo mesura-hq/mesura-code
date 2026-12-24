@@ -49,33 +49,31 @@ function setup() {
 }
 
 describe("live words in the composer", () => {
-  it("shows them after the draft without making them part of it", async () => {
-    const { Composer, drafts, editorRef } = setup();
+  it("puts them in the draft, and takes them out when the recording is cancelled", async () => {
+    const { Composer, editorRef } = setup();
     await using screen = await render(<Composer initial="Hola equipo" />);
     await act(async () => hear({ confirmed: "revisen la agenda", provisional: "de mañana" }));
 
     await expect
       .element(screen.getByRole("textbox"))
-      .toHaveTextContent("Hola equiporevisen la agenda de mañana");
-    expect(editorRef.current!.readSnapshot().value).toBe("Hola equipo");
-    expect(drafts).toEqual([]);
+      .toHaveTextContent("Hola equipo revisen la agenda de mañana");
+    expect(editorRef.current!.readSnapshot().value).toBe("Hola equipo revisen la agenda de mañana");
 
     await act(async () => useLiveTranscriptStore.setState({ transcript: null }));
     expect(screen.getByRole("textbox").element().textContent).toBe("Hola equipo");
   });
 
-  it("keeps typed text out of the words, which move along with the caret", async () => {
+  it("keeps a word the user corrects while more arrive", async () => {
     const { Composer, drafts } = setup();
-    await using screen = await render(<Composer initial="uno dos" />);
+    await using screen = await render(<Composer initial="" />);
     const textbox = screen.getByRole("textbox");
     await userEvent.click(textbox);
-    await userEvent.keyboard("{Home}");
-    await act(async () => hear({ confirmed: "dictado" }));
-    await vi.waitFor(() => expect(textbox.element().textContent).toBe("dictadouno dos"));
+    await act(async () => hear({ provisional: "casa roja" }));
+    await vi.waitFor(() => expect(textbox.element().textContent).toBe("casa roja"));
 
-    await userEvent.keyboard("cero ");
-    await vi.waitFor(() => expect(drafts.at(-1)).toBe("cero uno dos"));
-    expect(textbox.element().textContent).toBe("cero dictadouno dos");
+    await userEvent.keyboard("{Home}{Delete}m");
+    await act(async () => hear({ confirmed: "Casa roja, grande." }));
+    await vi.waitFor(() => expect(drafts.at(-1)).toBe("masa roja, grande."));
   });
 
   it("leaves a draft that is not the recording's alone", async () => {

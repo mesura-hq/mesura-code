@@ -12,6 +12,7 @@ import {
   toComposerThreadTarget,
 } from "./dictationController";
 import { useOwnDictationJobsStore } from "./dictationSessionStore";
+import { isLiveDraftJob } from "./liveDraft";
 import { useLiveTranscriptStore } from "./liveTranscriptStore";
 import { disarmSendWhenReady, useSendWhenReadyArmed } from "./sendWhenReady";
 
@@ -26,7 +27,8 @@ export function DictationSlotChip(props: { readonly jobId: string; readonly iner
   const own = useOwnDictationJobsStore((state) => state.jobs[props.jobId]);
   // The words heard live stay in place until the job's text replaces the marker.
   const heard = useLiveTranscriptStore((state) => state.stopped[props.jobId]);
-  const heardText = heard ? `${heard.confirmed} ${heard.provisional}`.trim() : "";
+  const heardText =
+    heard && !isLiveDraftJob(props.jobId) ? `${heard.confirmed} ${heard.provisional}`.trim() : "";
   const composer = use(ComposerContextActionsContext);
   const { jobs } = useDictationJobs(own?.environmentId ?? composer.environmentId);
   const job = jobs.find((candidate) => candidate.id === props.jobId);

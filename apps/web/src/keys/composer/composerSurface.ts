@@ -1,6 +1,7 @@
 import { createInitialContext, processKeystroke, type VimContext } from "@vimee/core";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
+import { redo, undo } from "@tiptap/pm/history";
 import { TextSelection } from "@tiptap/pm/state";
 
 import { collapseExpandedComposerCursor, expandCollapsedComposerCursor } from "~/composer-logic";
@@ -13,6 +14,8 @@ import {
   serializeEditorDoc,
 } from "~/composer-rich-text-doc";
 
+import { draftHasLiveWords } from "~/dictation/liveWords";
+
 import type { KeySurface } from "../keyEngine";
 import { updateKeyEngineSnapshot, type EngineModeLabel } from "../keyEngineStore";
 import { composerEditorElement, isComposerMenuOpen } from "../focusScope";
@@ -22,9 +25,12 @@ import { copyToClipboard } from "../clipboard";
 import { paintBlockCursor, paintEmptyLineCursor } from "../blockCursor";
 import {
   findOccurrences,
+  applyFlashLook,
   handleFlashKey,
   isFlashActive,
   startFlash,
+  startFlashPick,
+  type FlashPickTarget,
   type FlashProvider,
   type FlashTarget,
 } from "../flashSession";
@@ -73,7 +79,7 @@ export interface ComposerVimAdapter {
   insertAtEnd?(markdown: string): boolean;
 }
 
-const OWNED_BY_KEYMAP = new Set(["s", "[", "]"]);
+const OWNED_BY_KEYMAP = new Set(["s", "S", "[", "]"]);
 const NORMAL_OWNED_BY_KEYMAP = new Set([":"]);
 /** Keys that, with no operator pending, delete whole lines in visual-line mode. */
 const LINE_DELETE_KEYS = new Set(["d", "x", "X", "D"]);
@@ -613,6 +619,20 @@ function stepUndoHistory(
   current: Session,
   step: (draftKey: string, prompt: string, cursor: number) => ComposerUndoStep | null,
 ): void {
+  if (draftHasLiveWords(current.editor.state)) {
+    // Dictated words arrive between the user's edits; the editor's history steps over them.
+    const command = step === undoComposerChange ? undo : redo;
+    for (let repeat = Math.max(1, context.count); repeat > 0; repeat -= 1) {
+      if (!command(current.editor.state, current.editor.view.dispatch)) break;
+    }
+    const { editor } = current;
+    const snapshot = snapshotComposerDoc(editor.state.doc);
+    session = { editor, snapshot, buffer: new ComposerTextBuffer(snapshot.text) };
+    const offset = offsetAtPmPosition(snapshot, editor.state.selection.from);
+    context = contextAt(positionOf(snapshot.text, clampToCharacter(snapshot, offset)));
+    paint();
+    return;
+  }
   let prompt = promptOf(current.snapshot);
   let cursor = collapsedCursorOf(current.snapshot, currentOffset());
   let moved = false;
@@ -681,6 +701,94 @@ const composerFlashProvider: FlashProvider = {
     paint();
   },
 };
+
+interface ComposerWord {
+  readonly start: number;
+  /** The word's last character. */
+  readonly last: number;
+}
+
+/** The words of the shown text. Punctuation at either side is not part of one. */
+function composerWords(text: string): ComposerWord[] {
+  return [...text.matchAll(/[\p{L}\p{N}_](?:[^\s\uE000-\uF8FF\uFFFC]*[\p{L}\p{N}_])?/gu)].map(
+    (match) => ({ start: match.index, last: match.index + match[0].length - 1 }),
+  );
+}
+
+/** One label per offset on screen, nearest `from` first. */
+function wordTargets(
+  current: Session,
+  offsets: ReadonlyArray<number>,
+  from: number,
+): FlashPickTarget[] {
+  const bounds = current.editor.view.dom.getBoundingClientRect();
+  return offsets
+    .toSorted((left, right) => Math.abs(left - from) - Math.abs(right - from))
+    .flatMap((offset) => {
+      const position = pmPositionAt(current.snapshot, offset);
+      const range = domRange(current.editor, position, position + 1);
+      const rect = range?.getBoundingClientRect();
+      const isShown = rect && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+      return range && isShown ? [{ id: String(offset), range }] : [];
+    });
+}
+
+/**
+ * Like the chat's cite, by word: a label on every word's first letter, then one after every word's
+ * end from there on. What lies between is selected, so the next key is the operator (`c`, `d`, `y`).
+ */
+function pickWordStart(): void {
+  const current = currentSession();
+  if (!current) return;
+  applyFlashLook("composer");
+  const words = composerWords(current.snapshot.text);
+  const started = startFlashPick({
+    scope: "composer",
+    hint: "words: where it starts",
+    placement: "over",
+    backdrop: composerFlashProvider.backdrop(),
+    targets: wordTargets(
+      current,
+      words.map((word) => word.start),
+      currentOffset(),
+    ),
+    pick: (target) => pickWordEnd(Number(target.id)),
+  });
+  if (!started) updateKeyEngineSnapshot({ notice: "no words here" });
+}
+
+function pickWordEnd(start: number): void {
+  const current = currentSession();
+  if (!current) return;
+  applyFlashLook("composer");
+  const position = pmPositionAt(current.snapshot, start);
+  const startRange = domRange(current.editor, position, position + 1);
+  startFlashPick({
+    scope: "composer",
+    hint: "words: where it ends",
+    placement: "after",
+    backdrop: composerFlashProvider.backdrop(),
+    // The word's own end is the nearest, so it always gets the first label.
+    targets: wordTargets(
+      current,
+      composerWords(current.snapshot.text).flatMap((word) =>
+        word.last >= start ? [word.last] : [],
+      ),
+      start,
+    ),
+    marked: startRange ? [startRange] : [],
+    pick: (target) => {
+      const { text } = current.snapshot;
+      context = {
+        ...contextAt(positionOf(text, Number(target.id))),
+        mode: "visual",
+        visualAnchor: positionOf(text, start),
+      };
+      markComposerVimMode("visual");
+      paint();
+    },
+  });
+}
 
 /**
  * Where each logical line starts on screen, for the expanded composer's
@@ -807,7 +915,12 @@ export const composerSurface: KeySurface = {
     return handleNormalKey(token);
   },
   runCommand(command) {
-    if (command !== "flash.jump" || mode !== "normal") return false;
+    if (mode !== "normal") return false;
+    if (command === "flash.words") {
+      pickWordStart();
+      return true;
+    }
+    if (command !== "flash.jump") return false;
     startFlash(composerFlashProvider);
     return true;
   },
