@@ -20,6 +20,12 @@ import { memoizeRepositoryReads, UseRepositoryStateMemo } from "./repositoryStat
 
 const REMOTE_URL = "https://github.com/acme/widgets.git";
 
+/** Writes a file with an old mtime: a rewrite of equal length can land in the same clock tick. */
+const writeAgedFile = (filePath: string, text: string) => {
+  NodeFS.writeFileSync(filePath, text);
+  NodeFS.utimesSync(filePath, 1, 1);
+};
+
 /** A repository, the memoized driver over the counting real driver, and a sweep-scoped read. */
 const makeMemoizedDriver = Effect.gen(function* () {
   const repo = yield* makeTrackedBranchesRepository({
@@ -70,10 +76,7 @@ describe("repository state memo through the git driver", () => {
       Effect.gen(function* () {
         const { repo, memoized, asSweep, nextTurn } = yield* makeMemoizedDriver;
         const included = NodePath.join(NodePath.dirname(repo), "remotes.gitconfig");
-        NodeFS.writeFileSync(
-          included,
-          `[remote "upstream"]\n\turl = https://github.com/acme/a.git\n`,
-        );
+        writeAgedFile(included, `[remote "upstream"]\n\turl = https://github.com/acme/a.git\n`);
         runGitSync(repo, ["config", "include.path", "../../remotes.gitconfig"]);
         expect(yield* asSweep(memoized.readConfigValue(repo, "remote.upstream.url"))).toBe(
           "https://github.com/acme/a.git",
@@ -96,7 +99,7 @@ describe("repository state memo through the git driver", () => {
       Effect.gen(function* () {
         const { repo, memoized, asSweep, nextTurn } = yield* makeMemoizedDriver;
         const included = NodePath.join(NodePath.dirname(repo), "conditional.gitconfig");
-        NodeFS.writeFileSync(included, "[t3code]\n\tprobe = one\n");
+        writeAgedFile(included, "[t3code]\n\tprobe = one\n");
         runGitSync(repo, ["config", `includeIf.gitdir:${repo}/.git.path`, included]);
         expect(yield* asSweep(memoized.readConfigValue(repo, "t3code.probe"))).toBe("one");
         yield* nextTurn;
@@ -111,7 +114,7 @@ describe("repository state memo through the git driver", () => {
       Effect.gen(function* () {
         const { repo, memoized, asSweep, nextTurn } = yield* makeMemoizedDriver;
         const systemConfig = NodePath.join(NodePath.dirname(repo), "system.gitconfig");
-        NodeFS.writeFileSync(systemConfig, "[t3code]\n\tsystem = one\n");
+        writeAgedFile(systemConfig, "[t3code]\n\tsystem = one\n");
         vi.stubEnv("GIT_CONFIG_SYSTEM", systemConfig);
         // An inherited value makes Git ignore the file above.
         vi.stubEnv("GIT_CONFIG_NOSYSTEM", undefined);
