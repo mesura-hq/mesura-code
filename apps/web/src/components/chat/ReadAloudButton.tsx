@@ -39,9 +39,9 @@ export function ReadAloudButton({
 }) {
   const savedSettings = useClientSettings((value) => value.readAloud);
   const settings = readAloudSettingsFor(savedSettings, environmentId);
-  // Without permission to spend the environment's OpenAI key, the reply is read as written.
-  const canWriteOverview = useAtomValue(writeSpokenOverviewCommand.permissionAtom(environmentId));
-  const overview = settings.summarize && canWriteOverview ? overviewReply : null;
+  const overview = settings.summarize ? overviewReply : null;
+  // Environments ask the same permission for an overview and for speech.
+  const canOperate = useAtomValue(writeSpokenOverviewCommand.permissionAtom(environmentId));
   const state = useSyncExternalStore(
     readAloudController.subscribe,
     readAloudController.getSnapshot,
@@ -53,7 +53,8 @@ export function ReadAloudButton({
     if (warmOnView) warmReadAloud(readAloudSettingsFor(savedSettings, environmentId));
   }, [warmOnView, savedSettings, environmentId]);
   const gt = useGT();
-  if (settings.provider === "off") return null;
+  if (settings.provider === "off" || (!canOperate && (overview || settings.provider !== "system")))
+    return null;
   // "Read from here" reads the reply itself, and this button stops that too.
   const readingReply = readAloudButtonAction(state, replyId) !== "read";
   const id = overview && !readingReply ? spokenOverviewId(replyId) : replyId;

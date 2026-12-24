@@ -27,6 +27,7 @@ import { makeReadVoiceOpenAiKey } from "../voice/voiceOpenAiKey.ts";
 import { makeOpenAiSpokenOverview } from "./openAiSpokenOverview.ts";
 import {
   buildSpokenOverviewInput,
+  htmlToInlineScripts,
   htmlToVisibleText,
   type SpokenOverviewPage,
 } from "./spokenOverviewPrompt.ts";
@@ -34,6 +35,7 @@ import {
 const MAX_IMAGES = 4;
 const MAX_PAGES = 3;
 const MAX_PAGE_TEXT = 6_000;
+const MAX_PAGE_SCRIPTS = 6_000;
 const MAX_RESPONSE_TEXT = 24_000;
 const CACHE_CAPACITY = 200;
 const CACHE_TTL = Duration.hours(12);
@@ -89,8 +91,11 @@ export const make = Effect.gen(function* () {
         const html = yield* fileSystem
           .readFileString(filePath)
           .pipe(Effect.orElseSucceed(() => ""));
-        // A page with no text in its markup, such as a drawn chart, is still worth its title.
-        pages.push({ title, visibleText: htmlToVisibleText(html, MAX_PAGE_TEXT) });
+        pages.push({
+          title,
+          visibleText: htmlToVisibleText(html, MAX_PAGE_TEXT),
+          scripts: htmlToInlineScripts(html, MAX_PAGE_SCRIPTS),
+        });
       }
       return pages;
     },
@@ -115,7 +120,12 @@ export const make = Effect.gen(function* () {
       [
         item.runId === null ? Effect.succeed([]) : readPages(input.threadId, item.runId),
         agentImages.readShown(
-          { threadId: input.threadId, messageId: item.messageId, text: responseText },
+          {
+            threadId: input.threadId,
+            messageId: item.messageId,
+            runId: item.runId,
+            text: responseText,
+          },
           MAX_IMAGES,
         ),
       ],

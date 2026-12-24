@@ -36,10 +36,19 @@ export function controlReadAloudFromMediaSession(player: ReadAloudPlayer) {
   // Media events do not bubble. The reading's own audio is never in the document.
   document.addEventListener(
     "play",
-    () => {
+    ({ target }) => {
       player.pause();
       otherMediaPlays = true;
       update();
+      // Browsers pause media that ends or leaves the page too, so this always hands control back.
+      target?.addEventListener(
+        "pause",
+        () => {
+          otherMediaPlays = false;
+          update();
+        },
+        { once: true },
+      );
     },
     true,
   );

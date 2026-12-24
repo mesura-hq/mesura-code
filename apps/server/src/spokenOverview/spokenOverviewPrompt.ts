@@ -7,7 +7,7 @@ export const SPOKEN_OVERVIEW_INSTRUCTIONS = [
   "- Write the overview in the main language of the prose inside <agent_response>, and report that language. Code, names and quotes in another language do not change it. For Spanish, use Rioplatense Spanish with voseo.",
   "- Say what happened, what the result is, and what the agent needs from the listener. Keep numbers, decisions and open questions.",
   "- Never say code, commands, function names, file names, file paths, URLs, hashes, IDs or version strings. Say what they do or what they are for instead.",
-  "- When the response includes images or HTML pages, say in one sentence each what they show.",
+  "- When the response includes images or HTML pages, say in one sentence each what they show. A page's script is there only for the labels and data it draws.",
   "- Write every number, amount and unit in words, as a person says it. A voice misreads digits with separators.",
   "- Use plain spoken sentences. No markdown, no lists, no headings, no symbols.",
   "- Length: about 40 words for a short response and at most about 140 words for a long one.",
@@ -49,9 +49,19 @@ export function htmlToVisibleText(html: string, maxLength: number): string {
   return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
 }
 
+/** The page's inline scripts, cut to `maxLength`: a drawn chart keeps its labels and data there. */
+export function htmlToInlineScripts(html: string, maxLength: number): string {
+  return [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)]
+    .map((match) => match[1]?.trim() ?? "")
+    .filter(Boolean)
+    .join("\n")
+    .slice(0, maxLength);
+}
+
 export interface SpokenOverviewPage {
   readonly title: string;
   readonly visibleText: string;
+  readonly scripts: string;
 }
 
 /** The text part of the request; images travel as separate input parts. */
@@ -64,7 +74,9 @@ export function buildSpokenOverviewInput(input: {
     `<agent_response>\n${input.responseText}\n</agent_response>`,
     ...input.pages.map(
       (page) =>
-        `<html_page title=${JSON.stringify(page.title)}>\n${page.visibleText}\n</html_page>`,
+        `<html_page title=${JSON.stringify(page.title)}>\n${page.visibleText}\n${
+          page.scripts && `<page_script>\n${page.scripts}\n</page_script>\n`
+        }</html_page>`,
     ),
   ];
   if (input.imageCount > 0) {

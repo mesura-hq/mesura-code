@@ -5,6 +5,7 @@ import { expect, it } from "@effect/vitest";
 import {
   CommandId,
   ProviderInstanceId,
+  RunId,
   EventId,
   MessageId,
   type OrchestrationV2ConversationMessage,
@@ -177,7 +178,12 @@ const setup = Effect.fn("AgentImageSnapshotsTest.setup")(function* () {
     },
   });
   const message = (...args: Parameters<typeof messageEvent>) => commit(messageEvent(...args));
-  const tool = (status: "completed" | "failed", viewedImagePath = file, id: string = status) =>
+  const tool = (
+    status: "completed" | "failed",
+    viewedImagePath = file,
+    id: string = status,
+    runId: RunId | null = null,
+  ) =>
     commit({
       type: "turn-item.updated",
       id: EventId.make(id),
@@ -190,7 +196,7 @@ const setup = Effect.fn("AgentImageSnapshotsTest.setup")(function* () {
         input: { file_path: viewedImagePath },
         viewedImagePath,
         threadId,
-        runId: null,
+        runId,
         nodeId: null,
         providerThreadId: null,
         providerTurnId: null,
@@ -415,12 +421,22 @@ it.effect("reads the images each reply showed after their files were replaced or
       const shownBy = (messageId: string, threadId = h.threadId) => ({
         threadId,
         messageId: MessageId.make(messageId),
+        runId: RunId.make("run"),
         text,
       });
       const shot = { bytes: png, mimeType: "image/png" };
       expect(yield* readShown(shownBy("first"), 4)).toEqual([{ ...shot, bytes: first }, shot]);
       expect(yield* readShown(shownBy("second"), 4)).toEqual([{ ...shot, bytes: second }, shot]);
       expect(yield* readShown(shownBy("first"), 1)).toHaveLength(1);
+      // The agent viewed this file in the run and removed it before it replied.
+      const viewed = h.path.join(h.root, "viewed.png");
+      yield* h.fs.writeFile(viewed, second);
+      yield* h.tool("completed", viewed, "viewed", RunId.make("run"));
+      yield* h.wait("viewed");
+      yield* h.fs.remove(viewed);
+      const late = { ...shownBy("late"), text: `![](${viewed})` };
+      expect(yield* readShown(late, 4)).toEqual([{ ...shot, bytes: second }]);
+      expect(yield* readShown({ ...late, runId: RunId.make("other") }, 4)).toEqual([]);
       expect(yield* readShown(shownBy("first", ThreadId.make("other")), 4)).toEqual([]);
     }).pipe(Effect.provide(h.service()));
   }).pipe(Effect.provide(base)),

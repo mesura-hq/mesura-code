@@ -1,4 +1,4 @@
-import type { MessageId, OrchestrationV2DomainEvent, ThreadId } from "@t3tools/contracts";
+import type { OrchestrationV2DomainEvent, ThreadId } from "@t3tools/contracts";
 import type { ImageDimensions } from "@t3tools/shared/imageDimensions";
 import {
   classifyMarkdownImageSource,
@@ -21,7 +21,7 @@ import { guestHostImageType } from "../guest/guestAttachments.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import { forkParked } from "../serverActivation.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
-import { makeSnapshotStore } from "./snapshotStore.ts";
+import { makeSnapshotStore, type ShownImageOwner } from "./snapshotStore.ts";
 
 interface Source {
   readonly threadId: string;
@@ -85,13 +85,9 @@ export class AgentImageSnapshots extends Context.Service<
       sourcePath: string,
       digest: string,
     ) => Effect.Effect<{ bytes: Uint8Array; mimeType: string } | null>;
-    /** The copies kept of the images assistant message `messageId` shows, in order. */
+    /** The copies kept of the images an assistant message shows, in order. */
     readonly readShown: (
-      message: {
-        readonly threadId: ThreadId;
-        readonly messageId: MessageId;
-        readonly text: string;
-      },
+      message: ShownImageOwner & { readonly text: string },
       limit: number,
     ) => Effect.Effect<ReadonlyArray<{ bytes: Uint8Array; mimeType: string }>>;
   }
@@ -159,15 +155,16 @@ export const layerWithOptions = (
       );
 
       const readShown = Effect.fn("AgentImageSnapshots.readShown")(
-        function* (
-          { threadId, messageId, text }: Parameters<AgentImageSnapshots["Service"]["readShown"]>[0],
-          limit: number,
-        ) {
-          const files = yield* referencedFiles({ threadId, markdown: text, viewedImagePath: null });
+        function* (message: ShownImageOwner & { readonly text: string }, limit: number) {
+          const files = yield* referencedFiles({
+            threadId: message.threadId,
+            markdown: message.text,
+            viewedImagePath: null,
+          });
           const images: Array<{ bytes: Uint8Array; mimeType: string }> = [];
           for (const file of files) {
             if (images.length === limit) break;
-            const image = yield* store.readKept(threadId, messageId, file);
+            const image = yield* store.readKept(message, file);
             if (image) images.push(image);
           }
           return images;
