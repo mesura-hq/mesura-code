@@ -2,7 +2,8 @@
 // executeAuthenticatedEnvironmentHttpRequest (per-request authorization, credential retry and
 // fetch). Authorization, proof signing and the environment's responses are synthetic; every
 // outbound request records which authenticated owner its credential belonged to.
-import { EnvironmentId, type VoiceTranscriptAppendInput } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { VoiceTranscriptAppendInput } from "@t3tools/contracts/voiceConversation";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as FiberSet from "effect/FiberSet";

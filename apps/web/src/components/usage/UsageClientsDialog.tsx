@@ -1,4 +1,4 @@
-import { USAGE_CLIENT_MESURA, USAGE_CLIENT_PERSONAL } from "@t3tools/contracts";
+import { USAGE_CLIENT_MESURA, USAGE_CLIENT_PERSONAL } from "@t3tools/contracts/usageAllocation";
 import type { AllocationClient } from "@t3tools/shared/usageAllocation";
 import { PlusIcon, Trash2Icon } from "lucide-react";
 import { T, useGT } from "gt-react";

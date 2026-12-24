@@ -3,7 +3,8 @@
  * projection. The coordinator tool items remain in the same public row list.
  */
 /// <reference types="vite-plus/client" />
-import { factoryRunActivityId, MessageId, ThreadId } from "@t3tools/contracts";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { factoryRunActivityId } from "@t3tools/contracts/factory";
 import { deriveLatestFactoryRunItemFromTurnItems } from "@t3tools/client-runtime/factory/run-activities";
 import {
   makeFactoryCardTurnItem,
@@ -22,7 +23,7 @@ import {
   deriveTimelineEntriesFromVisibleTurnItemsWithState,
   type TimelineEntriesProjection,
 } from "../session-logic";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import {
   factoryCoordinatorRunId,
   makeFactoryMessageItem,

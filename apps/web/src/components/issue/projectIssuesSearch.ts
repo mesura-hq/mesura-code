@@ -1,9 +1,6 @@
-import {
-  ISSUE_LIST_MAX_EXCLUDED_PROJECTS,
-  type EnvironmentId,
-  type ProjectId,
-  type ScopedProjectRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import { ISSUE_LIST_MAX_EXCLUDED_PROJECTS } from "@t3tools/contracts/issue";
 
 import { readProjects } from "../../state/entities";
 import { type IssueListPreferences, readIssueListPreferences } from "./issueListPreferences";

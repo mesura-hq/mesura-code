@@ -177,7 +177,6 @@ in the previous three months:
 
 | File                                                 | Commits | What changed here                                   |
 | ---------------------------------------------------- | ------: | --------------------------------------------------- |
-| `apps/server/src/server.test.ts`                     |      89 | the host layer in the test composition              |
 | `apps/server/src/ws.ts`                              |      88 | four handlers                                       |
 | `apps/server/src/server.ts`                          |      56 | the host layer and the preview route                |
 | `pnpm-workspace.yaml`                                |      44 | `fm-main` as a member; `overrides.electron`         |
@@ -190,7 +189,7 @@ in the previous three months:
 | `apps/server/package.json`                           |      28 | two dependencies                                    |
 | `apps/server/src/auth/RpcAuthorization.ts`           |      26 | four scopes                                         |
 | `apps/server/src/http.ts`                            |      24 | `assetByteRange` exported                           |
-| `packages/contracts/src/index.ts`                    |      14 | one export                                          |
+| `packages/contracts/package.json`                    |      14 | one subpath export                                  |
 | `packages/client-runtime/src/rpc/client.ts`          |      14 | one member of the subscription tag union            |
 | `packages/contracts/src/keybindings.ts`              |      13 | one command id renamed                              |
 | `apps/web/src/keybindings.ts`                        |       9 | one import, one call in the loop, one fork function |

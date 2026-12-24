@@ -1,14 +1,13 @@
+import { EventId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { FactoryThreadCard } from "@t3tools/contracts/factory";
 import {
-  EventId,
-  FactoryThreadCard,
   OrchestrationV2AppThreadJson,
   OrchestrationV2TurnItemJson,
   type OrchestrationV2DomainEvent,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
@@ -46,10 +45,19 @@ export const writeLegacyFactoryEvents = Effect.fn("MesuraFactoryCardImport.write
     Effect.gen(function* () {
       // Capture inside the transaction. A timestamp from v1 or before the transaction
       // would erase newer v2 activity. The final event also preserves it on rebuild.
-      const rows = yield* sql<{ readonly payload_json: string }>`
-      SELECT payload_json FROM orchestration_v2_projection_threads WHERE thread_id = ${threadId}
+      const rows = yield* sql<{ readonly payload_json: string; readonly updated_at: string }>`
+      SELECT payload_json, updated_at FROM orchestration_v2_projection_threads
+      WHERE thread_id = ${threadId}
     `;
-      const thread = yield* decodeThread(rows[0]?.payload_json);
+      const stored = yield* decodeThread(rows[0]?.payload_json);
+      // Activity bumps only the column, so the payload's own time can be older.
+      const thread = {
+        ...stored,
+        updatedAt: Option.getOrElse(
+          DateTime.make(rows[0]?.updated_at ?? ""),
+          () => stored.updatedAt,
+        ),
+      };
       yield* eventSink.write({
         events: [
           ...events,

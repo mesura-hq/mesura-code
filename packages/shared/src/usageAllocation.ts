@@ -5,16 +5,16 @@
  * API-equivalent dollars are only weights here. They say how much of a subscription's use a
  * project made, never what was paid.
  */
+import { isFoldableSubscriptionKey } from "@t3tools/contracts/accountLimits";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import {
-  type EnvironmentId,
-  isFoldableSubscriptionKey,
   type UsageAllocationMonth,
   type UsageAllocationRecord,
   usageAllocationRecordKey,
   type UsageLimitReading,
   type UsageOwner,
-  type UsageProviderKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usageAllocation";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vite-plus/test";
 
 import { changedFilePanelPath, terminalPathPanelTarget } from "./filePanelPath";
-import { resolveTerminalLinkTarget } from "./terminal-links";
+import { resolveTerminalLinkTarget } from "@t3tools/terminal-ghostty/links";
 
 describe("terminalPathPanelTarget", () => {
   it("opens a relative link by its workspace path, with its line", () => {
@@ -57,6 +57,12 @@ describe("terminalPathPanelTarget", () => {
       path: "src/my file.ts",
       line: 12,
     });
+  });
+
+  it("opens a file in a workspace folder named ~, not in the home folder", () => {
+    expect(terminalPathPanelTarget("/repo/~/notes.txt", { cwd: "/repo" })?.path).toBe(
+      "./~/notes.txt",
+    );
   });
 
   it("opens nothing when the terminal cannot tell where ~ is", () => {

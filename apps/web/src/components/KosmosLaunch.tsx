@@ -1,4 +1,4 @@
-import { KOSMOS_AGENT_TITLE } from "@t3tools/contracts";
+import { KOSMOS_AGENT_TITLE } from "@t3tools/contracts/kosmosThread";
 import { T, useGT } from "gt-react";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 

@@ -2,20 +2,17 @@
  * Mesura: the agent's needs-input / ready-to-close mark on a thread, and every rule that clears it.
  * The orchestrator and the event sink only call into this module.
  */
-import {
-  EventId,
-  factoryReportActivityId,
-  isFactoryRunFinished,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2TurnItem,
-  type RunId,
-  type ThreadAgentSignal,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { EventId, type RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { factoryReportActivityId, isFactoryRunFinished } from "@t3tools/contracts/factory";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Command,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2Run,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ThreadAgentSignal } from "@t3tools/contracts/threadAgentSignal";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Result from "effect/Result";

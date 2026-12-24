@@ -1,4 +1,4 @@
-import type { DictationJob } from "@t3tools/contracts";
+import type { DictationJob } from "@t3tools/contracts/dictation";
 import { useSyncExternalStore } from "react";
 import { vi } from "vite-plus/test";
 

@@ -6,17 +6,18 @@ import {
   AssetAttachmentNotFoundError,
   type AssetCreateUrlInput,
   AssetWorkspaceAssetNotFoundError,
-  EnvironmentId,
-  AuthStandardClientScopes,
-  type ClientFailuresReportInput,
-  ThreadId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/assets";
+import { AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ClientFailuresReportInput } from "@t3tools/contracts/clientFailures";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import { mSource } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -224,7 +225,7 @@ it.each([
     title,
   ).toEqual([]);
   const sessionMessage =
-    session._tag === "Failure" ? formatEnvironmentQueryError(session.cause) : null;
+    session._tag === "Failure" ? formatEnvironmentQueryError(session.cause, mSource) : null;
   expect(capture.reports).toContainEqual(
     expect.objectContaining(
       kind === "query"

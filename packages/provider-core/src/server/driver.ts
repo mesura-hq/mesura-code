@@ -1,19 +1,23 @@
 // Context tags are runtime singletons; drivers need multiple instances.
+import type { AccountLimitsAccount } from "@t3tools/contracts/accountLimits";
 import type {
-  ProviderConsumeResetCreditOutcome,
-  AccountLimitsAccount,
   AcpRegistryListSessionsResult,
   AcpRegistryListProvidersResult,
   AcpRegistryOperationError,
   AcpRegistrySetProviderInput,
+} from "@t3tools/contracts/acpRegistry";
+import type { TextGenerationError } from "@t3tools/contracts/git";
+import type {
   ProviderDriverKind,
   ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import type { ProviderConsumeResetCreditOutcome } from "@t3tools/contracts/providerUsageLimits";
+import type {
   ProviderRuntimeModeLimit,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
-  TextGenerationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";
@@ -59,6 +63,8 @@ export interface ProviderInstance {
   readonly snapshotForCwd?: (
     cwd: string,
   ) => Effect.Effect<ProviderWorkspaceSnapshot, ProviderDriverError>;
+  /** `snapshotForCwd` can return `workspaceModels`. Without it, model lookups skip the scan. */
+  readonly listsWorkspaceModels?: boolean;
   /**
    * Modes this instance offers that cannot run in `cwd`. Must stay cheap: clients ask whenever a
    * mode picker opens, so read configuration and never start the provider.
@@ -80,7 +86,7 @@ export interface ProviderInstance {
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
-  readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
+  readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
   readonly textGeneration: ProviderTextGeneration;
   /**
    * Mesura: pick a project icon from local candidate images with Luna. Only
@@ -103,6 +109,10 @@ export interface ProviderInstance {
     ReadonlyArray<AccountLimitsRead>,
     ProviderDriverError
   >;
+  /** Mesura: false while the user withholds usage access, which also hides a cached reading. */
+  readonly accountLimitsAllowed?: Effect.Effect<boolean>;
+  /** When the login's allowance is narrower than the session credential binding. */
+  readonly usageLimitKey?: string;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {
       readonly cwd: string;

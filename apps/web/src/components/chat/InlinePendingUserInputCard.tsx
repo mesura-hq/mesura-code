@@ -1,12 +1,8 @@
 import type { PendingUserInputError } from "../../pendingUserInputDraftStore";
 import { memo, useEffect, useId, useRef, useState } from "react";
 import { CheckIcon, PaperclipIcon, XIcon } from "lucide-react";
-import type {
-  RuntimeRequestId,
-  EnvironmentId,
-  ThreadId,
-  UserInputQuestion,
-} from "@t3tools/contracts";
+import type { RuntimeRequestId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { UserInputQuestion } from "@t3tools/contracts/providerRuntime";
 import type { PendingUserInput } from "../../session-logic";
 import { useShallow } from "zustand/react/shallow";
 import {

@@ -1,5 +1,5 @@
 import { assert, describe, it } from "@effect/vitest";
-import { accountLimitsSubscriptionKey } from "@t3tools/contracts";
+import { accountLimitsSubscriptionKey } from "@t3tools/contracts/accountLimits";
 
 import { accountIdentityFromEmail } from "./accountIdentity.ts";
 

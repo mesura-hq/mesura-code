@@ -5,16 +5,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 // record each `thread.create`; the orchestrator's thread creation has its own tests.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  CommandId,
-  EventId,
-  type OrchestrationV2AppThread,
-  type OrchestrationV2Command,
-  ProjectId,
-  ProviderInstanceId,
-  THREAD_SEARCH_PROJECT_ID,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, EventId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2AppThread,
+  OrchestrationV2Command,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { THREAD_SEARCH_PROJECT_ID } from "@t3tools/contracts/threadSearchTools";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

@@ -1,5 +1,5 @@
 import { describe, expect, it } from "@effect/vitest";
-import { SourceControlProviderKind, type ChangeRequest } from "@t3tools/contracts";
+import { SourceControlProviderKind, type ChangeRequest } from "@t3tools/contracts/sourceControl";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

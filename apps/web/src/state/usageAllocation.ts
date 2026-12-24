@@ -4,21 +4,22 @@ import {
   createEnvironmentRpcQueryAtomFamily,
   runAtomCommand,
 } from "@t3tools/client-runtime/state/runtime";
+import { AuthDiagnosticsReadScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
-  AuthDiagnosticsReadScope,
-  type EnvironmentId,
   USAGE_CLIENT_MESURA,
   USAGE_CLIENT_PERSONAL,
   type UsageAllocationRecord,
   usageAllocationRecordKey,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usageAllocation";
 import {
   type AllocationEnvironment,
   buildUsageAllocation,
   mergeAllocationRecords,
 } from "@t3tools/shared/usageAllocation";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 
 import { connectionAtomRuntime } from "../connection/runtime";

@@ -1,4 +1,4 @@
-import type { DictationMode } from "@t3tools/contracts";
+import type { DictationMode } from "@t3tools/contracts/dictation";
 
 import { cn } from "~/lib/utils";
 

@@ -1,4 +1,5 @@
-import { DEFAULT_SERVER_SETTINGS, type ScopedProjectRef } from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { resolveNewThreadEnvMode, resolveProjectSettings } from "@t3tools/shared/projectSettings";
 
 import type { DraftSessionState } from "../composerDraftStore";

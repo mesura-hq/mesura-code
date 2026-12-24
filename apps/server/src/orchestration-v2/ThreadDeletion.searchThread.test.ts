@@ -4,13 +4,9 @@
 // `planThreadDeletion`, the plan the orchestrator's `thread.delete` commits.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
-import {
-  CommandId,
-  EventId,
-  ProviderInstanceId,
-  THREAD_SEARCH_PROJECT_ID,
-  ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, EventId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { THREAD_SEARCH_PROJECT_ID } from "@t3tools/contracts/threadSearchTools";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

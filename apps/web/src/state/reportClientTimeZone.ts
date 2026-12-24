@@ -1,5 +1,6 @@
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
-import { type EnvironmentId, WS_METHODS } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { createElement, useEffect, useEffectEvent } from "react";
 import { connectionAtomRuntime } from "../connection/runtime";
 import { useDeviceTimeZone } from "./deviceTimeZone";

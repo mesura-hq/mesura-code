@@ -1,4 +1,4 @@
-import { splitPromptIntoComposerSegments } from "~/composer-editor-mentions";
+import { splitPromptIntoComposerSegments } from "@t3tools/client-runtime/composer-editor/mentions";
 
 /**
  * The prompt in the composer's collapsed-cursor model (`composer-logic.ts`): every inline token is

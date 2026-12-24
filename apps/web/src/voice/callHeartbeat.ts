@@ -1,4 +1,4 @@
-import { VoiceConversationError } from "@t3tools/contracts";
+import { VoiceConversationError } from "@t3tools/contracts/voiceConversation";
 import * as Schema from "effect/Schema";
 
 /**

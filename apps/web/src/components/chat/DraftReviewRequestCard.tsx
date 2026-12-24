@@ -1,14 +1,13 @@
 import { msg, useMessages } from "gt-react";
 import type { MessageResolver } from "../../i18n/messages";
 import { useEffect, useRef } from "react";
-import {
-  RuntimeRequestId,
-  draftReviewReply,
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  type DraftReviewDefinition,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2ProjectedTurnItem,
-} from "@t3tools/contracts";
+import { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
+import { draftReviewReply, type DraftReviewDefinition } from "@t3tools/contracts/draftReview";
+import type {
+  OrchestrationV2TurnItem,
+  OrchestrationV2ProjectedTurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import { MailIcon } from "lucide-react";
 import { DraftReviewCard, type ReviewDraftText } from "./DraftReviewCard";
 import { SlackDraftIcon, WhatsAppDraftIcon } from "./DraftChannelIcons";

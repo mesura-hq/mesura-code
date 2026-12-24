@@ -8,7 +8,7 @@ import * as NodeOS from "node:os";
 import type {
   OrchestrationThreadSearchReasoningInput,
   OrchestrationThreadSearchStep,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchEvidence";
 
 /**
  * Stands in for the empty directory `ThreadSearchReasoning` creates for each

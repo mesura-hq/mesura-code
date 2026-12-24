@@ -1,5 +1,7 @@
 import { agentQuestionIsOpen } from "@t3tools/client-runtime/state/thread-inbox";
-import { RunId, type FactoryRunShellSummary, type ThreadAgentSignal } from "@t3tools/contracts";
+import { RunId } from "@t3tools/contracts/baseSchemas";
+import type { FactoryRunShellSummary } from "@t3tools/contracts/factory";
+import type { ThreadAgentSignal } from "@t3tools/contracts/threadAgentSignal";
 import { describe, expect, it } from "vite-plus/test";
 
 import type { SidebarThreadStatus } from "./Sidebar.logic";

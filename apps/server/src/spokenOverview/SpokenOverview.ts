@@ -2,13 +2,12 @@
  * Mesura: writes a short text for read aloud to speak in place of an agent response. It covers the
  * response, the HTML pages its run published and the images it shows, in the response's language.
  */
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  type RunId,
   SpokenOverviewError,
   type SpokenOverviewInput,
   type SpokenOverviewResult,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/spokenOverview";
 import { htmlRenderFromToolItem } from "@t3tools/shared/toolOutput";
 import * as Cache from "effect/Cache";
 import * as Context from "effect/Context";

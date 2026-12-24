@@ -9,7 +9,7 @@ import type {
   FactoryRunState,
   FactoryRunTurnSpend,
   FactoryRunUsage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
 
 import { factoryTraceTurnKey, factoryTraceUsdText } from "./factoryRunTrace.ts";
 import { FACTORY_QUOTA_HARNESS } from "./factoryRunUsage.ts";

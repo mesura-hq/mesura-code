@@ -2,11 +2,13 @@ import {
   AuthAccessWriteScope,
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
+} from "@t3tools/contracts/auth";
+import {
   EnvironmentAuthenticatedPrincipal,
   EnvironmentHttpApi,
   type EnvironmentSessionPrincipalShape,
-  VoiceConversationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
+import { VoiceConversationError } from "@t3tools/contracts/voiceConversation";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";

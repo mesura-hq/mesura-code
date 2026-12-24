@@ -1,4 +1,4 @@
-import { HostStatsBucket, type HostStatsSample } from "@t3tools/contracts";
+import { HostStatsBucket, type HostStatsSample } from "@t3tools/contracts/hostStats";
 import * as Schema from "effect/Schema";
 
 export const SAMPLE_INTERVAL_MS = 60_000;

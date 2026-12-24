@@ -1,4 +1,4 @@
-import type { KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 
 /**
  * The loader refuses a command id the contract no longer lists, which also stops the startup backfill,

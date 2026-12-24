@@ -3,7 +3,7 @@
  * `ProviderInstance.selectProjectIcon`. The server decides when a search runs; only shared types live
  * here, because provider-core cannot import the server.
  */
-import type { OrchestrationProjectShell } from "@t3tools/contracts";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
 import * as Schema from "effect/Schema";
 
 export const ProjectIconSelection = Schema.Struct({

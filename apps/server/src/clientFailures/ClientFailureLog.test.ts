@@ -1,11 +1,9 @@
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthSessionId,
   ClientFailuresListInput,
-  EnvironmentId,
-  ThreadId,
   type ClientFailureReport,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/clientFailures";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";

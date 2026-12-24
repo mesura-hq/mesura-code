@@ -4,12 +4,12 @@
  * forwards a search conversation's `find_threads` call to one connection; the
  * client searches the environments it holds credentials for and responds.
  */
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
-  ThreadId,
   ThreadSearchToolEvent,
   ThreadSearchToolResponse,
   ThreadSearchToolResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchTools";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as Stream from "effect/Stream";

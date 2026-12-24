@@ -28,7 +28,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
-import { MESURA_PROJECT_FILE_NAME } from "@t3tools/contracts";
+import { MESURA_PROJECT_FILE_NAME } from "@t3tools/contracts/t3ProjectFile";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";
@@ -91,8 +91,15 @@ const FAVICON_CANDIDATES = [
   "AppIcon.icns",
 ] as const;
 
-// Flutter's default favicon ranks below icons a project declares in its source.
-const FALLBACK_FAVICON_CANDIDATES = ["web/favicon.png"] as const;
+// Flutter's default favicon ranks below icons a project declares in its source. SvelteKit's
+// `static/` and template `src/lib/assets/` icons come last so no earlier winner changes.
+const FALLBACK_FAVICON_CANDIDATES = [
+  "web/favicon.png",
+  "static/favicon.svg",
+  "static/favicon.ico",
+  "static/favicon.png",
+  "src/lib/assets/favicon.svg",
+] as const;
 
 const ICON_SOURCE_FILES = [
   "index.html",

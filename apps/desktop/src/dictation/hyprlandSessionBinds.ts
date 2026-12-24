@@ -2,7 +2,7 @@
 import * as NodeChildProcess from "node:child_process";
 import * as NodeUtil from "node:util";
 
-import type { DictationKeybindingCommand } from "@t3tools/contracts";
+import type { DictationKeybindingCommand } from "@t3tools/contracts/keybindings";
 
 import { DICTATION_FLAG, dictationCommandLineArguments } from "./dictationCommandLine.ts";
 import {

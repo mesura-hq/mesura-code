@@ -10,22 +10,20 @@ import * as NodePath from "node:path";
 
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
+import { EnvironmentId, ProjectId, RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  makeStableUpdateAuditThreadId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  type ServerProvider,
   type ServerSettings as ServerSettingsValue,
+} from "@t3tools/contracts/settings";
+import {
+  makeStableUpdateAuditThreadId,
   STABLE_UPDATE_INSPECT_TOOL,
   STABLE_UPDATE_INVESTIGATE_DEFECT_TOOL,
   STABLE_UPDATE_SUPERVISOR_MCP_SERVER_NAME,
   STABLE_UPDATE_SUPERVISOR_MODEL_CHAIN,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { STABLE_UPDATE_ROLE_ENV, stableUpdatePaths } from "@t3tools/shared/stableUpdateInstaller";
 import * as SecureRandom from "effect/crypto/SecureRandom";
@@ -55,8 +53,8 @@ import {
   nodeLayer,
   projectId,
   updateLifecycle,
-} from "../orchestration-v2/story/StableUpdate.testkit.ts";
-import { Thread } from "../orchestration-v2/story/ThreadCommands.ts";
+} from "../../testkit/story/StableUpdate.testkit.ts";
+import { Thread } from "../../testkit/story/ThreadCommands.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AntigravityInstallation from "../provider/AntigravityInstallation.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -1412,6 +1410,7 @@ const buildProductionSupervisorTestLayer = Effect.fn("SupervisorBoundaries.build
       updateSettings: () => Ref.get(settingsRef),
       updateProviderInstance: () => Ref.get(settingsRef),
       updateProjectMcpServer: () => Ref.get(settingsRef),
+      updateProjectSettingsOverrides: () => Ref.get(settingsRef),
       withSettingsSnapshot: (use) => Ref.get(settingsRef).pipe(Effect.flatMap(use)),
       streamChanges: Stream.fromPubSub(settingsPubSub),
       subscribeChanges: PubSub.subscribe(settingsPubSub).pipe(
@@ -3706,6 +3705,24 @@ const args = process.argv.slice(2);
 const expectedKey = ${JSON.stringify(dummyAntigravityKey)};
 const expectedProxy = ${JSON.stringify(dummyProxyUrl)};
 const sessionId = "9d4e3f21-6c8b-4a12-8b90-0a1b2c3d4e5f";
+const configOptions = [
+  {
+    id: "model",
+    category: "model",
+    name: "Model",
+    type: "select",
+    currentValue: "gemini-4-neon",
+    options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }],
+  },
+  {
+    id: "thinking_level",
+    category: "thought_level",
+    name: "Thinking",
+    type: "select",
+    currentValue: "medium",
+    options: [{ value: "medium", name: "Medium" }],
+  },
+];
 
 function send(msg) {
   process.stdout.write(JSON.stringify(msg) + "\\n");
@@ -3740,26 +3757,14 @@ rl.on("line", (line) => {
       result: {
         sessionId,
         modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] },
-        configOptions: [
-          {
-            id: "model",
-            category: "model",
-            name: "Model",
-            type: "select",
-            currentValue: "gemini-4-neon",
-            options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }],
-          },
-          {
-            id: "thinking_level",
-            category: "thought_level",
-            name: "Thinking",
-            type: "select",
-            currentValue: "medium",
-            options: [{ value: "medium", name: "Medium" }],
-          },
-        ],
+        configOptions,
       },
     });
+    return;
+  }
+  // The runtime sends the model again even when the agent already reports it as current.
+  if (msg.method === "session/set_config_option") {
+    send({ jsonrpc: "2.0", id: msg.id, result: { configOptions } });
     return;
   }
   if (msg.method === "session/prompt") {

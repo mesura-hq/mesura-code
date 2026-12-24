@@ -1,7 +1,7 @@
 // Entry point: voiceConversationSnapshotFromThread, which ThreadVoicePanel feeds to the call on
 // every v2 projection change. These tests drive the real controller through that adapter.
 import * as DateTime from "effect/DateTime";
-import { NodeId } from "@t3tools/contracts";
+import { NodeId } from "@t3tools/contracts/baseSchemas";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import type { LiveVoiceEvent } from "./protocol.ts";

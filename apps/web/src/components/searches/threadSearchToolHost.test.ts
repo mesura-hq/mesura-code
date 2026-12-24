@@ -8,8 +8,8 @@ import type {
   ThreadSearchToolEvent,
   ThreadSearchToolResponse,
   ThreadSearchToolResult,
-} from "@t3tools/contracts";
-import { ThreadId } from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchTools";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

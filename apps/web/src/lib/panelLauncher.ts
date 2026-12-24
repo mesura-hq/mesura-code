@@ -1,4 +1,4 @@
-import type { KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import {
   Columns3,
   EyeOff,
@@ -14,6 +14,7 @@ import { runRegisteredCommand } from "~/commands/commandRegistry";
 import { toastManager } from "~/components/ui/toast";
 import { focusPane } from "~/lib/paneFocus";
 import { ACTIVE_TAB_TITLE_SELECTOR, focusPanelSurfaceAfterRender } from "~/lib/panelSurfaceFocus";
+import { focusedThreadPopout } from "~/threadPopoutStore";
 
 // The right panel's one menu: its empty state with no tab, an overlay over the
 // still-mounted surfaces otherwise. A letter that is unavailable says why instead
@@ -33,15 +34,19 @@ const LAUNCHER_SHORTCUT_BLOCKING_LAYERS = [
   "[data-mesura-file-manager]",
 ].join(",");
 
-/** Keyboard launchers defer to closed panels, blocking overlays and another panel's launcher. */
+/**
+ * Keyboard launchers defer to closed panels, blocking overlays and another panel's launcher.
+ * `owner` is the document that shows the panel: a dialog in another window does not block it.
+ */
 export function isPanelLauncherKeyboardAvailable(
   panelOpen: boolean,
   panel?: Element | null,
+  owner: Document = panel?.ownerDocument ?? document,
 ): boolean {
   return (
     panelOpen &&
     (!panel || !launcherOpen || launcherOwner === null || launcherOwner === panel) &&
-    document.querySelector(LAUNCHER_SHORTCUT_BLOCKING_LAYERS) === null
+    owner.querySelector(LAUNCHER_SHORTCUT_BLOCKING_LAYERS) === null
   );
 }
 
@@ -101,7 +106,7 @@ function focusedOrLatestOpenPanel(): Element | null {
   let latest: Element | null = null;
   for (const [panel, open] of panels) {
     if (!open) continue;
-    if (panel.contains(document.activeElement)) return panel;
+    if (panel.contains(panel.ownerDocument.activeElement)) return panel;
     latest = panel;
   }
   return latest;
@@ -114,8 +119,9 @@ export function openPanelLauncher(panel?: Element | null): void {
   if (panel && panels.get(panel) === false) return;
   const owner = panel ?? focusedOrLatestOpenPanel();
   if (!launcherOpen || launcherOwner !== owner) {
-    const active = document.activeElement;
-    returnFocus = active instanceof HTMLElement && active !== document.body ? active : null;
+    const { activeElement, body } = owner?.ownerDocument ?? document;
+    returnFocus =
+      activeElement instanceof HTMLElement && activeElement !== body ? activeElement : null;
   }
   setLauncherOpen(true, owner);
 }
@@ -236,9 +242,12 @@ export function panelLauncherActions(input: {
 
 /** Runs a panel action through its owner; an action with no owner here says so. */
 export function runPanelLauncherAction(action: PanelLauncherAction): void {
+  // The row or its letter was pressed in the window that has the keyboard.
+  const view = focusedThreadPopout()?.window ?? window;
   const panel =
-    launcherOwner ??
-    document.querySelector(LAUNCHER_ROOT_SELECTOR)?.closest("[data-preview-panel-mode]");
+    launcherOwner?.ownerDocument === view.document
+      ? launcherOwner
+      : view.document.querySelector(LAUNCHER_ROOT_SELECTOR)?.closest("[data-preview-panel-mode]");
   closePanelLauncher();
   // Hiding the panel hands the keys to the chat; anything else keeps them in
   // the panel. The panel animates closed, so its box cannot tell which.
@@ -248,7 +257,7 @@ export function runPanelLauncherAction(action: PanelLauncherAction): void {
     reportUnavailable(action.label, action.unavailableReason);
     return;
   }
-  if (!runRegisteredCommand(action.command)) {
+  if (!runRegisteredCommand(action.command, view)) {
     reportUnavailable(action.label, "Nothing on this page handles it.");
   }
 }

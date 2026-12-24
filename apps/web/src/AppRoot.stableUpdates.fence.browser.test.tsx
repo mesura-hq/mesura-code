@@ -3,11 +3,8 @@ import "./index.css";
 import "./mesura.css";
 // The thread route loads ChatView lazily.
 import "./components/ChatView";
-import {
-  AuthEnvironmentMaintainScope,
-  AuthOrchestrationReadScope,
-  StableUpdateCoordinatorError,
-} from "@t3tools/contracts";
+import { AuthEnvironmentMaintainScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { StableUpdateCoordinatorError } from "@t3tools/contracts/stableUpdates";
 import {
   serializePersistedStableUpdateOperation,
   STABLE_UPDATE_OPERATION_STORAGE_KEY,

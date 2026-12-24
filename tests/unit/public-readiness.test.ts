@@ -136,10 +136,12 @@ const onlyReferencesAgent = (root: string, file: string, name: string): boolean 
   if (!productMarkers.some((marker) => source.includes(marker))) return false;
 
   const references = [
-    String.raw`(?<![\w/\\.-])(?:${prefix}|${symbol}_AGENT_TITLE|OPEN_${symbol}_THREAD|Open${title}ThreadError|${title}Thread)\b`,
+    String.raw`(?<![\w/\\.-])(?:${prefix}|${symbol}_AGENT_TITLE|OPEN_${symbol}_THREAD|Open${title}ThreadError|${title}Thread|${name}ThreadId)\b`,
     String.raw`(?<=[ (\[?:])(?:${name}|(?:idle|from)${title})(?=[ .,):\]])`,
     String.raw`(?<![\w/\\.-])${title} (?:Agent|project|instructions)\b`,
     String.raw`"\./(?:${title}Thread|${name}Launch)\.ts"`,
+    // The contract checked above, imported by its own path since the contracts barrel is gone.
+    `"@t3tools/contracts/${name}Thread"`,
     String.raw`"mesura-${name}-[a-z0-9]+"|"project:${name}"|"<mesura_${name}>"|"${symbol}_MEMORY\.md"`,
   ];
   if (file.endsWith(`/${title}Thread.test.ts`)) {

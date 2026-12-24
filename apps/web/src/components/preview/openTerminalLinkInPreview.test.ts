@@ -1,6 +1,7 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import {
@@ -23,6 +24,7 @@ vi.mock("~/browser/previewRuntime", () => ({
 vi.mock("~/state/server", async () => ({
   environmentServerConfigsAtom: (await import("~/test/threadLinkFixture")).threadLinkFixture
     .configs,
+  providersByEnvironmentIgnoringCheckedAtAtom: Atom.make(new Map()),
   serverEnvironment: {
     configValueAtom: () => Atom.make(null),
     threadGroupsEnabledAtom: () => Atom.make(false),
@@ -47,7 +49,7 @@ vi.mock("~/state/session", async () => {
   const Option = await import("effect/Option");
   return {
     environmentSession: { preparedConnectionValueAtom: f.prepared },
-    readPreparedConnection: (id: import("@t3tools/contracts").EnvironmentId) =>
+    readPreparedConnection: (id: import("@t3tools/contracts/baseSchemas").EnvironmentId) =>
       Option.getOrNull(appAtomRegistry.get(f.prepared(id))),
     readEnvironmentScope: () => true,
   };

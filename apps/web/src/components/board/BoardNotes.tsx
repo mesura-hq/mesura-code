@@ -3,7 +3,7 @@ import type {
   BoardAnnotationId,
   BoardReviewComment,
   BoardView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import { T, useGT } from "gt-react";
 import { XIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";

@@ -4,6 +4,7 @@ import { userEvent } from "vite-plus/test/browser";
 
 import { render } from "../../../test/render";
 import { SidebarProvider } from "../ui/sidebar";
+import { createSearchHighlight } from "./SidebarSearchResults";
 import { SidebarThreadHeader } from "./SidebarThreadHeader";
 
 function Results({
@@ -28,6 +29,7 @@ function SearchHarness({
 }) {
   const [query, setQuery] = useState(initialQuery);
   const inputRef = useRef<HTMLInputElement>(null);
+  const [searchHighlight] = useState(createSearchHighlight);
   return (
     <SidebarProvider>
       <SidebarThreadHeader
@@ -48,9 +50,12 @@ function SearchHarness({
             clearSearch();
           }
         }}
+        hasRecentSearches={false}
+        recentSearchesOpen={false}
+        onToggleRecentSearches={() => {}}
         isSearching={query !== ""}
-        searchResultCount={query ? 1 : 0}
-        activeSearchResultIndex={0}
+        searchResultKeys={query ? ["result"] : []}
+        searchHighlight={searchHighlight}
         onClearSearch={() => setQuery("")}
         renderSearchFieldAccessory={(value) => <output aria-label="Agent query">{value}</output>}
       />

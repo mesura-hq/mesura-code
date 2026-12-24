@@ -5,7 +5,10 @@
  * provider no longer fails a lookup; it answers that the branch has no PR.
  */
 import { describe, expect, it } from "@effect/vitest";
-import { SourceControlProviderError, SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  SourceControlProviderError,
+  SourceControlProviderKind,
+} from "@t3tools/contracts/sourceControl";
 import * as Effect from "effect/Effect";
 
 import {

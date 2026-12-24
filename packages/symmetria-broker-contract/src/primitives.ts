@@ -6,7 +6,13 @@
  */
 import * as Schema from "effect/Schema";
 
-export { CommandId, EnvironmentId, ProjectId, ThreadId, TurnId } from "@t3tools/contracts";
+export {
+  CommandId,
+  EnvironmentId,
+  ProjectId,
+  ThreadId,
+  TurnId,
+} from "@t3tools/contracts/baseSchemas";
 
 /**
  * Every Symmetria numeric field builds on this one check, so all of them emit the same

@@ -1,4 +1,4 @@
-import { DICTATION_LIVE_SAMPLE_RATE } from "@t3tools/contracts";
+import { DICTATION_LIVE_SAMPLE_RATE } from "@t3tools/contracts/dictation";
 
 /**
  * One recording as the live transcription sees it: audio cut into segments at pauses, each kept

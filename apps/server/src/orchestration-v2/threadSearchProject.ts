@@ -4,7 +4,8 @@
  * workspace: generic project deletion refuses it, so its stable creation
  * receipt stays valid, while each search is deleted as an ordinary thread.
  */
-import { THREAD_SEARCH_PROJECT_ID, type ProjectId } from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { THREAD_SEARCH_PROJECT_ID } from "@t3tools/contracts/threadSearchTools";
 
 export const THREAD_SEARCH_PROJECT_DELETION_REFUSAL =
   "The internal search project cannot be deleted. Delete individual search conversations instead.";

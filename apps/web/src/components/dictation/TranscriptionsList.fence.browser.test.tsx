@@ -61,7 +61,7 @@ vi.mock("~/state/dictation", async (original) => ({
   },
 }));
 
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 
 import {
   LAPTOP_ENVIRONMENT_ID,

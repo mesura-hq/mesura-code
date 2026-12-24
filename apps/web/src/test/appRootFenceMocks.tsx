@@ -1,14 +1,12 @@
 import type { ReactNode } from "react";
-import type { AsyncResult, Atom } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
-import type {
-  AuthEnvironmentScope,
-  AuthSessionState,
-  ClientSettings,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { AuthEnvironmentScope, AuthSessionState } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ClientSettings } from "@t3tools/contracts/settings";
 
 /**
  * Fixture for the `AppRoot.*.fence` tests, loaded from inside their `vi.mock` factories through
@@ -135,17 +133,19 @@ type FenceRuntimeSessionModule = ModuleWithOverrides<
     >;
   }
 >;
+type FenceEnvironments = ReadonlyArray<{
+  readonly environmentId: string;
+  readonly label: string;
+  readonly connection: { readonly phase: string };
+  readonly serverConfig: { settings?: object; readonly providers: ReadonlyArray<unknown> };
+}>;
+type FenceProviders = Map<string, ReadonlyArray<unknown>>;
 type FenceEnvironmentsModule = ModuleWithOverrides<
   typeof import("../state/environments"),
   {
-    useEnvironments: () => {
-      environments: typeof appRootFence.environments;
-      isReady: boolean;
-    };
-    useEnvironmentProviders: () => Map<
-      string,
-      (typeof appRootFence.environments)[number]["serverConfig"]["providers"]
-    >;
+    useEnvironments: () => { environments: FenceEnvironments; isReady: boolean };
+    useEnvironmentProviders: () => FenceProviders;
+    useEnvironmentProvidersIgnoringCheckedAt: () => FenceProviders;
     usePrimaryEnvironment: () => null;
   }
 >;
@@ -217,33 +217,79 @@ export async function mockRuntimeSession(
 
 const success = () => Promise.resolve({ _tag: "Success" as const, value: { providers: [] } });
 
+type ThreadRef = { readonly environmentId: string; readonly threadId: string } | null;
+
+/** Where the entity and thread mocks read threads from; `listeners` run when a test changes one. */
+export interface FixtureThreadSource {
+  readonly shellFor: (ref: ThreadRef) => EnvironmentThreadShell | null;
+  /** The thread's detail, or undefined for an empty one. */
+  readonly stateFor: (ref: ScopedThreadRef) => EnvironmentThreadState | undefined;
+  readonly listeners: Set<() => void>;
+}
+
+const fenceShellFor = (ref: ThreadRef) => {
+  const thread = ref ? appRootFence.threads.get(ref.threadId) : undefined;
+  return thread?.environmentId === ref?.environmentId ? (thread ?? null) : null;
+};
+
+const fenceThreadSource: FixtureThreadSource = {
+  shellFor: fenceShellFor,
+  stateFor: (ref) =>
+    fenceShellFor(ref) === null ? undefined : appRootFence.threadStates.get(ref.threadId),
+  listeners: appRootFence.threadListeners,
+};
+
 export async function mockEntities(
   importOriginal: ImportOriginal<typeof import("../state/entities")>,
+  { shellFor: threadFor, listeners }: FixtureThreadSource = fenceThreadSource,
 ) {
   const { useSyncExternalStore } = await import("react");
-  const threadFor = (ref: { readonly environmentId: string; readonly threadId: string } | null) => {
-    const thread = ref ? appRootFence.threads.get(ref.threadId) : undefined;
-    return thread?.environmentId === ref?.environmentId ? (thread ?? null) : null;
+  const subscribeThreads = (listener: () => void) => {
+    listeners.add(listener);
+    return () => {
+      listeners.delete(listener);
+    };
   };
-  const useFixtureThread = (
-    ref: { readonly environmentId: string; readonly threadId: string } | null,
-  ) =>
-    useSyncExternalStore(
-      (listener) => {
-        appRootFence.threadListeners.add(listener);
-        return () => {
-          appRootFence.threadListeners.delete(listener);
-        };
-      },
-      () => threadFor(ref),
-    );
+  const useFixtureThread = (ref: ThreadRef) =>
+    useSyncExternalStore(subscribeThreads, () => threadFor(ref));
+  // Like the real selector: `select` runs once per shell, and an equal result renders nothing.
+  const selections = new WeakMap<object, Map<EnvironmentThreadShell | null, unknown>>();
+  const useSelectedThread = <A,>(
+    ref: ThreadRef,
+    select: (shell: EnvironmentThreadShell | null) => A,
+  ): A => {
+    const readSelection = () => {
+      const thread = threadFor(ref);
+      const values = selections.get(select) ?? new Map<EnvironmentThreadShell | null, unknown>();
+      selections.set(select, values);
+      if (!values.has(thread)) values.set(thread, select(thread));
+      return values.get(thread) as A;
+    };
+    return useSyncExternalStore(subscribeThreads, readSelection);
+  };
+  type Workspace = Pick<EnvironmentThreadShell, "projectId" | "worktreePath">;
+  const workspaces = new Map<string, Workspace>();
+  const selectWorkspace = (thread: EnvironmentThreadShell | null): Workspace | null => {
+    if (thread === null) return null;
+    const { projectId, worktreePath } = thread;
+    const key = JSON.stringify([projectId, worktreePath]);
+    const workspace = workspaces.get(key) ?? { projectId, worktreePath };
+    workspaces.set(key, workspace);
+    return workspace;
+  };
   return {
     ...(await importOriginal()),
     readThreadShell: threadFor,
     useThreadShell: useFixtureThread,
     useQuietThreadShell: useFixtureThread,
+    useQuietThreadShellSelector: useSelectedThread,
+    useThreadIssueLinks: (ref: ScopedThreadRef) =>
+      useFixtureThread(ref)?.issues ?? appRootFence.empty,
+    useThreadModelSelection: (ref: ScopedThreadRef | null) =>
+      useFixtureThread(ref)?.modelSelection ?? null,
+    useThreadWorkspace: (ref: ScopedThreadRef | null) => useSelectedThread(ref, selectWorkspace),
     useThreadRefs: () => appRootFence.empty,
-    useThreadShells: () => appRootFence.empty,
+    useVisibleThreadShells: () => appRootFence.empty,
     useQuietThreadShells: () => appRootFence.empty,
     useProjects: () => appRootFence.empty,
     useProject: () => appRootFence.project,
@@ -278,28 +324,44 @@ export async function mockPresentation(
 
 export async function mockEnvironments(
   importOriginal: ImportOriginal<typeof import("../state/environments")>,
+  // Read on every render: a test may replace the list.
+  environments: () => FenceEnvironments = () => appRootFence.environments,
 ): Promise<FenceEnvironmentsModule> {
-  const { DEFAULT_SERVER_SETTINGS, EnvironmentId } = await import("@t3tools/contracts");
-  for (const environment of appRootFence.environments) {
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
+  for (const environment of environments()) {
     environment.serverConfig.settings = {
       ...DEFAULT_SERVER_SETTINGS,
       ...environment.serverConfig.settings,
     };
   }
+  const environmentOf = (environmentId: string | null) =>
+    environments().find((entry) => entry.environmentId === environmentId);
+  const isConnected = (environmentId: EnvironmentId | null) =>
+    environmentOf(environmentId)?.connection.phase === "connected";
+  const providersByEnvironment = () =>
+    new Map(
+      environments().map((environment) => [
+        environment.environmentId,
+        environment.serverConfig.providers,
+      ]),
+    );
   return {
     ...(await importOriginal()),
-    useEnvironments: () => ({ environments: appRootFence.environments, isReady: true }),
+    useEnvironments: () => ({ environments: environments(), isReady: true }),
     useConnectedEnvironmentIds: () =>
-      appRootFence.environments
+      environments()
         .filter((entry) => entry.connection.phase === "connected")
         .map((entry) => EnvironmentId.make(entry.environmentId)),
-    useEnvironmentProviders: () =>
-      new Map(
-        appRootFence.environments.map((environment) => [
-          environment.environmentId,
-          environment.serverConfig.providers,
-        ]),
-      ),
+    useEnvironmentCatalogReady: () => true,
+    useEnvironmentConnected: isConnected,
+    useEnvironmentConnectedWithConfig: isConnected,
+    useEnvironmentLabel: (environmentId: EnvironmentId | null) =>
+      environmentOf(environmentId)?.label ?? null,
+    useEnvironmentSaved: (environmentId: EnvironmentId | null) =>
+      environmentOf(environmentId) !== undefined,
+    useEnvironmentProviders: providersByEnvironment,
+    useEnvironmentProvidersIgnoringCheckedAt: providersByEnvironment,
     usePrimaryEnvironment: () => null,
   };
 }
@@ -308,7 +370,8 @@ export async function mockEnvironments(
 export async function mockQuery(importOriginal: ImportOriginal<typeof import("../state/query")>) {
   const actual = await importOriginal();
   const { environmentShell } = await import("../state/shell");
-  const { EnvironmentId, ProjectId, ProviderInstanceId } = await import("@t3tools/contracts");
+  const { EnvironmentId, ProjectId } = await import("@t3tools/contracts/baseSchemas");
+  const { ProviderInstanceId } = await import("@t3tools/contracts/providerInstance");
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const { useAtomValue } = await import("@effect/atom-react");
   const emptySession = Atom.make(AsyncResult.initial<AuthSessionState>());
@@ -358,7 +421,7 @@ export async function mockQuery(importOriginal: ImportOriginal<typeof import("..
                 },
               ]
             : [],
-      } satisfies import("@t3tools/contracts").OrchestrationV2ShellSnapshot;
+      } satisfies import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot;
       return {
         // The v2 chat layout waits for the environment shell before mounting ThreadRouteView.
         data:
@@ -388,29 +451,25 @@ export async function mockQueries(
 
 export async function mockThreads(
   importOriginal: ImportOriginal<typeof import("../state/threads")>,
+  { stateFor: sourceStateFor, listeners }: FixtureThreadSource = fenceThreadSource,
 ): Promise<typeof import("../state/threads")> {
   const { createEnvironmentThreadDetailAtoms, EMPTY_ENVIRONMENT_THREAD_STATE } =
     await import("@t3tools/client-runtime/state/threads");
   const { threadKey, parseThreadKey } = await import("@t3tools/client-runtime/state/entities");
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const { useAtomValue } = await import("@effect/atom-react");
-  const stateFor = (key: string) => {
-    const ref = parseThreadKey(key);
-    const shell = appRootFence.threads.get(ref.threadId);
-    return shell?.environmentId === ref.environmentId
-      ? (appRootFence.threadStates.get(ref.threadId) ?? EMPTY_ENVIRONMENT_THREAD_STATE)
-      : EMPTY_ENVIRONMENT_THREAD_STATE;
-  };
+  const stateFor = (key: string) =>
+    sourceStateFor(parseThreadKey(key)) ?? EMPTY_ENVIRONMENT_THREAD_STATE;
   const stateAtom = Atom.family((key: string) =>
     Atom.make((get) => {
       let disposed = false;
       const listener = () => {
         if (!disposed) get.setSelf(AsyncResult.success(stateFor(key)));
       };
-      appRootFence.threadListeners.add(listener);
+      listeners.add(listener);
       get.addFinalizer(() => {
         disposed = true;
-        appRootFence.threadListeners.delete(listener);
+        listeners.delete(listener);
       });
       if (!appRootFence.threadDetailsLoadLate) return AsyncResult.success(stateFor(key));
       queueMicrotask(listener);
@@ -456,7 +515,7 @@ export async function mockServer(importOriginal: ImportOriginal<typeof import(".
 export async function mockSettings(
   importOriginal: ImportOriginal<typeof import("../hooks/useSettings")>,
 ) {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const clientSettings = () => ({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -475,8 +534,11 @@ export async function mockSettings(
 
 export async function mockHandleNewThread() {
   const { scopeThreadRef } = await import("@t3tools/client-runtime/environment");
-  const { EnvironmentId, ThreadId } = await import("@t3tools/contracts");
+  const { EnvironmentId, ThreadId } = await import("@t3tools/contracts/baseSchemas");
   return {
+    createNewThreadHandler: () => success,
+    readLastUsedProjectKey: () => null,
+    resolveDefaultProjectRef: () => null,
     useNewThreadHandler: () => success,
     useHandleNewThread: () => ({
       activeDraftThread: null,
@@ -495,7 +557,7 @@ export async function mockHandleNewThread() {
 export function mockThreadActions() {
   return {
     canTurnThreadIntoProject: () => false,
-    useAcknowledgeThreadWoke: () => success,
+    useMarkThreadVisited: () => success,
     useThreadActions: () => ({
       settleThread: success,
       pinThread: success,
@@ -591,6 +653,66 @@ export function mockLegendList() {
   };
 }
 
+/** What `createEnvironmentThreadShellAtoms` reads besides the catalog and the snapshot: one connected, live environment. */
+export async function connectedShellInputs() {
+  const { AsyncResult, Atom } = await import("effect/reactivity");
+  // One atom each, as the production families keep one per environment.
+  const phaseAtom = Atom.make("connected" as const);
+  const shellStateAtom = Atom.make({ status: "live" as const, removedAt: new Map() });
+  const threadFamilyAtom = Atom.make(AsyncResult.initial<never>());
+  const threadGroupsEnabledAtom = Atom.make(false);
+  const hiddenThreadTagsAtom = Atom.make(null);
+  return {
+    connectionPhaseAtom: () => phaseAtom,
+    shellStateAtom: () => shellStateAtom,
+    threadFamilyAtom: () => threadFamilyAtom,
+    threadGroupsEnabledAtom: () => threadGroupsEnabledAtom,
+    hiddenThreadTagsAtom: () => hiddenThreadTagsAtom,
+  };
+}
+
+/** The shell hooks of `state/entities`, over `shells` instead of the app's own atoms. */
+export async function shellEntityHooks(
+  shells: ReturnType<
+    typeof import("@t3tools/client-runtime/state/threads").createEnvironmentThreadShellAtoms
+  >,
+) {
+  const { Atom } = await import("effect/reactivity");
+  const { useAtomValue } = await import("@effect/atom-react");
+  const { appAtomRegistry } = await import("../rpc/atomRegistry");
+  const { environmentServerConfigsAtom } = await import("../state/server");
+  const emptyAtom = Atom.make(null);
+  const configuredEnvironmentsAtom = Atom.map(
+    environmentServerConfigsAtom,
+    (configs) => new Set(configs.keys()),
+  );
+  const quietShellAtom = (ref: ScopedThreadRef | null) =>
+    ref === null ? emptyAtom : shells.quietThreadShellAtom(ref);
+  return {
+    readVisibleThreadShells: () => appAtomRegistry.get(shells.visibleThreadShellsAtom),
+    useDestinationThreadShells: () => useAtomValue(shells.visibleThreadShellsAtom),
+    usePaletteThreadShells: () => useAtomValue(shells.visibleThreadShellsAtom),
+    useQuietThreadShell: (ref: ScopedThreadRef | null) => useAtomValue(quietShellAtom(ref)),
+    useQuietThreadShells: (live = false) =>
+      useAtomValue(live ? shells.visibleThreadShellsAtom : shells.quietThreadShellsAtom),
+    useQuietThreadShellSelector: <A,>(
+      ref: ScopedThreadRef | null,
+      select: (shell: EnvironmentThreadShell | null) => A,
+    ) => useAtomValue(quietShellAtom(ref), select),
+    useServerConfigEnvironmentIds: () => useAtomValue(configuredEnvironmentsAtom),
+    useServerConfigs: () => useAtomValue(environmentServerConfigsAtom),
+    useThreadIssueLinks: (ref: ScopedThreadRef) =>
+      useAtomValue(quietShellAtom(ref))?.issues ?? appRootFence.empty,
+    useThreadModelSelection: (ref: ScopedThreadRef | null) =>
+      useAtomValue(quietShellAtom(ref))?.modelSelection ?? null,
+    useThreadShell: (ref: ScopedThreadRef | null) =>
+      useAtomValue(ref === null ? emptyAtom : shells.threadShellAtom(ref)),
+    useThreadWorkspace: (ref: ScopedThreadRef | null) =>
+      useAtomValue(ref === null ? emptyAtom : shells.threadWorkspaceAtom(ref)),
+    useVisibleThreadShells: () => useAtomValue(shells.visibleThreadShellsAtom),
+  };
+}
+
 /** A reactive sidebar over the AppRoot fence's shells, with real shell atoms and row subscriptions. */
 export async function mockSidebarEntities(
   original: ImportOriginal<typeof import("../state/entities")>,
@@ -601,13 +723,11 @@ export async function mockSidebarEntities(
   },
 ) {
   const { Atom } = await import("effect/reactivity");
-  const { useAtomValue } = await import("@effect/atom-react");
   const { createEnvironmentThreadShellAtoms } =
     await import("@t3tools/client-runtime/state/threads");
   const { PrimaryConnectionTarget } = await import("@t3tools/client-runtime/connection");
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const Option = await import("effect/Option");
-  const { environmentServerConfigsAtom } = await import("../state/server");
   const environmentId = EnvironmentId.make(FENCE_ENVIRONMENT_ID);
   const catalogValueAtom = Atom.make({
     isReady: true,
@@ -629,40 +749,30 @@ export async function mockSidebarEntities(
   });
   const snapshotAtom = Atom.family((id: typeof environmentId) =>
     Atom.make((get) => {
-      const read = (): import("@t3tools/contracts").OrchestrationV2ShellSnapshot => ({
-        schemaVersion: 1,
-        snapshotSequence: 0,
-        threads: sidebarLists.threads
-          .filter((thread) => thread.environmentId === id)
-          .map((thread) => thread.source),
-        archivedThreads: [],
-        projects: [],
-      });
+      const read =
+        (): import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot => ({
+          schemaVersion: 1,
+          snapshotSequence: 0,
+          threads: sidebarLists.threads
+            .filter((thread) => thread.environmentId === id)
+            .map((thread) => thread.source),
+          archivedThreads: [],
+          projects: [],
+        });
       const listener = () => get.setSelf(read());
       sidebarLists.listeners.add(listener);
       get.addFinalizer(() => sidebarLists.listeners.delete(listener));
       return read();
     }).pipe(Atom.setIdleTTL(0)),
   );
-  const connectedPhaseAtom = Atom.make("connected" as const);
   const shells = createEnvironmentThreadShellAtoms({
     catalogValueAtom,
     snapshotAtom,
-    connectionPhaseAtom: () => connectedPhaseAtom,
-    threadGroupsEnabledAtom: () => Atom.make(false),
-    hiddenThreadTagsAtom: () => Atom.make(null),
+    ...(await connectedShellInputs()),
   });
-  const emptyShell = Atom.make(null);
   return {
     ...(await mockEntities(original)),
-    useThreadShells: () => useAtomValue(shells.threadShellsAtom),
-    useVisibleThreadShells: () => useAtomValue(shells.visibleThreadShellsAtom),
-    useQuietThreadShells: () => useAtomValue(shells.quietThreadShellsAtom),
-    useThreadShell: (ref: import("@t3tools/contracts").ScopedThreadRef | null) =>
-      useAtomValue(ref === null ? emptyShell : shells.threadShellAtom(ref)),
-    useQuietThreadShell: (ref: import("@t3tools/contracts").ScopedThreadRef | null) =>
-      useAtomValue(ref === null ? emptyShell : shells.quietThreadShellAtom(ref)),
-    useServerConfigs: () => useAtomValue(environmentServerConfigsAtom),
+    ...(await shellEntityHooks(shells)),
     useProjects: () => sidebarLists.projects,
   };
 }

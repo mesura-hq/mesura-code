@@ -1,4 +1,4 @@
-import type { EditorCmdline } from "@t3tools/contracts";
+import type { EditorCmdline } from "@t3tools/contracts/editorSession";
 import { ZapIcon } from "lucide-react";
 
 import { describeMode } from "./nvimMode.ts";

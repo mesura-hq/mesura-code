@@ -1,4 +1,4 @@
-import type { EditorHighlightDefinition } from "@t3tools/contracts";
+import type { EditorHighlightDefinition } from "@t3tools/contracts/editorSession";
 
 /**
  * Neovim's highlight attributes as CSS. Read from `hl_attr_define` by id, not mapped from group

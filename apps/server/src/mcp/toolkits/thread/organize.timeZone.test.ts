@@ -3,7 +3,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { McpServer } from "effect/ai";
+import * as McpServer from "effect/ai/McpServer";
 import * as Layer from "effect/Layer";
 import * as TestClock from "effect/testing/TestClock";
 

@@ -4,7 +4,10 @@
  * that window replay it. Drives `GitManager.remoteStatus` over real git with a rejecting provider.
  */
 import { describe, expect, it } from "@effect/vitest";
-import { SourceControlProviderError, SourceControlProviderKind } from "@t3tools/contracts";
+import {
+  SourceControlProviderError,
+  SourceControlProviderKind,
+} from "@t3tools/contracts/sourceControl";
 import type { SourceControlProvider } from "@t3tools/source-control-core/server/SourceControlProvider";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

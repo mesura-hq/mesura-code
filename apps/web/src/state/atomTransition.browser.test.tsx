@@ -1,7 +1,8 @@
 import { act, render as renderBrowser, type Screen } from "../../test/render";
 import { RegistryContext } from "@effect/atom-react";
 
-import { Atom, AtomRegistry } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { useSyncExternalStore, type ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 

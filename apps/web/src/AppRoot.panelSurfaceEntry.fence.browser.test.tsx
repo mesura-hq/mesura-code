@@ -6,7 +6,8 @@ import { act, type Screen } from "../test/render";
 // beyond `test/appRootFenceMocks.tsx` is the least that makes each surface render.
 import { type ReactNode } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { ChatFileAttachment, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ChatFileAttachment } from "@t3tools/contracts/chatAttachment";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import {
   makeFactoryCardTurnItem,
@@ -14,7 +15,7 @@ import {
 } from "@t3tools/client-runtime/factory/testing";
 import { makeFenceThreadShell } from "./test/fenceThreadShell";
 import * as Option from "effect/Option";
-import { ProjectId } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 
 // The boundaries the fixture replaces: see `test/appRootFenceMocks.tsx`, plus
 // the server configs, the file read, the device state and the asset URL named
@@ -29,7 +30,7 @@ vi.mock("@t3tools/client-runtime/state/session", async (original) =>
 );
 vi.mock("./state/entities", async (original) => {
   const mocks = await fenceMocks();
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const [environment] = mocks.appRootFence.environments;
   const configs = new Map([
     [

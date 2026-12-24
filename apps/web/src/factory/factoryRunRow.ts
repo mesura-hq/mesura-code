@@ -1,4 +1,4 @@
-import { isFactoryRunFinished } from "@t3tools/contracts";
+import { isFactoryRunFinished } from "@t3tools/contracts/factory";
 import type { FactoryRunTimelineItem } from "@t3tools/client-runtime/factory/run-activities";
 
 import type { MessagesTimelineRow } from "../components/chat/MessagesTimeline.logic";

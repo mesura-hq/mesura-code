@@ -68,7 +68,7 @@ it("handles the attach shortcut in the composer that owns the file input", () =>
   const dispatch = between(
     shortcuts,
     "const command = resolveChatShortcutCommand(",
-    "const dismissFind =",
+    "const handleEscape =",
   );
   assert.include(dispatch, "COMPOSER_SHORTCUT_COMMANDS.has(candidate)");
   assert.include(
@@ -97,12 +97,17 @@ it("handles the attach shortcut in the composer that owns the file input", () =>
   );
   assert.match(
     shortcuts,
-    /const target:[^=]*= embedded\s*\?[\s\S]*?:\s*window;/,
-    "the main chat's chord handler no longer listens on the window",
+    /const target:[^=]*= embedded\s*\?[\s\S]*?:\s*view;/,
+    "the main chat's chord handler no longer listens on its own window",
   );
   assert.include(
     shortcuts,
-    "const paneWindow = pane?.ownerDocument.defaultView ?? window;",
+    "const view = useOwnerWindow();",
+    "the chat listener no longer finds the window that holds it, main or pop-out",
+  );
+  assert.include(
+    shortcuts,
+    "const paneWindow = view;",
     "the chat listener no longer receives keys in its own window",
   );
   assert.include(
@@ -189,7 +194,7 @@ it("handles the attach shortcut in the composer that owns the file input", () =>
   // chord are insufficient if either stops reaching the one real file input.
   assert.match(
     composer,
-    /const composerAttachButton =\s*showComposerAttachAction && !dictationTakesFooter \? \(\s*<ComposerAttachButton\s+onOpenPicker=\{\(\) => composerAttachInputRef\.current\?\.click\(\)\}\s+onOpenMediaPicker=\{\(\) => composerAttachMediaInputRef\.current\?\.click\(\)\}/,
+    /const composerAttachButton =\s*showComposerAttachAction && !dictationTakesFooter && !speechInput\.freezesEditor \? \(\s*<ComposerAttachButton\s+onOpenPicker=\{\(\) => composerAttachInputRef\.current\?\.click\(\)\}\s+onOpenMediaPicker=\{\(\) => composerAttachMediaInputRef\.current\?\.click\(\)\}/,
     "the composer's attach button no longer opens the composer's own file and photo inputs",
   );
   assert.match(
@@ -265,7 +270,7 @@ it("orders the active sidebar list through the fork's sort setting", () => {
   );
   assert.include(
     partitionCall,
-    "clockKey: `${nowMinute}:${snoozeWakeClock}:",
+    "clockKey: `${snoozeWakeClock}:",
     "the partition no longer receives snooze wake changes",
   );
   assert.notInclude(
@@ -279,15 +284,15 @@ it("orders the active sidebar list through the fork's sort setting", () => {
     "function partitionSidebarThreads(",
     "function isOptimisticDropReleased(",
   );
-  assert.include(
+  assert.match(
     partition,
-    "sortActive: (active) => sortActiveThreadsForSidebar(active, input.sidebarThreadSortOrder)",
+    /sortActive: \(active, context\) =>\s*sortActiveThreadsForSidebar\(active, input\.sidebarThreadSortOrder, context\)/,
     "the sidebar sorts the active list without the thread sort setting, so the setting is inert again",
   );
   const threadList = read("packages/client-runtime/src/state/threadList.ts");
   assert.match(
-    between(threadList, "const activeThreads = adjacentGroupMembers(", "const workingThreads ="),
-    /input\.sortActive\s*\? input\.sortActive\(active\)/,
+    between(threadList, "const activeThreads = input.sortActiveBySend", "const workingThreads ="),
+    /input\.sortActive\s*\? input\.sortActive\(active, visibleThreads\)/,
     "the shared partition no longer calls the supplied active sort before grouping",
   );
   assert.match(

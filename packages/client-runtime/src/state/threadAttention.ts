@@ -4,11 +4,8 @@
  * command is finite work whose end wakes the agent, and it holds the thread at Waiting. Scheduled
  * tasks never hold; an undelivered delegated-task result stays in `pendingBackgroundTasks`.
  */
-import {
-  factoryRunHoldsCompletion,
-  type FactoryRunShellSummary,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+import { factoryRunHoldsCompletion, type FactoryRunShellSummary } from "@t3tools/contracts/factory";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import { backgroundWorkHoldsCompletion } from "@t3tools/shared/orchestrationV2PendingBackgroundWork";
 
 // Includes `waiting`: the turn ended but checkpoint capture still owns the run.

@@ -30,42 +30,45 @@ const FORK_LEDGER_ROWS = [
   },
 ] as const;
 
-const hasForkLedgerRow = Effect.fn("hasForkLedgerRow")(function* (
-  row: (typeof FORK_LEDGER_ROWS)[number],
-) {
-  const sql = yield* SqlClient.SqlClient;
-  const forkRows = yield* sql<{ readonly migration_id: number }>`
-    SELECT migration_id FROM effect_sql_migrations
-    WHERE migration_id = ${row.id} AND name = ${row.forkName}
-  `;
-  return forkRows.length > 0;
-});
+type MigrationRow = { readonly id: number; readonly name: string };
 
-const hasMigrationLedger = Effect.fn("hasMigrationLedger")(function* () {
+const forkLedgerRow = (row: MigrationRow) =>
+  FORK_LEDGER_ROWS.find((fork) => fork.id === row.id && fork.forkName === row.name);
+
+/**
+ * The history as `reconcileMesuraMigrations` leaves it, for checks that run before the repair.
+ * A history without a fork row comes back as the same array.
+ */
+export function reconciledMesuraHistory(
+  history: ReadonlyArray<MigrationRow>,
+): ReadonlyArray<MigrationRow> {
+  if (!history.some(forkLedgerRow)) return history;
+  return history.map((row) => ({ id: row.id, name: forkLedgerRow(row)?.name ?? row.name }));
+}
+
+const readForkLedgerRows = Effect.fn("readForkLedgerRows")(function* () {
   const sql = yield* SqlClient.SqlClient;
   const tables = yield* sql`
     SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
   `;
-  return tables.length > 0;
+  if (tables.length === 0) return [];
+  const history = yield* sql<MigrationRow>`
+    SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
+  `;
+  return history.flatMap((row) => forkLedgerRow(row) ?? []);
 });
 
 /** Read-only, so `runMigrations` takes the write lock only when a fork row needs its repair. */
 export const hasMesuraLedgerRows = Effect.fn("hasMesuraLedgerRows")(function* () {
-  if (!(yield* hasMigrationLedger())) return false;
-  for (const row of FORK_LEDGER_ROWS) {
-    if (yield* hasForkLedgerRow(row)) return true;
-  }
-  return false;
+  return (yield* readForkLedgerRows()).length > 0;
 });
 
 export const reconcileMesuraMigrations = Effect.fn("reconcileMesuraMigrations")(function* () {
   const sql = yield* SqlClient.SqlClient;
   return yield* sql.withTransaction(
     Effect.gen(function* () {
-      if (!(yield* hasMigrationLedger())) return [];
       const repaired: Array<readonly [number, string]> = [];
-      for (const row of FORK_LEDGER_ROWS) {
-        if (!(yield* hasForkLedgerRow(row))) continue;
+      for (const row of yield* readForkLedgerRows()) {
         yield* row.migration;
         yield* sql`
           UPDATE effect_sql_migrations SET name = ${row.name}

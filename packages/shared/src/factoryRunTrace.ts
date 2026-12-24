@@ -4,7 +4,11 @@
  * that waited for the developer are their own intervals. Pure, derived from
  * the fold, so the server's run summary and the clients draw the same run.
  */
-import type { FactoryRunDispatch, FactoryRunRole, FactoryRunState } from "@t3tools/contracts";
+import type {
+  FactoryRunDispatch,
+  FactoryRunRole,
+  FactoryRunState,
+} from "@t3tools/contracts/factory";
 
 export interface FactoryTraceTurn {
   readonly key: string;

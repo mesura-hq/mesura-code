@@ -1,4 +1,4 @@
-import type { EditorSessionEvent } from "@t3tools/contracts";
+import type { EditorSessionEvent } from "@t3tools/contracts/editorSession";
 import type * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

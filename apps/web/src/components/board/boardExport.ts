@@ -1,7 +1,7 @@
 import "./excalidrawAssetPath";
 
 import { exportToBlob } from "@excalidraw/excalidraw";
-import type { BoardVersion, BoardVersionScene, BoardView } from "@t3tools/contracts";
+import type { BoardVersion, BoardVersionScene, BoardView } from "@t3tools/contracts/board";
 
 import { toSceneElements } from "./BoardCanvas";
 import { annotationsOn } from "./boardScenes";

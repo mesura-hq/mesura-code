@@ -1,4 +1,5 @@
-import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { type ComponentProps, createRef, useState } from "react";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
 
@@ -21,6 +22,20 @@ function ChatBufferFixture() {
         <p data-assistant-citation-source>Alpha beta gamma</p>
       </div>
     </div>
+  );
+}
+
+type MinimapProps = ComponentProps<typeof TimelineMinimap>;
+type MinimapHandle = NonNullable<Extract<MinimapProps["ref"], { current: unknown }>["current"]>;
+
+/** The minimap puts its controls inside the chat's scroller. */
+function MinimapFixture(props: Omit<MinimapProps, "scrollNode">) {
+  const [scrollNode, setScrollNode] = useState<HTMLDivElement | null>(null);
+  return (
+    <>
+      <div ref={setScrollNode} />
+      {scrollNode ? <TimelineMinimap {...props} scrollNode={scrollNode} /> : null}
+    </>
   );
 }
 
@@ -120,21 +135,21 @@ it("gives the real minimap arrows, Home, End, Enter and Space without a leader",
     assistantText: null,
   }));
   const onSelect = vi.fn();
+  const minimap = createRef<MinimapHandle>();
   await using screen = await render(
     <div data-chat-column-maximized-away="false" style={{ height: 400 }}>
       <ChatBufferFixture />
-      <TimelineMinimap
+      <MinimapFixture
+        ref={minimap}
         hasPersistentGutter
-        atEnd={false}
         hitStrip={{ left: 0, width: 40 }}
-        currentIndex={0}
         items={items}
         stripMap={new Map()}
-        onWheel={() => {}}
         onSelect={onSelect}
       />
     </div>,
   );
+  await act(() => minimap.current!.setCurrentIndex(0));
   using _engine = engine();
   const strip = screen.getByRole("button", { name: /Jump to message/ }).element() as HTMLElement;
   await act(() => strip.focus());

@@ -10,7 +10,6 @@ import {
 } from "./providerInstance.ts";
 import {
   ClientSettingsSchema,
-  ClientSettingsPatch,
   ClaudeSettings,
   DEFAULT_CLIENT_SETTINGS,
   DEFAULT_SERVER_SETTINGS,
@@ -18,13 +17,13 @@ import {
   resolveIdleCompaction,
   resolveProjectProviderInstanceEnabled,
   resolveProviderInstanceEnabled,
+  resolveReportedProviderEnabled,
   ServerSettings,
   ServerSettingsPatch,
   withIdleCompaction,
 } from "./settings.ts";
 
 const decodeClientSettings = Schema.decodeUnknownSync(ClientSettingsSchema);
-const decodeClientSettingsPatch = Schema.decodeUnknownSync(ClientSettingsPatch);
 const encodeClientSettings = Schema.encodeSync(ClientSettingsSchema);
 const decodeServerSettings = Schema.decodeUnknownSync(ServerSettings);
 const encodeProviderInstanceEnvironment = Schema.encodeSync(ProviderInstanceEnvironment);
@@ -276,6 +275,67 @@ describe("ServerSettings project overrides across versions", () => {
   });
 });
 
+describe("resolveReportedProviderEnabled", () => {
+  const instanceId = ProviderInstanceId.make("grok");
+  const projectId = ProjectId.make("project-a");
+  const grok = { driver: ProviderDriverKind.make("grok"), enabled: true };
+  const settings: ServerSettings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    providerInstances: { [instanceId]: grok },
+  };
+  // Older servers omit `availability`.
+  const live = {
+    instanceId,
+    driver: "grok",
+    enabled: true,
+    installed: true,
+    auth: { status: "authenticated" },
+  };
+
+  it("keeps a legacy Grok an older server still runs selectable", () => {
+    expect(resolveReportedProviderEnabled(settings, null, live)).toBe(true);
+    expect(
+      resolveReportedProviderEnabled(settings, null, { ...live, auth: { status: "unknown" } }),
+    ).toBe(true);
+    expect(
+      resolveReportedProviderEnabled(settings, null, {
+        ...live,
+        auth: { status: "unauthenticated" },
+      }),
+    ).toBe(false);
+    expect(
+      resolveReportedProviderEnabled(settings, null, {
+        ...live,
+        installed: false,
+        availability: "unavailable",
+      }),
+    ).toBe(false);
+  });
+
+  it("still honors every off switch for a live legacy Grok", () => {
+    const off = (instance: ServerSettings["providerInstances"][ProviderInstanceId]) =>
+      resolveReportedProviderEnabled(
+        { ...settings, providerInstances: { [instanceId]: instance } },
+        null,
+        live,
+      );
+    expect(off({ ...grok, enabled: false })).toBe(false);
+    expect(off({ driver: grok.driver, config: { enabled: false } })).toBe(false);
+    expect(
+      resolveReportedProviderEnabled(
+        {
+          ...settings,
+          projectSettingsOverrides: {
+            [projectId]: { providerInstances: { [instanceId]: { enabled: false } } },
+          },
+        },
+        projectId,
+        live,
+      ),
+    ).toBe(false);
+  });
+});
+
 describe("resolveProjectProviderInstanceEnabled", () => {
   const projectId = "project-a" as ProjectId;
   const instanceId = ProviderInstanceId.make("codex_work");
@@ -333,13 +393,6 @@ describe("ClientSettings modal editing", () => {
     expect(decodeClientSettings({ modalEditing: false }).modalEditing).toBe(false);
   });
 
-  it("carries it in a patch, or a write of it is silently dropped", () => {
-    // A key missing from the patch schema decodes to nothing, the write goes
-    // through with no error, and the switch springs back the next time the
-    // settings are read.
-    expect(decodeClientSettingsPatch({ modalEditing: false }).modalEditing).toBe(false);
-  });
-
   it("round-trips through the encoder", () => {
     const encoded = encodeClientSettings(decodeClientSettings({ modalEditing: false }));
     expect(encoded.modalEditing).toBe(false);
@@ -354,10 +407,6 @@ describe("ClientSettings vim mode", () => {
 
   it("keeps a stored vimMode false off", () => {
     expect(decodeClientSettings({ vimMode: false }).vimMode).toBe(false);
-  });
-
-  it("carries it in a patch, or turning it on springs back", () => {
-    expect(decodeClientSettingsPatch({ vimMode: true }).vimMode).toBe(true);
   });
 });
 
@@ -388,7 +437,7 @@ describe("ClientSettings.voiceConversation", () => {
     expect(decodeClientSettings({}).voiceConversation).toMatchObject(prototypeDefaults);
   });
 
-  it("voice preferences round-trip through saved client settings and patches", () => {
+  it("voice preferences round-trip through saved client settings", () => {
     const voiceConversation = {
       voice: "cedar",
       language: "mixed",
@@ -397,9 +446,6 @@ describe("ClientSettings.voiceConversation", () => {
     };
     const settings = decodeClientSettings({ voiceConversation });
     expect(encodeClientSettings(settings).voiceConversation).toMatchObject(voiceConversation);
-    expect(decodeClientSettingsPatch({ voiceConversation }).voiceConversation).toMatchObject(
-      voiceConversation,
-    );
   });
 
   it.each([{ voice: "unknown-voice" }, { language: "fr" }, { mode: "chat" }, { handsFree: "yes" }])(

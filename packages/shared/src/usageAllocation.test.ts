@@ -1,9 +1,9 @@
-import {
-  EnvironmentId,
-  type UsageAllocationMonth,
-  type UsageAllocationRecord,
-  type UsageLimitReading,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  UsageAllocationMonth,
+  UsageAllocationRecord,
+  UsageLimitReading,
+} from "@t3tools/contracts/usageAllocation";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

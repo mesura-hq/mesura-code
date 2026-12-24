@@ -1,7 +1,7 @@
 import type { OverviewEntry } from "@symmetria/fm-core/overview/contract";
 import type { OverviewFolder } from "@symmetria/fm-core/overview/model";
 import { joinPath } from "@symmetria/fm-core/pane";
-import type { ProjectEntry, ProjectListEntriesResult } from "@t3tools/contracts";
+import type { ProjectEntry, ProjectListEntriesResult } from "@t3tools/contracts/project";
 
 /**
  * The server's flat, root-relative `projects.listEntries` list as the file manager's

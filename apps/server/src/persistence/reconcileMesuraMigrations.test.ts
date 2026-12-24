@@ -4,7 +4,8 @@ import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
-import { runMigrations } from "./Migrations.ts";
+import { checkMigrations, migrationManifest, runMigrations } from "./Migrations.ts";
+import OrchestrationV2 from "./Migrations/055_OrchestrationV2.ts";
 
 const layer = it.layer(Layer.mergeAll(NodeSqliteClient.layer({ filename: ":memory:" })));
 
@@ -147,4 +148,40 @@ it.layer(Layer.mergeAll(NodeSqliteClient.layer({ filename: ":memory:" })))(
       }),
     );
   },
+);
+
+it.effect.each(["ProjectionProjectIconDiscovery", "ProjectionVoiceCalls"])(
+  "upgrades a V2 preview recorded beside the fork's 53_%s",
+  (forkName) =>
+    Effect.gen(function* () {
+      const sql = yield* SqlClient.SqlClient;
+      yield* runMigrations({ toMigrationInclusive: 52 });
+      yield* sql`INSERT INTO effect_sql_migrations (migration_id, name) VALUES (53, ${forkName})`;
+      yield* OrchestrationV2;
+      yield* sql`
+        INSERT INTO effect_sql_migrations (migration_id, name, created_at)
+        VALUES (54, 'OrchestrationV2', '2026-09-15 00:00:00')
+      `;
+
+      // The startup check runs read-only, before any repair.
+      assert.deepEqual(yield* checkMigrations(), { latest: 55, preview: true });
+      yield* runMigrations();
+
+      const history = yield* sql<{ readonly id: number; readonly name: string }>`
+        SELECT migration_id AS id, name FROM effect_sql_migrations ORDER BY migration_id
+      `;
+      assert.deepEqual(
+        history.map((row) => [row.id, row.name] as const),
+        migrationManifest,
+      );
+      assert.deepEqual(
+        yield* sql`SELECT created_at FROM effect_sql_migrations WHERE migration_id = 55`,
+        [{ created_at: "2026-09-15 00:00:00" }],
+      );
+      const tables = yield* sql`
+        SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'pull_request_files_viewed'
+      `;
+      assert.equal(tables.length, 1);
+      assert.deepEqual(yield* runMigrations(), []);
+    }).pipe(Effect.provide(NodeSqliteClient.layer({ filename: ":memory:" }))),
 );

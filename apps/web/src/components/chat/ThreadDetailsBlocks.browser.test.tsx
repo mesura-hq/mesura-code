@@ -20,7 +20,6 @@ const blocks = { branch: row("Branch"), repositories: row("Repositories") };
 const card = (open: boolean, order = ["branch", "git", "repositories"]) => (
   <ThreadDetailsBlocks
     order={order as never}
-    density="full"
     blocks={{ ...blocks, git: open && row("Git") } as never}
   />
 );

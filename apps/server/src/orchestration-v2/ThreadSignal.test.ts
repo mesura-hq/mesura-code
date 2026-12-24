@@ -7,25 +7,27 @@ import {
   CommandId,
   EnvironmentId,
   EventId,
-  factoryReportActivityId,
-  factoryRunActivityId,
-  type FactoryRunStatus,
   MessageId,
-  type OrchestrationV2Run,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
-  THREAD_AGENT_SIGNAL_NOTE_MAX_LENGTH,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import {
+  factoryReportActivityId,
+  factoryRunActivityId,
+  type FactoryRunStatus,
+} from "@t3tools/contracts/factory";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { THREAD_AGENT_SIGNAL_NOTE_MAX_LENGTH } from "@t3tools/contracts/threadAgentSignal";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { McpSchema, McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as McpServer from "effect/ai/McpServer";
 
 import * as McpHttpServer from "../mcp/McpHttpServer.ts";
 import * as McpInvocationContext from "../mcp/McpInvocationContext.ts";
@@ -36,7 +38,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -49,7 +51,7 @@ import {
   isSnoozed,
   resolveAutoSettlementAt,
 } from "./ThreadSettlementService.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -57,23 +59,25 @@ const modelSelection = { instanceId, model: "gpt-5.1-codex" };
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for thread signals"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 
 const layerDatabase = SqlitePersistence.layerMemory;
-const layerOrchestration = Layer.mergeAll(
-  layerDatabase,
-  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
-  CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
-  ServerSettings.layerTest().pipe(Layer.orDie),
-  ProviderReplayHarness.layerWithRegistry(
-    { name: "thread-signal" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
-    { databaseLayer: layerDatabase, runEffectWorker: false },
-  ),
-);
+const makeLayerOrchestration = (options: { readonly threadGroupsEnabled?: boolean } = {}) =>
+  Layer.mergeAll(
+    layerDatabase,
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
+    CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
+    ServerSettings.layerTest().pipe(Layer.orDie),
+    ProviderReplayHarness.layerWithRegistry(
+      { name: "thread-signal" },
+      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      { databaseLayer: layerDatabase, runEffectWorker: false, ...options },
+    ),
+  );
+const layerOrchestration = makeLayerOrchestration();
 const layerThreadManagement = ThreadManagementService.layer.pipe(
   Layer.provideMerge(layerOrchestration),
 );
@@ -553,6 +557,85 @@ describe("thread signal review regressions", () => {
     }).pipe(Effect.provide(layerTest)),
   );
 
+  it.effect(
+    "signal regression: archiving clears the signal and unarchiving does not restore it",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+        const threadId = yield* createThread("archive-clears");
+        const run = yield* userMessage(threadId, "archive-clears");
+        const result = yield* callTool(threadId, "t3_thread_organize", { action: "archive" });
+        assert.deepEqual(result.structuredContent, { archivesWhenTurnEnds: true });
+        assert.equal((yield* readSignal(threadId))?.kind, "ready_to_close");
+
+        yield* endRun(run, "completed", "archive-clears");
+        // The deferred archive forked by the tool call is this same method.
+        yield* threadManagement.closeAfterRun({
+          action: "archive",
+          projectId: (yield* readShell(threadId)).projectId,
+          threadId,
+          runId: run.id,
+        });
+        const archived = (yield* orchestrator.getThreadProjection(threadId)).thread;
+        assert.isNotNull(archived.archivedAt);
+        assert.isNull(archived.agentSignal ?? null);
+
+        yield* orchestrator.dispatch({
+          type: "thread.unarchive",
+          commandId: CommandId.make("unarchive:archive-clears"),
+          threadId,
+        });
+        assert.isNull(yield* readSignal(threadId));
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("signal regression: joining a group never hides a thread behind an open question", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const snoozedUntil = "2099-07-25T09:00:00.000Z";
+      const join = Effect.fnUntraced(function* (threadId: ThreadId, groupId: string) {
+        yield* orchestrator.dispatch({
+          type: "thread.group.set",
+          commandId: CommandId.make(`join:${groupId}:${threadId}`),
+          threadId,
+          group: { id: groupId, name: groupId },
+        });
+        const joined = (yield* orchestrator.getThreadProjection(threadId)).thread.snoozedUntil;
+        return joined == null ? null : DateTime.formatIso(joined);
+      });
+      const askUser = (threadId: ThreadId) =>
+        orchestrator.dispatch({
+          type: "thread.agent-signal.set",
+          commandId: CommandId.make(`ask:${threadId}`),
+          threadId,
+          kind: "needs_input",
+        });
+      const sleepingMember = Effect.fnUntraced(function* (groupId: string) {
+        const threadId = yield* createThread(`${groupId}-member`);
+        yield* join(threadId, groupId);
+        yield* orchestrator.dispatch({
+          type: "thread.snooze",
+          commandId: CommandId.make(`snooze:${threadId}`),
+          threadId,
+          snoozedUntil,
+        });
+        return threadId;
+      });
+
+      const member = yield* sleepingMember("asking-member");
+      // While every member sleeps, a joining thread sleeps too.
+      assert.equal(yield* join(yield* createThread("sleeps"), "asking-member"), snoozedUntil);
+      yield* askUser(member);
+      assert.isNull(yield* join(yield* createThread("stays-awake"), "asking-member"));
+
+      yield* sleepingMember("asking-joiner");
+      const joiner = yield* createThread("asking-joiner");
+      yield* askUser(joiner);
+      assert.isNull(yield* join(joiner, "asking-joiner"));
+    }).pipe(Effect.provide(makeLayerOrchestration({ threadGroupsEnabled: true }))),
+  );
+
   it.effect("signal regression P2-1: a note over the bound is rejected, not truncated", () =>
     Effect.gen(function* () {
       const threadId = yield* createThread("note-bound");
@@ -587,7 +670,8 @@ describe("thread signal guards", () => {
       yield* endRun(run, "completed", "guard-deferred-settle");
       // The deferred settle forked by the tool call is the same service method; awaiting it
       // directly makes the outcome observable without waiting on the forked fiber.
-      yield* threadManagement.settleAfterRun({
+      yield* threadManagement.closeAfterRun({
+        action: "settle",
         projectId: (yield* readShell(threadId)).projectId,
         threadId,
         runId: run.id,
@@ -602,7 +686,8 @@ describe("thread signal guards", () => {
       const failed = yield* createThread("guard-settle-failed");
       const failedRun = yield* userMessage(failed, "guard-settle-failed");
       yield* endRun(failedRun, "failed", "guard-settle-failed");
-      yield* threadManagement.settleAfterRun({
+      yield* threadManagement.closeAfterRun({
+        action: "settle",
         projectId: (yield* readShell(failed)).projectId,
         threadId: failed,
         runId: failedRun.id,
@@ -612,7 +697,8 @@ describe("thread signal guards", () => {
       const interrupted = yield* createThread("guard-settle-interrupted");
       const interruptedRun = yield* userMessage(interrupted, "guard-settle-interrupted");
       yield* interruptRun(interruptedRun, "guard-settle-interrupted");
-      yield* threadManagement.settleAfterRun({
+      yield* threadManagement.closeAfterRun({
+        action: "settle",
         projectId: (yield* readShell(interrupted)).projectId,
         threadId: interrupted,
         runId: interruptedRun.id,

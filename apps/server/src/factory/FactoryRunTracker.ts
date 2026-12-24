@@ -4,8 +4,8 @@
  * Only an open Factory pane gets the full state and role progress, tailed while it subscribes.
  * @module FactoryRunTracker
  */
+import { CommandId, type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   FactoryRunActivityPayload,
   factoryReportActivityId,
   factoryRunActivityId,
@@ -18,9 +18,7 @@ import {
   type FactoryRunStreamItem,
   type FactorySubscribeRunInput,
   type FactoryThreadCard,
-  type ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
 import { splitFactoryDocument } from "@t3tools/shared/factoryDocument";
 import {
   emptyFactoryRunState,
@@ -61,7 +59,7 @@ import {
   type RoleOutputProgress,
 } from "./roleOutputProgress.ts";
 
-export type { FactoryRunStreamItem } from "@t3tools/contracts";
+export type { FactoryRunStreamItem } from "@t3tools/contracts/factory";
 
 export const FACTORY_RUN_EVENTS_FILE = "events.jsonl";
 

@@ -60,6 +60,7 @@ export const resolveUserDataDirectoryNames = (
 export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPath")(
   function* (input: {
     readonly appDataDirectory: string;
+    readonly userDataDirectoryOverride?: string | undefined;
     readonly isDevelopment: boolean;
     readonly platform: NodeJS.Platform;
     readonly mesuraChannel?: MesuraDesktopChannelIdentity;
@@ -68,6 +69,9 @@ export const resolveUserDataPath = Effect.fn("desktop.userData.resolveUserDataPa
   }) {
     const fs = yield* FileSystem.FileSystem;
     const path = yield* Path.Path;
+    if (input.isDevelopment && input.userDataDirectoryOverride !== undefined) {
+      return path.resolve(input.userDataDirectoryOverride);
+    }
     const names =
       input.directoryNames ??
       resolveUserDataDirectoryNames(input.isDevelopment, input.mesuraChannel?.channel);

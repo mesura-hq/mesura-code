@@ -4,7 +4,7 @@ import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationReadScope,
   mcpClientScopes,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as TestClock from "effect/testing/TestClock";

@@ -3,7 +3,7 @@ import {
   BoardDraftContent,
   type BoardVersionId,
   type BoardView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { useSyncExternalStore } from "react";

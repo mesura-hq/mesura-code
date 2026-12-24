@@ -1,4 +1,5 @@
-import { type EnvironmentId, SECRET_SETTING_REDACTION_MARKER } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { SECRET_SETTING_REDACTION_MARKER } from "@t3tools/contracts/settings";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useState } from "react";

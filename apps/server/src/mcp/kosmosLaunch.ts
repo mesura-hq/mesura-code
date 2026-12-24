@@ -1,10 +1,8 @@
-import {
-  type ModelSelection,
-  type ProjectId,
-  type ProviderOptionDescriptor,
-  type RuntimeMode,
-  resolveProjectProviderInstanceEnabled,
-} from "@t3tools/contracts";
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderOptionDescriptor } from "@t3tools/contracts/model";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { resolveProjectProviderInstanceEnabled } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";

@@ -14,14 +14,16 @@ import {
   MessageId,
   NodeId,
   ProjectId,
-  ProviderInstanceId,
   RunId,
   ThreadId,
-  type OrchestrationProjectShell,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ServerCommand,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type {
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ServerCommand,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -162,7 +164,8 @@ export function sweepDomainEvent(
           ordinalWithinScope: eventCounter,
           appRunOrdinal: 1,
           ref: CheckpointRef.make(`refs/t3/checkpoints/${thread.id}/${eventCounter}`),
-          status: "ready",
+          // As a rollback leaves it; a turn's own capture queues no lookup.
+          status: "stale",
           files: [],
           capturedAt: SWEEP_NOW,
         },
@@ -249,10 +252,11 @@ export const makeSweepHarness = (input: {
                 (thread) =>
                   thread.archivedAt === null &&
                   (options?.threadId === undefined || thread.id === options.threadId) &&
-                  !(
-                    options?.unsettledOnly &&
-                    (thread.settledOverride === "settled" || thread.settledAt !== null)
-                  ),
+                  ((thread.settledOverride !== "settled" && thread.settledAt === null) ||
+                    options?.settled === undefined ||
+                    (options.settled !== "none" &&
+                      ("recent" in options.settled ||
+                        options.settled.threadIds.includes(thread.id)))),
               ),
               archivedThreads: [],
             }),
@@ -277,6 +281,7 @@ export const makeSweepHarness = (input: {
       }),
       Layer.mock(PullRequestService.PullRequestService)({
         notifyLinkedThreadsChanged: Effect.void,
+        pollsChecks: () => false,
       }),
       // A client is present, so the periodic sweep runs.
       Layer.mock(BackgroundPolicy.BackgroundPolicy)({

@@ -1,7 +1,7 @@
 import * as NodeOS from "node:os";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { EditorSessionInputResult } from "@t3tools/contracts";
+import type { EditorSessionInputResult } from "@t3tools/contracts/editorSession";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";

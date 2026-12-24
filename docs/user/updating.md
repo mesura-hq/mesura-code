@@ -65,6 +65,8 @@ fork. **Copy relaunch command** does not update an installed `t3` command.
 
 Open **Settings → Providers** and click **Update now** on individual providers or **Update all** across connected environments. Running chats keep using their current CLI until they end; new sessions and model catalogs refresh automatically. (Provider update checks in **Settings → Maintenance** must be enabled to fetch model catalog updates.)
 
+Turn on **Automatically update provider CLIs** in **Settings → Providers → Advanced** to install compatible updates per environment when no agent is working or waiting for your approval. A new release is installed once it has been out for a day, and a failed update is retried once a day later (requires provider update checks).
+
 ## Updates from a phone
 
 Open Mesura Code in the browser on your phone. Use the same
@@ -80,4 +82,4 @@ native mobile app to update through the App Store or Google Play.
 
 - **Version mismatch**: Update whichever side (app or server) the connection notice names, then reconnect.
 - **Failed update**: Retry once; confirm you updated the host machine (not just the client), that a matching Mesura Code build is installed there, and that only one server owns the home directory.
-- **Desktop won't start**: Use **Copy details** in the "could not start" window for a bug report, then install a matching or last-working Mesura Code build.
+- **Desktop won't start**: Use **Copy details** in the "could not start" window for a bug report, then install a matching or last-working Mesura Code build. If the window reports an incompatible migration history, use the build that last wrote to the database or install a compatible one.

@@ -4,12 +4,11 @@
  * Archived threads are included; deleted threads are not.
  * @module FactoryCardQuery
  */
+import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   FactoryThreadCard,
-  ThreadId,
-  TurnItemId,
   type FactoryThreadCard as FactoryThreadCardType,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

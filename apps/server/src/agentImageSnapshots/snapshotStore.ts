@@ -1,4 +1,4 @@
-import type { MessageId, RunId, ThreadId } from "@t3tools/contracts";
+import type { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   IMAGE_DIMENSIONS_HEADER_BYTES,
   readImageDimensions,

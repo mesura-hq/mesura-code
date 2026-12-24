@@ -12,7 +12,7 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { AppRouter } from "./router";
 
 import { appRootFence, makeFenceSession } from "./test/appRootFenceMocks";
@@ -117,7 +117,7 @@ vi.mock("./state/entities", async (importOriginal) => {
       useSyncExternalStore(subscribe, () => findProject(ref)),
     readProject: findProject,
     useThreadRefs: () => fixture.empty,
-    useThreadShells: () => fixture.empty,
+    useVisibleThreadShells: () => fixture.empty,
   };
 });
 vi.mock("./state/environments", async (importOriginal) => ({
@@ -131,7 +131,7 @@ vi.mock("./state/use-atom-query-runner", () => ({
   useAtomQueryRunner: () => () => fixture.noopCommand(),
 }));
 vi.mock("./hooks/useSettings", async (importOriginal) => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const settings = { ...DEFAULT_CLIENT_SETTINGS, ...DEFAULT_SERVER_SETTINGS };
   return {
@@ -147,6 +147,7 @@ vi.mock("./hooks/useHandleNewThread", async (importOriginal) => ({
   useNewThreadHandler: () => fixture.noopCommand,
 }));
 vi.mock("./hooks/useThreadActions", () => ({
+  useMarkThreadVisited: () => fixture.noopCommand,
   useThreadActions: () => ({
     settleThread: fixture.noopCommand,
     pinThread: fixture.noopCommand,

@@ -2,16 +2,13 @@
 // The production command, event sink, event store and projections use synthetic SQLite rows.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
+import { CommandId, EventId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
-  EventId,
-  ThreadId,
-  TurnItemId,
   type FactoryThreadCard,
   factoryPlanCardId,
   factoryRunActivityId,
   factoryReportActivityId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -26,10 +23,10 @@ import * as FactoryCardQuery from "./FactoryCardQuery.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import * as ProjectionReplay from "./testkit/ProjectionReplay.ts";
+import * as ProjectionReplay from "../../testkit/ProjectionReplay.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
-import { fixtureRunPayload } from "./testkit/factoryCardFixtures.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { fixtureRunPayload } from "../../testkit/factoryCardFixtures.ts";
 
 const database = SqlitePersistence.layerMemory;
 const runtime = ProviderReplayHarness.layerWithRegistry(

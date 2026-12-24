@@ -3,6 +3,7 @@
  * line, which keeps quotes, brackets and newlines in an excerpt escaped and unable to pose as
  * instructions.
  */
+import { TextGenerationError } from "@t3tools/contracts/git";
 import {
   OrchestrationThreadSearchStep,
   type OrchestrationThreadSearchReasoningInput,
@@ -11,8 +12,7 @@ import {
   THREAD_SEARCH_STEP_MAX_INSPECT,
   THREAD_SEARCH_STEP_MAX_RANKED,
   THREAD_SEARCH_STEP_MAX_TERMS,
-  TextGenerationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchEvidence";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 

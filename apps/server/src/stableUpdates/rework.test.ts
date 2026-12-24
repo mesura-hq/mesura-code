@@ -5,14 +5,14 @@ import {
   EventId,
   IsoDateTime,
   MessageId,
-  ProviderDriverKind,
   ProviderSessionId,
   ProviderThreadId,
   ProviderTurnId,
   type RunId,
   ScheduledTaskId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import * as McpProviderSessions from "@t3tools/provider-core/server/McpProviderSessions";
 import * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
@@ -20,11 +20,12 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Quiescence from "@t3tools/shared/Quiescence";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
-import { FetchHttpClient } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
@@ -43,13 +44,13 @@ import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import { layerNoTaskFolders } from "../orchestration-v2/ProviderTurnStartService.testkit.ts";
+import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import * as Calls from "../orchestration-v2/story/Calls.ts";
-import { Provider, Thread } from "../orchestration-v2/story/Story.ts";
-import * as StubAdapter from "../orchestration-v2/story/StubAdapter.ts";
+import * as Calls from "../../testkit/story/Calls.ts";
+import { Provider, Thread } from "../../testkit/story/Story.ts";
+import * as StubAdapter from "../../testkit/story/StubAdapter.ts";
 import {
   allExited,
   attempt,
@@ -62,7 +63,7 @@ import {
   previousOwner,
   previousProcess,
   projectId,
-} from "../orchestration-v2/story/StableUpdate.testkit.ts";
+} from "../../testkit/story/StableUpdate.testkit.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";
@@ -666,13 +667,12 @@ describe("Stable update rework Group 1: start eligibility, ownership, delivery s
             }),
           ),
           Layer.provide(
-            Layer.succeed(SourceControlProviderRegistry.SourceControlProviderRegistry, {
-              resolveLink: () => Effect.undefined,
-              get: () => Effect.die("unused SourceControlProviderRegistry.get"),
-              resolveHandle: () => Effect.die("unused SourceControlProviderRegistry.resolveHandle"),
-              resolve: () => Effect.die("unused SourceControlProviderRegistry.resolve"),
-              discover: Effect.succeed([]),
-            }),
+            Layer.effect(
+              SourceControlProviderRegistry.SourceControlProviderRegistry,
+              SourceControlProviderRegistry.makeWithProviders([]),
+            ).pipe(
+              Layer.provide(Layer.merge(layerVcsDriverRegistry, TestSourceControlHost.layer())),
+            ),
           ),
           Layer.provide(McpSessionRegistryTestkit.layer),
           Layer.provide(McpProviderSessions.layer),

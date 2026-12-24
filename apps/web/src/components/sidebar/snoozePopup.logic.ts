@@ -1,5 +1,5 @@
-import { m } from "../../i18n/messages";
 import { msg } from "gt-react";
+import type { MessageResolver } from "../../i18n/messages";
 import type { SnoozePreset } from "../Sidebar.snooze";
 
 export type SnoozePopupRow =
@@ -16,16 +16,17 @@ export type SnoozePopupRow =
 export function snoozePopupRows(
   presets: ReadonlyArray<SnoozePreset>,
   snoozed: boolean,
+  resolve: MessageResolver,
 ): ReadonlyArray<SnoozePopupRow> {
   return [
-    ...(snoozed ? [{ kind: "wake", hint: "w", label: m(msg("Wake now")) } as const] : []),
+    ...(snoozed ? [{ kind: "wake", hint: "w", label: resolve(msg("Wake now")) } as const] : []),
     ...presets.map((preset, index): SnoozePopupRow => ({
       kind: "preset",
       hint: String(index + 1),
       label: preset.label,
       preset,
     })),
-    { kind: "custom", hint: "c", label: m(msg("Custom…")) },
+    { kind: "custom", hint: "c", label: resolve(msg("Custom…")) },
   ];
 }
 
