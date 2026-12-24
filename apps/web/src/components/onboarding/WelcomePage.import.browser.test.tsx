@@ -15,7 +15,8 @@ import {
   type EnvironmentCloudLinkStateResult,
   type ServerProvider,
 } from "@t3tools/contracts";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { expect, it, vi } from "vite-plus/test";
 
 import "~/index.css";
@@ -99,15 +100,14 @@ vi.mock(import("../../onboarding/firstRun"), async (original) => ({
 }));
 vi.mock(import("../../state/environments"), async (original) => ({
   ...(await original()),
-  useEnvironments: (() => ({
-    environments: [{ environmentId: "primary", label: "primary" }],
-  })) as never,
+  useEnvironmentIdentities: (() => [{ environmentId: "primary", label: "primary" }]) as never,
   usePrimaryEnvironmentId: (() => "primary") as never,
 }));
 vi.mock(import("../../state/server"), async (original) => {
   const actual = await original();
   return {
     ...actual,
+    environmentProvidersIgnoringCheckedAtAtom: (() => state.providers) as never,
     serverEnvironment: {
       ...actual.serverEnvironment,
       providersValueAtom: (() => state.providers) as never,
@@ -426,6 +426,31 @@ it("completes accepted imports when permission is revoked after the final server
   expect(state.onDone).toHaveBeenCalledOnce();
 });
 
+it("leaves the Settings import with Back or Escape without importing or finishing setup", async () => {
+  using _now = setup();
+  const onCancel = vi.fn();
+  await using _screen = await render(
+    <RegistryContext.Provider value={appAtomRegistry}>
+      <WelcomePage
+        environmentId={primaryId}
+        onDone={state.onDone}
+        onCancel={onCancel}
+        reviewProjects
+      />
+    </RegistryContext.Provider>,
+  );
+  await vi.waitFor(() => button("Import 2 projects and start"));
+
+  await click("Back");
+  await act(async () => {
+    window.dispatchEvent(new KeyboardEvent("keydown", { key: "Escape", bubbles: true }));
+  });
+  expect(onCancel).toHaveBeenCalledTimes(2);
+  expect(state.createProject).not.toHaveBeenCalled();
+  expect(state.completeOnboarding).not.toHaveBeenCalled();
+  expect(state.onDone).not.toHaveBeenCalled();
+});
+
 it("waits for a ready agent to start, and Start without an agent still finishes setup", async () => {
   using _now = setup();
   appAtomRegistry.set(state.providers as Atom.Writable<ReadonlyArray<ServerProvider>>, []);
@@ -491,4 +516,18 @@ it("offers no native phone app even where upstream would", async () => {
       (element) => element.textContent?.trim() === "Set up",
     ),
   ).toBe(false);
+});
+
+it("passes vertical scrolling over the import list on to the Welcome page", async () => {
+  using _now = setup();
+  await using _screen = await mountWelcome();
+  const review = [...document.querySelectorAll("button")].find((element) =>
+    element.textContent?.trim().startsWith("Review all"),
+  );
+  if (!review) throw new Error("Missing button: Review all");
+  await act(async () => review.click());
+
+  const list = document.querySelector("fieldset [data-slot=scroll-area-viewport]");
+  if (!(list instanceof HTMLElement)) throw new Error("Missing import list");
+  expect(getComputedStyle(list).overscrollBehaviorY).toBe("auto");
 });

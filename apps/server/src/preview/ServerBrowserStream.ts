@@ -13,13 +13,11 @@ import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
-import {
-  HttpPlatform,
-  HttpRouter,
-  HttpServerRequest,
-  HttpServerResponse,
-  Multipart,
-} from "effect/http";
+import * as HttpPlatform from "effect/http/HttpPlatform";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Multipart from "effect/http/Multipart";
 import * as Socket from "effect/socket/Socket";
 
 import { authenticateMediaRequest, failEnvironmentInternal } from "../auth/http.ts";
@@ -360,7 +358,11 @@ const serveDownload = Effect.fnUntraced(function* (
       download: true,
       fileName: download.value.fileName,
     }),
-  });
+  }).pipe(
+    Effect.catchReason("PlatformError", "NotFound", () =>
+      Effect.succeed(HttpServerResponse.text("Not Found", { status: 404 })),
+    ),
+  );
 });
 
 const UPLOAD_MAX_FILE_BYTES = 100 * 1024 * 1024;

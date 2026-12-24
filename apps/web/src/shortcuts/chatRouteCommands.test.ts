@@ -10,7 +10,7 @@ import * as threadActions from "../lib/chatThreadActions";
 import * as entities from "../state/entities";
 import * as projectsState from "../state/projects";
 import { useUiStateStore } from "../uiStateStore";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import type { Project } from "../types";
 import { buildSidebarProjectSnapshots } from "../sidebarProjectGrouping";
 import { selectProjectGroupingSettings } from "@t3tools/client-runtime/state/project-grouping";
@@ -99,15 +99,30 @@ describe("new thread commands", () => {
       primaryEnvironmentId: null,
       resolveEnvironmentLabel: () => null,
     })[0]!.projectKey;
+    const previous = useUiStateStore.getState();
+    stack.defer(() => useUiStateStore.setState(previous, true));
     useUiStateStore.setState({ sidebarProjectScopeKeys: [idleKey] });
-    stack.defer(() => useUiStateStore.setState({ sidebarProjectScopeKeys: [] }));
 
-    register.mock.calls[0]![0]["chat.new"]!({
-      preventDefault: vi.fn(),
-      stopPropagation: vi.fn(),
-    } as unknown as KeyboardEvent);
+    const start = () =>
+      register.mock.calls[0]![0]["chat.new"]!({
+        preventDefault: vi.fn(),
+        stopPropagation: vi.fn(),
+      } as unknown as KeyboardEvent);
 
+    start();
     expect(openPicker).not.toHaveBeenCalled();
     expect(handleNewThread).toHaveBeenCalledWith({ environmentId: "local", projectId: "idle" });
+
+    const remote = { ...project("remote"), environmentId: EnvironmentId.make("studio") };
+    _projects.mockReturnValue([project("idle"), remote]);
+    useUiStateStore.setState({
+      sidebarProjectScopeKeys: [],
+      sidebarExcludedEnvironmentIds: [EnvironmentId.make("local")],
+    });
+    start();
+    expect(handleNewThread).toHaveBeenLastCalledWith({
+      environmentId: "studio",
+      projectId: "remote",
+    });
   });
 });

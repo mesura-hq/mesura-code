@@ -59,6 +59,8 @@ export interface ProviderInstance {
   readonly snapshotForCwd?: (
     cwd: string,
   ) => Effect.Effect<ProviderWorkspaceSnapshot, ProviderDriverError>;
+  /** `snapshotForCwd` can return `workspaceModels`. Without it, model lookups skip the scan. */
+  readonly listsWorkspaceModels?: boolean;
   /**
    * Modes this instance offers that cannot run in `cwd`. Must stay cheap: clients ask whenever a
    * mode picker opens, so read configuration and never start the provider.
@@ -80,7 +82,7 @@ export interface ProviderInstance {
   readonly consumeResetCredit?: (
     creditId: string | undefined,
   ) => Effect.Effect<ProviderConsumeResetCreditOutcome, ProviderDriverError>;
-  readonly orchestrationAdapter: ProviderAdapter.ProviderAdapterV2["Service"];
+  readonly orchestrationAdapter: ProviderAdapter.ProviderAdapter["Service"];
   readonly textGeneration: ProviderTextGeneration;
   /**
    * Mesura: pick a project icon from local candidate images with Luna. Only
@@ -103,6 +105,8 @@ export interface ProviderInstance {
     ReadonlyArray<AccountLimitsRead>,
     ProviderDriverError
   >;
+  /** When the login's allowance is narrower than the session credential binding. */
+  readonly usageLimitKey?: string;
   readonly acpSessionManagement?: {
     readonly listSessions: (input: {
       readonly cwd: string;

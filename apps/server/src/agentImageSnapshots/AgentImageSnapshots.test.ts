@@ -48,12 +48,12 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import {
   makeCapturingCodexAdapter,
   type CapturedTurn,
-} from "../orchestration-v2/testkit/CapturingCodexAdapter.ts";
-import * as ProviderReplayHarness from "../orchestration-v2/testkit/ProviderReplayHarness.ts";
+} from "../../testkit/CapturingCodexAdapter.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import {
   applyFixtureThread,
   FIXTURE_EPOCH,
-} from "../orchestration-v2/testkit/factoryCardFixtures.ts";
+} from "../../testkit/factoryCardFixtures.ts";
 import { ensureMesuraSchema } from "../persistence/mesuraSchema.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";

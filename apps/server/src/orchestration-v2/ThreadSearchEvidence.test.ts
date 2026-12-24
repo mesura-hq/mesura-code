@@ -29,7 +29,7 @@ import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 import * as Tracer from "effect/Tracer";
 
-import { makeSqlStatementCounter } from "../../integration/SqlStatementCounter.integration.ts";
+import { makeSqlStatementCounter } from "../../benchmarks/SqlStatementCounter.integration.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import * as ProjectStore from "./ProjectStore.ts";

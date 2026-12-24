@@ -9,7 +9,11 @@ import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
 import * as Path from "effect/Path";
 
-import { priceUsage, type RateTable, type TokenRates } from "../usage/usagePricing.ts";
+import {
+  priceUsageWithCacheSavings,
+  type RateTable,
+  type TokenRates,
+} from "../usage/usagePricing.ts";
 import type * as UsageService from "../usage/UsageService.ts";
 import { readFactoryRunUsageOf } from "./FactoryRunUsage.ts";
 
@@ -152,7 +156,7 @@ const RATES: RateTable = new Map([
 ]);
 
 const priceAtListRates = (records: PriceInput) =>
-  Effect.succeed(records.map((record) => priceUsage(RATES, record)));
+  Effect.succeed(records.map((record) => priceUsageWithCacheSavings(RATES, record)));
 
 const usageStub = (
   buckets: ReadonlyArray<UsageBucket> | ((input: SummaryInput) => ReadonlyArray<UsageBucket>),

@@ -43,13 +43,13 @@ import * as EffectOutbox from "../orchestration-v2/EffectOutbox.ts";
 import * as EffectWorker from "../orchestration-v2/EffectWorker.ts";
 import * as Orchestrator from "../orchestration-v2/Orchestrator.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";
-import { layerNoTaskFolders } from "../orchestration-v2/ProviderTurnStartService.testkit.ts";
+import { layerNoTaskFolders } from "../../testkit/ProviderTurnStartFixtures.ts";
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as ThreadLaunch from "../orchestration-v2/ThreadLaunchService.ts";
 import * as ThreadManagement from "../orchestration-v2/ThreadManagementService.ts";
-import * as Calls from "../orchestration-v2/story/Calls.ts";
-import { Provider, Thread } from "../orchestration-v2/story/Story.ts";
-import * as StubAdapter from "../orchestration-v2/story/StubAdapter.ts";
+import * as Calls from "../../testkit/story/Calls.ts";
+import { Provider, Thread } from "../../testkit/story/Story.ts";
+import * as StubAdapter from "../../testkit/story/StubAdapter.ts";
 import {
   allExited,
   attempt,
@@ -62,7 +62,7 @@ import {
   previousOwner,
   previousProcess,
   projectId,
-} from "../orchestration-v2/story/StableUpdate.testkit.ts";
+} from "../../testkit/story/StableUpdate.testkit.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProcessRunner from "../processRunner.ts";
 import * as ManagedProjectFolders from "../project/ManagedProjectFolders.ts";

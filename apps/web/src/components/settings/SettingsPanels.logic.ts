@@ -1,9 +1,7 @@
 import type {
   BackgroundActivityProfile,
   BackgroundActivitySettings,
-  ProviderInstanceConfig,
   PreviewViewportSetting,
-  ProviderInstanceId,
   ServerSettings,
   SidebarProjectGroupingMode,
   SidebarThreadSortOrder,
@@ -22,9 +20,9 @@ import {
 } from "@t3tools/shared/backgroundActivitySettings";
 import * as Duration from "effect/Duration";
 import * as Equal from "effect/Equal";
-import { msg } from "gt-react";
+import { mSource, msg } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 
 export function isProjectGroupingEnabled(mode: SidebarProjectGroupingMode): boolean {
   return mode !== "separate";
@@ -104,7 +102,7 @@ type TypographySettings = Pick<
 
 export function getChangedTypographySettingLabels(
   settings: TypographySettings,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string[] {
   return [
     ...(settings.fontFamilySans !== DEFAULT_UNIFIED_SETTINGS.fontFamilySans ||
@@ -158,7 +156,7 @@ function isSamePreviewViewport(
 
 export function getChangedBrowserSettingLabels(
   settings: BrowserDefaultSettings,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string[] {
   return [
     ...(isSamePreviewViewport(
@@ -227,25 +225,6 @@ export function backgroundActivitySharedPolicySettings(
     profile: "custom",
     baseProfile: profile,
     overrides: normalized.profile === "custom" ? normalized.overrides : {},
-  };
-}
-
-export function buildProviderInstanceUpdatePatch(input: {
-  readonly settings: Pick<ServerSettings, "providerInstances">;
-  readonly instanceId: ProviderInstanceId;
-  readonly instance: ProviderInstanceConfig;
-  readonly textGenerationModelSelection?:
-    | ServerSettings["textGenerationModelSelection"]
-    | undefined;
-}): Partial<UnifiedSettings> {
-  return {
-    providerInstances: {
-      ...input.settings.providerInstances,
-      [input.instanceId]: input.instance,
-    },
-    ...(input.textGenerationModelSelection !== undefined
-      ? { textGenerationModelSelection: input.textGenerationModelSelection }
-      : {}),
   };
 }
 

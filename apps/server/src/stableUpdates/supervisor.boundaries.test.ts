@@ -55,8 +55,8 @@ import {
   nodeLayer,
   projectId,
   updateLifecycle,
-} from "../orchestration-v2/story/StableUpdate.testkit.ts";
-import { Thread } from "../orchestration-v2/story/ThreadCommands.ts";
+} from "../../testkit/story/StableUpdate.testkit.ts";
+import { Thread } from "../../testkit/story/ThreadCommands.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AntigravityInstallation from "../provider/AntigravityInstallation.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";

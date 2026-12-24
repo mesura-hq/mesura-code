@@ -31,7 +31,7 @@ import {
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
 import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
-import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
+import { makeRpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
 import * as ProviderRuntimeRecovery from "../orchestration-v2/ProviderRuntimeRecoveryService.ts";
 import { layerWsRpcMesura, MesuraRpcSession } from "../wsMesura.ts";
 import { makeMesuraServerScope } from "../wsMesura.testkit.ts";
@@ -53,7 +53,7 @@ import {
   makeDatabase,
   makeRuntime,
   updateLifecycle,
-} from "../orchestration-v2/story/StableUpdate.testkit.ts";
+} from "../../testkit/story/StableUpdate.testkit.ts";
 import { makeStableUpdateWorkEvidence } from "./workEvidence.ts";
 
 const VIGILIA_ID = EnvironmentId.make("env-vigilia-proj");
@@ -443,7 +443,7 @@ describe("Phase 5 server stableUpdates projections, RPC schemas, and authorizati
                   ),
                 ),
                 RpcAuthorization.layer([AuthOrchestrationReadScope]),
-                rpcInstrumentationLayer,
+                makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
               ),
             ),
           );
@@ -483,7 +483,7 @@ describe("Phase 5 server stableUpdates projections, RPC schemas, and authorizati
                   ),
                 ),
                 RpcAuthorization.layer([AuthOrchestrationReadScope, AuthEnvironmentMaintainScope]),
-                rpcInstrumentationLayer,
+                makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
               ),
             ),
           );
@@ -528,7 +528,7 @@ describe("Phase 5 server stableUpdates projections, RPC schemas, and authorizati
                   ),
                 ),
                 RpcAuthorization.layer([AuthOrchestrationReadScope, AuthEnvironmentMaintainScope]),
-                rpcInstrumentationLayer,
+                makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
               ),
             ),
           );
@@ -926,7 +926,7 @@ describe("Phase 5 server stableUpdates projections, RPC schemas, and authorizati
                   ),
                 ),
                 RpcAuthorization.layer([AuthOrchestrationReadScope, AuthEnvironmentMaintainScope]),
-                rpcInstrumentationLayer,
+                makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
               ),
             ),
           );
@@ -1005,7 +1005,7 @@ describe("Phase 5 server stableUpdates projections, RPC schemas, and authorizati
                   ),
                 ),
                 RpcAuthorization.layer([AuthOrchestrationReadScope]),
-                rpcInstrumentationLayer,
+                makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
               ),
             ),
           );

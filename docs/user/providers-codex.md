@@ -47,10 +47,11 @@ T3 Code can also run its own Codex runtime on a ChatGPT account connection. Open
 
 ## Features and options
 
+- Choose **Persistent** under **Reasoning** in the model picker to let Codex work longer on a task. This can use up your limits faster. Choose another level to turn it off. Only models and accounts that offer Persistent show it.
 - **Image generation**: Supported when your Codex version, model, and account allow it. If disabled in Codex config, add `-c features.image_generation=true` to the instance's **Launch arguments** (applies to new sessions).
 - **Async questions**: Codex can ask a question while continuing to work; answer in the thread's question card (steers the active turn or starts a new one) or dismiss it from its card without sending.
 - **App access approvals**: Respond to external app access requests directly in chat (one-time, session, or permanent depending on the tool).
-- **MCP OAuth sign-in**: Click **Sign in** on the thread notice, approve in your browser, and paste the final redirect URL into **Finish sign-in** (requires provider management permission).
+- **MCP OAuth sign-in**: Open **Settings → Tools**, select **Sign in** next to the server, approve in your browser, and paste the final redirect URL into **Finish sign-in** (requires provider management permission).
 - **Daybreak**: Models with cyber access programs show a **Cyber Access** option (`Standard` or `Daybreak`, initialized from `daybreak = true` in `config.toml`).
 - **Usage limits**: Limit stops display the exhausted window, reset time, and (on workspace plans) whether credits or spend limits need adjustment.
 - **Compact a long chat**: Send `/compact` by itself in an existing Codex thread. Mesura Code keeps the command in the chat, asks Codex to summarize older context, and shows `Context compacted` when it finishes. Wait for the current turn to finish first; a message with other text or attachments goes through the normal message path.

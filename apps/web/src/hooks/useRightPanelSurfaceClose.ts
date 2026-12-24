@@ -13,15 +13,13 @@ import { agentControlledBrowserCloseConfirmation } from "../components/ChatView.
 import { useClosedViewStore } from "../closedViewStore";
 import { closePreviewSession } from "../components/preview/closePreviewSession";
 import { useThreadTerminalActions } from "../components/terminal/useThreadTerminalActions";
-import { m } from "../i18n/messages";
+import { useMessages } from "gt-react";
+
+import { useOwnerWindow } from "~/lib/ownerWindow";
 import { confirmTerminalClose } from "../lib/terminalCloseConfirm";
 import { focusPanelTerminalAfterClose, getTerminalFocusOwner } from "../lib/terminalFocus";
 import { readLocalApi } from "../localApi";
-import {
-  readThreadPreviewState,
-  setActivePreviewTab,
-  useThreadPreviewState,
-} from "../previewStateStore";
+import { readThreadPreviewState, setActivePreviewTab } from "../previewStateStore";
 import {
   selectActiveRightPanelSurface,
   selectThreadRightPanelState,
@@ -46,14 +44,15 @@ export function useRightPanelSurfaceClose(input: {
   readonly scheduleComposerFocus: (options?: { readonly canFocus?: () => boolean }) => void;
   readonly isCurrentThread: (ref: ScopedThreadRef) => boolean;
 }) {
+  const m = useMessages();
   const { threadRef, terminalLabelsById, scheduleComposerFocus, isCurrentThread } = input;
+  const view = useOwnerWindow();
   const closePreview = useAtomCommand(previewEnvironment.close, "preview close");
   const deleteThread = useAtomCommand(threadEnvironment.delete, "side chat delete");
   const canOperatePreview = useEnvironmentScope(
     threadRef?.environmentId ?? null,
     AuthPreviewOperateScope,
   );
-  const previewState = useThreadPreviewState(threadRef);
   const terminalActions = useThreadTerminalActions(threadRef);
   const storeCloseTerminal = useTerminalUiStateStore((state) => state.closeTerminal);
   const surfaces = useRightPanelStore(
@@ -66,7 +65,7 @@ export function useRightPanelSurfaceClose(input: {
     if (canOperatePreview && surface.kind === "preview" && surface.resourceId) {
       previewClose = closePreviewSession({
         closePreview,
-        snapshot: previewState.sessions[surface.resourceId] ?? null,
+        snapshot: readThreadPreviewState(ref).sessions[surface.resourceId] ?? null,
         tabId: surface.resourceId,
         threadRef: ref,
       }).then(
@@ -111,7 +110,12 @@ export function useRightPanelSurfaceClose(input: {
     toClose: readonly RightPanelSurface[],
     closeSurfaces: () => void,
   ) => {
-    const message = agentControlledBrowserCloseConfirmation(toClose, previewState.desktopByTabId);
+    if (!threadRef) return;
+    const message = agentControlledBrowserCloseConfirmation(
+      toClose,
+      readThreadPreviewState(threadRef).desktopByTabId,
+      m,
+    );
     if (!message) {
       closeSurfaces();
       return;
@@ -176,17 +180,18 @@ export function useRightPanelSurfaceClose(input: {
         if (!accepted) return;
         scheduleComposerFocus({
           canFocus: () => {
-            const active = document.activeElement;
+            const doc = view.document;
+            const active = doc.activeElement;
             return (
               isCurrentThread(closingRef) &&
               useRightPanelStore.getState().getUserActionRevision(closingRef) === revision &&
-              getTerminalFocusOwner() === null &&
+              getTerminalFocusOwner(doc) === null &&
               !isCommandPaletteOpen() &&
-              document.querySelector(
+              doc.querySelector(
                 '[role="dialog"][aria-modal="true"], [role="alertdialog"][aria-modal="true"]',
               ) === null &&
               !isEditableFocused(active) &&
-              (active === null || active === document.body || isPreviewFocused())
+              (active === null || active === doc.body || isPreviewFocused(doc))
             );
           },
         });
@@ -209,7 +214,7 @@ export function useRightPanelSurfaceClose(input: {
         finishClose(toClose);
         return;
       }
-      void confirmTerminalClose([first, ...rest]).then((confirmed) => {
+      void confirmTerminalClose([first, ...rest], view).then((confirmed) => {
         if (confirmed) finishClose(toClose);
       });
     });
@@ -231,7 +236,7 @@ export function useRightPanelSurfaceClose(input: {
     const otherLabels = surface.terminalIds
       .filter((terminalId) => terminalId !== surface.activeTerminalId)
       .map(labelFor);
-    void confirmTerminalClose([labelFor(surface.activeTerminalId), ...otherLabels]).then(
+    void confirmTerminalClose([labelFor(surface.activeTerminalId), ...otherLabels], view).then(
       (confirmed) => {
         if (confirmed) finishClose([surface]);
       },

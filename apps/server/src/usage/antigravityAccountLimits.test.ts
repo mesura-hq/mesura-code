@@ -1,4 +1,3 @@
-import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   ProviderDriverKind,
@@ -6,12 +5,9 @@ import {
   type ServerProviderUsageLimits,
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
-import * as FileSystem from "effect/FileSystem";
-import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
-  antigravityAccountEmailWithCliFallback,
   makeAntigravityAccountLimitsReader,
   normalizeAntigravityAccountLimits,
 } from "./antigravityAccountLimits.ts";
@@ -23,7 +19,7 @@ const signedInLimits: ServerProviderUsageLimits = {
     {
       id: "gemini-5h",
       kind: "session",
-      label: "Gemini Models · 5-hour",
+      label: "Session",
       usedPercent: 0,
       resetsAt: "2026-12-13T03:10:58.000Z",
       windowDurationMins: 300,
@@ -31,7 +27,7 @@ const signedInLimits: ServerProviderUsageLimits = {
     {
       id: "gemini-weekly",
       kind: "weekly",
-      label: "Gemini Models · Weekly",
+      label: "Weekly",
       usedPercent: 99.85,
       resetsAt: "2026-12-13T03:32:22.000Z",
       windowDurationMins: 7 * 24 * 60,
@@ -39,11 +35,11 @@ const signedInLimits: ServerProviderUsageLimits = {
     {
       id: "3p-weekly",
       kind: "weekly",
-      label: "Claude and GPT models · Weekly",
+      label: "Claude and GPT weekly",
       usedPercent: 0,
       windowDurationMins: 7 * 24 * 60,
     },
-    { id: "gemini-quota", kind: "other", label: "Gemini Models · Daily Quota", usedPercent: 3 },
+    { id: "gemini-quota", kind: "other", label: "Gemini Daily Quota", usedPercent: 3 },
   ],
 };
 
@@ -52,7 +48,7 @@ function read(
   options: { readonly allowed?: boolean; readonly email?: string } = {},
 ) {
   return makeAntigravityAccountLimitsReader({
-    probe: Effect.succeed(limits),
+    probe: Effect.succeed({ ...limits, cliEmail: options.email }),
     usageAccess: Effect.succeed(options.allowed ?? true),
     accountEmail: Effect.succeed(options.email),
     driver: ProviderDriverKind.make("antigravity"),
@@ -73,17 +69,18 @@ it.effect("keys a signed-in reading by its Google address so machines fold into 
   }),
 );
 
-it.effect("discards a reading when the Google account changes during the probe", () =>
+it.effect("keys the first reading by an address only the probe could learn", () =>
   Effect.gen(function* () {
-    const emails = ["first@example.com", "second@example.com"];
-    const error = yield* makeAntigravityAccountLimitsReader({
-      probe: Effect.succeed(signedInLimits),
+    // The token file has no address until the CLI's own log names it.
+    const reads = yield* makeAntigravityAccountLimitsReader({
+      probe: Effect.succeed({ ...signedInLimits, cliEmail: "dev@example.com" }),
       usageAccess: Effect.succeed(true),
-      accountEmail: Effect.sync(() => emails.shift()),
+      accountEmail: Effect.undefined,
       driver: ProviderDriverKind.make("antigravity"),
       instanceId: ProviderInstanceId.make("antigravity"),
-    })().pipe(Effect.flip);
-    assert.equal(error._tag, "ProviderDriverError");
+    })();
+    assert.equal(reads[0]?.account?.key, "antigravity:dev@example.com");
+    assert.deepEqual(reads[0]?.payload, signedInLimits);
   }),
 );
 
@@ -148,7 +145,7 @@ it.effect("probes a signed-out instance once per quiet window, sooner after a ch
               windows: [],
               unavailable: { reason: "unsupported" as const, message: "Sign in with Google." },
             }
-          : signedInLimits;
+          : { ...signedInLimits, cliEmail: state.email };
       }),
       usageAccess: Effect.sync(() => state.allowed),
       accountEmail: Effect.sync(() => state.email),
@@ -203,51 +200,8 @@ it("names probe windows by model family and the dock's short lengths", () => {
       ["gemini-weekly", "Gemini · 7d", 99.85, "2026-12-13T03:32:22.000Z", 7 * 24 * 60],
       ["3p-weekly", "Claude and GPT · 7d", 0, null, 7 * 24 * 60],
       // No window length: the probe's own label stays.
-      ["gemini-quota", "Gemini Models · Daily Quota", 3, null, null],
+      ["gemini-quota", "Gemini Daily Quota", 3, null, null],
     ],
   );
   assert.equal(normalizeAntigravityAccountLimits({ windows: "nope" }), null);
-});
-
-it.layer(NodeServices.layer)("Antigravity account address", (it) => {
-  it.effect("names a CLI-only sign-in by the agy CLI's address, so machines fold", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "agy-home-" });
-      const profileTokenPath = path.join(home, "profile", "antigravity-oauth-token");
-      const cliDir = path.join(home, ".gemini", "antigravity-cli");
-      yield* fileSystem.makeDirectory(cliDir, { recursive: true });
-      yield* fileSystem.writeFileString(
-        path.join(cliDir, "antigravity-oauth-token"),
-        JSON.stringify({ token: "t", auth_method: "consumer", id_token_email: "dev@example.com" }),
-      );
-      const email = (
-        accountEmail: string | undefined,
-        platform: NodeJS.Platform = "linux",
-        customExecutable = false,
-      ) =>
-        antigravityAccountEmailWithCliFallback({
-          accountEmail: Effect.succeed(accountEmail),
-          fileSystem,
-          profileTokenPath,
-          home,
-          platform,
-          customExecutable,
-        });
-
-      assert.equal(yield* email(undefined), "dev@example.com");
-      assert.equal(yield* email("own@example.com"), "own@example.com");
-      // Elsewhere the CLI may read the Keychain or another home, so the file proves nothing.
-      assert.equal(yield* email(undefined, "darwin"), undefined);
-      assert.equal(yield* email(undefined, "win32"), undefined);
-      // A custom launcher may run agy under another HOME.
-      assert.equal(yield* email(undefined, "linux", true), undefined);
-
-      // An instance token of its own is what the probe reads; the CLI's account is not it.
-      yield* fileSystem.makeDirectory(path.dirname(profileTokenPath), { recursive: true });
-      yield* fileSystem.writeFileString(profileTokenPath, JSON.stringify({ token: "t" }));
-      assert.equal(yield* email(undefined), undefined);
-    }).pipe(Effect.scoped),
-  );
 });

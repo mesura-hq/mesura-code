@@ -72,7 +72,7 @@ const DEV_REPLAY_AGENT_PATH = NodePath.join(
   "dev-replay-agent.ts",
 );
 const REHEARSAL_RUNNER_MODULE_URL = new URL(
-  "../../../apps/server/src/orchestration-v2/testkit/StableUpdateRehearsalRunner.ts",
+  "../../../apps/server/testkit/StableUpdateRehearsalRunner.ts",
   import.meta.url,
 ).href;
 const COORDINATOR_TRUSTED_SOURCE = "https://example.invalid/mesura-code";

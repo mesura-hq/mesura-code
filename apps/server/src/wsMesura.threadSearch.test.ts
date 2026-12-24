@@ -23,7 +23,7 @@ import * as RpcTest from "effect/rpc/RpcTest";
 
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as ThreadSearchBroker from "./mcp/ThreadSearchBroker.ts";
-import { rpcInstrumentationLayer } from "./observability/RpcInstrumentation.ts";
+import { makeRpcInstrumentationLayer } from "./observability/RpcInstrumentation.ts";
 import { layerWsRpcMesura } from "./wsMesura.ts";
 import { makeMesuraServerScope, type MesuraServerScope } from "./wsMesura.testkit.ts";
 
@@ -46,7 +46,7 @@ const connect = (serverScope: MesuraServerScope) =>
         Layer.mergeAll(
           Layer.succeedContext(handlers),
           RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
-          rpcInstrumentationLayer,
+          makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
         ),
       ),
     );

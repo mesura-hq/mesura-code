@@ -24,7 +24,10 @@ import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";
-import { HttpRouter, HttpServerRequest, HttpServerResponse, Multipart } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
+import * as HttpServerRequest from "effect/http/HttpServerRequest";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
+import * as Multipart from "effect/http/Multipart";
 import * as HttpIncomingMessage from "effect/http/HttpIncomingMessage";
 
 import { htmlRenderFileName } from "@t3tools/shared/htmlRender";
@@ -209,9 +212,19 @@ const streamRoute = HttpRouter.add(
     const compactTurnItems = params.get("compactTurnItems") === "1";
     const dedupeBodies = params.get("dedupeBodies") === "1";
     const compactIds = params.get("compactIds") === "1";
+    const textDeltas = params.get("textDeltas") === "1";
+    const compactItemBodies = params.get("compactItemBodies") === "1";
+    const pruneOffWindowMessages = params.get("pruneOffWindowMessages") === "1";
     const guestShares = yield* GuestShareService;
     return yield* guestShares
-      .stream(yield* sessionToken, { compactTurnItems, dedupeBodies, compactIds })
+      .stream(yield* sessionToken, {
+        compactTurnItems,
+        dedupeBodies,
+        compactIds,
+        textDeltas,
+        compactItemBodies,
+        pruneOffWindowMessages,
+      })
       .pipe(
         Effect.map((events) => eventStreamResponse(events, encodeStreamEvent)),
         Effect.catchTags({ GuestShareAccessError: errorResponse }),
@@ -282,8 +295,9 @@ const historyRoute = HttpRouter.add(
     const cursor = params.get("cursor");
     if (!cursor) return yield* badRequest;
     const compactIds = params.get("compactIds") === "1";
+    const compactItemBodies = params.get("compactItemBodies") === "1";
     const guestShares = yield* GuestShareService;
-    return yield* guestShares.history(yield* sessionToken, cursor).pipe(
+    return yield* guestShares.history(yield* sessionToken, cursor, { compactItemBodies }).pipe(
       Effect.flatMap((page) =>
         encodeHistoryPage(compactIds ? { ...page, idTable: true as const } : page).pipe(
           Effect.mapError((cause) => new GuestShareAccessError({ reason: "unavailable", cause })),

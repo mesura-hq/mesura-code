@@ -1,3 +1,5 @@
+import { graphemePrefixByCodePoints } from "@t3tools/shared/graphemes";
+
 import {
   isKosmosThread,
   draftReviewRequestId,
@@ -10,6 +12,7 @@ import {
   OrchestratorMcpFailure,
   type OrchestrationV2Command,
 } from "@t3tools/contracts";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
@@ -38,24 +41,18 @@ import { queueCompactAndContinue } from "../../../orchestration-v2/CompactAndCon
 import { rejectionText } from "../../../orchestration-v2/runOutput.ts";
 import { ThreadToolkit } from "./tools.ts";
 
-const graphemes = new Intl.Segmenter(undefined, { granularity: "grapheme" });
-const MARK = /^\p{M}/u;
+const SNOOZE_TIME_FIELDS = [
+  "snoozedUntil",
+  "snoozeForMinutes",
+  "snoozeUntilLocal",
+  "snoozeDay",
+  "snoozeAt",
+  "timeZone",
+] as const;
 
-// Keep whole grapheme clusters within the code point limit so a flag or joined emoji is never cut.
 function cutQueuedText(text: string, limit: number) {
-  const starts: number[] = [];
-  let count = 0;
-  for (const { index, segment } of graphemes.segment(text)) {
-    count += Array.from(segment).length;
-    if (count > limit) {
-      // Segmenter splits some dependent vowel signs (Myanmar ါ) off their letter; drop the letter too.
-      let end = index;
-      while (end > 0 && MARK.test(text.slice(end, end + 2))) end = starts.pop() ?? 0;
-      return { text: text.slice(0, end), truncated: true };
-    }
-    starts.push(index);
-  }
-  return { text, truncated: false };
+  const kept = graphemePrefixByCodePoints(text, limit);
+  return { text: kept, truncated: kept.length < text.length };
 }
 
 export function queueEntry(
@@ -242,7 +239,11 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           : {
               link: McpInvocationContext.threadLinkFor(scope, threadId),
             }),
-        lastRunStatus: task.lastRunStatus,
+        lastRunStatus:
+          task.lastRunStatus === "succeeded" && (task.lastRunQueued || task.lastRunInProgress)
+            ? "running"
+            : task.lastRunStatus,
+        ...(task.lastRunQueued ? { lastRunQueued: true } : {}),
         lastRunError: task.lastRunError,
         runCount: task.runCount,
         nextRunAt: task.nextRunAt,
@@ -388,6 +389,9 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
       Effect.gen(function* () {
         const requestId = yield* required(input.requestId, "requestId");
         const answers = yield* required(input.answers, "answers");
+        const answeredBy = McpInvocationContext.callerThread(
+          yield* McpInvocationContext.McpInvocationContext,
+        );
         const { threads, projection, item } = yield* readQuestion({
           threadId: input.threadId,
           requestId,
@@ -407,6 +411,7 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
             answers: normalizeAnswerKeys(answers, questionIds),
             createdBy: "agent",
             creationSource: "mcp",
+            ...(answeredBy === undefined ? {} : { answeredBy }),
           })
           .pipe(Effect.mapError(dispatchFailure));
         return { sequence: result.sequence };
@@ -570,24 +575,37 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
     Effect.gen(function* () {
       const { threads, projection, caller } = yield* readThread(input.threadId);
       const common = { commandId: yield* newCommandId(), threadId: projection.thread.id };
-      if (input.action === "settle") {
+      const byOwnAgent = caller?.id === projection.thread.id;
+      if (input.action === "settle" || (input.action === "archive" && byOwnAgent)) {
         return yield* threads
-          .settleThread({ ...common, byOwnAgent: caller?.id === projection.thread.id })
+          .closeThread({ ...common, action: input.action, byOwnAgent })
           .pipe(Effect.mapError(dispatchFailure));
       }
       let command: OrchestrationV2Command;
       switch (input.action) {
         case "snooze":
-          // Mesura: resolve and dispatch through the thread service.
-          return yield* threads
-            .snoozeThread({ ...input, ...common })
-            .pipe(
-              Effect.mapError((error) =>
-                error._tag === "SnoozeTimeError"
-                  ? new OrchestratorMcpFailure({ code: "invalid_request", message: error.message })
-                  : dispatchFailure(error),
-              ),
-            );
+          // Mesura: with no wake time at all the thread never wakes; the thread service resolves
+          // and dispatches every other form.
+          if (SNOOZE_TIME_FIELDS.some((field) => input[field] !== undefined)) {
+            return yield* threads
+              .snoozeThread({ ...input, ...common })
+              .pipe(
+                Effect.mapError((error) =>
+                  error._tag === "SnoozeTimeError"
+                    ? new OrchestratorMcpFailure({
+                        code: "invalid_request",
+                        message: error.message,
+                      })
+                    : dispatchFailure(error),
+                ),
+              );
+          }
+          command = {
+            ...common,
+            type: "thread.snooze",
+            snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
+          };
+          break;
         case "unsnooze":
         case "unsettle":
           command = { ...common, type: `thread.${input.action}`, reason: "user" };
@@ -629,10 +647,17 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           message: `Thread is already in the group "${current.name}" (${current.id}). Use ungroup first to move it.`,
         });
       }
+      const icon =
+        input.group?.icon ?? (current?.id === input.group?.id ? current?.icon : undefined);
       const result = yield* threads
         .dispatch(
           input.action === "group" && input.group
-            ? { ...common, type: "thread.group.set", group: input.group, expectedGroup: current }
+            ? {
+                ...common,
+                type: "thread.group.set",
+                group: { ...input.group, ...(icon ? { icon } : {}) },
+                expectedGroup: current,
+              }
             : { ...common, type: "thread.group.set", group: null },
         )
         .pipe(Effect.mapError(dispatchFailure));

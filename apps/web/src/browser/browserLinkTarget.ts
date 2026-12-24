@@ -1,11 +1,10 @@
 import type { BrowserLinkTarget, ScopedThreadRef } from "@t3tools/contracts";
 
 import { ensureClientSettingsHydrated, getClientSettings } from "~/hooks/useSettings";
+import { isWebUrl } from "@t3tools/shared/url";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { environmentServerConfigsAtom } from "~/state/server";
 import { previewEnvironment } from "~/state/preview";
-
-import { isWebUrl } from "./webUrl";
 
 export { isWebUrl };
 

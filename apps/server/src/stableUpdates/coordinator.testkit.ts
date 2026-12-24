@@ -29,7 +29,7 @@ import {
   writePackage,
 } from "../../../../scripts/mesura-channel/stable/activation.fixture.ts";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
-import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
+import { makeRpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
 import { layerWsRpcMesura, MesuraRpcSession } from "../wsMesura.ts";
 import { makeMesuraServerScope } from "../wsMesura.testkit.ts";
 import {
@@ -240,7 +240,7 @@ export const makeStableFixture = Effect.fn("StableUpdateFence.makeFixture")(func
       const rpcLayer = layerWsRpcMesura.pipe(
         Layer.provide(Layer.succeedContext(Context.add(context, MesuraRpcSession, connection))),
         Layer.provideMerge(RpcAuthorization.layer(scopes)),
-        Layer.provideMerge(rpcInstrumentationLayer),
+        Layer.provideMerge(makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined })),
         Layer.provide(NodeCrypto.layer),
       );
       return yield* RpcTest.makeClient(WsRpcGroupMesura).pipe(Effect.provide(rpcLayer));

@@ -13,9 +13,15 @@ import {
   type OrchestrationV2ThreadProjection,
 } from "@t3tools/contracts";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { Atom, AtomRegistry, AsyncResult } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
-import { applyOrchestrationV2ProjectionEvent } from "./orchestrationV2Projection.ts";
+import { togglePendingUserInputOptionSelection } from "./pendingUserInput.ts";
+import {
+  applyOrchestrationV2ProjectionEvent,
+  getProjectionArrayReplacementIndex,
+} from "./orchestrationV2Projection.ts";
 import { v2Now, v2Projection, v2ThreadShell } from "./orchestrationV2TestFixtures.ts";
 import {
   createQuestionHistoryProjector,
@@ -27,9 +33,12 @@ import {
   sendApprovalFeedback,
   makeThreadRequestsResolvedAnnouncer,
   onThreadRequestsResolved,
+  appendUnsentAnswers,
+  displacedCustomAnswer,
   pruneResolvedUserInputDrafts,
   resolvedQuestionDraftKeys,
   seedUserInputDraftAnswers,
+  unsentCustomAnswers,
   userInputDraftKey,
   type ApprovalResponder,
   type ThreadRequestsResolved,
@@ -162,6 +171,48 @@ describe("resolved question draft keys", () => {
   });
 });
 
+describe("returning unsent answers", () => {
+  it("takes only the typed answers of the unanswered requests on that thread", () => {
+    const drafts = {
+      [userInputDraftKey("env", "thread", "stopped")]: {
+        color: { customAnswer: "  Deep teal " },
+        size: { selectedOptionValues: ["Large"] },
+      },
+      [userInputDraftKey("env", "thread", "answered")]: { color: { customAnswer: "Red" } },
+      [userInputDraftKey("env", "thread-2", "stopped")]: { color: { customAnswer: "Blue" } },
+    };
+    expect(unsentCustomAnswers(drafts, "env", "thread", ["stopped"])).toEqual(["Deep teal"]);
+  });
+
+  it("puts them after the composer's own text", () => {
+    expect(appendUnsentAnswers("", ["Deep teal"])).toBe("Deep teal");
+    expect(appendUnsentAnswers("my draft\n", ["Deep teal", "Large"])).toBe(
+      "my draft\n\nDeep teal\n\nLarge",
+    );
+  });
+});
+
+describe("displacedCustomAnswer", () => {
+  const question = { id: "color", options: [{ label: "Red" }, { label: "Green" }] };
+
+  it("hands back typed text an option replaced", () => {
+    const draft = { customAnswer: "Neither. Use a deep teal gradient. " };
+    const next = togglePendingUserInputOptionSelection(question, draft, "Green");
+    expect(displacedCustomAnswer(draft, next)).toBe("Neither. Use a deep teal gradient.");
+  });
+
+  it("hands back nothing when the option was not taken or nothing was typed", () => {
+    const draft = { customAnswer: "teal" };
+    expect(
+      displacedCustomAnswer(draft, togglePendingUserInputOptionSelection(question, draft, "Blue")),
+    ).toBe("");
+    const blank = { customAnswer: "  " };
+    expect(
+      displacedCustomAnswer(blank, togglePendingUserInputOptionSelection(question, blank, "Red")),
+    ).toBe("");
+  });
+});
+
 describe("announcing resolved thread requests", () => {
   const environmentId = EnvironmentId.make("env");
   const threadId = v2Projection.thread.id;
@@ -185,7 +236,7 @@ describe("announcing resolved thread requests", () => {
     announce([{ id: first, status: "cancelled" }, pending(second)]);
     announce([
       { id: first, status: "cancelled" },
-      { id: second, status: "resolved" },
+      { id: second, status: "resolved", answers: { color: "Red" } },
     ]);
 
     expect(recorder.events).toEqual([
@@ -198,6 +249,25 @@ describe("announcing resolved thread requests", () => {
         unansweredRequestIds: [first],
       },
     ]);
+  });
+
+  it("counts a question that settles without answers as unanswered", () => {
+    using recorder = record();
+    const announce = makeThreadRequestsResolvedAnnouncer(environmentId, threadId);
+    const answered = { id: second, status: "resolved" as const, answers: { color: "Red" } };
+
+    announce([
+      { id: first, status: "pending" },
+      { id: second, status: "pending" },
+    ]);
+    announce([{ id: first, status: "resolved" }, answered]);
+
+    expect(recorder.events.at(-1)).toEqual({
+      environmentId,
+      threadId,
+      resolvedRequestIds: [first, second],
+      unansweredRequestIds: [first],
+    });
   });
 });
 
@@ -422,6 +492,7 @@ describe("question history through exact row replacements", () => {
     const whileOverlaid = step(updated(current, assistantItem(2, "Hello there")));
     expect(whileOverlaid[0]).toBe(answered[0]);
     expect(whileOverlaid[3]).toBe(answered[3]);
+    expect(getProjectionArrayReplacementIndex(answered, whileOverlaid)).toBe(2);
 
     const changedAnswer = step({
       ...current,

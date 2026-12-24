@@ -1,5 +1,5 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m as resolveMessage } from "~/i18n/messages";
+
 import { ProviderInstanceIcon } from "../chat/ProviderInstanceIcon";
 
 import { Radio as RadioPrimitive } from "@base-ui/react/radio";
@@ -31,7 +31,8 @@ import {
 
 import { cn } from "../../lib/utils";
 import { normalizeProviderAccentColor } from "../../providerInstances";
-import { managedInstanceLocks, useManagedPolicy } from "../../state/managedPolicy";
+import { managedInstanceLocks } from "@t3tools/client-runtime/provider-instance-settings";
+import { useManagedPolicy } from "../../state/managedPolicy";
 import { readEnvironmentScope, useEnvironmentScope } from "../../state/session";
 import { Button } from "../ui/button";
 import { Dialog } from "../ui/dialog";
@@ -44,7 +45,8 @@ import { providerClients } from "./providerDriverMeta";
 import { ProviderAccentColorPicker } from "./ProviderAccentColorPicker";
 import { SettingsGroup } from "./SettingsGroup";
 import { SettingsRow } from "./settingsLayout";
-import { ProviderSettingsForm, deriveProviderSettingsFields } from "./ProviderSettingsForm";
+import { deriveProviderSettingsFields } from "@t3tools/client-runtime/provider-settings-form";
+import { ProviderSettingsForm } from "./ProviderSettingsForm";
 import { WizardPanel, WizardPopup, WizardHeader, WizardFooter } from "../ui/wizard";
 import {
   ADD_PROVIDER_WIZARD_STEPS,
@@ -422,7 +424,7 @@ export function AddProviderInstanceDialog({
         title: gt`Could not add provider instance`,
         description:
           error instanceof Error
-            ? (thrownErrorMessage(error, resolveMessage) ?? error.message)
+            ? (thrownErrorMessage(error, m) ?? error.message)
             : gt`The settings update failed.`,
       });
       return;
@@ -587,7 +589,6 @@ export function AddProviderInstanceDialog({
                               definition={driverOption}
                               value={configDraft}
                               idPrefix="add-provider-acpRegistry-manual"
-                              variant="settings"
                               onChange={setConfigDraft}
                               environmentId={environmentId}
                             />
@@ -601,7 +602,9 @@ export function AddProviderInstanceDialog({
                             ) : null}
                           </SettingsGroup>
                           {isAcpRegistry && hasAttemptedSubmit && acpSelectionError ? (
-                            <p className="text-2xs text-destructive">{acpSelectionError}</p>
+                            <p role="alert" className="text-2xs text-destructive">
+                              {acpSelectionError}
+                            </p>
                           ) : null}
                         </div>
                       ) : (
@@ -615,7 +618,9 @@ export function AddProviderInstanceDialog({
                             onLocalConfiguration={handleLocalAcpConfiguration}
                           />
                           {isAcpRegistry && hasAttemptedSubmit && acpSelectionError ? (
-                            <p className="mt-2 text-2xs text-destructive">{acpSelectionError}</p>
+                            <p role="alert" className="mt-2 text-2xs text-destructive">
+                              {acpSelectionError}
+                            </p>
                           ) : null}
                         </>
                       )}
@@ -751,7 +756,6 @@ export function AddProviderInstanceDialog({
                     definition={driverOption}
                     value={configDraft}
                     idPrefix={`add-provider-${driver}`}
-                    variant="settings"
                     onChange={setConfigDraft}
                     hiddenFieldKeys={hiddenConfigFields}
                     managed={

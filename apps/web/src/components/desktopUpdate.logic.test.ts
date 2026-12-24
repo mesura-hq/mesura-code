@@ -13,7 +13,6 @@ import {
   installDesktopUpdate,
   resolveDesktopUpdateButtonAction,
   shouldShowArm64IntelBuildWarning,
-  shouldToastDesktopUpdateActionResult,
 } from "./desktopUpdate.logic";
 
 const baseState: DesktopUpdateState = {
@@ -43,6 +42,17 @@ describe("desktop update button state", () => {
       availableVersion: "1.1.0",
     };
     expect(resolveDesktopUpdateButtonAction(state)).toBe("download");
+  });
+
+  it("explains a restart refused because the downloaded version changed", () => {
+    const result = {
+      accepted: false,
+      completed: false,
+      state: { ...baseState, status: "downloaded" as const, downloadedVersion: "1.2.0" },
+    };
+    expect(getDesktopUpdateActionError(result, "1.1.0")).toContain("1.2.0");
+    expect(getDesktopUpdateActionError(result, "1.2.0")).toBeNull();
+    expect(getDesktopUpdateActionError(result)).toBeNull();
   });
 
   it("keeps retry action available after a download error", () => {
@@ -272,30 +282,6 @@ describe("desktop update UI helpers", () => {
     expect(getDesktopUpdateReleaseHistoryUrl()).toBe(
       "https://github.com/pingdotgg/t3code/releases",
     );
-  });
-
-  it("toasts only for actionable updater errors", () => {
-    expect(
-      shouldToastDesktopUpdateActionResult({
-        accepted: true,
-        completed: false,
-        state: { ...baseState, message: "checksum mismatch" },
-      }),
-    ).toBe(true);
-    expect(
-      shouldToastDesktopUpdateActionResult({
-        accepted: true,
-        completed: false,
-        state: { ...baseState, message: null },
-      }),
-    ).toBe(false);
-    expect(
-      shouldToastDesktopUpdateActionResult({
-        accepted: true,
-        completed: true,
-        state: { ...baseState, message: "checksum mismatch" },
-      }),
-    ).toBe(false);
   });
 
   it("shows an Apple Silicon warning for Intel builds under Rosetta", () => {

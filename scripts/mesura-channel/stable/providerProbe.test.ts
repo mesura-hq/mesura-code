@@ -414,7 +414,7 @@ describe("Phase 6 provider probe driver and browser reload CLI guards", () => {
   it("writes isolated disposable Claude approval settings requiring Bash/Write/Edit approval without touching host settings", async () => {
     const root = makeTempRoot("mesura-p6-claude-settings-");
     const probeModuleUrl = new URL(
-      "../../../apps/server/src/orchestration-v2/testkit/StableUpdateProviderProbe.ts",
+      "../../../apps/server/testkit/StableUpdateProviderProbe.ts",
       import.meta.url,
     ).href;
     const probeMod = (await import(probeModuleUrl)) as {
@@ -475,7 +475,7 @@ describe("Phase 6 provider probe driver and browser reload CLI guards", () => {
 
     // Direct testkit module call also enforces CI/Vitest refusal and opt-in guards.
     const probeModuleUrl = new URL(
-      "../../../apps/server/src/orchestration-v2/testkit/StableUpdateProviderProbe.ts",
+      "../../../apps/server/testkit/StableUpdateProviderProbe.ts",
       import.meta.url,
     ).href;
     const probeMod = (await import(probeModuleUrl)) as {

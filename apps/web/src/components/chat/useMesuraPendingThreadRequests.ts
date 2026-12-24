@@ -8,8 +8,7 @@ import {
   type ThreadId,
   type UserInputAttachments,
 } from "@t3tools/contracts";
-import type { ThreadStructure } from "@t3tools/client-runtime/state/shell";
-import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
+import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,
@@ -23,11 +22,13 @@ import { useOrchestrationCommand } from "../../state/use-orchestration-command";
 import { collectQuestionAttachments } from "../../pendingUserInputResponse";
 import { registerQuestionResponder } from "../../dictation/questionSendWhenReady";
 
+const NO_PENDING_REQUESTS: PendingThreadRequests = { approvals: [], userInputs: [] };
+
 /** Questions keep their drafts in the feed while the composer remains a message draft. */
 export function useMesuraPendingThreadRequests(input: {
   environmentId: EnvironmentId;
   activeThreadId: ThreadId | null;
-  serverProjection: Pick<ThreadStructure, "runtimeRequests" | "turnItems"> | null;
+  pendingRequests: PendingThreadRequests | null;
   supportsQuestionAttachments: boolean;
   maxFileAttachmentBytes: number | null;
   activeEnvironmentUnavailable: boolean;
@@ -37,7 +38,6 @@ export function useMesuraPendingThreadRequests(input: {
   const {
     environmentId,
     activeThreadId,
-    serverProjection,
     supportsQuestionAttachments,
     maxFileAttachmentBytes,
     activeEnvironmentUnavailable,
@@ -58,10 +58,7 @@ export function useMesuraPendingThreadRequests(input: {
   const [respondingUserInputRequestKeys, setRespondingUserInputRequestKeys] = useState<string[]>(
     [],
   );
-  const pendingRequests =
-    serverProjection === null
-      ? { approvals: [], userInputs: [] }
-      : derivePendingThreadRequests(serverProjection);
+  const pendingRequests = input.pendingRequests ?? NO_PENDING_REQUESTS;
   const pendingApprovals = derivePendingApprovals(pendingRequests.approvals);
   const [projectPendingUserInputs] = useState(createPendingUserInputProjection);
   const pendingUserInputs = projectPendingUserInputs(

@@ -22,7 +22,7 @@ import {
   fixtureCardItem,
   fixtureRunCardItem,
   fixtureRunPayload,
-} from "./testkit/factoryCardFixtures.ts";
+} from "../../testkit/factoryCardFixtures.ts";
 
 const at = (minute: number) =>
   DateTime.makeUnsafe(`2026-10-11T00:${String(minute).padStart(2, "0")}:00.000Z`);

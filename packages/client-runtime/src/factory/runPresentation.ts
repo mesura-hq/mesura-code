@@ -4,7 +4,7 @@
  * run tracker publishes. Web and Android render from here so they cannot
  * disagree. Hermes has no ES2023 array methods: none are used here.
  */
-import { msg, mFallback, type M } from "gt-i18n";
+import { msg, mSource, type M } from "gt-i18n";
 import {
   isFactoryRunFinished,
   type FactoryRunPhaseStatus,
@@ -69,7 +69,7 @@ const TONE_BY_FINISHED_STATUS = {
  */
 export function factoryRunLabel(
   run: FactoryRunShellSummary | null | undefined,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): FactoryRunLabel | null {
   if (run == null) return null;
   switch (run.status) {
@@ -164,7 +164,7 @@ export function factoryCostText(cost: {
 /** The run card's content, from the compact summary of a `factory.run` activity. */
 export function factoryRunCardModel(
   summary: FactoryRunSummary,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): FactoryRunCardModel {
   const status = factoryRunLabel(
     {

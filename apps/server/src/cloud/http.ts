@@ -12,7 +12,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as HttpEffect from "effect/http/HttpEffect";
-import { HttpServerResponse } from "effect/http";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
 
 import { requireEnvironmentScope } from "../auth/http.ts";
@@ -67,6 +67,9 @@ const connectErrorCases = {
   CloudLinkAuthorizationMissingError: unauthorized,
   CloudLinkProofRejectedError: unauthorized,
   CloudLinkProofReplayedError: conflict,
+  // Not a 401: the proof may be valid under a key this host has not discovered yet.
+  CloudLinkProofUnavailableError: (error: CloudLink.CloudLinkProofUnavailableError) =>
+    Effect.fail(new EnvironmentHttpInternalServerError({ message: error.message })),
   CloudLinkTunnelSupersededError: conflict,
   ManagedPolicyRefusedError: (error: ManagedLimits.ManagedPolicyRefusedError) =>
     Effect.fail(new EnvironmentHttpForbiddenError({ message: error.message })),

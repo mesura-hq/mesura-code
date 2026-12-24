@@ -132,7 +132,7 @@ interface StableUpdateRehearsalRunnerModule {
 }
 
 const RUNNER_MODULE_URL = new URL(
-  "../../../apps/server/src/orchestration-v2/testkit/StableUpdateRehearsalRunner.ts",
+  "../../../apps/server/testkit/StableUpdateRehearsalRunner.ts",
   import.meta.url,
 ).href;
 

@@ -18,13 +18,13 @@ import {
   encodeComposerContextFragment,
 } from "@t3tools/shared/composerContextClipboard";
 import { resolvePathLinkTarget } from "@t3tools/shared/fileLinks";
-import { msg, select } from "gt-react";
+import { mSource, getMessages, msg, select } from "gt-react";
 
 import { changeRequestTermKind } from "../components/pullRequest/changeRequestTerm";
 import { stackedThreadToast, toastManager } from "../components/ui/toast";
 import type { DiffPanelSelection } from "../diffPanelStore";
 import { type ClipboardTarget, writeTextToClipboard } from "../hooks/useCopyToClipboard";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { linkedThreadTitle } from "../linkedThreadSurface";
 import type { RightPanelSurface } from "../rightPanelStore";
 
@@ -113,7 +113,16 @@ function pullRequestCopyTarget(url: string, resolve: MessageResolver): ActiveRef
         },
       )} link`,
     ),
-    paletteSearchTerms: ["copy", "pull request", "pr", "mr", "link", "url", "reference"],
+    paletteSearchTerms: [
+      "copy",
+      "pull request",
+      "pr",
+      "merge request",
+      "mr",
+      "link",
+      "url",
+      "reference",
+    ],
     successTitle: resolve(
       msg`${select(
         { term },
@@ -190,7 +199,7 @@ function filePathCopyTarget(
  */
 export function resolveActiveReferenceCopyTarget(
   input: ResolveActiveReferenceCopyTargetInput,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): ActiveReferenceCopyTarget | null {
   const { activeSurface } = input;
   if (activeSurface !== null) {
@@ -374,6 +383,7 @@ export async function copyActiveReference(
     }
   } catch (error) {
     console.error(error);
+    const m = await getMessages();
     toastManager.add(
       stackedThreadToast({
         type: "error",
@@ -412,6 +422,7 @@ export async function copyThreadReference(
     }
   } catch (error) {
     console.error(error);
+    const m = await getMessages();
     toastManager.add(
       stackedThreadToast({
         type: "error",

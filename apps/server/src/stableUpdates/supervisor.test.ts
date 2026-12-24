@@ -9,7 +9,7 @@ import {
   candidateRevision,
   previousRevision,
 } from "../../../../scripts/mesura-channel/stable/activation.fixture.ts";
-import { ProviderEvents } from "../orchestration-v2/story/ProviderEvents.ts";
+import { ProviderEvents } from "../../testkit/story/ProviderEvents.ts";
 import {
   allExited,
   makeDatabase,
@@ -18,8 +18,8 @@ import {
   nodeLayer,
   packageId,
   updateLifecycle,
-} from "../orchestration-v2/story/StableUpdate.testkit.ts";
-import { Thread } from "../orchestration-v2/story/ThreadCommands.ts";
+} from "../../testkit/story/StableUpdate.testkit.ts";
+import { Thread } from "../../testkit/story/ThreadCommands.ts";
 import {
   anObservedFailure,
   bootSupervisor,

@@ -9,7 +9,7 @@ import {
 } from "@t3tools/contracts";
 import * as Effect from "effect/Effect";
 import * as Predicate from "effect/Predicate";
-import { RpcSchema } from "effect/rpc";
+import * as RpcSchema from "effect/rpc/RpcSchema";
 import * as Schema from "effect/Schema";
 import * as SchemaParser from "effect/SchemaParser";
 
@@ -38,7 +38,11 @@ const ThreadShellReusingUnchanged = Schema.declareConstructor<
   () => (wire, _ast, options) => {
     const id = Predicate.hasProperty(wire, "id") ? wire.id : undefined;
     const last = lastDecodedThreadShells.get(id);
-    if (last !== undefined && sameData(last.wire, wire)) return Effect.succeed(last.thread);
+    if (last !== undefined && sameData(last.wire, wire)) {
+      lastDecodedThreadShells.delete(id);
+      lastDecodedThreadShells.set(id, last);
+      return Effect.succeed(last.thread);
+    }
     return Effect.map(decodeThreadShell(wire, options), (thread) => {
       lastDecodedThreadShells.delete(id);
       lastDecodedThreadShells.set(id, { wire, thread });

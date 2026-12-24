@@ -22,9 +22,11 @@ import {
 import { ISSUES_PANEL_REF, PULL_REQUESTS_PANEL_REF, useRightPanelStore } from "../rightPanelStore";
 import { agentReplyReferenceExtensions } from "../components/pullRequest/pullRequestMarkdown.logic";
 import type { MarkdownExtensions } from "../markdown/wordsHast";
-import { useProjects, useServerConfigs, useThreadShell } from "../state/entities";
+import { appAtomRegistry } from "../rpc/atomRegistry";
+import { readProjects, useProjects, useThreadShell } from "../state/entities";
 import { useEnvironment } from "../state/environments";
 import { issueReference } from "../state/issues";
+import { environmentServerConfigsAtom } from "../state/server";
 import { useAtomQueryRunner } from "../state/use-atom-query-runner";
 
 /**
@@ -43,8 +45,6 @@ export function useOpenIssueLink(
   targetEnvironmentId?: EnvironmentId,
   trackers?: IssueTrackerConnectionList,
 ) => boolean {
-  const allProjects = useProjects();
-  const serverConfigs = useServerConfigs();
   const navigate = useNavigate();
   return (event, targetUrl, targetEnvironmentId, trackers) => {
     // Mesura: every modifier keeps an issue link ordinary, as it does a pull request link.
@@ -53,10 +53,12 @@ export function useOpenIssueLink(
     // A list page's panel ref is a placeholder, not an environment; the link names its own.
     const environmentId = threadRef?.environmentId ?? targetEnvironmentId;
     if (resolvedPanelRef === undefined || environmentId === undefined) return false;
+    // Read at click time so config/project pushes do not re-render every mounted markdown block.
+    const serverConfigs = appAtomRegistry.get(environmentServerConfigsAtom);
     if (serverConfigs.get(environmentId)?.environment.capabilities.issues !== true) return false;
     const target = resolveIssueLinkTarget({
       url: targetUrl,
-      projects: allProjects.filter((project) => project.environmentId === environmentId),
+      projects: readProjects().filter((project) => project.environmentId === environmentId),
       trackers,
     });
     if (target === null) return false;

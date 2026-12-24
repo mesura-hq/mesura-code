@@ -47,8 +47,8 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { ClaudeProviderCapabilitiesV2 } from "./Adapters/ClaudeAdapterV2.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { ClaudeProviderCapabilities } from "./Adapters/ClaudeAdapterSupport.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EffectWorker from "./EffectWorker.ts";
 import * as EventSink from "./EventSink.ts";
@@ -58,7 +58,7 @@ import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
 import * as ThreadCommandExecutor from "./ThreadCommandExecutor.ts";
 import * as ThreadManagementService from "./ThreadManagementService.ts";
 import * as ThreadSearch from "./ThreadSearch.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 
 const TOOL = "t3_thread_compact_and_continue";
 
@@ -72,14 +72,14 @@ type FailureClass = "provider_error" | "validation_error";
 interface StartedTurn {
   readonly kind: "turn" | "compact";
   readonly instanceId: ProviderInstanceId;
-  readonly input: ProviderAdapter.ProviderAdapterV2TurnInput;
+  readonly input: ProviderAdapter.ProviderAdapterTurnInput;
 }
 
 interface MockProvider {
   readonly started: Queue.Queue<StartedTurn>;
   readonly events: ReadonlyMap<
     ProviderInstanceId,
-    PubSub.PubSub<ProviderAdapter.ProviderAdapterV2Event>
+    PubSub.PubSub<ProviderAdapter.ProviderAdapterEvent>
   >;
   canCompact: boolean;
 }
@@ -91,10 +91,10 @@ function makeMockAdapter(input: {
   readonly model: string;
   readonly compacts: boolean;
   readonly provider: MockProvider;
-}): ProviderAdapter.ProviderAdapterV2["Service"] {
+}): ProviderAdapter.ProviderAdapter["Service"] {
   const events = input.provider.events.get(input.instanceId)!;
   const record =
-    (kind: StartedTurn["kind"]) => (turn: ProviderAdapter.ProviderAdapterV2TurnInput) =>
+    (kind: StartedTurn["kind"]) => (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
       Queue.offer(input.provider.started, { kind, instanceId: input.instanceId, input: turn }).pipe(
         Effect.asVoid,
       );
@@ -120,7 +120,7 @@ function makeMockAdapter(input: {
           updatedAt: now,
           lastError: null,
         };
-        const runtime: ProviderAdapter.ProviderAdapterV2SessionRuntime = {
+        const runtime: ProviderAdapter.ProviderAdapterSessionRuntime = {
           instanceId: input.instanceId,
           driver: input.driver,
           providerSessionId: sessionInput.providerSessionId,
@@ -227,7 +227,7 @@ const layerFor = (provider: MockProvider) => {
     makeMockAdapter({
       instanceId: compactingInstance,
       driver: ProviderDriverKind.make("codex"),
-      capabilities: CodexProviderCapabilitiesV2,
+      capabilities: CodexProviderCapabilities,
       model: "gpt-5.1-codex",
       compacts: true,
       provider,
@@ -235,7 +235,7 @@ const layerFor = (provider: MockProvider) => {
     makeMockAdapter({
       instanceId: plainInstance,
       driver: ProviderDriverKind.make("claudeAgent"),
-      capabilities: ClaudeProviderCapabilitiesV2,
+      capabilities: ClaudeProviderCapabilities,
       model: "claude-sonnet-4-6",
       compacts: false,
       provider,
@@ -274,8 +274,8 @@ const withHarness = <A, E, R>(body: (provider: MockProvider) => Effect.Effect<A,
       const provider: MockProvider = {
         started: yield* Queue.unbounded<StartedTurn>(),
         events: new Map([
-          [compactingInstance, yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>()],
-          [plainInstance, yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterV2Event>()],
+          [compactingInstance, yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterEvent>()],
+          [plainInstance, yield* PubSub.unbounded<ProviderAdapter.ProviderAdapterEvent>()],
         ]),
         canCompact: true,
       };

@@ -21,6 +21,7 @@ import {
   ThreadId,
   RunId,
   NonNegativeInt,
+  PositiveInt,
   THREAD_AGENT_SIGNAL_NOTE_MAX_LENGTH,
   ThreadAgentSignalNote,
   ProjectId,
@@ -30,7 +31,9 @@ import {
 } from "@t3tools/contracts";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Schema from "effect/Schema";
-import { McpSchema, Tool, Toolkit } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import * as Tool from "effect/ai/Tool";
+import * as Toolkit from "effect/ai/Toolkit";
 
 import * as ThreadSearch from "../../../orchestration-v2/ThreadSearch.ts";
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
@@ -44,9 +47,9 @@ import * as ProviderSessionManager from "../../../orchestration-v2/ProviderSessi
 const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
   description:
     // Mesura: the server resolves clock times in the user zone.
-    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread. `snooze` needs exactly one of `snoozedUntil`, `snoozeForMinutes` (integer 1–" +
+    "Pin, snooze, settle, archive, or mark a thread unread. Omit `threadId` for this thread. `snooze` takes one of `snoozedUntil`, `snoozeForMinutes` (integer 1–" +
     MAX_SNOOZE_PRESET_MINUTES +
-    ", relative minutes), or `snoozeUntilLocal` (YYYY-MM-DDTHH:MM, local clock time). For today, tomorrow or a weekday, pass `snoozeDay` with `snoozeAt` (HH:MM) instead of a date. Settling this thread applies at turn end. A failed turn or queued message leaves it active. `timeZone` is an IANA name, only with `snoozeUntilLocal` or `snoozeDay` when the user names a zone; otherwise the server uses the snooze setting, latest device zone, or server zone.",
+    ", relative minutes), or `snoozeUntilLocal` (YYYY-MM-DDTHH:MM, local clock time); omit all to never wake. For today, tomorrow or a weekday, pass `snoozeDay` with `snoozeAt` (HH:MM) instead of a date. This thread settles or archives at turn end; a failed turn or queued message cancels it. `timeZone` is an IANA name, only with `snoozeUntilLocal` or `snoozeDay` when the user names a zone; otherwise the server uses the snooze setting, latest device zone, or server zone.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -80,6 +83,7 @@ const ThreadOrganizeTool = Tool.make("t3_thread_organize", {
     }),
     OrchestrationV2DispatchCommandResult,
     Schema.Struct({ settlesWhenTurnEnds: Schema.Literal(true) }),
+    Schema.Struct({ archivesWhenTurnEnds: Schema.Literal(true) }),
   ]),
   failure: OrchestratorMcpFailure,
   failureMode: "return" as const,
@@ -146,7 +150,7 @@ const commandTool = {
 const ThreadGroupTool = Tool.make("t3_thread_group", {
   ...commandTool,
   description:
-    "Put a thread in a group, or take it out. Omit `threadId` for this thread. `group` needs `group` {id, name}: threads that share an id form one group across projects and machines. Reuse a group that `t3_thread_list` shows, or use a new UUID and a short topic name. To organize loose threads, list with `allProjects` and group only threads that have no group. A thread in another group needs `ungroup` first.",
+    'Put a thread in a group, or take it out. Omit `threadId` for this thread. `group` needs `group` {id, name, icon?}: threads that share an id form one group across projects and machines. Reuse a group by passing its id, name and icon exactly as `t3_thread_list` shows them, or use a new UUID and a short topic name. For a new group, set `icon` {kind: "lucide", name, color}: the Lucide name that best fits the work (any name on lucide.dev, such as credit-card, flask-conical or rocket) and a color other groups do not use. Changing a group\'s name or icon updates one thread: apply it to every member. To organize loose threads, list with `allProjects` and group only threads that have no group. A thread in another group needs `ungroup` first.',
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     threadId: Schema.optional(ThreadId),
@@ -206,6 +210,7 @@ const question = Schema.Struct({
     }),
   ),
   multiSelect: Schema.optional(Schema.Boolean),
+  minSelections: Schema.optional(PositiveInt),
   allowCustomAnswer: Schema.optional(Schema.Boolean),
   initialAnswer: Schema.optional(Schema.String),
   required: Schema.optional(Schema.Boolean),
@@ -279,7 +284,7 @@ const ThreadTransferTool = Tool.make("t3_thread_transfer", {
 const ThreadSearchTool = Tool.make("t3_thread_search", {
   ...commandTool,
   description:
-    "Search active threads by title, branch, PR, project, then text. Skips subagents. Defaults to your project, or all in Kosmos Agent or outside a thread. Not exhaustive.",
+    "Search active non-subagent threads by title, branch, PR, project, then messages. Defaults to your project, or all in Kosmos Agent or outside a thread. Not exhaustive.",
   parameters: Schema.Struct({
     environmentId: OrchestratorMcpEnvironmentTarget,
     ...OrchestrationSearchThreadsInput.fields,
@@ -317,6 +322,7 @@ const ScheduledTaskRunTool = Tool.make("run_scheduled_task_now", {
     threadId: ScheduledTask.fields.threadId,
     link: Schema.optional(Schema.String),
     lastRunStatus: ScheduledTask.fields.lastRunStatus,
+    lastRunQueued: ScheduledTask.fields.lastRunQueued,
     lastRunError: ScheduledTask.fields.lastRunError,
     runCount: NonNegativeInt,
     nextRunAt: ScheduledTask.fields.nextRunAt,

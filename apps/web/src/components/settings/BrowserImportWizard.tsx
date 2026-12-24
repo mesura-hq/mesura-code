@@ -5,6 +5,7 @@ import type { BROWSER_IMPORT_FAILURE_COPY, BrowserImportSource } from "@t3tools/
 import { ArrowDownIcon, ArrowRightIcon, CheckIcon, HardDriveIcon } from "lucide-react";
 import { useRef, useState } from "react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
+import { useFormattingLocale } from "~/i18n/I18nProvider";
 import type { MessageResolver } from "~/i18n/messages";
 
 import { cn, randomUUID } from "~/lib/utils";
@@ -234,15 +235,19 @@ function QuitStep({
   );
 }
 
-function cookieCountLabel(count: number | undefined, resolve: MessageResolver): string | undefined {
+function cookieCountLabel(
+  count: number | undefined,
+  resolve: MessageResolver,
+  formatCount: (value: number) => string,
+): string | undefined {
   if (count === undefined) return undefined;
   if (count === 0) return resolve(msg("no cookies"));
   return resolve(
     msg`${plural(
       { count },
       {
-        one: part`${{ formatted: count.toLocaleString() }} cookie`,
-        other: part`${{ formatted: count.toLocaleString() }} cookies`,
+        one: part`${{ formatted: formatCount(count) }} cookie`,
+        other: part`${{ formatted: formatCount(count) }} cookies`,
       },
     )}`,
   );
@@ -374,6 +379,7 @@ function ConfigureStep({
 }: ConfigureStepProps) {
   const gt = useGT();
   const m = useMessages();
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
   const targetMissing =
     target.kind !== "new" &&
     resolveWizardTarget(target, "", targetProfiles, serverTargetProfiles) === undefined;
@@ -410,7 +416,7 @@ function ConfigureStep({
                 key={profile.directory}
                 selected={sourceProfileDirectory === profile.directory}
                 title={profile.name}
-                subtitle={cookieCountLabel(profile.cookieCount, m)}
+                subtitle={cookieCountLabel(profile.cookieCount, m, formatCount)}
                 onSelect={() => onSourceProfileChange(profile.directory)}
               />
             ))}
@@ -585,7 +591,8 @@ function DoneStep({
 }) {
   const gt = useGT();
   const m = useMessages();
-  const summary = formatImportResult(result, destinationEnvironmentName, m);
+  const formatCount = new Intl.NumberFormat(useFormattingLocale()).format;
+  const summary = formatImportResult(result, destinationEnvironmentName, m, formatCount);
   return (
     <>
       <DialogHeader>

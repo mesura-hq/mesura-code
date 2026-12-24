@@ -19,6 +19,7 @@ import {
   type DraftThreadState,
   useComposerDraftStore,
 } from "../composerDraftStore";
+import { hasPendingKeys } from "../components/chat/pendingKeys";
 import { newDraftId, newThreadId } from "../lib/utils";
 import { orderItemsByPreferredIds } from "../components/Sidebar.logic";
 import {
@@ -139,10 +140,12 @@ export function createNewThreadHandler(router: AnyRouter) {
       setLogicalProjectDraftThreadId,
       setPrompt,
     } = useComposerDraftStore.getState();
+    const hasContent = (id: DraftId) =>
+      hasPendingKeys(id) || composerDraftHasUserContent(getComposerDraft(id));
     // Never over text the user wrote: a draft can gain some while this awaits.
     const seedPrompt = (draftId: DraftId) => {
       if (options?.prompt === undefined) return;
-      if (composerDraftHasUserContent(getComposerDraft(draftId))) return;
+      if (hasContent(draftId)) return;
       setPrompt(draftId, options.prompt);
     };
     const requestingRouteHref = router.state.location.href;
@@ -264,8 +267,7 @@ export function createNewThreadHandler(router: AnyRouter) {
     // draft stays where it is (the store's remap keeps it, reachable from the sidebar) and this
     // request mints a fresh one.
     const emptyStoredDraftThread =
-      reusableStoredDraftThread &&
-      !composerDraftHasUserContent(getComposerDraft(reusableStoredDraftThread.draftId))
+      reusableStoredDraftThread && !hasContent(reusableStoredDraftThread.draftId)
         ? reusableStoredDraftThread
         : null;
     const latestActiveDraftThread: DraftThreadState | null = currentRouteTarget
@@ -282,7 +284,7 @@ export function createNewThreadHandler(router: AnyRouter) {
       latestActiveDraftThread.environmentId === projectRef.environmentId &&
       latestActiveDraftThread.projectId === projectRef.projectId &&
       latestActiveDraftThread.promotedTo == null &&
-      !composerDraftHasUserContent(getComposerDraft(currentRouteTarget.draftId))
+      !hasContent(currentRouteTarget.draftId)
     ) {
       if (
         hasBranchOption ||
@@ -325,7 +327,7 @@ export function createNewThreadHandler(router: AnyRouter) {
         (storedDraftSessionSnapshot !== null &&
           getDraftSession(emptyStoredDraftThread.draftId) !== storedDraftSessionSnapshot) ||
         (storedDraftThreadRef !== null && readThreadShell(storedDraftThreadRef) !== null) ||
-        composerDraftHasUserContent(getComposerDraft(emptyStoredDraftThread.draftId)))
+        hasContent(emptyStoredDraftThread.draftId))
     )
       return null;
     if (emptyStoredDraftThread) {

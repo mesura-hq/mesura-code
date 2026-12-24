@@ -5,7 +5,7 @@ import {
   ProjectReadFileError,
   type ProjectReadFileResult,
 } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as monaco from "monaco-editor";
 import { StrictMode, type ReactNode, useSyncExternalStore } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -13,6 +13,7 @@ import { page, userEvent } from "vite-plus/test/browser";
 import { act, fakeTimers, render } from "../../../test/render";
 import appCss from "~/index.css?inline";
 import { ConfirmDialogHost } from "../ConfirmDialogHost";
+import { focusTarget } from "~/lib/focusTargets";
 import { enterPanel } from "~/lib/panelSurfaceFocus";
 import { isMacPlatform } from "~/lib/utils";
 import { workspaceAreaProps } from "~/lib/workspaceFocus";
@@ -22,6 +23,8 @@ const state = vi.hoisted(() => ({
   readError: null as ProjectReadFileError | null,
   fileRefresh: vi.fn(),
   optimistic: null as ProjectReadFileResult | null,
+  optimisticListeners: new Set<() => void>(),
+  changedOnDisk: false,
   writeFile: vi.fn(),
   assetUrl: { _tag: "Loading" } as import("~/assets/assetUrls").AssetUrlState,
   assetUpdates: new EventTarget(),
@@ -183,17 +186,36 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
     isPending: false,
     refresh: vi.fn(),
   }),
-  useProjectFileQuery: () => ({
-    data: state.file,
-    error: null,
-    isPending: false,
-    readError: state.readError,
-    isNotFile: false,
-    isFile: true,
-    refresh: state.fileRefresh,
-  }),
+  useProjectFileQuery: () => {
+    // Like the real query, an unsaved edit re-renders the panel and wins over the read.
+    const optimistic = useSyncExternalStore(
+      (listener) => {
+        state.optimisticListeners.add(listener);
+        return () => state.optimisticListeners.delete(listener);
+      },
+      () => state.optimistic,
+    );
+    return {
+      data: optimistic ?? state.file,
+      unsaved: optimistic !== null,
+      error: null,
+      isPending: false,
+      readError: state.readError,
+      isNotFile: false,
+      isFile: true,
+      changedOnDisk: state.changedOnDisk,
+      isOverwriting: false,
+      refresh: state.fileRefresh,
+    };
+  },
   getOptimisticProjectFileQueryData: () => state.optimistic,
-  getUnsavedProjectFileQueryData: () => null,
+  getUnsavedProjectFile: () =>
+    state.optimistic && {
+      saved: false,
+      data: state.optimistic,
+      replaces: [],
+      changedOnDisk: false,
+    },
   setProjectFileQueryData: (
     _environmentId: EnvironmentId,
     _cwd: string,
@@ -201,10 +223,13 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
     contents: string,
   ) => {
     state.optimistic = { relativePath, contents, truncated: false, byteLength: contents.length };
+    for (const listener of state.optimisticListeners) listener();
   },
   confirmProjectFileQueryData: () => true,
 }));
 
+import { useComposerDraftStore } from "~/composerDraftStore";
+import { shouldTypeToFocusComposer } from "~/components/chat/composerFocusRedirect";
 import FilePreviewPanel from "./FilePreviewPanel";
 import { flushFileSaveSession } from "./fileSaveSessions";
 import { useFileTreeStore } from "./mesuraTree/fileTreeStore";
@@ -230,6 +255,7 @@ function setup() {
   state.readError = null;
   state.fileRefresh.mockReset();
   state.optimistic = null;
+  state.changedOnDisk = false;
   state.assetUrl = { _tag: "Loading" };
   state.assetUrlForRevision = null;
   state.waitingForRefresh = false;
@@ -759,6 +785,7 @@ describe("rendered Markdown task saves", () => {
         cwd: "/workspace",
         relativePath: "tasks.md",
         contents: "- [x] Keep the rest of this file\n",
+        ifRevisions: [],
       },
     });
   });
@@ -941,6 +968,27 @@ describe("save file", () => {
 });
 
 describe("workspace image previews", () => {
+  it("keeps an unchanged image loaded across commands and reloads it on refresh", async () => {
+    using _settings = setup();
+    useFileTreeStore.getState().setExplorerOpen(true);
+    state.assetUrl = {
+      _tag: "Success",
+      url: "/favicon-16x16.png",
+      expiresAt: Number.MAX_SAFE_INTEGER,
+      fileRevision: "revision-1",
+    };
+    const image = () => screen.container.querySelector("img[src^='/favicon-16x16.png']");
+    await using screen = await render(filePreview("diagram.png", "mutation-1"));
+    await vi.waitFor(() => expect(image()).not.toBeNull(), { timeout: 5_000 });
+    const loaded = image();
+
+    await screen.rerender(filePreview("diagram.png", "mutation-2"));
+    expect(image(), "an unchanged image was remounted").toBe(loaded);
+
+    await userEvent.click(screen.getByRole("button", { name: "Refresh", exact: true }));
+    await vi.waitFor(() => expect(image()).not.toBe(loaded));
+  });
+
   it("omits the word-wrap toggle on SVG image previews", async () => {
     using _settings = setup();
     const contents = '<svg xmlns="http://www.w3.org/2000/svg" width="16" height="16"></svg>';
@@ -1017,6 +1065,230 @@ describe("rendered Markdown select all", () => {
     document.execCommand("copy");
     expect(copied).toBe(contents);
   });
+
+  it("copies only a word selected inside the preview", async () => {
+    using _settings = setup();
+    await using screen = await render(
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        {markdownPreview(false, "---\ntitle: Internal draft\n---\n\nHello\n", "draft.md")}
+      </div>,
+    );
+    await userEvent.dblClick(screen.getByText("Hello"));
+    let copied: string | undefined;
+    const read = (event: ClipboardEvent) => {
+      copied = event.defaultPrevented
+        ? event.clipboardData?.getData("text/plain")
+        : document.getSelection()?.toString();
+    };
+    window.addEventListener("copy", read);
+    using _listener = { [Symbol.dispose]: () => window.removeEventListener("copy", read) };
+    document.execCommand("copy");
+    expect(copied?.trim()).toBe("Hello");
+  });
+
+  it("copies every section when the native Select All command runs", async () => {
+    using _settings = setup();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    using _style = { [Symbol.dispose]: () => style.remove() };
+    const contents = Array.from(
+      { length: 500 },
+      (_, index) => `## Section ${index}\n\nParagraph ${index}.\n`,
+    ).join("\n");
+    await using _screen = await render(
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        {markdownPreview(false, contents, "long.md")}
+      </div>,
+    );
+    const heading = await vi.waitFor(() => {
+      const first = document.querySelector("h2");
+      expect(first).not.toBeNull();
+      return first!;
+    });
+    await userEvent.click(heading);
+    // The context menu's and Edit menu's Select All run this command, not a key event.
+    document.execCommand("selectAll");
+    let copied: string | undefined;
+    const read = (event: ClipboardEvent) => {
+      // Unhandled, the browser copies the selection as the page renders it.
+      copied = event.defaultPrevented
+        ? event.clipboardData?.getData("text/plain")
+        : document.getSelection()?.toString();
+    };
+    window.addEventListener("copy", read);
+    using _listener = { [Symbol.dispose]: () => window.removeEventListener("copy", read) };
+    document.execCommand("copy");
+    expect(copied).toContain("Section 0");
+    expect(copied).toContain("Section 250");
+    expect(copied).toContain("Section 499");
+  });
+
+  it("keeps a selection's start while it is dragged across offscreen sections", async () => {
+    using _settings = setup();
+    const style = document.createElement("style");
+    style.textContent = appCss;
+    document.head.append(style);
+    using _style = { [Symbol.dispose]: () => style.remove() };
+    const contents = Array.from(
+      { length: 2000 },
+      (_, index) => `## Section ${index}\n\nParagraph ${index}.\n`,
+    ).join("\n");
+    await using _screen = await render(
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        {markdownPreview(false, contents, "dragged.md")}
+      </div>,
+    );
+    const paragraphText = (index: number) =>
+      [...document.querySelectorAll("p")].find(
+        (paragraph) => paragraph.textContent === `Paragraph ${index}.`,
+      )?.firstChild ?? null;
+    const start = await vi.waitFor(() => {
+      const text = paragraphText(1);
+      expect(text).not.toBeNull();
+      return text!;
+    });
+    await userEvent.click(start.parentElement!);
+    const selection = document.getSelection()!;
+    const selectionChange = () =>
+      new Promise((resolve) =>
+        document.addEventListener("selectionchange", resolve, { once: true }),
+      );
+    let changed = selectionChange();
+    selection.setBaseAndExtent(start, 5, start, 6);
+    await changed;
+    const scroller = document.querySelector<HTMLElement>("[data-file-content-focus]")!;
+    // A drag that scrolls the list moves the selection's end onto each newly shown row.
+    let focus: Node = start;
+    let end = paragraphText(1000);
+    while (!end) {
+      scroller.scrollTop += 3000;
+      await vi.waitFor(() => {
+        const bottom = scroller.getBoundingClientRect().bottom;
+        const shown = [...document.querySelectorAll("p")].findLast(
+          (paragraph) =>
+            paragraph.textContent?.startsWith("Paragraph") &&
+            paragraph.getBoundingClientRect().top < bottom,
+        )?.firstChild;
+        expect(shown && shown !== focus).toBe(true);
+        focus = shown!;
+      });
+      changed = selectionChange();
+      selection.extend(focus, 4);
+      await changed;
+      end = paragraphText(1000);
+    }
+    selection.extend(end, 4);
+    let copied: string | undefined;
+    const read = (event: ClipboardEvent) => {
+      copied = event.defaultPrevented
+        ? event.clipboardData?.getData("text/plain")
+        : document.getSelection()?.toString();
+    };
+    window.addEventListener("copy", read);
+    using _listener = { [Symbol.dispose]: () => window.removeEventListener("copy", read) };
+    document.execCommand("copy");
+    expect(copied).toMatch(/^raph 1\./);
+    expect(copied).toContain("Section 600");
+    expect(copied).toMatch(/Section 1000\n+Para$/);
+  });
+});
+
+describe("rendered Markdown keyboard scrolling", () => {
+  const longMarkdown = Array.from(
+    { length: 200 },
+    (_, index) => `## Section ${index + 1}\n\nParagraph ${index + 1}.\n`,
+  ).join("\n");
+  const scroller = () => {
+    const list = document.querySelector<HTMLElement>(".scrollbar-gutter-both");
+    expect(list).not.toBeNull();
+    return list!;
+  };
+
+  it("scrolls with PageDown after clicking the rendered text", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    await using _screen = await render(
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        {markdownPreview(false, longMarkdown, "long.md")}
+      </div>,
+    );
+    const heading = await vi.waitFor(() => {
+      const first = document.querySelector("h2");
+      expect(first).not.toBeNull();
+      return first!;
+    });
+    expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
+    await userEvent.click(heading);
+    await userEvent.keyboard("{PageDown}");
+    await vi.waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(0));
+  });
+
+  it("pages with Space and Shift+Space instead of typing into the composer", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    const typed: string[] = [];
+    const redirect = (event: KeyboardEvent) => {
+      if (!shouldTypeToFocusComposer(event)) return;
+      event.preventDefault();
+      typed.push(event.key);
+    };
+    await using _screen = await render(
+      <div style={{ height: 600, display: "flex", flexDirection: "column" }}>
+        {markdownPreview(false, longMarkdown, "long.md")}
+      </div>,
+    );
+    window.addEventListener("keydown", redirect, true);
+    using _redirect = {
+      [Symbol.dispose]: () => window.removeEventListener("keydown", redirect, true),
+    };
+    const heading = await vi.waitFor(() => {
+      const first = document.querySelector("h2");
+      expect(first).not.toBeNull();
+      return first!;
+    });
+    await userEvent.click(heading);
+    // Space pages with a smooth scroll; a key pressed mid-animation stops short of the edge.
+    const scrollEnd = () =>
+      new Promise((resolve) => scroller().addEventListener("scrollend", resolve, { once: true }));
+    const settled = scrollEnd();
+    await userEvent.keyboard(" ");
+    await settled;
+    expect(typed).toEqual([]);
+    const paged = scroller().scrollTop;
+    expect(paged).toBeGreaterThan(0);
+    await userEvent.keyboard("{Shift>} {/Shift}");
+    // The smooth scroll back can end a few pixels short of the top under load.
+    await vi.waitFor(() => expect(scroller().scrollTop).toBeLessThan(paged));
+    expect(typed).toEqual([]);
+  });
+
+  it.each([
+    ["focus moves into the panel", enterPanel],
+    ["the file tree hands focus to the preview", () => focusTarget("editor")],
+  ])("scrolls with PageDown once %s", async (_case, moveFocus) => {
+    using _settings = setup();
+    using _style = withAppCss();
+    await using _screen = await render(
+      <div
+        {...workspaceAreaProps("panel", 1, "Workspace panel")}
+        data-preview-panel-mode="file"
+        style={{ height: 600, display: "flex", flexDirection: "column" }}
+      >
+        <div data-right-panel-surface-content style={{ display: "contents" }}>
+          {markdownPreview(false, longMarkdown, "long.md")}
+        </div>
+      </div>,
+    );
+    await vi.waitFor(() => {
+      expect(document.querySelector("h2")).not.toBeNull();
+      expect(scroller().scrollHeight).toBeGreaterThan(scroller().clientHeight);
+    });
+    expect(moveFocus()).toBe(true);
+    await vi.waitFor(() => expect(document.activeElement).toBe(scroller()));
+    await userEvent.keyboard("{PageDown}");
+    await vi.waitFor(() => expect(scroller().scrollTop).toBeGreaterThan(0));
+  });
 });
 
 describe("rendered Markdown fragment links", () => {
@@ -1046,7 +1318,6 @@ describe("rendered Markdown fragment links", () => {
     await expect.element(screen.getByRole("heading", { name: "Setup" })).toBeInViewport();
   });
 });
-
 describe("rendered Markdown relative images", () => {
   it.each([
     ["2026-11-23T14:05/README.md", "/workspace/2026-11-23T14:05/diagram.png"],
@@ -1222,5 +1493,81 @@ describe("rendered Markdown scroll position", () => {
     expect(document.querySelector(".scrollbar-gutter-both"), "no list before the chunk").toBeNull();
     await screen.rerender(preview(chunks.length, false));
     await expectReadingPosition(saved);
+  });
+});
+
+// Mesura: Monaco owns editable files and has its own inline comments, so the panel's part of
+// upstream's quoting is the read-only viewer's.
+describe("source file highlight quoting", () => {
+  it("quotes lines highlighted in a read-only file into the composer", async () => {
+    using _settings = setup();
+    using _style = withAppCss();
+    await preloadHighlighter({ themes: Object.values(DEFAULT_THEMES), langs: ["typescript"] });
+    const quoteThread = { environmentId, threadId: ThreadId.make("quote-highlight-thread") };
+    const contents = "const alpha = 1;\nconst beta = 2;\nconst gamma = 3;\n";
+    state.file = {
+      relativePath: "src/sample.ts",
+      contents,
+      byteLength: contents.length,
+      truncated: false,
+      readOnly: true,
+    };
+    await using screen = await render(
+      <div style={{ height: 500, width: 800, display: "flex", flexDirection: "column" }}>
+        {filePreview("src/sample.ts", null, null, quoteThread)}
+      </div>,
+    );
+    const line = (number: number) =>
+      screen.container
+        .querySelector("diffs-container")
+        ?.shadowRoot?.querySelector<HTMLElement>(`[data-line="${number}"]`);
+    await vi.waitFor(() => expect(line(2)?.textContent).toContain("beta"));
+
+    const pointer = { bubbles: true, button: 0, isPrimary: true };
+    screen.container
+      .querySelector(".file-preview-virtualizer")!
+      .dispatchEvent(new PointerEvent("pointerdown", pointer));
+    document
+      .getSelection()!
+      .setBaseAndExtent(line(1)!, 0, line(2)!, line(2)!.childNodes.length);
+    document.dispatchEvent(new Event("selectionchange"));
+    window.dispatchEvent(new PointerEvent("pointerup", pointer));
+    window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));
+
+    await userEvent.click(page.getByRole("button", { name: "Quote selection in composer" }));
+    await vi.waitFor(() =>
+      expect(
+        useComposerDraftStore.getState().getComposerDraft(quoteThread)?.reviewComments,
+      ).toMatchObject([
+        {
+          filePath: "src/sample.ts",
+          rangeLabel: "L1 to L2",
+          text: "",
+          diff: "const alpha = 1;\nconst beta = 2;",
+        },
+      ]),
+    );
+  });
+});
+
+describe("a file that changed on disk under unsaved edits", () => {
+  it("asks which text to keep and drops the edits on request", async () => {
+    using _settings = setup();
+    const contents = "const mine = 1;\n";
+    state.file = {
+      relativePath: "server.ts",
+      contents,
+      byteLength: contents.length,
+      truncated: false,
+    };
+    state.changedOnDisk = true;
+    await using screen = await render(filePreview("server.ts"));
+    await expect.element(screen.getByRole("button", { name: "Save", exact: true })).toBeEnabled();
+
+    await userEvent.click(
+      screen.getByRole("button", { name: "Load the file and drop my changes" }),
+    );
+    expect(state.fileRefresh).toHaveBeenCalled();
+    expect(state.writeFile).not.toHaveBeenCalled();
   });
 });

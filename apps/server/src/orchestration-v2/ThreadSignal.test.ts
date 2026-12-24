@@ -36,7 +36,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
 import * as ScheduledTaskService from "../scheduledTasks/ScheduledTaskService.ts";
 import * as ServerSettings from "../serverSettings.ts";
-import { CodexProviderCapabilitiesV2 } from "./Adapters/CodexAdapterV2.ts";
+import { CodexProviderCapabilities } from "./Adapters/CodexAdapterSupport.ts";
 import * as CommandReceiptStore from "./CommandReceiptStore.ts";
 import * as EventSink from "./EventSink.ts";
 import * as Orchestrator from "./Orchestrator.ts";
@@ -49,7 +49,7 @@ import {
   isSnoozed,
   resolveAutoSettlementAt,
 } from "./ThreadSettlementService.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 
 const instanceId = ProviderInstanceId.make("codex");
@@ -57,10 +57,10 @@ const modelSelection = { instanceId, model: "gpt-5.1-codex" };
 const adapter = {
   instanceId,
   driver: ProviderDriverKind.make("codex"),
-  getCapabilities: () => Effect.succeed(CodexProviderCapabilitiesV2),
+  getCapabilities: () => Effect.succeed(CodexProviderCapabilities),
   planSelectionTransition: () => Effect.succeed({ type: "apply_on_next_turn" as const }),
   openSession: () => Effect.die("No provider process needed for thread signals"),
-} as ProviderAdapter.ProviderAdapterV2["Service"];
+} as ProviderAdapter.ProviderAdapter["Service"];
 
 const layerDatabase = SqlitePersistence.layerMemory;
 const layerOrchestration = Layer.mergeAll(
@@ -587,7 +587,8 @@ describe("thread signal guards", () => {
       yield* endRun(run, "completed", "guard-deferred-settle");
       // The deferred settle forked by the tool call is the same service method; awaiting it
       // directly makes the outcome observable without waiting on the forked fiber.
-      yield* threadManagement.settleAfterRun({
+      yield* threadManagement.closeAfterRun({
+        action: "settle",
         projectId: (yield* readShell(threadId)).projectId,
         threadId,
         runId: run.id,
@@ -602,7 +603,8 @@ describe("thread signal guards", () => {
       const failed = yield* createThread("guard-settle-failed");
       const failedRun = yield* userMessage(failed, "guard-settle-failed");
       yield* endRun(failedRun, "failed", "guard-settle-failed");
-      yield* threadManagement.settleAfterRun({
+      yield* threadManagement.closeAfterRun({
+        action: "settle",
         projectId: (yield* readShell(failed)).projectId,
         threadId: failed,
         runId: failedRun.id,
@@ -612,7 +614,8 @@ describe("thread signal guards", () => {
       const interrupted = yield* createThread("guard-settle-interrupted");
       const interruptedRun = yield* userMessage(interrupted, "guard-settle-interrupted");
       yield* interruptRun(interruptedRun, "guard-settle-interrupted");
-      yield* threadManagement.settleAfterRun({
+      yield* threadManagement.closeAfterRun({
+        action: "settle",
         projectId: (yield* readShell(interrupted)).projectId,
         threadId: interrupted,
         runId: interruptedRun.id,

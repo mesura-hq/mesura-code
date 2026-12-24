@@ -147,7 +147,7 @@ function threadRow(variant: "card" | "slim", width = 280) {
         dropVerb={null}
         dragOverPinned={false}
         sweepAction={null}
-        snoozeWakeLabelText={null}
+        snoozedUntil={null}
         wokeAt={null}
         isActive
         isRouteThread

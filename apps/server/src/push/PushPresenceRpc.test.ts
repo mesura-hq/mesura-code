@@ -34,7 +34,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";
-import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
+import { makeRpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
 import { layerWsRpcMesura } from "../wsMesura.ts";
 import { makeMesuraServerScope, type MesuraServerScope } from "../wsMesura.testkit.ts";
 import * as ClientPresence from "./ClientPresence.ts";
@@ -64,7 +64,7 @@ const connectAsWs = (
         Layer.mergeAll(
           layerWsRpcMesura.pipe(Layer.provide(Layer.succeedContext(serverScope.context))),
           RpcAuthorization.layer(scopes),
-          rpcInstrumentationLayer,
+          makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
         ),
       ),
       Scope.provide(connection),

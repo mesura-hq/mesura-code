@@ -26,10 +26,10 @@ import * as FactoryCardQuery from "./FactoryCardQuery.ts";
 import * as LegacyV1ThreadImporter from "./legacy/LegacyV1ThreadImporter.ts";
 import * as Orchestrator from "./Orchestrator.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
-import * as ProjectionReplay from "./testkit/ProjectionReplay.ts";
+import * as ProjectionReplay from "../../testkit/ProjectionReplay.ts";
 import * as ProviderAdapterRegistry from "./ProviderAdapterRegistry.ts";
-import * as ProviderReplayHarness from "./testkit/ProviderReplayHarness.ts";
-import { fixtureRunPayload } from "./testkit/factoryCardFixtures.ts";
+import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
+import { fixtureRunPayload } from "../../testkit/factoryCardFixtures.ts";
 
 const database = SqlitePersistence.layerMemory;
 const runtime = ProviderReplayHarness.layerWithRegistry(

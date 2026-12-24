@@ -35,7 +35,7 @@ import {
   fixtureCardItem,
   fixtureRun,
   fixtureRunPayload,
-} from "./testkit/factoryCardFixtures.ts";
+} from "../../testkit/factoryCardFixtures.ts";
 
 const THREAD_ID = ThreadId.make("thread:factory");
 const LATER = DateTime.makeUnsafe("2026-10-11T01:00:00.000Z");

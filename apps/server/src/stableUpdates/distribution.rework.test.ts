@@ -59,7 +59,7 @@ import {
   nodeLayer,
   projectId,
   updateLifecycle,
-} from "../orchestration-v2/story/StableUpdate.testkit.ts";
+} from "../../testkit/story/StableUpdate.testkit.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import { descriptorOf, layerLinkingEnvironment, servePeer } from "../peer/PeerLinks.testkit.ts";
 import * as ServerRuntimeStartup from "../serverRuntimeStartup.ts";

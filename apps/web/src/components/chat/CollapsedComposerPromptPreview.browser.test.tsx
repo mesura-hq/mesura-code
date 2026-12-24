@@ -5,11 +5,9 @@ import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { formatDictationSlot } from "@t3tools/shared/dictationSlots";
 import { expect, it } from "vite-plus/test";
 
-import { formatInlineContextReference } from "~/lib/composerContextReferences";
-import {
-  environmentContextRecord,
-  environmentContextReference,
-} from "~/lib/composerContextRecords";
+import { formatInlineContextReference } from "@t3tools/client-runtime/composer-editor/inline-context-references";
+import { environmentContextRecord } from "@t3tools/shared/composerContextReferences";
+import { environmentContextReference } from "~/lib/composerContextRecords";
 import {
   composerContextRecordsFromDraft,
   EMPTY_COMPOSER_CONTEXT_RECORDS,
