@@ -154,12 +154,16 @@ export interface ThreadFeedActivity {
 }
 
 export interface ThreadFeedMessage {
-  readonly context?: import("@t3tools/contracts/composerContext").OrchestrationMessageContext | undefined;
+  readonly context?:
+    | import("@t3tools/contracts/composerContext").OrchestrationMessageContext
+    | undefined;
   readonly id: MessageId;
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
-  readonly mediaSizes?: import("@t3tools/contracts/orchestrationV2").OrchestrationV2MessageMediaSizes | undefined;
+  readonly mediaSizes?:
+    | import("@t3tools/contracts/orchestrationV2").OrchestrationV2MessageMediaSizes
+    | undefined;
   readonly runId: RunId | null;
   readonly streaming: boolean;
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent;

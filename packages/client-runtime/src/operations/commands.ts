@@ -155,7 +155,9 @@ export type MarkThreadUnreadInput = ThreadCommandInput;
 
 export interface UpdateThreadMetadataInput extends ThreadCommandInput {
   readonly subthread?: boolean;
-  readonly limitRecovery?: import("@t3tools/contracts/orchestrationV2").OrchestrationV2LimitRecoveryUpdate | null;
+  readonly limitRecovery?:
+    | import("@t3tools/contracts/orchestrationV2").OrchestrationV2LimitRecoveryUpdate
+    | null;
   readonly title?: string;
   readonly modelSelection?: ModelSelection;
   readonly branch?: string | null;

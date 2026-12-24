@@ -6,9 +6,7 @@ import type {
   OrchestrationV2ThreadShell,
 } from "@t3tools/contracts/orchestrationV2";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import {
-  OrchestrationV2ShellStreamItem as ShellStreamItemSchema,
-} from "@t3tools/contracts/orchestrationV2";
+import { OrchestrationV2ShellStreamItem as ShellStreamItemSchema } from "@t3tools/contracts/orchestrationV2";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import type * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";

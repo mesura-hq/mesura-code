@@ -66,3 +66,11 @@ fd63914c77c844df1e011eef26c1f12bb61ed944:apps/server/src/orchestration-v2/Adapte
 
 # Pi text generation uses sk-test-SECRET123 to exercise an authentication failure.
 26dc3688e2c927053bc3613fff1e506328a1a430:packages/provider-pi/src/server/textGeneration.test.ts:generic-api-key:103
+
+# Translation catalogs: each value is GT's 16-digit hash of a public UI string, used as its JSON key.
+# The text before it ends in a word such as "credential" or "clé", which the rule reads as a key name.
+apps/web/src/i18n/translations/en.json:generic-api-key:674
+apps/web/src/i18n/translations/fr.json:generic-api-key:3605
+apps/web/src/i18n/translations/fr.json:generic-api-key:7922
+apps/web/src/i18n/translations/fr.json:generic-api-key:9594
+apps/web/src/i18n/translations/sv.json:generic-api-key:6009

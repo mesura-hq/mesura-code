@@ -28,9 +28,7 @@ function WidgetTranscript({ transcript }: { readonly transcript: LiveTranscript 
           <span className="text-dictation-muted italic">{provisional}</span>
         </p>
       ) : null}
-      {notice ? (
-        <p className="shrink-0 truncate text-dictation-muted">{mSource(notice)}</p>
-      ) : null}
+      {notice ? <p className="shrink-0 truncate text-dictation-muted">{mSource(notice)}</p> : null}
     </div>
   );
 }

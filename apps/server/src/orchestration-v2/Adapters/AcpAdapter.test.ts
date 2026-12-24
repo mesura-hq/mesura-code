@@ -1495,7 +1495,8 @@ describe("AcpAdapter", () => {
 
   it.effect("passes the workspace cwd to onSessionEvent and ignores a child's command list", () =>
     Effect.gen(function* () {
-      const published = yield* Deferred.make<readonly [ReadonlyArray<string>, string | undefined]>();
+      const published =
+        yield* Deferred.make<readonly [ReadonlyArray<string>, string | undefined]>();
       const acp = yield* openAcpHarness({
         flavor: {
           compactViaAdvertisedCommand: true,

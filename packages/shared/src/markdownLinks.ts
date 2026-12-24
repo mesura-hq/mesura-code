@@ -4,6 +4,7 @@
 
 import type { ElementContent } from "hast";
 import type { PhrasingContent } from "mdast";
+import type {} from "remark-math";
 import { decodeString } from "micromark-util-decode-string";
 import type { mediaKindFromPath } from "./mediaPreview.ts";
 import {
@@ -450,14 +451,6 @@ function hostFileSource(
 }
 
 /**
- * A tool reports the literal path it read, not a markdown destination. Escape what markdown
- * resolution would decode or split off, so a name like Grok's `sessions/%2FUsers...` survives.
- */
-export function viewedImageMarkdownSource(path: string): string {
-  return /^file:/i.test(path) ? path : path.replace(/[%#?]/g, encodeURIComponent);
-}
-
-/**
  * Filesystem paths belong to the environment host and must never reach a
  * browser or native image component without first becoming a signed asset URL.
  */
@@ -488,6 +481,14 @@ export function classifyMarkdownImageSource(
   if (!workspaceRoot) return { _tag: "Blocked" };
 
   return { _tag: "WorkspaceFile", path: joinWorkspacePath(workspaceRoot, path), relative: true };
+}
+
+/**
+ * A tool reports the literal path it read, not a markdown destination. Escape what markdown
+ * resolution would decode or split off, so a name like Grok's `sessions/%2FUsers...` survives.
+ */
+export function viewedImageMarkdownSource(path: string): string {
+  return /^file:/i.test(path) ? path : path.replace(/[%#?]/g, encodeURIComponent);
 }
 
 export function shouldRenderMarkdownImageAsFileLink(

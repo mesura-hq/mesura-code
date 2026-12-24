@@ -551,10 +551,7 @@ function SidebarUpdateControl() {
     overlapsLocalStableFlow && run === null && !runsEverything && !isDownloading;
 
   let control: ReactNode = null;
-  if (
-    !suppressForStableChannel &&
-    (canRetryUpdateCheck || showUpdateDetails || showCheckIcon)
-  ) {
+  if (!suppressForStableChannel && (canRetryUpdateCheck || showUpdateDetails || showCheckIcon)) {
     const statusIcon = (
       <DesktopUpdateStatusIcon
         key={showCheckIcon ? checkAnimationKey : iconStatus}

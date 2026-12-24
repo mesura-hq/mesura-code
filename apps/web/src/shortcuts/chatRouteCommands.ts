@@ -158,8 +158,7 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       void scratch.startScratchThread(environmentId);
     },
     "chat.new": (event) => {
-      const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } =
-        useUiStateStore.getState();
+      const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } = useUiStateStore.getState();
       const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
       const groups = readProjectGroups(excludedEnvironmentIds);
       const settings = getClientSettings();

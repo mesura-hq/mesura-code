@@ -91,10 +91,7 @@ describe("getProviderSlashCommandsForSlashMenu", () => {
 
     expect(
       getProviderSlashCommandsForSlashMenu(commands, [], ProviderDriverKind.make("codex")),
-    ).toEqual([
-      { name: "compact" },
-      { name: "model" },
-    ]);
+    ).toEqual([{ name: "compact" }, { name: "model" }]);
   });
 
   // Claude Code reports each user-invocable skill both as a skill and as a native command.

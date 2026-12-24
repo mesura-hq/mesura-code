@@ -1310,8 +1310,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   // Keep the raw input in the field. Trailing whitespace must not redraw every result row.
   const trimmedThreadSearchQuery = threadSearchQuery.trim();
   const isSearchingThreads = trimmedThreadSearchQuery.length > 0;
-  const showRecentSearches =
-    recentSearchesOpen && !isSearchingThreads && recentSearches.length > 0;
+  const showRecentSearches = recentSearchesOpen && !isSearchingThreads && recentSearches.length > 0;
   const showThreadList = !isSearchingThreads && !showRecentSearches;
   const allThreads = withoutSearchThreads(useQuietThreadShells(isSearchingThreads));
   const threads =
@@ -4402,9 +4401,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           canSettle={canOperateThreads(outline.members, true)}
                           canPin={
                             pinTargets.length > 0 &&
-                            pinTargets.every((member) =>
-                              serverConfigs.has(member.environmentId),
-                            ) &&
+                            pinTargets.every((member) => serverConfigs.has(member.environmentId)) &&
                             canOperateThreads(pinTargets)
                           }
                           onPin={pinThreadGroup}

@@ -1523,9 +1523,7 @@ describe("source file highlight quoting", () => {
     screen.container
       .querySelector(".file-preview-virtualizer")!
       .dispatchEvent(new PointerEvent("pointerdown", pointer));
-    document
-      .getSelection()!
-      .setBaseAndExtent(line(1)!, 0, line(2)!, line(2)!.childNodes.length);
+    document.getSelection()!.setBaseAndExtent(line(1)!, 0, line(2)!, line(2)!.childNodes.length);
     document.dispatchEvent(new Event("selectionchange"));
     window.dispatchEvent(new PointerEvent("pointerup", pointer));
     window.dispatchEvent(new MouseEvent("mouseup", { bubbles: true, button: 0 }));

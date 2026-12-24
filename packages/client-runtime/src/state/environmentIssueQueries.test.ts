@@ -31,6 +31,7 @@ import { EnvironmentSupervisor } from "../connection/supervisor.ts";
 import type { WsRpcProtocolClient } from "../rpc/protocol.ts";
 import type { RpcSession } from "../rpc/session.ts";
 import { createIssueEnvironmentAtoms } from "./issues.ts";
+import * as PullRequestRefreshes from "./pullRequestRefreshes.ts";
 
 const firstEnvironmentId = EnvironmentId.make("issues-environment-a");
 const secondEnvironmentId = EnvironmentId.make("issues-environment-b");
@@ -144,7 +145,11 @@ const makeTwoEnvironmentRuntime = Effect.fn("TestIssueQueries.makeRuntime")(func
     followStream: (id, stream) =>
       Stream.provideService(stream, EnvironmentSupervisor, supervisors.get(id)!),
   } as EnvironmentRegistry["Service"]);
-  const runtime = Atom.runtime(Layer.succeed(EnvironmentRegistry, environments));
+  const runtime = Atom.runtime(
+    PullRequestRefreshes.layer.pipe(
+      Layer.provideMerge(Layer.succeed(EnvironmentRegistry, environments)),
+    ),
+  );
   const registry = AtomRegistry.make();
   yield* Effect.addFinalizer(() => Effect.sync(() => registry.dispose()));
   const { detail, list } = createIssueEnvironmentAtoms(runtime);

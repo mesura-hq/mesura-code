@@ -62,15 +62,16 @@ vi.mock("./state/entities", async (original) => {
   });
   const snapshotAtom = Atom.family((id: typeof environmentId) =>
     Atom.make((get) => {
-      const read = (): import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot => ({
-        schemaVersion: 1,
-        snapshotSequence: 0,
-        threads: sidebarLists.threads
-          .filter((thread) => thread.environmentId === id)
-          .map((thread) => thread.source),
-        archivedThreads: [],
-        projects: [],
-      });
+      const read =
+        (): import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot => ({
+          schemaVersion: 1,
+          snapshotSequence: 0,
+          threads: sidebarLists.threads
+            .filter((thread) => thread.environmentId === id)
+            .map((thread) => thread.source),
+          archivedThreads: [],
+          projects: [],
+        });
       const listener = () => get.setSelf(read());
       sidebarLists.listeners.add(listener);
       get.addFinalizer(() => sidebarLists.listeners.delete(listener));

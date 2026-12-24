@@ -15,7 +15,12 @@ import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { ComposerContextRecord } from "@t3tools/contracts/composerContext";
 import { DeviceOperationError, DeviceSummary } from "@t3tools/contracts/device";
-import { OrchestratorMcpTaskRole, orchestratorMcpQuestionBlocksSend, orchestratorMcpReadOnlySubagentSend, orchestratorMcpThreadReadOnly } from "@t3tools/contracts/orchestratorMcp";
+import {
+  OrchestratorMcpTaskRole,
+  orchestratorMcpQuestionBlocksSend,
+  orchestratorMcpReadOnlySubagentSend,
+  orchestratorMcpThreadReadOnly,
+} from "@t3tools/contracts/orchestratorMcp";
 import {
   PreviewAutomationError,
   PreviewAutomationUnavailableError,
@@ -45,7 +50,11 @@ import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
 import { AgentFeedbackMode, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
-import { OrchestrationV2AppThreadLineage, OrchestrationV2CreationSource, OrchestrationV2UserInputQuestion } from "@t3tools/contracts/orchestrationV2";
+import {
+  OrchestrationV2AppThreadLineage,
+  OrchestrationV2CreationSource,
+  OrchestrationV2UserInputQuestion,
+} from "@t3tools/contracts/orchestrationV2";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } from "@t3tools/contracts/orchestratorMcp";
 import { PullRequestState, PullRequestOperationError } from "@t3tools/contracts/pullRequest";
@@ -1997,10 +2006,7 @@ const providerSubagentParent = (sample: Sample, threadId: string): string | unde
     }
     if (!isRecord(value)) return undefined;
     const lineage = caseThreadLineage(value);
-    if (
-      lineage?.threadId === threadId &&
-      orchestratorMcpThreadReadOnly(lineage).readOnly === true
-    )
+    if (lineage?.threadId === threadId && orchestratorMcpThreadReadOnly(lineage).readOnly === true)
       return lineage.parentThreadId;
     return visit(Object.values(value));
   };
@@ -2426,9 +2432,7 @@ const productRefusal = (sample: Sample, name: string, input: Readonly<Record<str
     input.freshContext !== true &&
     input.outputSchema === undefined
   ) {
-    return orchestratorMcpQuestionBlocksSend(valueText(input.threadId), [
-      asking.requestId,
-    ]);
+    return orchestratorMcpQuestionBlocksSend(valueText(input.threadId), [asking.requestId]);
   }
   const known = world?.pendingQuestions?.[valueText(input.threadId)];
   if (name === "t3_pending_request" && input.action !== "list" && known !== undefined) {
@@ -2573,8 +2577,7 @@ export const answerToolCall = Effect.fn("evaluateMcpToolUse.answerToolCall")(fun
     const pause = decodeForgePause(mock);
     if (Option.isSome(pause)) {
       return failed(
-        new PullRequestOperationError({ operation: "detail", detail: pause.value.detail })
-          .message,
+        new PullRequestOperationError({ operation: "detail", detail: pause.value.detail }).message,
       );
     }
   }

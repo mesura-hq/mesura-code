@@ -8,9 +8,7 @@ import {
   BrowserTakeoverError,
   type BrowserTakeoverAnswerInput,
 } from "@t3tools/contracts/browserTakeover";
-import type {
-  OrchestrationV2BrowserTakeoverRequestStatus,
-} from "@t3tools/contracts/orchestrationV2";
+import type { OrchestrationV2BrowserTakeoverRequestStatus } from "@t3tools/contracts/orchestrationV2";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import type { PreviewTabId } from "@t3tools/contracts/preview";
 import type { PreviewAutomationStatus } from "@t3tools/contracts/previewAutomation";

@@ -4,7 +4,7 @@ import {
   joinTextblockBackward,
   joinTextblockForward,
 } from "@tiptap/pm/commands";
-import { literalLineContent } from "~/dictation/literalDictationContent";
+import { literalLineContent } from "./literalDictationContent.ts";
 import {
   Fragment,
   Mark,

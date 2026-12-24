@@ -231,8 +231,8 @@ export const makeOpenCodeTextGeneration = Effect.fn("makeOpenCodeTextGeneration"
      */
     let ownedSession:
       | {
-          readonly client: ReturnType<
-            OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]
+          readonly client: Effect.Success<
+            ReturnType<OpenCodeRuntime.OpenCodeRuntime["Service"]["createOpenCodeSdkClient"]>
           >;
           readonly sessionID: Promise<string | undefined>;
         }

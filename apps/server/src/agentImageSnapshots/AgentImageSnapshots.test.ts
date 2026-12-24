@@ -52,10 +52,7 @@ import {
   type CapturedTurn,
 } from "../../testkit/CapturingCodexAdapter.ts";
 import * as ProviderReplayHarness from "../../testkit/ProviderReplayHarness.ts";
-import {
-  applyFixtureThread,
-  FIXTURE_EPOCH,
-} from "../../testkit/factoryCardFixtures.ts";
+import { applyFixtureThread, FIXTURE_EPOCH } from "../../testkit/factoryCardFixtures.ts";
 import { ensureMesuraSchema } from "../persistence/mesuraSchema.ts";
 import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";

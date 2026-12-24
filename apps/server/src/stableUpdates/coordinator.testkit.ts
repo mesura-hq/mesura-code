@@ -238,7 +238,9 @@ export const makeStableFixture = Effect.fn("StableUpdateFence.makeFixture")(func
       const rpcLayer = layerWsRpcMesura.pipe(
         Layer.provide(Layer.succeedContext(Context.add(context, MesuraRpcSession, connection))),
         Layer.provideMerge(RpcAuthorization.layer(scopes)),
-        Layer.provideMerge(makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined })),
+        Layer.provideMerge(
+          makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
+        ),
         Layer.provide(NodeCrypto.layer),
       );
       return yield* RpcTest.makeClient(WsRpcGroupMesura).pipe(Effect.provide(rpcLayer));

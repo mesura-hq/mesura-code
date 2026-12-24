@@ -7,7 +7,6 @@ import type { EnvironmentMachineKind, ScopedProjectRef } from "@t3tools/contract
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { resolveEnvironmentMachineKind } from "@t3tools/contracts/server";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
-import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { scopedProjectKey, scopeProjectRef } from "@t3tools/client-runtime/environment";
 import { isScratchProject } from "@t3tools/client-runtime/state/projects";
 import { T, useGT, Var } from "gt-react";

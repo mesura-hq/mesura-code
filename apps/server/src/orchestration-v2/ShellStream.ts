@@ -11,9 +11,7 @@ import type {
   OrchestrationV2ShellStreamItem,
   OrchestrationV2StoredEvent,
 } from "@t3tools/contracts/orchestrationV2";
-import {
-  OrchestrationProjectShell as ProjectShellSchema,
-} from "@t3tools/contracts/orchestrationProject";
+import { OrchestrationProjectShell as ProjectShellSchema } from "@t3tools/contracts/orchestrationProject";
 import {
   isListedThreadLineage,
   isLiveSubagentShell,

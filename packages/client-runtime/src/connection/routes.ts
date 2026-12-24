@@ -284,7 +284,8 @@ export function addressLabelText(
       return "VPN";
     case "public":
       return (
-        (httpBaseUrl === null ? null : (parseUrl(httpBaseUrl)?.hostname ?? null)) ??
+        // Mesura: the Go checker reads `(x ? null : y ?? null) ?? z` as always nullish.
+        (httpBaseUrl === null ? undefined : parseUrl(httpBaseUrl)?.hostname) ??
         resolve(msg("Remote link"))
       );
   }

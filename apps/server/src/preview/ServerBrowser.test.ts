@@ -4662,7 +4662,9 @@ it.live("a payment document the guard refuses is recorded in the action timeline
   Effect.gen(function* () {
     const { broker, tabId } = yield* ready;
     mouseClick = () =>
-      contexts[0]!.page.loadDocument("https://www.paypal.com/checkoutnow").catch(Function.constVoid);
+      contexts[0]!.page
+        .loadDocument("https://www.paypal.com/checkoutnow")
+        .catch(Function.constVoid);
     yield* broker
       .invoke<void>({ scope, tabId, operation: "click", input: { x: 5, y: 5 } })
       .pipe(Effect.flip);

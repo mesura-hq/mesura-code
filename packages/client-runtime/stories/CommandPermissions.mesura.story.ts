@@ -28,7 +28,7 @@ const expectPreviewCommandsRejected = (host: HostRef) =>
         yield* makeAtomRuntime(state),
       );
       const { environmentId } = host;
-      const exits = [
+      const exits: ReadonlyArray<Exit.Exit<unknown, unknown>> = [
         yield* Effect.exit(
           openLinkTarget.run(state.atomRegistry, { environmentId, input: { threadId } }),
         ),

@@ -229,6 +229,11 @@ export const makeLazyProviderTextGeneration = Effect.fn("ProviderTextGeneration.
         Effect.flatMap(resolve("generateReviewGuide"), (service) =>
           service.generateReviewGuide(input),
         ),
+      // Mesura: agent thread search.
+      generateThreadSearchStep: (input) =>
+        Effect.flatMap(resolve("generateThreadSearchStep"), (service) =>
+          service.generateThreadSearchStep(input),
+        ),
     } satisfies ProviderTextGeneration;
   },
 );

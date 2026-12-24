@@ -106,17 +106,18 @@ const fenceShell = vi.hoisted(() => {
     });
     const snapshotAtom = Atom.family((id: typeof environmentId) =>
       Atom.make((get) => {
-        const read = (): import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot => ({
-          schemaVersion: 1,
-          snapshotSequence: 0,
-          threads: sidebarLists.threads
-            .filter((thread) => thread.environmentId === id)
-            .map((thread) => thread.source),
-          archivedThreads: [],
-          projects: sidebarLists.projects.filter(
-            (project) => (project as { environmentId?: string }).environmentId === id,
-          ) as import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot["projects"],
-        });
+        const read =
+          (): import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot => ({
+            schemaVersion: 1,
+            snapshotSequence: 0,
+            threads: sidebarLists.threads
+              .filter((thread) => thread.environmentId === id)
+              .map((thread) => thread.source),
+            archivedThreads: [],
+            projects: sidebarLists.projects.filter(
+              (project) => (project as { environmentId?: string }).environmentId === id,
+            ) as import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot["projects"],
+          });
         const listener = () => get.setSelf(read());
         sidebarLists.listeners.add(listener);
         get.addFinalizer(() => sidebarLists.listeners.delete(listener));

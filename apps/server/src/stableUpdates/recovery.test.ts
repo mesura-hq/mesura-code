@@ -1012,8 +1012,7 @@ describe("Stable update recovery invariants", () => {
             const pid = child.pid;
             assert.isDefined(pid);
             const boot = NodeFS.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-            const expected =
-              PosixProcessTree.makePosixProcessTreeController("linux").identity(pid);
+            const expected = PosixProcessTree.makePosixProcessTreeController("linux").identity(pid);
             assert.isDefined(expected);
 
             assert.deepEqual(ProviderProcesses.observeLinuxProcess(pid, boot), {

@@ -589,18 +589,16 @@ export const layer = McpToolAccess.toLayer(ThreadToolkit, {
           // Mesura: with no wake time at all the thread never wakes; the thread service resolves
           // and dispatches every other form.
           if (SNOOZE_TIME_FIELDS.some((field) => input[field] !== undefined)) {
-            return yield* threads
-              .snoozeThread({ ...input, ...common })
-              .pipe(
-                Effect.mapError((error) =>
-                  error._tag === "SnoozeTimeError"
-                    ? new OrchestratorMcpFailure({
-                        code: "invalid_request",
-                        message: error.message,
-                      })
-                    : dispatchFailure(error),
-                ),
-              );
+            return yield* threads.snoozeThread({ ...input, ...common }).pipe(
+              Effect.mapError((error) =>
+                error._tag === "SnoozeTimeError"
+                  ? new OrchestratorMcpFailure({
+                      code: "invalid_request",
+                      message: error.message,
+                    })
+                  : dispatchFailure(error),
+              ),
+            );
           }
           command = {
             ...common,

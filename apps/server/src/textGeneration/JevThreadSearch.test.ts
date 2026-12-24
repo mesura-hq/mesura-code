@@ -4,9 +4,7 @@
 // fixture of `@t3tools/provider-testing` in place of the branch's copy.
 import * as NodeUtil from "node:util";
 import { describe, expect, it } from "@effect/vitest";
-import type {
-  OrchestrationThreadSearchReasoningInput,
-} from "@t3tools/contracts/threadSearchEvidence";
+import type { OrchestrationThreadSearchReasoningInput } from "@t3tools/contracts/threadSearchEvidence";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import { FetchHttpClient } from "effect/http";

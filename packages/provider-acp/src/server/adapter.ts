@@ -13193,7 +13193,7 @@ export const makeAcpAdapter = Effect.fn("makeAcpAdapter")(function* (options: Ac
                       setup !== null && flavor.compactSession.supported(setup.initializeResult)
                     );
                   }
-                  return flavor.supportsCompaction === true;
+                  return false;
                 }),
                 compactThread: Effect.fn("AcpAdapter.compactThread")(function* (
                   turnInput: ProviderAdapter.ProviderAdapterTurnInput,

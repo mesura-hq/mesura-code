@@ -792,9 +792,7 @@ describe("AntigravityAdapter compaction", () => {
       const compaction = yield* agy.thread.compact().pipe(Effect.forkScoped);
       yield* Effect.yieldNow;
       assert.isUndefined(compaction.pollUnsafe());
-      yield* agy
-        .controller()
-        .emitAvailableCommands([{ name: "compact", description: "Compact" }]);
+      yield* agy.controller().emitAvailableCommands([{ name: "compact", description: "Compact" }]);
       const turn = yield* Fiber.join(compaction);
       assert.equal((yield* turn.awaitTerminal()).status, "completed");
       assert.isTrue(

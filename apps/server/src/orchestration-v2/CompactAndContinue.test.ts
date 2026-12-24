@@ -94,11 +94,10 @@ function makeMockAdapter(input: {
   readonly provider: MockProvider;
 }): ProviderAdapter.ProviderAdapter["Service"] {
   const events = input.provider.events.get(input.instanceId)!;
-  const record =
-    (kind: StartedTurn["kind"]) => (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
-      Queue.offer(input.provider.started, { kind, instanceId: input.instanceId, input: turn }).pipe(
-        Effect.asVoid,
-      );
+  const record = (kind: StartedTurn["kind"]) => (turn: ProviderAdapter.ProviderAdapterTurnInput) =>
+    Queue.offer(input.provider.started, { kind, instanceId: input.instanceId, input: turn }).pipe(
+      Effect.asVoid,
+    );
   const unused = (detail: string) =>
     Effect.fail(new ProviderAdapter.ProviderAdapterProtocolError({ driver: input.driver, detail }));
   return {

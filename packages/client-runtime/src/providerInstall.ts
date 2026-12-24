@@ -238,7 +238,9 @@ export function managedCodexStatus(
   }
   const version = installation?.installedVersion;
   if (version == null) {
-    return installation?.message ?? resolve(msg("Mesura Code downloads and manages Codex for you."));
+    return (
+      installation?.message ?? resolve(msg("Mesura Code downloads and manages Codex for you."))
+    );
   }
   return resolve(
     installation?.source === "local"

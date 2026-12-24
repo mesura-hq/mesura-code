@@ -2497,9 +2497,7 @@ export const makeClaudeQueryRunner = (
         autoCompactThreshold: Effect.tryPromise({
           try: () => queryRuntime.getContextUsage({ detail: "summary" }),
           catch: (cause) => queryRunnerError(cause, "getContextUsage"),
-        }).pipe(
-          Effect.map((usage) => claudeReportedAutoCompactThreshold(usage) ?? undefined),
-        ),
+        }).pipe(Effect.map((usage) => claudeReportedAutoCompactThreshold(usage) ?? undefined)),
         listPermissionRules: Effect.tryPromise({
           try: () => sendClaudeControlRequest(queryRuntime, { subtype: "list_permission_rules" }),
           catch: (cause) => queryRunnerError(cause, "listPermissionRules"),
