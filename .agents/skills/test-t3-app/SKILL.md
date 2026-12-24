@@ -28,7 +28,7 @@ inspecting or seeding SQLite. Stop the test server before direct fixture writes.
 On vigilia-home `--share` fails with `permission denied`, because a `tailscale serve` without root gets `401 Unauthorized`. Publish the web port yourself instead:
 
 1. `sudo tailscale serve --bg --https=<webPort> http://localhost:<webPort>`. Use `localhost`, because Vite binds `::1`. Never use port 443.
-2. `node apps/server/src/bin.ts pair` prints a localhost URL. The token is not bound to an origin, so hand over `https://<tailnet name>:<webPort>/pair#token=<token>`.
+2. Mint a token as in [Recover a consumed or expired pairing token](#recover-a-consumed-or-expired-pairing-token), which also covers `--base-dir` and token scopes. The command prints a localhost URL. The token is not bound to an origin, so hand over `https://<tailnet name>:<webPort>/pair#token=<token>`.
 3. When you stop the server, run `sudo tailscale serve --https=<webPort> off`.
 
 A browser that holds the reusable dev cookie can use the bare origin.

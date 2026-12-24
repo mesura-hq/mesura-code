@@ -45,7 +45,7 @@ bring CI back onto that box.
   `tests/`, on every pull request.
 - **`main` has no branch protection.** Nothing blocks a merge or reports a red
   `main`, so whoever merges confirms the `CI` run of the merge commit:
-  `gh run list --branch main --workflow CI --limit 1`.
+  `gh run list --workflow CI --event push --commit <merge sha>`.
 
 `Lint` is the job that type-checks: `vpr check` covers format, lint and types for
 the whole workspace. `Check` only reports whether the other jobs passed.

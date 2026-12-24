@@ -12,8 +12,6 @@ import * as NodePath from "node:path";
 import {
   type LintDiagnostic,
   type WorkspacePackage,
-  declaredReverts,
-  findUndoneMerges,
   packagesOwningChanges,
   packagesToTypecheck,
   parseChangedLineRanges,
@@ -21,7 +19,9 @@ import {
   selectReportableDiagnostics,
   withoutTypecheckSuggestions,
 } from "./lib/mesura-checks.ts";
+import { openGitRepository, ToolingFailure } from "./lib/mesura-git.ts";
 import { MissingToolchainError, toolchainEnvironment } from "./lib/mesura-toolchain.ts";
+import { findUndoneMerges } from "./lib/mesura-undone-merges.ts";
 
 const EXIT_CLEAN = 0;
 const EXIT_FINDINGS = 1;
@@ -32,28 +32,13 @@ const EXCLUDED_PREFIXES = [".repos/", "vendor/"];
 const LINTABLE_EXTENSIONS = /\.(?:[cm]?[jt]sx?)$/u;
 const TYPECHECK_LOCK = "/tmp/mesura-typecheck.lock";
 const TYPECHECK_TIMEOUT_SECONDS = 900;
-/** How many merges back `reverts` looks. A branch rarely starts further behind `main`. */
-const REVERT_SEARCH_DEPTH = 20;
 
 /** `vp` prints this after every built-in `fmt` and `lint` run; it is noise here. */
 const VITE_PLUS_BUILTIN_NOTE = /as a Vite\+ built-in command/u;
 
 const repositoryRoot = NodePath.resolve(import.meta.dirname, "..");
 
-// oxlint-disable-next-line effecttsgo/extends-native-error -- This synchronous CLI catches ToolingFailure at main; it never enters an Effect failure channel.
-class ToolingFailure extends Error {}
-
-function git(args: ReadonlyArray<string>): string {
-  const result = NodeChildProcess.spawnSync("git", args, {
-    cwd: repositoryRoot,
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-  });
-  if (result.status !== 0) {
-    throw new ToolingFailure(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
-  }
-  return result.stdout;
-}
+const { git, gitPaths } = openGitRepository(repositoryRoot);
 
 interface RunResult {
   /** `null` when a signal ended the process. */
@@ -104,12 +89,9 @@ function hasCommand(command: string): boolean {
   return NodeChildProcess.spawnSync("sh", ["-c", `command -v ${command}`]).status === 0;
 }
 
+/** Fails without `origin/main`: comparing with `HEAD` instead would pass over every commit. */
 function defaultBase(): string {
-  const result = NodeChildProcess.spawnSync("git", ["merge-base", "HEAD", "origin/main"], {
-    cwd: repositoryRoot,
-    encoding: "utf8",
-  });
-  return result.status === 0 ? result.stdout.trim() : "HEAD";
+  return git(["merge-base", "HEAD", "origin/main"]).trim();
 }
 
 function isChecked(repositoryPath: string): boolean {
@@ -126,19 +108,8 @@ interface ChangeSet {
   readonly newFiles: Set<string>;
 }
 
-/**
- * NUL-separated, so a path with spaces, quotes or non-ASCII survives unquoted.
- * `-z` goes right after the subcommand: after `--` Git reads it as a pathspec,
- * matches nothing, and the whole gate passes on an empty change set.
- */
-function gitPaths([subcommand, ...args]: ReadonlyArray<string>): string[] {
-  return git([subcommand!, "-z", ...args])
-    .split("\0")
-    .filter((file) => file.length > 0);
-}
-
 function readChangeSet(base: string): ChangeSet {
-  git(["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+  git(["rev-parse", "--verify", `${base}^{commit}`]);
   // --no-renames reports a rename as a deletion plus an addition, so the old
   // path's package is selected too.
   const changed = gitPaths(["diff", "--name-only", "--no-renames", base, "--"]);
@@ -366,40 +337,8 @@ function checkTypes(
  * one of its commits declares that revert. Nothing else notices: the resulting tree is one that
  * `main` really had, so it compiles, lints and passes its own tests.
  */
-function checkReverts(changeSet: ChangeSet): number {
-  const merges = git([
-    "log",
-    "--first-parent",
-    "--merges",
-    `--max-count=${REVERT_SEARCH_DEPTH}`,
-    "--format=%H%x09%s",
-    changeSet.base,
-  ])
-    .split("\n")
-    .filter((line) => line.length > 0)
-    .map((line) => {
-      const [commit, subject] = line.split("\t") as [string, string];
-      const before = `${commit}^1`;
-      return {
-        commit,
-        subject,
-        touchedPaths: gitPaths(["diff", "--name-only", "--no-renames", before, commit, "--"]),
-        pathsUnlikeBefore: new Set(gitPaths(["diff", "--name-only", "--no-renames", before, "--"])),
-      };
-    });
-  if (merges.length === 0) {
-    throw new ToolingFailure(`no merge is reachable from ${changeSet.base}: fetch more history`);
-  }
-  const declared = declaredReverts(git(["log", "--format=%B", `${changeSet.base}..HEAD`]));
-  const isDeclared = (merge: string) =>
-    declared.some((reverted) =>
-      git(["rev-list", `${merge}^1..${merge}`])
-        .split("\n")
-        .some((commit) => commit.startsWith(reverted)),
-    );
-  const undone = findUndoneMerges(merges, new Set(changeSet.changedPaths)).filter(
-    ({ commit }) => !isDeclared(commit),
-  );
+function checkReverts(base: string): number {
+  const { undone, searchedCount } = findUndoneMerges(repositoryRoot, base);
   for (const { commit, subject, undonePaths, touchedCount } of undone) {
     process.stdout.write(
       [
@@ -413,7 +352,7 @@ function checkReverts(changeSet: ChangeSet): number {
       ].join("\n"),
     );
   }
-  process.stdout.write(`reverts: ${undone.length} of the last ${merges.length} merges undone\n`);
+  process.stdout.write(`reverts: ${undone.length} of the last ${searchedCount} merges undone\n`);
   return undone.length === 0 ? EXIT_CLEAN : EXIT_FINDINGS;
 }
 
@@ -435,7 +374,7 @@ function main(argv: ReadonlyArray<string>): number {
   }
   // Only git: CI runs it before the toolchain is installed.
   if (check === "reverts" && target !== "--all") {
-    return checkReverts(readChangeSet(target ?? defaultBase()));
+    return checkReverts(target ?? defaultBase());
   }
   const environment = toolchainEnvironment(repositoryRoot);
   if (check === "knip") return checkUnusedCode(environment);

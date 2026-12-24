@@ -7,8 +7,6 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type LintDiagnostic,
   type WorkspacePackage,
-  declaredReverts,
-  findUndoneMerges,
   packagesOwningChanges,
   packagesToTypecheck,
   parseChangedLineRanges,
@@ -275,53 +273,5 @@ describe("packagesOwningChanges", () => {
     ]);
 
     expect(owners.map(({ name }) => name)).toEqual(["contracts"]);
-  });
-});
-
-describe("findUndoneMerges", () => {
-  const usagePaths = ["usage/a.ts", "usage/b.ts", "usage/c.ts", "shared.ts"];
-  const merge = (pathsUnlikeBefore: ReadonlyArray<string>) => ({
-    commit: "d19bb99ce05",
-    subject: "Merge pull request #219",
-    touchedPaths: usagePaths,
-    pathsUnlikeBefore: new Set(pathsUnlikeBefore),
-  });
-
-  it("reports a merge most of whose files are back to their earlier version", () => {
-    const changed = new Set([...usagePaths, "speech.ts"]);
-
-    expect(findUndoneMerges([merge(["shared.ts", "speech.ts"])], changed)).toEqual([
-      {
-        commit: "d19bb99ce05",
-        subject: "Merge pull request #219",
-        undonePaths: ["usage/a.ts", "usage/b.ts", "usage/c.ts"],
-        touchedCount: 4,
-      },
-    ]);
-  });
-
-  it("accepts a change that restores a small part of a merge", () => {
-    expect(
-      findUndoneMerges([merge(["usage/b.ts", "usage/c.ts", "shared.ts"])], new Set(usagePaths)),
-    ).toEqual([]);
-  });
-
-  it("does not blame the change for files its base already restored", () => {
-    expect(findUndoneMerges([merge([])], new Set(["speech.ts"]))).toEqual([]);
-  });
-});
-
-describe("declaredReverts", () => {
-  it("reads the commits that git revert names, a merge included", () => {
-    const messages = [
-      'Revert "Merge pull request #219"',
-      "",
-      "This reverts commit d19bb99ce05c520e71addedd005c85c7147553ba, reversing",
-      "changes made to 63d8288b89a.",
-      "",
-      "fix: reverts the colour",
-    ].join("\n");
-
-    expect(declaredReverts(messages)).toEqual(["d19bb99ce05c520e71addedd005c85c7147553ba"]);
   });
 });
