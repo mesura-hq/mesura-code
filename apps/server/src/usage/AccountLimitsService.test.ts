@@ -625,6 +625,46 @@ it.layer(NodeServices.layer)("AccountLimitsService", (it) => {
     }).pipe(Effect.scoped),
   );
 
+  it.effect("hides a fresh reading while the user withholds usage access", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "account-limits-access-" });
+      const allowed = yield* Ref.make(true);
+      const reads = yield* Ref.make(0);
+      const account = { key: "shared", label: "Shared" };
+      const read = () =>
+        Effect.as(
+          Ref.update(reads, (count) => count + 1),
+          claudePayload(12),
+        );
+      const withheld: ProviderInstance = {
+        ...providerInstance({ id: "withheld", driver: "claudeAgent", account, read }),
+        accountLimitsAllowed: Ref.get(allowed),
+      };
+      const instances = yield* Ref.make<ReadonlyArray<ProviderInstance>>([withheld]);
+      const service = yield* makeTestService(instances, path.join(tempDir, "cache.json"));
+      const shown = service
+        .readSummary()
+        .pipe(Effect.map((summary) => summary.snapshots.map((entry) => entry.subscription.key)));
+      yield* service.refreshStale;
+      assert.deepEqual(yield* shown, ["shared"]);
+
+      yield* Ref.set(allowed, false);
+      assert.deepEqual(yield* shown, []);
+      yield* service.refreshStale;
+      assert.equal(yield* Ref.get(reads), 1);
+
+      // Another instance that may read the same subscription keeps showing it.
+      yield* Ref.set(instances, [
+        withheld,
+        providerInstance({ id: "open", driver: "claudeAgent", account, read }),
+      ]);
+      yield* service.refreshStale;
+      assert.deepEqual(yield* shown, ["shared"]);
+    }).pipe(Effect.scoped),
+  );
+
   it.effect("coalesces concurrent refreshes for one provider instance", () =>
     Effect.gen(function* () {
       const fs = yield* FileSystem.FileSystem;

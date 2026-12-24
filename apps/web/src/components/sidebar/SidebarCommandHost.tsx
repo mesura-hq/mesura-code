@@ -405,6 +405,9 @@ export function useSidebarCommandTarget(input: {
     };
   });
 
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: a sidebar that unmounts while inert never releases the observer of its wrapper
+  useEffect(() => () => releaseObserver?.disconnect(), []);
+
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: serves a focus request from the external store once the sidebar can take focus
   useEffect(() => {
     if (target !== null && !isCommandPaletteOpen()) serveSidebarFocusRequest();

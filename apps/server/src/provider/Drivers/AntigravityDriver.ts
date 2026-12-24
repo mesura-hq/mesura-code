@@ -1401,6 +1401,7 @@ export const AntigravityDriver: ProviderDriver<
         driver: DRIVER,
         instanceId,
       }),
+      accountLimitsAllowed: usageAccess,
     } satisfies ProviderInstance;
   }),
 };

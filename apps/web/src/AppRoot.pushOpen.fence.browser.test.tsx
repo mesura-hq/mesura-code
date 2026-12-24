@@ -210,6 +210,18 @@ it("push open regression: a side chat the user left and opened again stays there
   expect(openPanelThreads()).toEqual([]);
 });
 
+// regression: sync review round 3 P2-1 — the pending move outlived the app that owned it.
+it("push open regression: a late load does nothing once the app is gone", async () => {
+  const app = await mountApp("/push-env/push-thread?open=notification");
+  const { router } = app;
+  await app[Symbol.asyncDispose]();
+
+  await act(() => threads.load(sideChat));
+
+  expect(router.state.location.pathname).toBe("/push-env/push-thread");
+  expect(openPanelThreads()).toEqual([]);
+});
+
 it("push open guard: a side chat the user opened at its own address stays there", async () => {
   await using app = await mountApp("/push-env/push-thread");
 

@@ -23,7 +23,7 @@ import { Button } from "../ui/button";
 import { Tooltip, TooltipTrigger } from "../ui/tooltip";
 import { WorkflowMemberElapsed } from "./AgentElapsed";
 import { findRevealRef } from "./markdownFindContext";
-import { isCertainlyTallText, useTallEnoughToFold } from "./useTallEnoughToFold";
+import { isLikelyTallText, useTallEnoughToFold } from "./useTallEnoughToFold";
 import { SubagentTooltipContent } from "./SubagentTooltipContent";
 import { EnvironmentSubagentAvatar } from "./V2LifecycleRow";
 
@@ -218,7 +218,7 @@ function WorkflowScript(props: { readonly script: string }) {
   const revealRef = findRevealRef(() => setExpanded(true));
   const { ref: contentRef, tallEnough: canFold } = useTallEnoughToFold(
     true,
-    isCertainlyTallText(props.script),
+    isLikelyTallText(props.script),
   );
   const folded = canFold && !expanded;
   return (

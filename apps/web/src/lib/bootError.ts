@@ -27,13 +27,8 @@ function launcherCommand(launcherPath: string) {
 export async function resolveTriageCommand(bridge: DesktopBridge | undefined) {
   try {
     const state = await bridge?.cliCommand.getState();
-    // Windows reports onPath from its PATH entry alone; only an existing launcher proves it runs.
-    if (state?.launcherPath) {
-      // In WSL-only mode onPath describes the distro, not the host shell this command is pasted into.
-      return state.onPath && state.wslDistro === undefined
-        ? "t3 triage"
-        : `${launcherCommand(state.launcherPath)} triage`;
-    }
+    // Mesura: never the bare `t3`, which the user's shell can resolve to T3 Code's own CLI.
+    if (state?.launcherPath) return `${launcherCommand(state.launcherPath)} triage`;
   } catch (error) {
     console.warn("Could not read the desktop CLI state.", error);
   }
@@ -330,7 +325,7 @@ export function showBootError(error: unknown) {
   );
   const triageNote = element("p", {
     textContent:
-      "On the computer that runs Mesura Code, the logs are in ~/.mesura-code/userdata/logs. Your agent can check them there.",
+      "On the computer that runs Mesura Code, the logs are in ~/.mesura-code/userdata/logs by default. Your agent can check them there.",
   });
   void resolveTriageCommand(bridge).then((value) => {
     if (value === null) return;

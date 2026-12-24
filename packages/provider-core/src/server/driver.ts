@@ -109,6 +109,8 @@ export interface ProviderInstance {
     ReadonlyArray<AccountLimitsRead>,
     ProviderDriverError
   >;
+  /** Mesura: false while the user withholds usage access, which also hides a cached reading. */
+  readonly accountLimitsAllowed?: Effect.Effect<boolean>;
   /** When the login's allowance is narrower than the session credential binding. */
   readonly usageLimitKey?: string;
   readonly acpSessionManagement?: {

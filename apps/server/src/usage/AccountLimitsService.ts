@@ -267,8 +267,12 @@ export const makeAccountLimitsService = Effect.fn(function* (input: {
     Duration.fromInputUnsafe(input.freshnessTtl ?? DEFAULT_FRESHNESS_TTL),
   );
   const listEligibleInstances = input.listInstances.pipe(
-    Effect.map((instances) =>
-      instances.filter((instance) => instance.enabled && instance.readAccountLimits !== undefined),
+    Effect.flatMap(
+      Effect.filter((instance) =>
+        instance.enabled && instance.readAccountLimits !== undefined
+          ? (instance.accountLimitsAllowed ?? Effect.succeed(true))
+          : Effect.succeed(false),
+      ),
     ),
   );
 

@@ -59,8 +59,11 @@ export function openNotificationTarget(
   else openThread(threadRef);
 }
 
-/** Opens a tapped thread where its toast does: a side chat as a tab of its parent. */
-function openTappedThread(router: AppRouter, threadRef: ScopedThreadRef): void {
+/**
+ * Opens a tapped thread where its toast does: a side chat as a tab of its parent. Returns the
+ * cancel for a thread that is not loaded yet, whose move to the parent is still pending.
+ */
+function openTappedThread(router: AppRouter, threadRef: ScopedThreadRef): () => void {
   const isShown = () => isThreadRoutePathname(router.latestLocation.pathname, threadRef);
   const show = (thread: ReturnType<typeof readThreadShell>) => {
     const route = resolveThreadOpenRoute(threadRef, thread, false);
@@ -73,22 +76,32 @@ function openTappedThread(router: AppRouter, threadRef: ScopedThreadRef): void {
   };
   const thread = readThreadShell(threadRef);
   show(thread);
-  if (thread !== null) return;
+  if (thread !== null) return () => {};
   // Not loaded yet, so it could be a side chat. Move it unless the user went elsewhere meanwhile,
   // even if they came back: that entry is theirs, not the tap's.
-  let left = false;
+  let cancelled = false;
+  const cancel = () => {
+    cancelled = true;
+    stopWatching();
+  };
   const stopWatching = router.history.subscribe(({ location }) => {
-    if (!isThreadRoutePathname(location.pathname, threadRef)) left = true;
+    if (!isThreadRoutePathname(location.pathname, threadRef)) cancel();
   });
   void waitForThreadShell(threadRef, THREAD_LOAD_TIMEOUT_MS).then((loaded) => {
+    if (cancelled) return;
     stopWatching();
-    if (loaded && !left && isShown()) show(readThreadShell(threadRef));
+    if (loaded && isShown()) show(readThreadShell(threadRef));
   });
+  return cancel;
 }
 
 /** Opens what the push worker asks this window to open; returns the cleanup. */
 export function openPushTargets(router: AppRouter): () => void {
-  const openThread = (threadRef: ScopedThreadRef) => openTappedThread(router, threadRef);
+  let cancelPending = () => {};
+  const openThread = (threadRef: ScopedThreadRef) => {
+    cancelPending();
+    cancelPending = openTappedThread(router, threadRef);
+  };
   // A tap with no window open loads the target's URL. A reload or a link does not carry the
   // parameter: a side chat the user opened in the main view stays there.
   const { href } = router.state.location;
@@ -96,9 +109,13 @@ export function openPushTargets(router: AppRouter): () => void {
   if (initial && new URL(href, window.location.origin).searchParams.has(OPEN_PARAM)) {
     openNotificationTarget(initial, openThread);
   }
-  return listenForPushOpen((path) => {
+  const stopListening = listenForPushOpen((path) => {
     const target = parseNotificationTargetPath(path);
     if (target === null) void router.navigate({ href: path });
     else openNotificationTarget(target, openThread);
   });
+  return () => {
+    stopListening();
+    cancelPending();
+  };
 }

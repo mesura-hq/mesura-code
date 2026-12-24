@@ -14,12 +14,15 @@ const notOnPath = (launcherPath: string | null): DesktopCliCommandState => ({
 });
 
 describe("resolveTriageCommand", () => {
-  it("prefers t3 on PATH, then the desktop launcher", async () => {
-    const onPath = { ...notOnPath("/home/me/.t3/bin/t3"), onPath: true };
-    await expect(resolveTriageCommand(desktopWith(async () => onPath))).resolves.toBe("t3 triage");
-    await expect(
-      resolveTriageCommand(desktopWith(async () => notOnPath("/home/me/.t3/bin/t3"))),
-    ).resolves.toBe("/home/me/.t3/bin/t3 triage");
+  // A bare `t3` can be T3 Code's own CLI, whatever the desktop shell's PATH says.
+  it("names the desktop launcher by its path, on PATH or not", async () => {
+    const launcher = "/home/me/.t3/bin/t3";
+    for (const onPath of [true, false]) {
+      const state = { ...notOnPath(launcher), onPath };
+      await expect(resolveTriageCommand(desktopWith(async () => state))).resolves.toBe(
+        `${launcher} triage`,
+      );
+    }
   });
 
   // `npx t3` would run T3 Code's own CLI against that app's data.
