@@ -44,7 +44,7 @@ export function satisfiesNodeRange(version: string, range: string): boolean {
  * so a script launched by an absolute Node 24 path does not hand its children the
  * Node 26 that PATH would otherwise find.
  */
-function pinnedNodeBinDirectory(repositoryRoot: string): string {
+export function pinnedNodeBinDirectory(repositoryRoot: string): string {
   const manifest = JSON.parse(
     NodeFS.readFileSync(NodePath.join(repositoryRoot, "package.json"), "utf8"),
   ) as { engines?: { node?: string } };
