@@ -1033,6 +1033,7 @@ export const ModelPickerContent = memo(function ModelPickerContent(props: {
           inline
           items={allItemKeys}
           filteredItems={filteredItemKeys}
+          inputValue={searchQuery}
           filter={null}
           autoHighlight
           open
