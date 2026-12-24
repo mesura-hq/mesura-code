@@ -34,9 +34,12 @@ it.each(["desktop", "web"])(
     await expect.element(page.getByRole("button", { name: "Reload" })).toBeVisible();
     await expect.element(page.getByRole("button", { name: "Copy error details" })).toBeVisible();
     await expect
-      .element(page.getByText(surface === "desktop" ? "/opt/mesura/t3 triage" : "npx t3 triage"))
+      .element(page.getByText(surface === "desktop" ? "/opt/mesura/t3 triage" : /the logs are in/))
       .toBeVisible();
+    await expect
+      .poll(() => page.getByRole("button", { name: "Copy command" }).elements().length)
+      .toBe(surface === "desktop" ? 1 : 0);
     expect(shell.querySelectorAll("a")).toHaveLength(0);
-    expect(shell.textContent).not.toMatch(/T3 Code|t3\.codes|pingdotgg/);
+    expect(shell.textContent).not.toMatch(/T3 Code|t3\.codes|pingdotgg|npx t3/);
   },
 );

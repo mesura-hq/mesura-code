@@ -112,6 +112,23 @@ it.effect("reports no subscription until the user grants usage access", () =>
   }),
 );
 
+it.effect("drops a reading whose access the user withdrew while the probe ran", () =>
+  Effect.gen(function* () {
+    let allowed = true;
+    const reads = yield* makeAntigravityAccountLimitsReader({
+      probe: Effect.sync(() => {
+        allowed = false;
+        return signedInLimits;
+      }),
+      usageAccess: Effect.sync(() => allowed),
+      accountEmail: Effect.succeed("dev@example.com"),
+      driver: ProviderDriverKind.make("antigravity"),
+      instanceId: ProviderInstanceId.make("antigravity"),
+    })();
+    assert.deepEqual(reads, []);
+  }),
+);
+
 it.effect("reports no subscription when the probe cannot apply (no sign-in, old agy)", () =>
   Effect.gen(function* () {
     const reads = yield* read({
@@ -247,6 +264,7 @@ const cliOnlyMachine = Effect.fn("cliOnlyMachine")(function* (script: string) {
     readonly authMethod?: "oauth-personal" | "oauth-business" | "gemini-api-key";
     readonly customExecutable?: boolean;
     readonly version?: string;
+    readonly whileResolving?: Effect.Effect<void>;
   }) =>
     withAntigravityCliSignIn({
       probe: Effect.succeed({ ...signedInLimits, cliEmail: "instance@example.com" }),
@@ -254,10 +272,14 @@ const cliOnlyMachine = Effect.fn("cliOnlyMachine")(function* (script: string) {
       profileDirectory: path.join(root, "profile"),
       authMethod: options.authMethod ?? "oauth-personal",
       environment: { PATH: "/usr/bin:/bin", HOME: home },
+      usageAccess: Effect.sync(() => state.usageAccess),
       customExecutable: options.customExecutable ?? false,
-      executable: Effect.sync(() => {
+      executable: Effect.suspend(() => {
         state.cliRuns += 1;
-        return { executablePath, version: options.version ?? "1.5.30" };
+        return Effect.as(options.whileResolving ?? Effect.void, {
+          executablePath,
+          version: options.version ?? "1.5.30",
+        });
       }),
     }).pipe(
       Effect.map((usage) =>
@@ -366,6 +388,25 @@ it.layer(NodeServices.layer)("Antigravity CLI-only sign-in", (it) => {
       assert.equal(machine.state.cliRuns, 0);
       machine.state.usageAccess = true;
       assert.equal((yield* readLimits()).length, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  posixTest("does not run the CLI when the access is withdrawn while it resolves", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const machine = yield* cliOnlyMachine(
+        `touch "$(dirname "$0")/ran"; printf '%s' '${CLI_USAGE_OUTPUT}'`,
+      );
+      const ran = fs.exists(path.join(machine.root, "ran"));
+      const withdraw = Effect.sync(() => {
+        machine.state.usageAccess = false;
+      });
+      assert.deepEqual(yield* (yield* machine.reader({ whileResolving: withdraw }))(), []);
+      assert.isFalse(yield* ran);
+      machine.state.usageAccess = true;
+      assert.equal((yield* (yield* machine.reader({}))()).length, 1);
+      assert.isTrue(yield* ran);
     }).pipe(Effect.scoped),
   );
 

@@ -192,6 +192,24 @@ it("push open guard: a cold start leaves a thread the user opened meanwhile alon
   expect(openPanelThreads()).toEqual([]);
 });
 
+// regression: sync review round 2 P2-1 — a late load replaced the side chat the user reopened by hand.
+it("push open regression: a side chat the user left and opened again stays there", async () => {
+  await using app = await mountApp("/push-env/push-thread?open=notification");
+  for (const threadId of ["elsewhere", "push-thread"]) {
+    await act(() =>
+      app.router.navigate({
+        to: "/$environmentId/$threadId",
+        params: { environmentId: "push-env", threadId },
+      }),
+    );
+  }
+
+  await act(() => threads.load(sideChat));
+
+  expect(app.router.state.location.pathname).toBe("/push-env/push-thread");
+  expect(openPanelThreads()).toEqual([]);
+});
+
 it("push open guard: a side chat the user opened at its own address stays there", async () => {
   await using app = await mountApp("/push-env/push-thread");
 

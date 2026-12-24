@@ -19,7 +19,7 @@ import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
 import { toastReadAloudError } from "./ReadAloudButton";
-import { readAloudSettingsFor } from "../../speech/spokenOverview";
+import { readAloudSettingsFor, useCanMakeSpeech } from "../../speech/spokenOverview";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
@@ -867,6 +867,9 @@ const ConversationTimeline = memo(function ConversationTimeline({
       }),
     [rows, routeThreadKey, listRef],
   );
+  const canMakeSpeech = useCanMakeSpeech(
+    readAloudSettingsFor(readAloudSettings, activeThreadEnvironmentId),
+  );
   // Read aloud reads only finished replies, as the reply's own button does.
   const readableText = (messageId: string) => {
     const row = rows.find(
@@ -880,7 +883,7 @@ const ConversationTimeline = memo(function ConversationTimeline({
       : null;
   };
   const readFromHere =
-    readAloudSettings.provider === "off"
+    readAloudSettings.provider === "off" || !canMakeSpeech
       ? undefined
       : {
           canRead: (messageId: string) => readableText(messageId) !== null,

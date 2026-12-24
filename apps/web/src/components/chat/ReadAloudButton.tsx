@@ -12,6 +12,7 @@ import {
   readAloudSettingsFor,
   spokenOverviewId,
   spokenOverviewSource,
+  useCanMakeSpeech,
   writeSpokenOverviewCommand,
 } from "../../speech/spokenOverview";
 import { Button } from "../ui/button";
@@ -53,8 +54,8 @@ function EnabledReadAloudButton({
 }: ReadAloudButtonProps & { settings: ReadAloudSettings }) {
   const settings = readAloudSettingsFor(savedSettings, environmentId);
   const overview = settings.summarize ? overviewReply : null;
-  // Environments ask the same permission for an overview and for speech.
-  const canOperate = useAtomValue(writeSpokenOverviewCommand.permissionAtom(environmentId));
+  const canWriteOverview = useAtomValue(writeSpokenOverviewCommand.permissionAtom(environmentId));
+  const canMakeSpeech = useCanMakeSpeech(settings);
   // "Read from here" reads the reply itself, and this button stops that too.
   const id = useSyncExternalStore(readAloudController.subscribe, () =>
     overview && readAloudButtonAction(readAloudController.getSnapshot(), replyId) === "read"
@@ -69,14 +70,14 @@ function EnabledReadAloudButton({
     return state.id === id ? state.error : undefined;
   });
   // An overview loads the voice while it is written, so replies on screen keep none in memory.
-  const warmOnView = canOperate && overview === null;
+  const warmOnView = canMakeSpeech && overview === null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loading the environment's local model while replies are on screen hides its startup from the first click.
   useEffect(() => {
     if (warmOnView) warmReadAloud(readAloudSettingsFor(savedSettings, environmentId));
   }, [warmOnView, savedSettings, environmentId]);
   const gt = useGT();
-  if (!canOperate && (overview || settings.provider !== "system")) return null;
   const reading = action !== "read";
+  if (!reading && !(canMakeSpeech && (overview === null || canWriteOverview))) return null;
   const label =
     action === "stop" || action === "cancel"
       ? gt`Stop reading`

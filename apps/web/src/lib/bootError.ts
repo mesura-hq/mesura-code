@@ -1,6 +1,5 @@
 import type { DesktopBridge, DesktopUpdateState } from "@t3tools/contracts/ipc";
 
-const FALLBACK_TRIAGE_COMMAND = "npx t3 triage";
 const LAST_FAILURE_KEY = "t3code:boot-failed-at";
 const REPEAT_FAILURE_MS = 5 * 60_000;
 const MAX_CAUSES = 3;
@@ -21,7 +20,10 @@ function launcherCommand(launcherPath: string) {
     : `'${launcherPath.replaceAll("'", `'"'"'`)}'`;
 }
 
-/** Desktop can run its bundled launcher without Node; everything else falls back to npx. */
+/**
+ * Desktop can run its bundled launcher without Node. Mesura: null everywhere else, because
+ * `npx t3` is T3 Code's own CLI and reads that app's data, not this one's.
+ */
 export async function resolveTriageCommand(bridge: DesktopBridge | undefined) {
   try {
     const state = await bridge?.cliCommand.getState();
@@ -35,7 +37,7 @@ export async function resolveTriageCommand(bridge: DesktopBridge | undefined) {
   } catch (error) {
     console.warn("Could not read the desktop CLI state.", error);
   }
-  return FALLBACK_TRIAGE_COMMAND;
+  return null;
 }
 
 /** The update button only appears when the desktop updater has a newer build to offer. */
@@ -297,7 +299,7 @@ export function showBootError(error: unknown) {
   const updateNote = element("p", { id: "boot-error-update-note", hidden: true });
   if (bridge) mountUpdateButton(bridge, update, updateNote, announce);
 
-  const command = element("code", { textContent: FALLBACK_TRIAGE_COMMAND });
+  const command = element("code");
   const copyCommand = element("button", {
     className: "boot-error-icon",
     type: "button",
@@ -326,7 +328,17 @@ export function showBootError(error: unknown) {
       },
     ),
   );
-  void resolveTriageCommand(bridge).then((value) => (command.textContent = value));
+  const triageNote = element("p", {
+    textContent:
+      "On the computer that runs Mesura Code, the logs are in ~/.mesura-code/userdata/logs. Your agent can check them there.",
+  });
+  void resolveTriageCommand(bridge).then((value) => {
+    if (value === null) return;
+    command.textContent = value;
+    triageNote.textContent =
+      "Run this on the computer that runs Mesura Code. Your agent can check the local logs.";
+    triageNote.after(element("div", { id: "boot-error-command" }, [command, copyCommand]));
+  });
 
   let report = "(no error message)";
   try {
@@ -355,13 +367,7 @@ export function showBootError(error: unknown) {
   // which cannot repair this app, and this fork publishes neither.
   const more = element("details", { open: isRepeatFailure(Date.now()) }, [
     element("summary", { textContent: "More options if it keeps failing" }),
-    element("div", {}, [
-      element("p", {
-        textContent:
-          "Run this on the computer that runs Mesura Code. Your agent can check the local logs.",
-      }),
-      element("div", { id: "boot-error-command" }, [command, copyCommand]),
-    ]),
+    element("div", {}, [triageNote]),
     element("div", {}, [
       details,
       element("p", {

@@ -22,6 +22,14 @@ describe("resolveTriageCommand", () => {
     ).resolves.toBe("/home/me/.t3/bin/t3 triage");
   });
 
+  // `npx t3` would run T3 Code's own CLI against that app's data.
+  it("offers no command without a launcher", async () => {
+    await expect(resolveTriageCommand(undefined)).resolves.toBeNull();
+    await expect(resolveTriageCommand(desktopWith(async () => notOnPath(null)))).resolves.toBe(
+      null,
+    );
+  });
+
   it("in WSL-only mode runs the Windows launcher whatever the distro's PATH says", async () => {
     const launcher = "C:\\Users\\me\\.t3\\bin\\t3.cmd";
     for (const onPath of [false, true]) {

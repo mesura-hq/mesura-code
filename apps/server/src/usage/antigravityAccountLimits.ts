@@ -83,6 +83,8 @@ export function makeAntigravityAccountLimitsReader(input: {
     }
     quiet = undefined;
     const { cliEmail, ...limits } = yield* input.probe;
+    // The probe can take 30 seconds, and the user may withdraw the access meanwhile.
+    if (!(yield* input.usageAccess)) return [];
     if (limits.unavailable?.reason === "unsupported") {
       quiet = { sinceMs: nowMs, email: signedInEmail };
       return [];
@@ -128,6 +130,7 @@ export const withAntigravityCliSignIn = Effect.fn("AntigravityAccountLimits.with
   function* (input: {
     readonly probe: Effect.Effect<AntigravityUsageProbeResult>;
     readonly accountEmail: Effect.Effect<string | undefined>;
+    readonly usageAccess: Effect.Effect<boolean>;
     readonly profileDirectory: string;
     readonly authMethod: AntigravitySettings["authMethod"];
     readonly environment: NodeJS.ProcessEnv;
@@ -183,6 +186,10 @@ export const withAntigravityCliSignIn = Effect.fn("AntigravityAccountLimits.with
       const args = ["--log-file", logFile, "usage", "--json"];
       const resolved = yield* resolveSpawnCommand(executable.executablePath, args, { env });
       const emailBefore = yield* cliFileEmail;
+      // Resolving the executable can start a download, long after the reader's own check.
+      if (!(yield* input.usageAccess)) {
+        return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
+      }
       const child = yield* spawner.spawn(
         ChildProcess.make(resolved.command, resolved.args, {
           cwd,

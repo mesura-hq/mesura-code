@@ -74,9 +74,15 @@ function openTappedThread(router: AppRouter, threadRef: ScopedThreadRef): void {
   const thread = readThreadShell(threadRef);
   show(thread);
   if (thread !== null) return;
-  // Not loaded yet, so it could be a side chat. Move it unless the user went elsewhere meanwhile.
+  // Not loaded yet, so it could be a side chat. Move it unless the user went elsewhere meanwhile,
+  // even if they came back: that entry is theirs, not the tap's.
+  let left = false;
+  const stopWatching = router.history.subscribe(({ location }) => {
+    if (!isThreadRoutePathname(location.pathname, threadRef)) left = true;
+  });
   void waitForThreadShell(threadRef, THREAD_LOAD_TIMEOUT_MS).then((loaded) => {
-    if (loaded && isShown()) show(readThreadShell(threadRef));
+    stopWatching();
+    if (loaded && !left && isShown()) show(readThreadShell(threadRef));
   });
 }
 

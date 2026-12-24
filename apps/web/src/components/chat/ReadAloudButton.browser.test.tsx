@@ -11,6 +11,7 @@ import { spokenOverviewId, writeSpokenOverviewCommand } from "../../speech/spoke
 import { ReadAloudButton } from "./ReadAloudButton";
 
 const environmentId = EnvironmentId.make("environment");
+const voiceEnvironmentId = EnvironmentId.make("voice-environment");
 
 /** Holds a reading at "loading": its text never arrives. */
 const startReading = (id: string) =>
@@ -19,8 +20,14 @@ const startReading = (id: string) =>
     provider: "system",
   });
 
-function setup(canOperate: boolean) {
-  vi.spyOn(writeSpokenOverviewCommand, "permissionAtom").mockReturnValue(Atom.make(canOperate));
+const denied = Atom.make(false);
+const granted = Atom.make(true);
+
+/** The environments this client may operate. */
+function setup(...operable: ReadonlyArray<EnvironmentId>) {
+  vi.spyOn(writeSpokenOverviewCommand, "permissionAtom").mockImplementation((id) =>
+    id !== null && operable.includes(id) ? granted : denied,
+  );
   onTestFinished(async () => {
     vi.restoreAllMocks();
     readAloudController.stop();
@@ -47,7 +54,7 @@ function Reply({ id, onRender = () => {} }: { id: string; onRender?: () => void 
 }
 
 it("offers an overview, and stops both it and a reading of the reply itself", async () => {
-  setup(true);
+  setup(environmentId);
   await using screen = await render(<Reply id="a" />);
   const button = screen.getByRole("button");
   // "Read from here" reads the reply under its own id.
@@ -61,7 +68,7 @@ it("offers an overview, and stops both it and a reading of the reply itself", as
 });
 
 it("renders only the button of the reply whose reading changes", async () => {
-  setup(true);
+  setup(environmentId);
   const rendered = new Set<string>();
   await using _screen = await render(
     <>
@@ -76,7 +83,7 @@ it("renders only the button of the reply whose reading changes", async () => {
 });
 
 it("hides where this client may not make speech, and keeps a system voice for whole replies", async () => {
-  setup(false);
+  setup();
   await using screen = await render(<Reply id="a" />);
   await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
   await act(() =>
@@ -85,4 +92,37 @@ it("hides where this client may not make speech, and keeps a system voice for wh
     }),
   );
   await expect.element(screen.getByRole("button")).toHaveAccessibleName("Read aloud");
+});
+
+it("asks the thread's environment for an overview and the chosen one for speech", async () => {
+  const speakOn = (summarize: boolean) =>
+    updateClientSettings({
+      readAloud: {
+        ...DEFAULT_READ_ALOUD_SETTINGS,
+        summarize,
+        environmentId: voiceEnvironmentId,
+      },
+    });
+  const cases = [
+    { operable: [environmentId], overview: false, reply: false },
+    { operable: [voiceEnvironmentId], overview: false, reply: true },
+    { operable: [environmentId, voiceEnvironmentId], overview: true, reply: true },
+  ];
+  for (const { operable, overview, reply } of cases) {
+    setup(...operable);
+    await using screen = await render(<Reply id="a" />);
+    const buttons = () => screen.getByRole("button").elements().length;
+    await act(() => speakOn(true));
+    expect(buttons()).toBe(overview ? 1 : 0);
+    await act(() => speakOn(false));
+    expect(buttons()).toBe(reply ? 1 : 0);
+  }
+});
+
+it("keeps Stop for a reading that started before the permission was withdrawn", async () => {
+  setup();
+  await using screen = await render(<Reply id="a" />);
+  await expect.element(screen.getByRole("button")).not.toBeInTheDocument();
+  await act(() => startReading("a"));
+  await expect.element(screen.getByRole("button")).toHaveAccessibleName("Stop reading");
 });

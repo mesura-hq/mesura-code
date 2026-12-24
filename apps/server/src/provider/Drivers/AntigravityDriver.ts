@@ -1131,6 +1131,7 @@ export const AntigravityDriver: ProviderDriver<
     const dockUsage = yield* withAntigravityCliSignIn({
       probe: usage.probe,
       accountEmail: usage.accountEmail,
+      usageAccess,
       profileDirectory,
       authMethod: auth.authMethod,
       environment: processEnvironment,
