@@ -6,8 +6,8 @@
  */
 import * as NodeCrypto from "node:crypto";
 
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  type ThreadId,
   VOICE_HISTORY_DEFAULT_PAGE_SIZE,
   type VoiceCallEndReason,
   type VoiceCallPage,
@@ -15,7 +15,7 @@ import {
   VoiceConversationError,
   type VoiceTranscriptFragment,
   type VoiceTranscriptPage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voiceConversation";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

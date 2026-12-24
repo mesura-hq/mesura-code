@@ -1,4 +1,4 @@
-import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import { isEmbeddedDocumentExit } from "@t3tools/shared/embeddedDocument";
 import { focusPane } from "~/lib/paneFocus";
 import {

@@ -1,4 +1,4 @@
-import type { FileManagerEvent, FileManagerReply } from "@t3tools/contracts";
+import type { FileManagerEvent, FileManagerReply } from "@t3tools/contracts/fileManager";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { createWsBridge, type FileManagerTransport, type WsBridgeHooks } from "./wsBridge";

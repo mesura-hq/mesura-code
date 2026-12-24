@@ -5,20 +5,19 @@ import * as PlatformError from "effect/PlatformError";
  * time, and `ProjectService.commitIconDiscovery` refuses a project that changed since.
  * A restart marks unfinished jobs interrupted and never retries them.
  */
+import { CommandId, type ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { TextGenerationError } from "@t3tools/contracts/git";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { ProjectIconDiscoveryStatus } from "@t3tools/contracts/project";
 import {
-  CommandId,
   ProjectIconDiscoveryError,
-  type OrchestrationProjectShell,
   type ProjectIconDiscoverInput,
   type ProjectIconDiscoveryAccepted,
   type ProjectIconDiscoveryPreview,
   type ProjectIconEffectiveSource,
-  type ProjectIconDiscoveryStatus,
-  type ProjectId,
-  type ProviderInstanceId,
-  type ServerProvider,
-  type TextGenerationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectIcons";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { makeDrainableWorker } from "@t3tools/shared/DrainableWorker";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";

@@ -5,7 +5,7 @@ import {
   STABLE_UPDATE_REPAIR_TURN_TOOL,
   type StableUpdateSupervisorInvestigationRequest,
   type StableUpdateSupervisorRepairTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import { readStableUpdateAttemptState } from "@t3tools/shared/stableUpdateInstaller";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

@@ -1,12 +1,12 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isEmbeddedDocumentExit } from "@t3tools/shared/embeddedDocument";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   type KeybindingCommand,
   type KeybindingShortcut,
   MODEL_PICKER_JUMP_KEYBINDING_COMMANDS,
-  type ScopedThreadRef,
   THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
 import {
   type FilePreviewScroll,
   filePreviewRestoreScrollMessage,

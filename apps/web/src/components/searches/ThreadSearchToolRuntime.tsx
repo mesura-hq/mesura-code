@@ -5,7 +5,8 @@ import {
   type AgentThreadSearchEnvironment,
 } from "@t3tools/client-runtime/state/agent-thread-search";
 import { followStreamInEnvironment, runInEnvironment } from "@t3tools/client-runtime/state/runtime";
-import { THREAD_SEARCH_WS_METHODS, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { THREAD_SEARCH_WS_METHODS } from "@t3tools/contracts/threadSearchEvidence";
 import { Atom } from "effect/reactivity";
 import { useLayoutEffect } from "react";
 

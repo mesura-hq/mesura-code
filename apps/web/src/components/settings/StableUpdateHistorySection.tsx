@@ -7,14 +7,14 @@ import {
   resolveHostInterruptionMs,
   shortStableRevision,
 } from "@t3tools/client-runtime/stable-updates";
-import {
-  AuthEnvironmentMaintainScope,
-  type EnvironmentId,
-  type StableUpdateAttempt,
-  type StableUpdateHostHistory,
-  type StableUpdateInventoryTurnContract,
-  type StableUpdateSupervisorReport,
-} from "@t3tools/contracts";
+import { AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  StableUpdateAttempt,
+  StableUpdateHostHistory,
+  StableUpdateInventoryTurnContract,
+  StableUpdateSupervisorReport,
+} from "@t3tools/contracts/stableUpdates";
 import { ExternalLinkIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { useEffect, useState } from "react";

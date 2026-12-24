@@ -2,13 +2,9 @@ import type { ReactNode } from "react";
 import type { AsyncResult, Atom } from "effect/reactivity";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
-import type {
-  AuthEnvironmentScope,
-  AuthSessionState,
-  ClientSettings,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { AuthEnvironmentScope, AuthSessionState } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ClientSettings } from "@t3tools/contracts/settings";
 
 /**
  * Fixture for the `AppRoot.*.fence` tests, loaded from inside their `vi.mock` factories through
@@ -279,7 +275,8 @@ export async function mockPresentation(
 export async function mockEnvironments(
   importOriginal: ImportOriginal<typeof import("../state/environments")>,
 ): Promise<FenceEnvironmentsModule> {
-  const { DEFAULT_SERVER_SETTINGS, EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   for (const environment of appRootFence.environments) {
     environment.serverConfig.settings = {
       ...DEFAULT_SERVER_SETTINGS,
@@ -308,7 +305,8 @@ export async function mockEnvironments(
 export async function mockQuery(importOriginal: ImportOriginal<typeof import("../state/query")>) {
   const actual = await importOriginal();
   const { environmentShell } = await import("../state/shell");
-  const { EnvironmentId, ProjectId, ProviderInstanceId } = await import("@t3tools/contracts");
+  const { EnvironmentId, ProjectId } = await import("@t3tools/contracts/baseSchemas");
+  const { ProviderInstanceId } = await import("@t3tools/contracts/providerInstance");
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const { useAtomValue } = await import("@effect/atom-react");
   const emptySession = Atom.make(AsyncResult.initial<AuthSessionState>());
@@ -358,7 +356,7 @@ export async function mockQuery(importOriginal: ImportOriginal<typeof import("..
                 },
               ]
             : [],
-      } satisfies import("@t3tools/contracts").OrchestrationV2ShellSnapshot;
+      } satisfies import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot;
       return {
         // The v2 chat layout waits for the environment shell before mounting ThreadRouteView.
         data:
@@ -456,7 +454,7 @@ export async function mockServer(importOriginal: ImportOriginal<typeof import(".
 export async function mockSettings(
   importOriginal: ImportOriginal<typeof import("../hooks/useSettings")>,
 ) {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const clientSettings = () => ({
     ...DEFAULT_CLIENT_SETTINGS,
@@ -475,7 +473,7 @@ export async function mockSettings(
 
 export async function mockHandleNewThread() {
   const { scopeThreadRef } = await import("@t3tools/client-runtime/environment");
-  const { EnvironmentId, ThreadId } = await import("@t3tools/contracts");
+  const { EnvironmentId, ThreadId } = await import("@t3tools/contracts/baseSchemas");
   return {
     useNewThreadHandler: () => success,
     useHandleNewThread: () => ({
@@ -605,7 +603,7 @@ export async function mockSidebarEntities(
   const { createEnvironmentThreadShellAtoms } =
     await import("@t3tools/client-runtime/state/threads");
   const { PrimaryConnectionTarget } = await import("@t3tools/client-runtime/connection");
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const Option = await import("effect/Option");
   const { environmentServerConfigsAtom } = await import("../state/server");
   const environmentId = EnvironmentId.make(FENCE_ENVIRONMENT_ID);
@@ -629,7 +627,7 @@ export async function mockSidebarEntities(
   });
   const snapshotAtom = Atom.family((id: typeof environmentId) =>
     Atom.make((get) => {
-      const read = (): import("@t3tools/contracts").OrchestrationV2ShellSnapshot => ({
+      const read = (): import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot => ({
         schemaVersion: 1,
         snapshotSequence: 0,
         threads: sidebarLists.threads
@@ -658,9 +656,9 @@ export async function mockSidebarEntities(
     useThreadShells: () => useAtomValue(shells.threadShellsAtom),
     useVisibleThreadShells: () => useAtomValue(shells.visibleThreadShellsAtom),
     useQuietThreadShells: () => useAtomValue(shells.quietThreadShellsAtom),
-    useThreadShell: (ref: import("@t3tools/contracts").ScopedThreadRef | null) =>
+    useThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef | null) =>
       useAtomValue(ref === null ? emptyShell : shells.threadShellAtom(ref)),
-    useQuietThreadShell: (ref: import("@t3tools/contracts").ScopedThreadRef | null) =>
+    useQuietThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef | null) =>
       useAtomValue(ref === null ? emptyShell : shells.quietThreadShellAtom(ref)),
     useServerConfigs: () => useAtomValue(environmentServerConfigsAtom),
     useProjects: () => sidebarLists.projects,

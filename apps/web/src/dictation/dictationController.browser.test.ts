@@ -6,16 +6,13 @@ import { fakeTimers, render } from "../../test/render";
  * ownership records are real.
  */
 import { scopedProjectKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   DictationJobId,
-  EnvironmentId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
   type DictationJob,
   type DictationMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { findDictationSlots } from "@t3tools/shared/dictationSlots";
 import { Atom } from "effect/reactivity";
 import { createElement } from "react";

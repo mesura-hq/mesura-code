@@ -1,10 +1,8 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
-import {
-  AuthOrchestrationOperateScope,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { openSideThread } from "../lib/sideChatPane";

@@ -3,7 +3,7 @@
  * (provenance in `./fixtures/README.md`).
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { HostStatsSample, type HostStatsGpu } from "@t3tools/contracts";
+import { HostStatsSample, type HostStatsGpu } from "@t3tools/contracts/hostStats";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, expect, it } from "@effect/vitest";
 import * as Deferred from "effect/Deferred";

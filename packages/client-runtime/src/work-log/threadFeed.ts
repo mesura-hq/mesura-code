@@ -59,24 +59,27 @@ import {
 } from "@t3tools/shared/t3McpToolPresentation";
 import { resolveT3McpToolPresentation } from "@t3tools/shared/t3McpToolPresentationCopy";
 import type {
-  ChatAttachment,
   EnvironmentId,
   MessageId,
+  RunAttemptId,
+  ScheduledTaskId,
+  TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
+import type {
   OrchestrationV2Actor,
   OrchestrationV2CreationSource,
   OrchestrationV2ExecutionNode,
-  OrchestrationMessageContext,
   OrchestrationV2GetTurnItemInput,
   OrchestrationV2ProjectedTurnItem,
   OrchestrationV2RunAttempt,
   OrchestrationV2RunStatus,
   OrchestrationV2TurnItem,
   OrchestrationV2UserMessageInputIntent,
-  RunAttemptId,
-  ScheduledTaskId,
-  TurnItemId,
-} from "@t3tools/contracts";
-import { idleCompactionOf, isCompactionCommandMessage, RunId, ThreadId } from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { idleCompactionOf, isCompactionCommandMessage } from "@t3tools/contracts/orchestrationV2";
 import {
   classifyToolActivity,
   collectToolFilePaths,
@@ -151,12 +154,12 @@ export interface ThreadFeedActivity {
 }
 
 export interface ThreadFeedMessage {
-  readonly context?: import("@t3tools/contracts").OrchestrationMessageContext | undefined;
+  readonly context?: import("@t3tools/contracts/composerContext").OrchestrationMessageContext | undefined;
   readonly id: MessageId;
   readonly role: "user" | "assistant";
   readonly text: string;
   readonly attachments: ReadonlyArray<ChatAttachment>;
-  readonly mediaSizes?: import("@t3tools/contracts").OrchestrationV2MessageMediaSizes | undefined;
+  readonly mediaSizes?: import("@t3tools/contracts/orchestrationV2").OrchestrationV2MessageMediaSizes | undefined;
   readonly runId: RunId | null;
   readonly streaming: boolean;
   readonly inputIntent?: OrchestrationV2UserMessageInputIntent;
@@ -164,8 +167,8 @@ export interface ThreadFeedMessage {
   readonly creationSource?: OrchestrationV2CreationSource;
   readonly scheduledTaskId?: ScheduledTaskId;
   readonly senderThreadId?: ThreadId;
-  readonly linkedSender?: import("@t3tools/contracts").OrchestrationV2LinkedSender;
-  readonly idleCompaction?: import("@t3tools/contracts").OrchestrationV2IdleCompaction;
+  readonly linkedSender?: import("@t3tools/contracts/orchestrationV2").OrchestrationV2LinkedSender;
+  readonly idleCompaction?: import("@t3tools/contracts/orchestrationV2").OrchestrationV2IdleCompaction;
   readonly visibility: OrchestrationV2ProjectedTurnItem["visibility"];
   readonly sourceThreadId: ThreadId;
   readonly createdAt: string;

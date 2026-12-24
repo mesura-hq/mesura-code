@@ -1,18 +1,20 @@
 import {
   type EnvironmentId,
-  type OrchestrationV2ThreadShell,
-  type OrchestrationV2ThreadProjection,
   type ProjectId,
-  ProviderInstanceId,
   RuntimeRequestId,
   NodeId,
   ProviderSessionId,
   TurnItemId,
-  type OrchestrationV2RuntimeRequest,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2UserInputQuestion,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ThreadShell,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2TurnItem,
+  OrchestrationV2UserInputQuestion,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   presentThreadShell,
   type EnvironmentThreadShell,

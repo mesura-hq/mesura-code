@@ -15,13 +15,13 @@ import { AsyncResult } from "effect/reactivity";
 import {
   EnvironmentId,
   ProjectId,
-  ProviderInstanceId,
   RuntimeRequestId,
   ThreadId,
-  type OrchestrationV2TurnItem,
-  type ServerProvider,
-  type ThreadAgentSignal,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
+import type { ThreadAgentSignal } from "@t3tools/contracts/threadAgentSignal";
 import {
   FACTORY_PLAN_DIGEST,
   makeFactoryCardTurnItem,
@@ -180,7 +180,7 @@ vi.mock("../../state/factory", async () => {
   };
 });
 vi.mock("../../hooks/useSettings", async (importOriginal) => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const settings = { ...DEFAULT_CLIENT_SETTINGS, ...DEFAULT_SERVER_SETTINGS };
   return {

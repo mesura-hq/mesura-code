@@ -1,6 +1,6 @@
 // Entry points: Vigilia launcher, server runtime startup, OrchestratorV2 Stop, and supervisor MCP.
 import { assert, it } from "@effect/vitest";
-import { RunId } from "@t3tools/contracts";
+import { RunId } from "@t3tools/contracts/baseSchemas";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

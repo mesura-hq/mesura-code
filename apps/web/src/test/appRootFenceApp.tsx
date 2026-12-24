@@ -18,11 +18,13 @@ import {
   ProjectId,
   ThreadId,
   TurnItemId,
-  type OrchestrationV2ConversationMessage,
-  type OrchestrationV2TurnItem,
-  type OrchestrationV2ThreadProjection,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2ConversationMessage,
+  OrchestrationV2TurnItem,
+  OrchestrationV2ThreadProjection,
+  OrchestrationV2ThreadShell,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/threads";

@@ -6,10 +6,11 @@ import type {
   BrowserImportResult,
   BrowserImportSource,
   BrowserImportSourceId,
-  BrowserProfile,
   ImportedCookie,
-} from "@t3tools/contracts";
-import { BrowserImportFailureReason, PREVIEW_IMPORT_COOKIES_MAX_COUNT } from "@t3tools/contracts";
+} from "@t3tools/contracts/browserImport";
+import type { BrowserProfile } from "@t3tools/contracts/browserProfile";
+import { BrowserImportFailureReason } from "@t3tools/contracts/browserImport";
+import { PREVIEW_IMPORT_COOKIES_MAX_COUNT } from "@t3tools/contracts/preview";
 
 export interface WizardTargetProfile {
   readonly id: string;

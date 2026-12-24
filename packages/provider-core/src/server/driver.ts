@@ -1,19 +1,23 @@
 // Context tags are runtime singletons; drivers need multiple instances.
+import type { AccountLimitsAccount } from "@t3tools/contracts/accountLimits";
 import type {
-  ProviderConsumeResetCreditOutcome,
-  AccountLimitsAccount,
   AcpRegistryListSessionsResult,
   AcpRegistryListProvidersResult,
   AcpRegistryOperationError,
   AcpRegistrySetProviderInput,
+} from "@t3tools/contracts/acpRegistry";
+import type { TextGenerationError } from "@t3tools/contracts/git";
+import type {
   ProviderDriverKind,
   ResolvedProviderInstanceEnvironment,
   ProviderInstanceId,
+} from "@t3tools/contracts/providerInstance";
+import type { ProviderConsumeResetCreditOutcome } from "@t3tools/contracts/providerUsageLimits";
+import type {
   ProviderRuntimeModeLimit,
   ServerProvider,
   ServerProviderWorkspaceSnapshot,
-  TextGenerationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
 import type * as Effect from "effect/Effect";
 import type * as Schema from "effect/Schema";
 import type * as Scope from "effect/Scope";

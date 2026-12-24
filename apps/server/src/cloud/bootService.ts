@@ -1,4 +1,4 @@
-import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts";
+import { DESKTOP_UPDATE_RESTART_MARKER_FILE } from "@t3tools/contracts/desktopBootstrap";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { PUBLISHED_RELEASE_BASE_URL } from "@t3tools/shared/stateHome";
 import * as Config from "effect/Config";

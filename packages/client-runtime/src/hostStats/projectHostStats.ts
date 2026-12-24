@@ -2,10 +2,10 @@
  * Mesura: every decision about whether a host stats number can be trusted lives here, so no two
  * clients can disagree about it.
  */
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   HOST_STATS_CONTRACT_VERSION,
   fromHostStatsBucketColumns,
-  type EnvironmentId,
   type HostStatsBucket,
   type HostStatsGpu,
   type HostStatsHostFacts,
@@ -13,7 +13,7 @@ import {
   type HostStatsSample,
   type HostStatsSampleMessage,
   type HostStatsSnapshotMessage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostStats";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

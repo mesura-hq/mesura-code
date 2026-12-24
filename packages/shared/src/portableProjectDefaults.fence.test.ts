@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { MesuraProjectFile } from "@t3tools/contracts";
+import { MesuraProjectFile } from "@t3tools/contracts/t3ProjectFile";
 import artifact from "../../contracts/mesura.schema.json" with { type: "json" };
 import { buildMesuraProjectFileJsonSchema, parseMesuraProjectFile } from "./t3ProjectFile.ts";
 

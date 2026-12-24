@@ -1,4 +1,4 @@
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Cause from "effect/Cause";
 import { AsyncResult, Atom } from "effect/reactivity";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
@@ -47,7 +47,7 @@ vi.mock("~/state/session", async () => {
   const Option = await import("effect/Option");
   return {
     environmentSession: { preparedConnectionValueAtom: f.prepared },
-    readPreparedConnection: (id: import("@t3tools/contracts").EnvironmentId) =>
+    readPreparedConnection: (id: import("@t3tools/contracts/baseSchemas").EnvironmentId) =>
       Option.getOrNull(appAtomRegistry.get(f.prepared(id))),
     readEnvironmentScope: () => true,
   };

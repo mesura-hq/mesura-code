@@ -1,6 +1,9 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import type { VoiceTranscriptAppendInput, VoiceTranscriptFragment } from "@t3tools/contracts";
+import type {
+  VoiceTranscriptAppendInput,
+  VoiceTranscriptFragment,
+} from "@t3tools/contracts/voiceConversation";
 import type { LiveVoiceTransport } from "./browserTransport.ts";
 import { createVoiceCall, type VoiceCallTransportHandlers } from "./call.ts";
 import type { VoiceAgentRequest, VoiceConversationSnapshot } from "./conversation.ts";

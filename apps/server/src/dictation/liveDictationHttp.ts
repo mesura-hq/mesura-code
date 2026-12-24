@@ -1,10 +1,10 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import {
-  AuthOrchestrationOperateScope,
   DICTATION_LIVE_MAX_FRAME_BYTES,
   DICTATION_LIVE_PATH,
   DictationLiveCommand,
   type DictationLiveEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Schema from "effect/Schema";

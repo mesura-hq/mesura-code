@@ -1,6 +1,11 @@
 // Server entry points: OrchestratorV2.dispatch, ScheduledTaskService and ProviderRuntimeRecoveryService.
 import { assert, it } from "@effect/vitest";
-import { IsoDateTime, type RunId, ScheduledTaskId, type ThreadId } from "@t3tools/contracts";
+import {
+  IsoDateTime,
+  type RunId,
+  ScheduledTaskId,
+  type ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

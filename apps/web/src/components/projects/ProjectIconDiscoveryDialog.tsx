@@ -1,13 +1,11 @@
 import { useAtomValue } from "@effect/atom-react";
 import { squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  type CommandId,
-  type EnvironmentId,
-  type ProjectId,
-  type ProjectIconDiscoveryPreview,
-  type ProjectIconDiscoveryState,
-  type ProjectIconDiscoveryStatus,
-} from "@t3tools/contracts";
+import type { CommandId, EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ProjectIconDiscoveryState,
+  ProjectIconDiscoveryStatus,
+} from "@t3tools/contracts/project";
+import type { ProjectIconDiscoveryPreview } from "@t3tools/contracts/projectIcons";
 import { Atom } from "effect/reactivity";
 import { useCallback, useEffect, useRef, useState } from "react";
 

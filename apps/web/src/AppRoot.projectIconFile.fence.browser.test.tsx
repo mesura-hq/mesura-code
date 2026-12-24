@@ -12,7 +12,7 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { AppRouter } from "./router";
 
 import { appRootFence, makeFenceSession } from "./test/appRootFenceMocks";
@@ -158,7 +158,7 @@ vi.mock("./state/use-atom-query-runner", () => ({
   useAtomQueryRunner: () => () => fixture.noopCommand(),
 }));
 vi.mock("./hooks/useSettings", async (importOriginal) => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const settings = { ...DEFAULT_CLIENT_SETTINGS, ...DEFAULT_SERVER_SETTINGS };
   return {

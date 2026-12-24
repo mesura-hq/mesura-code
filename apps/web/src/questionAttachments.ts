@@ -11,14 +11,10 @@ import {
   type ThreadRequestsResolved,
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
-import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts";
-import type {
-  EnvironmentId,
-  RuntimeRequestId,
-  ScopedThreadRef,
-  ThreadContextRecord,
-  ThreadId,
-} from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_ATTACHMENTS } from "@t3tools/contracts/chatAttachment";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { create } from "zustand";
 import { movePendingKeys, pendingKeyOwners } from "./components/chat/pendingKeys";
 import {

@@ -5,7 +5,7 @@ import { freshTestId } from "~/test/freshTestId";
  * composer.
  */
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 
 import { mountPlainComposer, registerTestComposerAdapter } from "~/test/keyBrowserFixtures";

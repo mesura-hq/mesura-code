@@ -28,7 +28,7 @@ import * as PlatformError from "effect/PlatformError";
 import * as Predicate from "effect/Predicate";
 import * as Schema from "effect/Schema";
 
-import { MESURA_PROJECT_FILE_NAME } from "@t3tools/contracts";
+import { MESURA_PROJECT_FILE_NAME } from "@t3tools/contracts/t3ProjectFile";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as WorkspacePaths from "../workspace/WorkspacePaths.ts";

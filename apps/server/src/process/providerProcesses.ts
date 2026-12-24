@@ -4,7 +4,7 @@ import * as NodeFS from "node:fs";
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
-import type { ProviderSessionId } from "@t3tools/contracts";
+import type { ProviderSessionId } from "@t3tools/contracts/baseSchemas";
 import * as PosixProcessTree from "@t3tools/provider-acp/server/posixProcessTree";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";

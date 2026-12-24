@@ -11,7 +11,7 @@ import {
   type FactoryRunReturn,
   type FactoryRunShellSummary,
   type FactoryRunSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
 import { formatDuration } from "@t3tools/shared/orchestrationTiming";
 
 export type FactoryRunTone = "info" | "warning" | "success" | "error";

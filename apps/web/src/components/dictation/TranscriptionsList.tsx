@@ -1,4 +1,5 @@
-import type { DictationJob, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DictationJob } from "@t3tools/contracts/dictation";
 import { useAtomValue } from "@effect/atom-react";
 import { Atom } from "effect/reactivity";
 import { useMemo, useState } from "react";

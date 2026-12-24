@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
-import { draftReviewReply, ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { draftReviewReply } from "@t3tools/contracts/draftReview";
 
 import { projectUserMessageForProvider } from "./voiceProviderText.ts";
 

@@ -6,16 +6,16 @@ import * as NodePath from "node:path";
 import * as NodeSea from "node:sea";
 import * as NodeURL from "node:url";
 
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
 import {
-  ORCHESTRATION_PROTOCOL_VERSION,
   StableUpdateHostPendingReason,
   type StableUpdateConnectionKind,
   type StableUpdateInstallationOutcome,
   type StableUpdatePeerLiveAttempt,
   type StableUpdatePullRequest,
   type StableUpdatePullRequestInterval,
-  type TerminalSummary,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
+import type { TerminalSummary } from "@t3tools/contracts/terminal";
 import {
   isSameOrLiveDescendantProcess,
   readCurrentProcessIdentity,

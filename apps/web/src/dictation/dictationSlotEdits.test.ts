@@ -1,4 +1,4 @@
-import { DictationJobId } from "@t3tools/contracts";
+import { DictationJobId } from "@t3tools/contracts/dictation";
 import { formatDictationSlot } from "@t3tools/shared/dictationSlots";
 import { describe, expect, it } from "vite-plus/test";
 

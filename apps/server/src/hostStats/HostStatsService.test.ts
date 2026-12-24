@@ -5,7 +5,11 @@
  * an offset, reports rates on every read, and can die or hang on a chosen read.
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { HostStatsBucket, type HostStatsMessage, type HostStatsSample } from "@t3tools/contracts";
+import {
+  HostStatsBucket,
+  type HostStatsMessage,
+  type HostStatsSample,
+} from "@t3tools/contracts/hostStats";
 import { assert, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

@@ -1,11 +1,11 @@
 import { useEffect, useState } from "react";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectReadFileResult } from "@t3tools/contracts/project";
 import {
   T3_PROJECT_FILE_NAME,
   MESURA_PROJECT_FILE_NAME,
-  type EnvironmentId,
-  type ProjectReadFileResult,
   type T3ProjectFile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/t3ProjectFile";
 import {
   parseT3ProjectFile,
   parseMesuraProjectFile,

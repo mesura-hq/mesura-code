@@ -1,7 +1,8 @@
 // Entry points: draftCallUnavailableReason, which decides whether a draft's phone can call, and
 // launchThreadForDraftCall, which the phone runs on a draft before the call starts.
 import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
 import { describe, expect, it, vi } from "vite-plus/test";
 

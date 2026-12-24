@@ -49,24 +49,27 @@ import {
   activeCodexUsageLimit,
   type CodexRateLimitSnapshot,
 } from "../../provider/codexUsageLimits.ts";
+import { mcpServerVariableRecord } from "@t3tools/contracts/agentTools";
+import { ThreadId, type TurnItemId } from "@t3tools/contracts/baseSchemas";
+import {
+  isOrchestrationV2WorkActive,
+  type OrchestrationV2GoalCommand,
+  OrchestrationV2ProviderGoal,
+  parseGoalCommand,
+  isDelegatedAppThread,
+} from "@t3tools/contracts/orchestrationV2";
+import { ProviderMcpSignInError } from "@t3tools/contracts/provider";
+import { ProviderSetupError } from "@t3tools/contracts/providerSetup";
+import type {
+  ServerProviderAuth,
+  ServerProviderCompatibilityAdvisory,
+  ServerProviderModel,
+} from "@t3tools/contracts/server";
 import {
   type AgentFeedbackMode,
   codexMcpToolApprovalKey,
   CodexSettings,
-  isOrchestrationV2WorkActive,
-  type OrchestrationV2GoalCommand,
-  mcpServerVariableRecord,
-  OrchestrationV2ProviderGoal,
-  parseGoalCommand,
-  ProviderMcpSignInError,
-  ProviderSetupError,
-  type ServerProviderAuth,
-  type ServerProviderCompatibilityAdvisory,
-  type ServerProviderModel,
-  isDelegatedAppThread,
-  ThreadId,
-  type TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import { imageMimeTypeFromBytes } from "@t3tools/shared/image";
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { trackAgentProcess, AgentScope } from "@t3tools/shared/AgentScope";
@@ -85,13 +88,14 @@ import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import { mcpToolResultOutput } from "@t3tools/shared/toolOutput";
 import { terminalOutputPlainText } from "@t3tools/shared/terminalOutput";
 import { oauthCallbackUrl } from "@t3tools/shared/oauthCallback";
+import type { ResolvedMcpServer } from "@t3tools/contracts/agentTools";
+import type { ProviderThreadId, ProviderTurnId } from "@t3tools/contracts/baseSchemas";
+import type { ChatAttachment } from "@t3tools/contracts/chatAttachment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
-  ChatAttachment,
-  CodexMcpToolApproval,
   OrchestrationV2AppThread,
   OrchestrationV2ConversationMessage,
   OrchestrationV2ExecutionNode,
-  ModelSelection,
   OrchestrationV2PlanArtifact,
   OrchestrationV2ProviderFailure,
   OrchestrationV2ProviderRetry,
@@ -102,17 +106,17 @@ import type {
   OrchestrationV2RuntimeRequest,
   OrchestrationV2Subagent,
   OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
   ProviderUserInputAnswers,
   ProviderApprovalDecision,
   ProviderApprovalOption,
   ProviderApprovalPushHooks,
   ProviderRequestKind,
-  ProviderThreadId,
-  ProviderTurnId,
-  ProviderInstanceId,
-  ResolvedMcpServer,
   RuntimeMode,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
+import type { CodexMcpToolApproval } from "@t3tools/contracts/settings";
 import * as CodexClient from "effect-codex-app-server/client";
 import * as CodexErrors from "effect-codex-app-server/errors";
 import * as CodexSchema from "effect-codex-app-server/schema";

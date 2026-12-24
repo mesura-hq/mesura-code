@@ -4,13 +4,13 @@
  * family from `createDictationEnvironmentAtoms`, fed by a fake
  * `subscribeDictationJobs` stream, plus the reducer that shapes its value.
  */
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DictationJobId,
-  EnvironmentId,
-  WS_METHODS,
   type DictationJob,
   type DictationJobEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

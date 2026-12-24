@@ -4,12 +4,12 @@
  * to Jev via OpenRouter (`OPENROUTER_JEV_SEARCH_API_KEY`); with no key or no connection it fails
  * with `jevUnavailableError` and the client reruns on the configured model, never silently.
  */
-import {
-  jevUnavailableError,
-  type OrchestrationThreadSearchReasoningInput,
-  type OrchestrationThreadSearchStep,
-  TextGenerationError,
-} from "@t3tools/contracts";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import type {
+  OrchestrationThreadSearchReasoningInput,
+  OrchestrationThreadSearchStep,
+} from "@t3tools/contracts/threadSearchEvidence";
+import { jevUnavailableError } from "@t3tools/contracts/threadSearchTools";
 import { isModelSelectionProviderEnabled } from "@t3tools/shared/serverSettings";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";

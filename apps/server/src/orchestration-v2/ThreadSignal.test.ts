@@ -7,21 +7,22 @@ import {
   CommandId,
   EnvironmentId,
   EventId,
-  factoryReportActivityId,
-  factoryRunActivityId,
-  type FactoryRunStatus,
   MessageId,
-  type OrchestrationV2Run,
   ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   ProviderThreadId,
   RunId,
   RuntimeRequestId,
-  THREAD_AGENT_SIGNAL_NOTE_MAX_LENGTH,
   ThreadId,
   TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import {
+  factoryReportActivityId,
+  factoryRunActivityId,
+  type FactoryRunStatus,
+} from "@t3tools/contracts/factory";
+import type { OrchestrationV2Run } from "@t3tools/contracts/orchestrationV2";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { THREAD_AGENT_SIGNAL_NOTE_MAX_LENGTH } from "@t3tools/contracts/threadAgentSignal";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

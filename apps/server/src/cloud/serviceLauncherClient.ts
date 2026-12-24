@@ -1,4 +1,4 @@
-import type { ServerSelfUpdateOutcome } from "@t3tools/contracts";
+import type { ServerSelfUpdateOutcome } from "@t3tools/contracts/server";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { STABLE_UPDATE_TRIAL_CONTEXT_ENV } from "@t3tools/shared/stableUpdateInstaller";
 import * as Context from "effect/Context";

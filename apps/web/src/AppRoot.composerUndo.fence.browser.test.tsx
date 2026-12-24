@@ -7,7 +7,7 @@ import { act, type Screen } from "../test/render";
 // CSS highlight registry is recorded instead of painted.
 
 import { describe, expect, it, vi } from "vite-plus/test";
-import { MessageId, ThreadId } from "@t3tools/contracts";
+import { MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 

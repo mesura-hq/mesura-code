@@ -1,4 +1,4 @@
-import type { ProviderReplayTranscript } from "@t3tools/contracts";
+import type { ProviderReplayTranscript } from "@t3tools/contracts/orchestrationV2";
 import { museInitializeParams } from "@t3tools/provider-muse/testing";
 import * as Predicate from "effect/Predicate";
 

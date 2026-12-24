@@ -1,6 +1,7 @@
 import { userEvent } from "vite-plus/test/browser";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
-import { type AssistantCitation, EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   serializeAssistantCitation,
   withAssistantCitationComment,

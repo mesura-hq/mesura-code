@@ -7,7 +7,10 @@ import { act, render as renderBrowser } from "../../test/render";
  * beside the real `SettingsSidebarNav`; the user reaches it from the nav. Replaced: server
  * settings, environment discovery and sidebar chrome that needs a live connection.
  */
-import { DEFAULT_SERVER_SETTINGS, SECRET_SETTING_REDACTION_MARKER } from "@t3tools/contracts";
+import {
+  DEFAULT_SERVER_SETTINGS,
+  SECRET_SETTING_REDACTION_MARKER,
+} from "@t3tools/contracts/settings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
   createMemoryHistory,

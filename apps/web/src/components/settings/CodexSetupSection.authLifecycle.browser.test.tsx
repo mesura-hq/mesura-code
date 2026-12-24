@@ -1,17 +1,16 @@
 // Entry point: the public CodexSetupSection used by provider settings.
 // Every command and query is controlled here. No provider or shell operation runs.
 import { PrimaryConnectionTarget } from "@t3tools/client-runtime/connection";
-import {
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ServerProvider,
-  type ChatGptHandoffInput,
-  type ChatGptHandoffState,
-  type ChatGptTransferredProfile,
-  type ProviderAuthState,
-  type ProviderInstallState,
-} from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
+  ChatGptHandoffInput,
+  ChatGptHandoffState,
+  ChatGptTransferredProfile,
+  ProviderAuthState,
+  ProviderInstallState,
+} from "@t3tools/contracts/providerSetup";
+import { ServerProvider } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import { AsyncResult } from "effect/reactivity";

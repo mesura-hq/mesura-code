@@ -1,4 +1,4 @@
-import type { ProviderReplayTranscript } from "@t3tools/contracts";
+import type { ProviderReplayTranscript } from "@t3tools/contracts/orchestrationV2";
 import * as Predicate from "effect/Predicate";
 
 import { buildCodexInitializeParams } from "../src/provider/CodexProvider.ts";

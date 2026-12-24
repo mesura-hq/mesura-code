@@ -3,7 +3,7 @@
  * The frame (clock, verification table, coverage, degraded count, cost, step record) comes from
  * the run state; only the prose comes from `report.md`.
  */
-import type { FactoryRunState, FactoryRunSummary } from "@t3tools/contracts";
+import type { FactoryRunState, FactoryRunSummary } from "@t3tools/contracts/factory";
 import {
   splitFactoryArchitecture,
   type FactoryDocument,

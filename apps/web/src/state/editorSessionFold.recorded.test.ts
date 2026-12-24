@@ -1,4 +1,4 @@
-import type { EditorSessionEvent } from "@t3tools/contracts";
+import type { EditorSessionEvent } from "@t3tools/contracts/editorSession";
 import { describe, expect, it } from "vite-plus/test";
 
 import { applyEditorSessionEvent, EMPTY_EDITOR_SESSION_STATE } from "./editorSessionFold.ts";

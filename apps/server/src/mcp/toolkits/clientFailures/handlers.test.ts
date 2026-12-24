@@ -1,15 +1,10 @@
 // Entry points: production MCP toolkit registration and the fork WebSocket RPC handler layer.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
-import {
-  AuthDiagnosticsReadScope,
-  AuthSessionId,
-  EnvironmentId,
-  ProviderInstanceId,
-  ThreadId,
-  WS_METHODS,
-  WsRpcGroupMesura,
-  type ClientFailureReport,
-} from "@t3tools/contracts";
+import { AuthDiagnosticsReadScope } from "@t3tools/contracts/auth";
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ClientFailureReport } from "@t3tools/contracts/clientFailures";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WS_METHODS, WsRpcGroupMesura } from "@t3tools/contracts/rpc";
 import { expect, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";

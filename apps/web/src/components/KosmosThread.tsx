@@ -5,12 +5,12 @@ import {
   createEnvironmentRpcCommand,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   KOSMOS_AGENT_TITLE,
   OPEN_KOSMOS_THREAD,
   isKosmosThread,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/kosmosThread";
 import { assistantRowNeedsAttention } from "./sidebarThreadAttention";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { Atom } from "effect/reactivity";

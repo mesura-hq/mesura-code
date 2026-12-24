@@ -6,16 +6,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import { WebSocket } from "@effect/platform-node/NodeWS";
 import { expect, it } from "@effect/vitest";
+import { AuthDiagnosticsReadScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { AuthSessionId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthDiagnosticsReadScope,
-  AuthOrchestrationReadScope,
-  AuthSessionId,
-  EnvironmentId,
   ORCHESTRATION_PROTOCOL_QUERY_PARAM,
   ORCHESTRATION_PROTOCOL_VERSION,
-  WS_METHODS,
-  WsRpcGroupMesura,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
+import { WS_METHODS, WsRpcGroupMesura } from "@t3tools/contracts/rpc";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as HttpRouter from "effect/http/HttpRouter";

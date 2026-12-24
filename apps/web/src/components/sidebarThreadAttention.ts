@@ -10,7 +10,7 @@ import {
   agentQuestionIsOpen,
   threadRuntimeIsExecuting,
 } from "@t3tools/client-runtime/state/thread-inbox";
-import { factoryRunIsUnclosed, type FactoryRunShellSummary } from "@t3tools/contracts";
+import { factoryRunIsUnclosed, type FactoryRunShellSummary } from "@t3tools/contracts/factory";
 
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { parseTimestampDate } from "../timestampFormat";

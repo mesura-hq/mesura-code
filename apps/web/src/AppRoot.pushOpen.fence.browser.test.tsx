@@ -11,7 +11,7 @@ import {
 import { expect, it, vi } from "vite-plus/test";
 
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { act, render as renderBrowser } from "../test/render";
 import type { AppRouter } from "./router";

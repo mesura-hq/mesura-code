@@ -9,7 +9,7 @@ import type {
   StableUpdateLiveBlocker,
   StableUpdateStatusSnapshot,
   StableUpdateSupervisorReport,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 
 const REVISION_RE = /^[0-9a-f]{40}$/u;
 

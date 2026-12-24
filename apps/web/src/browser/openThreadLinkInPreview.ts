@@ -1,9 +1,9 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type {
-  EnvironmentId,
   PreviewOpenLinkTargetInput,
   PreviewOpenLinkTargetResult,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/preview";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { type AtomCommandResult } from "@t3tools/client-runtime/state/runtime";
 import * as Cause from "effect/Cause";

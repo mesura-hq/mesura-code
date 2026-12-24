@@ -2,11 +2,8 @@ import {
   ConnectionTransientError,
   PrimaryConnectionTarget,
 } from "@t3tools/client-runtime/connection";
-import {
-  EnvironmentId,
-  GENERIC_SECURE_STORAGE_UNAVAILABLE_MESSAGE,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { GENERIC_SECURE_STORAGE_UNAVAILABLE_MESSAGE } from "@t3tools/contracts/ipc";
 import { ConnectionCatalogDocument, Persistence } from "@t3tools/client-runtime/platform";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

@@ -1,4 +1,6 @@
-import type { EnvironmentId, FactoryRunState, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { FactoryRunState } from "@t3tools/contracts/factory";
 import {
   factoryCriterionResultLabel,
   type FactoryReportSection,

@@ -7,21 +7,23 @@ import {
   EventId,
   MessageId,
   NodeId,
+  ProjectId,
+  RunId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import {
   OrchestrationThreadSearchCatalogPage,
   OrchestrationThreadSearchEvidencePage,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
   THREAD_SEARCH_CATALOG_MAX_PAGE_SIZE,
   THREAD_SEARCH_CURSOR_MAX_LENGTH,
   THREAD_SEARCH_EVIDENCE_EXCERPT_MAX_LENGTH,
   THREAD_SEARCH_EVIDENCE_MAX_PAGE_SIZE,
-  THREAD_SEARCH_PROJECT_ID,
   THREAD_SEARCH_TITLE_MAX_LENGTH,
-  ThreadId,
   type OrchestrationThreadSearchEvidence,
-  type OrchestrationV2RunStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchEvidence";
+import { THREAD_SEARCH_PROJECT_ID } from "@t3tools/contracts/threadSearchTools";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

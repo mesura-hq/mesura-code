@@ -12,15 +12,13 @@ import {
   type StableUpdatePersistedOperation,
 } from "@t3tools/client-runtime/stable-updates";
 import { runAtomCommand, squashAtomCommandFailure } from "@t3tools/client-runtime/state/runtime";
-import {
-  AuthEnvironmentMaintainScope,
-  type EnvironmentId,
-  type RunId,
-  type StableUpdateAttempt,
-  type StableUpdateStatusSnapshot,
-  type StableUpdateSupervisorReport,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { AuthEnvironmentMaintainScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  StableUpdateAttempt,
+  StableUpdateStatusSnapshot,
+  StableUpdateSupervisorReport,
+} from "@t3tools/contracts/stableUpdates";
 import { Atom } from "effect/reactivity";
 import { msg } from "gt-react";
 

@@ -4,12 +4,12 @@
 // text model. Any other Jev failure is an ordinary failure for the conversational model.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  isJevUnavailableError,
-  ProviderInstanceId,
-  type OrchestrationThreadSearchReasoningInput,
-  type OrchestrationThreadSearchStep,
-} from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type {
+  OrchestrationThreadSearchReasoningInput,
+  OrchestrationThreadSearchStep,
+} from "@t3tools/contracts/threadSearchEvidence";
+import { isJevUnavailableError } from "@t3tools/contracts/threadSearchTools";
 import { THREAD_SEARCH_STEP_REQUEST } from "@t3tools/provider-testing/threadSearchStep";
 import * as Cause from "effect/Cause";
 import * as ConfigProvider from "effect/ConfigProvider";

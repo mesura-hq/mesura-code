@@ -22,20 +22,20 @@ import type * as CodexSchema from "effect-codex-app-server/schema";
 import * as CodexErrors from "effect-codex-app-server/errors";
 
 import type {
-  CodexSettings,
   CustomModelSetting,
-  ServerProvider,
-  ServerProviderState,
   ModelCapabilities,
   ProviderOptionDescriptor,
+} from "@t3tools/contracts/model";
+import type {
+  ServerProvider,
+  ServerProviderState,
   ServerProviderModel,
   ServerProviderSkill,
-} from "@t3tools/contracts";
-import {
-  PREFERRED_DEFAULT_CODEX_MODELS,
-  RuntimeMode,
-  ServerSettingsError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
+import type { CodexSettings } from "@t3tools/contracts/settings";
+import { PREFERRED_DEFAULT_CODEX_MODELS } from "@t3tools/contracts/model";
+import { RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import { ServerSettingsError } from "@t3tools/contracts/settings";
 
 import { codexModelFamily, createModelCapabilities } from "@t3tools/shared/model";
 import { resolveSpawnCommand } from "@t3tools/shared/shell";

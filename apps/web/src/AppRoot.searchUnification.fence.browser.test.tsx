@@ -38,7 +38,7 @@ vi.mock("./state/entities", async (original) => {
   const { createEnvironmentThreadShellAtoms } =
     await import("@t3tools/client-runtime/state/threads");
   const { PrimaryConnectionTarget } = await import("@t3tools/client-runtime/connection");
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const Option = await import("effect/Option");
   const { environmentServerConfigsAtom } = await import("./state/server");
   const environmentId = EnvironmentId.make(mocks.FENCE_ENVIRONMENT_ID);
@@ -62,7 +62,7 @@ vi.mock("./state/entities", async (original) => {
   });
   const snapshotAtom = Atom.family((id: typeof environmentId) =>
     Atom.make((get) => {
-      const read = (): import("@t3tools/contracts").OrchestrationV2ShellSnapshot => ({
+      const read = (): import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot => ({
         schemaVersion: 1,
         snapshotSequence: 0,
         threads: sidebarLists.threads
@@ -92,7 +92,7 @@ vi.mock("./state/entities", async (original) => {
     useThreadShells: () => useAtomValue(shells.threadShellsAtom),
     useVisibleThreadShells: () => useAtomValue(shells.visibleThreadShellsAtom),
     useQuietThreadShells: () => useAtomValue(shells.quietThreadShellsAtom),
-    useThreadShell: (ref: import("@t3tools/contracts").ScopedThreadRef | null) => {
+    useThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef | null) => {
       if (ref)
         sidebarLists.shellReads.set(
           ref.threadId,
@@ -100,7 +100,7 @@ vi.mock("./state/entities", async (original) => {
         );
       return useAtomValue(ref === null ? emptyShell : shells.threadShellAtom(ref));
     },
-    useQuietThreadShell: (ref: import("@t3tools/contracts").ScopedThreadRef | null) =>
+    useQuietThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef | null) =>
       useAtomValue(ref === null ? emptyShell : shells.quietThreadShellAtom(ref)),
     useServerConfigs: () => useAtomValue(environmentServerConfigsAtom),
     useProjects: () => sidebarLists.projects,
@@ -134,7 +134,7 @@ vi.mock("./state/use-atom-query-runner", async () => (await fenceMocks()).mockAt
 vi.mock("./state/server", async (original) => {
   const mocks = await fenceMocks();
   const { Atom } = await import("effect/reactivity");
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const [environment] = mocks.appRootFence.environments;
   const configs = new Map([
     [
@@ -171,7 +171,7 @@ vi.mock("./keys/highlights", async () => (await fenceMocks()).mockHighlights());
 vi.mock("@legendapp/list/react", async () => (await fenceMocks()).mockLegendList());
 
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { ProjectId, ThreadId } from "@t3tools/contracts";
+import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 
 import { startMainAppLocationTracking } from "./components/sidebar/mainAppLocation";

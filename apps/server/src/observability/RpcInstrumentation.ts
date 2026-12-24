@@ -1,12 +1,9 @@
-import {
-  ORCHESTRATION_V2_WS_METHODS,
-  OPEN_KOSMOS_THREAD,
-  STABLE_UPDATES_WS_METHODS,
-  THREAD_SEARCH_WS_METHODS,
-  VOICE_WS_METHODS,
-  WS_METHODS,
-  type WsRpcGroup,
-} from "@t3tools/contracts";
+import { OPEN_KOSMOS_THREAD } from "@t3tools/contracts/kosmosThread";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS, type WsRpcGroup } from "@t3tools/contracts/rpc";
+import { STABLE_UPDATES_WS_METHODS } from "@t3tools/contracts/stableUpdates";
+import { THREAD_SEARCH_WS_METHODS } from "@t3tools/contracts/threadSearchEvidence";
+import { VOICE_WS_METHODS } from "@t3tools/contracts/voiceConversation";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

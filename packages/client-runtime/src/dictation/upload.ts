@@ -1,4 +1,5 @@
-import type { DictationJobId, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DictationJobId } from "@t3tools/contracts/dictation";
 import * as Effect from "effect/Effect";
 import type { AtomRegistry } from "effect/reactivity";
 

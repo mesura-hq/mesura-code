@@ -1,17 +1,16 @@
+import { CommandId, type ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
-  type ModelSelection,
   KOSMOS_THREAD_PREFIX,
   KOSMOS_AGENT_TITLE,
-  isProviderAvailable,
-  resolveProjectProviderInstanceEnabled,
-  type OrchestrationProjectShell,
-  type ServerProvider,
-  type ServerSettings,
-  type ProjectId,
   OpenKosmosThreadError,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/kosmosThread";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import { isProviderAvailable, type ServerProvider } from "@t3tools/contracts/server";
+import {
+  resolveProjectProviderInstanceEnabled,
+  type ServerSettings,
+} from "@t3tools/contracts/settings";
 import { defaultModelForProvider } from "@t3tools/shared/model";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Context from "effect/Context";

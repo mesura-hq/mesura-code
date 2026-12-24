@@ -1,8 +1,6 @@
-import {
-  PROVIDER_SEND_TURN_MAX_INPUT_CHARS,
-  type ProviderDriverKind,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { PROVIDER_SEND_TURN_MAX_INPUT_CHARS } from "@t3tools/contracts/chatAttachment";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { expandAssistantCitationsForProvider } from "@t3tools/shared/assistantCitations";
 import { applyClaudePromptEffortPrefix, resolvePromptInjectedEffort } from "@t3tools/shared/model";
 import { mSource, getLocale, msg, plural, part } from "gt-react";

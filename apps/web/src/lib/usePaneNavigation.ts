@@ -1,6 +1,6 @@
 import { useEffect } from "react";
 
-import type { ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 
 import { findLastMatchingBinding, matchesShortcut, type ShortcutEventLike } from "../keybindings";
 import { registerDrawerFocusMark, type FocusEventSource } from "./drawerFocusMark";

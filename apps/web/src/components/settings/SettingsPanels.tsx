@@ -20,13 +20,9 @@ import { CheckIcon } from "lucide-react";
 import { msg, T, useGT, useMessages, plural, part, type Msg } from "gt-react";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useRef, useState } from "react";
-import {
-  AgentFeedbackMode,
-  type DesktopUpdateChannel,
-  ProviderDriverKind,
-  type ProviderInstanceId,
-  type SidebarProjectGroupingMode,
-} from "@t3tools/contracts";
+import type { DesktopUpdateChannel } from "@t3tools/contracts/ipc";
+import { ProviderDriverKind, type ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { AgentFeedbackMode, type SidebarProjectGroupingMode } from "@t3tools/contracts/settings";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   type DiffLayout,

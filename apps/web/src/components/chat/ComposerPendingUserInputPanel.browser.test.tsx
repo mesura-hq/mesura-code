@@ -1,4 +1,4 @@
-import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { __setClientSettingsForTests, getClientSettings } from "~/hooks/useSettings";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";

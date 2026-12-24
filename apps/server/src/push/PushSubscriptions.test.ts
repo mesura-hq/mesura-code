@@ -6,7 +6,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
  * `fakePushService.testFixtures.ts`, written from RFC 8291 and RFC 8292, never with `web-push`.
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { PushNotificationPayload } from "@t3tools/contracts";
+import { PushNotificationPayload } from "@t3tools/contracts/pushNotifications";
 import { assert, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

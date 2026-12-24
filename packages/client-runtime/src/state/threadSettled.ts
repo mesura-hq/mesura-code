@@ -6,7 +6,7 @@ import {
   type SnoozePresetSetting,
 } from "@t3tools/contracts/settings";
 // Mesura: the shared snooze day rule.
-import { snoozeDaysAhead } from "@t3tools/contracts";
+import { snoozeDaysAhead } from "@t3tools/contracts/snoozeDay";
 
 import type { EnvironmentThreadShell, PendingSubagentRequest } from "./models.ts";
 import { mSource, msg, plural, part } from "gt-i18n";

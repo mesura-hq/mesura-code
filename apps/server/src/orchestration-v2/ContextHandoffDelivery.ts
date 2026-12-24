@@ -1,10 +1,10 @@
-import { isCompactionCommandMessage } from "@t3tools/contracts";
+import { isCompactionCommandMessage } from "@t3tools/contracts/orchestrationV2";
+import type { RunId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import type {
-  OrchestrationMessageContext,
   OrchestrationV2ContextHandoff,
   OrchestrationV2ProviderThread,
-  RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import { ContextHandoffBudgetError } from "@t3tools/provider-core/server/failure";
 import * as Effect from "effect/Effect";

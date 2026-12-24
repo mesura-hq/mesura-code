@@ -1,5 +1,5 @@
 import { act, render, type Screen } from "../../../test/render";
-import { RunId } from "@t3tools/contracts";
+import { RunId } from "@t3tools/contracts/baseSchemas";
 /**
  * The real `MessagesTimeline` on a thread route with the real right-panel store and `ChatMarkdown`,
  * so a click on an issue reference is the one made on an agent message. Replaced and recorded: the
@@ -7,7 +7,7 @@ import { RunId } from "@t3tools/contracts";
  * runner, the Issues query families and the external-link opener.
  */
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   createMemoryHistory,
   createRootRoute,

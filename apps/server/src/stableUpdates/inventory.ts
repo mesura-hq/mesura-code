@@ -1,7 +1,5 @@
+import { ProviderSessionId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  ProviderSessionId,
-  RunId,
-  ThreadId,
   isDeliveredProviderTurn,
   type OrchestrationV2ExecutionNode,
   type OrchestrationV2ProviderSession,
@@ -12,7 +10,7 @@ import {
   type OrchestrationV2RuntimeRequest,
   type OrchestrationV2TurnItem,
   type OrchestrationV2AppThread,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

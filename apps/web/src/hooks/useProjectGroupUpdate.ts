@@ -1,13 +1,12 @@
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { refreshProjectFaviconUrl } from "../state/assets";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ProjectIconOverride } from "@t3tools/contracts/project";
 import {
-  AuthOrchestrationOperateScope,
   describeProjectIconChange,
-  type EnvironmentId,
   type ProjectIconEffectiveSource,
-  type ProjectIconOverride,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectIcons";
 import {
   isAtomCommandInterrupted,
   mapAtomCommandResult,

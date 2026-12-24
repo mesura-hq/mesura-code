@@ -2,15 +2,15 @@
  * Mesura: Jev (TypeSafe AI, through OpenRouter) classifies the bounded
  * evidence of one agent thread search step (docs/mesura/adr-010-search-chats.md).
  */
+import { TextGenerationError } from "@t3tools/contracts/git";
 import {
-  jevUnavailableError,
   type OrchestrationThreadSearchReasoningInput,
   type OrchestrationThreadSearchStep,
   THREAD_SEARCH_REASON_MAX_LENGTH,
   THREAD_SEARCH_STEP_MAX_TERMS,
   THREAD_SEARCH_STEP_MAX_RANKED,
-  TextGenerationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchEvidence";
+import { jevUnavailableError } from "@t3tools/contracts/threadSearchTools";
 import * as Config from "effect/Config";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

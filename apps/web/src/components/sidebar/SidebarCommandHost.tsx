@@ -2,7 +2,7 @@ import { useOpenKosmosThread } from "../KosmosThread";
 import { m } from "../../i18n/messages";
 import { msg } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import type { KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { type RefObject, useEffect } from "react";
 import { create } from "zustand";
 

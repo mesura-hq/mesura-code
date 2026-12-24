@@ -4,7 +4,7 @@ import type {
   EditorSessionEndReason,
   EditorSessionEvent,
   EditorVisual,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/editorSession";
 
 // An import in the wrong direction, kept on purpose: the row bookkeeping must happen in the
 // fold (an event lost to a coalesced render is a flash label that never goes away), and the

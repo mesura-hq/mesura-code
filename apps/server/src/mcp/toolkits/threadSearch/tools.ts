@@ -1,10 +1,10 @@
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { McpCapabilityUnavailableError } from "@t3tools/contracts/previewAutomation";
 import {
-  McpCapabilityUnavailableError,
-  OrchestratorMcpFailure,
   ThreadSearchToolError,
   ThreadSearchToolQuery,
   ThreadSearchToolResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchTools";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 

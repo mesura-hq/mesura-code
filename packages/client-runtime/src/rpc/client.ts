@@ -9,16 +9,18 @@ import {
 } from "../errors/translatable.ts";
 import {
   EnvironmentAuthorizationError,
-  clientRpcRequiredScopes,
   authScopeRequiredResponse,
   type AuthEnvironmentScope,
-  type EnvironmentId,
+} from "@t3tools/contracts/auth";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import {
+  clientRpcRequiredScopes,
   type ClientGuardedRpcTag,
-  ORCHESTRATION_V2_WS_METHODS,
-  THREAD_SEARCH_WS_METHODS,
-  VOICE_WS_METHODS,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/clientRpcPermissions";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
+import { THREAD_SEARCH_WS_METHODS } from "@t3tools/contracts/threadSearchEvidence";
+import { VOICE_WS_METHODS } from "@t3tools/contracts/voiceConversation";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

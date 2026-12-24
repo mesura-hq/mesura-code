@@ -1,6 +1,7 @@
 import * as Schema from "effect/Schema";
 // Mounts the useOpenLink public button entry and activates it through a DOM click.
-import { EnvironmentId, ThreadId, type BrowserLinkTarget } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { BrowserLinkTarget } from "@t3tools/contracts/settings";
 import { AsyncResult } from "effect/reactivity";
 import { useLayoutEffect, type ReactNode } from "react";
 import { act, render, type Screen } from "../../test/render";
@@ -41,7 +42,7 @@ vi.mock("~/state/session", async () => {
   const Option = await import("effect/Option");
   return {
     environmentSession: { preparedConnectionValueAtom: f.prepared },
-    readPreparedConnection: (id: import("@t3tools/contracts").EnvironmentId) =>
+    readPreparedConnection: (id: import("@t3tools/contracts/baseSchemas").EnvironmentId) =>
       Option.getOrNull(appAtomRegistry.get(f.prepared(id))),
     readEnvironmentScope: () => state.allowed,
   };

@@ -6,8 +6,8 @@ import type {
   OrchestrationV2ProviderTurnTokenUsage,
   OrchestrationV2ProviderTurn,
   OrchestrationV2ProviderThread,
-  ThreadTokenUsageSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { ThreadTokenUsageSnapshot } from "@t3tools/contracts/providerRuntime";
 import * as DateTime from "effect/DateTime";
 
 import type { ThreadStructure, ThreadStructureTurnItem } from "../state/models.ts";

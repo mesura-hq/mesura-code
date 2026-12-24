@@ -5,11 +5,9 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
 import * as NodeStream from "@effect/platform-node/NodeStream";
+import { AuthSessionId, EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
 import {
-  AuthSessionId,
-  EnvironmentId,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  RunId,
   STABLE_UPDATE_COORDINATOR_ENV_ID,
   STABLE_UPDATE_PEER_ROUTES,
   StableUpdatePeerAttemptStateResponse,
@@ -23,8 +21,7 @@ import {
   type StableUpdateConnectionKind,
   type StableUpdateHostPendingReason,
   type StableUpdateSupervisorRepairTarget,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   findPendingStableUpdateAttempt,

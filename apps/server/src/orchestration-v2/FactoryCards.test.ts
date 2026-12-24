@@ -3,19 +3,19 @@
 // carry the Software Factory run label from `FactoryRunShellSummaries`.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { assert, describe, expect, it } from "@effect/vitest";
+import { CommandId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
-  CommandId,
   type FactoryReportActivityPayload,
   type FactoryRunShellSummary,
-  type OrchestrationV2Run,
-  type OrchestrationV2ThreadProjection,
-  OrchestrationV2TurnItem,
-  ThreadId,
-  TurnItemId,
   factoryPlanCardId,
   factoryReportActivityId,
   factoryRunActivityId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
+import {
+  type OrchestrationV2Run,
+  type OrchestrationV2ThreadProjection,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

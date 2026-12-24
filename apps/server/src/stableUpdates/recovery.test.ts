@@ -3,7 +3,7 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 
 import { assert, describe, it } from "@effect/vitest";
-import { ProjectId, type ProviderSessionId } from "@t3tools/contracts";
+import { ProjectId, type ProviderSessionId } from "@t3tools/contracts/baseSchemas";
 import * as PosixProcessTree from "@t3tools/provider-acp/server/posixProcessTree";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";

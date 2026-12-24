@@ -1,10 +1,6 @@
 import { DEFAULT_THEMES, preloadHighlighter } from "@pierre/diffs";
-import {
-  EnvironmentId,
-  ThreadId,
-  ProjectReadFileError,
-  type ProjectReadFileResult,
-} from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProjectReadFileError, type ProjectReadFileResult } from "@t3tools/contracts/project";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as monaco from "monaco-editor";
 import { StrictMode, type ReactNode, useSyncExternalStore } from "react";
@@ -32,7 +28,7 @@ const state = vi.hoisted(() => ({
   assetUrlForRevision: null as
     | ((revision: string | null | undefined) => import("~/assets/assetUrls").AssetUrlState)
     | null,
-  assetResources: [] as Array<import("@t3tools/contracts").AssetResource>,
+  assetResources: [] as Array<import("@t3tools/contracts/assets").AssetResource>,
   mintUrl: vi.fn<() => Promise<string | null>>(),
   browserAssetMints: 0,
   openedBrowserUrls: [] as string[],
@@ -96,7 +92,7 @@ vi.mock(import("~/assets/assetUrls"), async (original) => ({
   useAssetUrlRefresh: () => state.mintUrl,
   useAssetUrlState: (
     _environmentId: unknown,
-    resource: import("@t3tools/contracts").AssetResource | null,
+    resource: import("@t3tools/contracts/assets").AssetResource | null,
     revision?: string | null,
   ) => {
     // A completed mint wakes the actual asset hook independently of the parent panel.

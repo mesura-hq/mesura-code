@@ -4,7 +4,7 @@
  * are the side (staged ●, unstaged ○, untracked ✦), whose glyphs stay neutral.
  */
 import type { GitStatus } from "@pierre/trees";
-import type { GitWorkingTreeChange } from "@t3tools/contracts";
+import type { GitWorkingTreeChange } from "@t3tools/contracts/gitChanges";
 
 import { resolveDiffPathForWorkspace } from "../../diffFileActions";
 import type { DiffFileTreeEntry } from "../diffs/diffFileTree.logic";

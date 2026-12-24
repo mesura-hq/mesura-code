@@ -1,12 +1,12 @@
 import { getEnvironmentSpeechStreamUrl } from "@t3tools/client-runtime/voice-input";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DICTATION_LIVE_PATH,
   DICTATION_LIVE_SAMPLE_RATE,
   type DictationLiveCommand,
   DictationLiveEvent,
   type DictationStartInput,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 

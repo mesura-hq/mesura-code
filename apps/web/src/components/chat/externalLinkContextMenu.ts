@@ -1,4 +1,4 @@
-import type { ContextMenuItem } from "@t3tools/contracts";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import { readLinkClient, resolveLinkTarget } from "~/browser/browserLinkTarget";
 import { type M, getMessages, msg } from "gt-react";
 

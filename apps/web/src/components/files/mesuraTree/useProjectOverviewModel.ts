@@ -1,5 +1,5 @@
 import type { OverviewModel } from "@symmetria/fm-ui/tree";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useCallback, useMemo } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";

@@ -1,4 +1,4 @@
-import type { DictationMode } from "@t3tools/contracts";
+import type { DictationMode } from "@t3tools/contracts/dictation";
 import { create } from "zustand";
 
 import type { DictationRecordingSession } from "./dictationSessionStore";

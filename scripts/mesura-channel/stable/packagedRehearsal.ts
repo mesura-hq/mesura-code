@@ -371,7 +371,7 @@ async function loadCoordinatorRuntime() {
     import("effect/DateTime"),
     import("@effect/platform-node/NodeCrypto"),
     import("@effect/platform-node/NodeServices"),
-    import("@t3tools/contracts"),
+    import("@t3tools/contracts/baseSchemas"),
     import("effect/Effect"),
     import("effect/Layer"),
     import("effect/Logger"),

@@ -1,9 +1,7 @@
-import {
-  McpCapabilityUnavailableError,
-  OrchestratorMcpFailure,
-  ProjectIconEffectiveSource,
-  TrimmedNonEmptyString,
-} from "@t3tools/contracts";
+import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import { McpCapabilityUnavailableError } from "@t3tools/contracts/previewAutomation";
+import { ProjectIconEffectiveSource } from "@t3tools/contracts/projectIcons";
 import * as Schema from "effect/Schema";
 import { McpSchema, Tool, Toolkit } from "effect/ai";
 

@@ -20,22 +20,26 @@ import {
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
   RuntimeRequestId,
-  DictationJobId,
   EnvironmentId,
   ProjectId,
   ThreadId,
-  OrchestrationV2RuntimeRequest,
-  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  DictationJobId,
   type DictationJob,
   type DictationMode,
   type DictationTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
+import {
+  OrchestrationV2RuntimeRequest,
+  OrchestrationV2TurnItem,
+} from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 import { findDictationSlots, formatDictationSlot } from "@t3tools/shared/dictationSlots";
 import type { Editor } from "@tiptap/core";
 import type { Node as ProseMirrorNode } from "@tiptap/pm/model";
 import { AllSelection, NodeSelection, TextSelection } from "@tiptap/pm/state";
-import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import type { AppRouter } from "./router";
 
 const fixture = vi.hoisted(() => ({
@@ -196,7 +200,7 @@ vi.mock("./state/server", async (importOriginal) => {
   };
 });
 vi.mock("./hooks/useSettings", async (importOriginal) => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const settings = { ...DEFAULT_CLIENT_SETTINGS, ...DEFAULT_SERVER_SETTINGS };
   return {
@@ -253,7 +257,7 @@ import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/th
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import { AsyncResult } from "effect/reactivity";
-import { EnvironmentAuthInvalidError } from "@t3tools/contracts";
+import { EnvironmentAuthInvalidError } from "@t3tools/contracts/environmentHttp";
 import { AppRoot } from "./AppRoot";
 import { AppSidebarLayout } from "./components/AppSidebarLayout";
 import ChatView from "./components/ChatView";
@@ -1311,7 +1315,7 @@ interface StartedTurn {
     readonly commandId?: string;
     readonly message: {
       readonly text: string;
-      readonly context?: import("@t3tools/contracts").OrchestrationMessageContext;
+      readonly context?: import("@t3tools/contracts/composerContext").OrchestrationMessageContext;
       readonly attachments: ReadonlyArray<Record<string, unknown>>;
     };
   };

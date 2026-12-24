@@ -38,14 +38,13 @@ import {
   pullRequestRoutingConnectionKey,
   pullRequestRoutingPermissionFor,
 } from "@t3tools/client-runtime/connection";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { VcsListRefsResult } from "@t3tools/contracts/git";
 import {
   type DesktopBridge,
-  EnvironmentId,
   GENERIC_SECURE_STORAGE_UNAVAILABLE_MESSAGE,
-  ServerConfig,
-  ThreadId,
-  VcsListRefsResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/ipc";
+import { ServerConfig } from "@t3tools/contracts/server";
 import { EnvironmentQueryStore } from "@t3tools/client-runtime/state/query-persistence";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

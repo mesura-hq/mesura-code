@@ -1,5 +1,5 @@
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
-import { STABLE_UPDATES_WS_METHODS } from "@t3tools/contracts";
+import { STABLE_UPDATES_WS_METHODS } from "@t3tools/contracts/stableUpdates";
 
 import { connectionAtomRuntime } from "../connection/runtime";
 

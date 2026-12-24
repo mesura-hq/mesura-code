@@ -4,7 +4,8 @@
  * default branch still reaches the next sweep. Runs on a real repository.
  */
 import { describe, expect, it } from "@effect/vitest";
-import { SourceControlProviderKind, ProjectId, type ChangeRequest } from "@t3tools/contracts";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
+import { SourceControlProviderKind, type ChangeRequest } from "@t3tools/contracts/sourceControl";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 

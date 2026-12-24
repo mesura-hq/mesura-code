@@ -3,7 +3,7 @@
  * notifications `ThreadNotificationCoordinator` already shows. A `stopped` run is left out: it
  * already asks for the developer as Needs input.
  */
-import { isFactoryRunFinished, type FactoryRunShellSummary } from "@t3tools/contracts";
+import { isFactoryRunFinished, type FactoryRunShellSummary } from "@t3tools/contracts/factory";
 
 import { msg } from "gt-react";
 import { m } from "../i18n/messages";

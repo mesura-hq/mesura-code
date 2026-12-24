@@ -1,7 +1,7 @@
 // Entry point: the voice conversation HTTP operations through the real
 // executeAuthenticatedEnvironmentHttpRequest. Authorization, proof signing and the
 // environment's responses are synthetic.
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

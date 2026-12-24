@@ -1,13 +1,11 @@
 import { runWithCleanup } from "../../lib/runWithCleanup";
 import { useEffect, useRef, useState } from "react";
-import {
-  AuthOrchestrationOperateScope,
-  type EnvironmentId,
-  type ProviderApprovalDecision,
-  type RuntimeRequestId,
-  type ThreadId,
-  type UserInputAttachments,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ProviderApprovalDecision,
+  UserInputAttachments,
+} from "@t3tools/contracts/providerPolicy";
 import type { PendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
 import {
   isAtomCommandInterrupted,

@@ -4,12 +4,12 @@ import type {
   DesktopPreviewReadCookiesInput,
   BrowserImportSource,
   BrowserImportUnavailableReason,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserImport";
+import { BrowserImportFailureReason } from "@t3tools/contracts/browserImport";
 import {
-  BrowserImportFailureReason,
   type ManagedPolicyDocument,
   managedPolicyDeniedMessage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/managedPolicy";
 import * as Context from "effect/Context";
 import type { Session } from "electron";
 import * as Effect from "effect/Effect";

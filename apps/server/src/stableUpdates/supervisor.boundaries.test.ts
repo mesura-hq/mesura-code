@@ -10,22 +10,20 @@ import * as NodePath from "node:path";
 
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
+import { EnvironmentId, ProjectId, RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  makeStableUpdateAuditThreadId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  type ServerProvider,
   type ServerSettings as ServerSettingsValue,
+} from "@t3tools/contracts/settings";
+import {
+  makeStableUpdateAuditThreadId,
   STABLE_UPDATE_INSPECT_TOOL,
   STABLE_UPDATE_INVESTIGATE_DEFECT_TOOL,
   STABLE_UPDATE_SUPERVISOR_MCP_SERVER_NAME,
   STABLE_UPDATE_SUPERVISOR_MODEL_CHAIN,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { STABLE_UPDATE_ROLE_ENV, stableUpdatePaths } from "@t3tools/shared/stableUpdateInstaller";
 import * as SecureRandom from "effect/crypto/SecureRandom";

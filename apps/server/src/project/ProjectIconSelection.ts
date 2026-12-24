@@ -4,12 +4,12 @@
  * `projectIconSelection` module, because provider-core cannot import the server.
  * @module ProjectIconSelection
  */
+import { DEFAULT_TEXT_GENERATION_MODEL } from "@t3tools/contracts/model";
 import {
-  DEFAULT_TEXT_GENERATION_MODEL,
   isProviderAvailable,
   type ServerProvider,
   type ServerProviderModel,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/server";
 import type { ProjectIconSelectionInput } from "@t3tools/provider-core/server/projectIconSelection";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

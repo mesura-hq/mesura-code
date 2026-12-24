@@ -15,7 +15,8 @@ import {
   type StableUpdateActivityState,
 } from "@t3tools/client-runtime/stable-updates";
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
-import type { EnvironmentId, StableUpdateClientWorkReportInput } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { StableUpdateClientWorkReportInput } from "@t3tools/contracts/stableUpdates";
 import * as Option from "effect/Option";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 

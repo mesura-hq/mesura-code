@@ -1,4 +1,5 @@
-import type { OrchestrationV2DomainEvent, ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2DomainEvent } from "@t3tools/contracts/orchestrationV2";
 import type { ImageDimensions } from "@t3tools/shared/imageDimensions";
 import {
   classifyMarkdownImageSource,

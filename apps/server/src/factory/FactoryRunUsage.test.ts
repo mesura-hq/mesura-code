@@ -2,7 +2,7 @@
 // run directory and a Codex home on disk and a stub of the machine's usage summary.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { describe, expect, it } from "@effect/vitest";
-import type { UsageBucket, UsageSummary } from "@t3tools/contracts";
+import type { UsageBucket, UsageSummary } from "@t3tools/contracts/usage";
 import { emptyFactoryRunState, foldFactoryRunLine } from "@t3tools/shared/factoryRun";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

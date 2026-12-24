@@ -5,7 +5,7 @@
  * `citeAndFlash`, so each cite flashes once and looks the same.
  */
 
-import type { AssistantCitation } from "@t3tools/contracts";
+import type { AssistantCitation } from "@t3tools/contracts/assistantCitations";
 import type { AssistantCitationSourceAnchor } from "~/lib/assistantTextSelection";
 
 /** The animation's length in `mesura.css`, plus a margin; also the fallback when it never runs. */

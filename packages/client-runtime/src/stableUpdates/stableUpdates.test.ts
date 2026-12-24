@@ -2,13 +2,14 @@ import {
   AuthEnvironmentMaintainScope,
   authScopeRequiredResponse,
   EnvironmentAuthorizationError,
-  RunId,
+} from "@t3tools/contracts/auth";
+import { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import {
   StableUpdateCoordinatorError,
-  ThreadId,
   type StableUpdateAttempt,
   type StableUpdateHostHistory,
   type StableUpdateStatusSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

@@ -1,4 +1,8 @@
-import type { VoiceCallPage, VoiceCallSummary, VoiceTranscriptPage } from "@t3tools/contracts";
+import type {
+  VoiceCallPage,
+  VoiceCallSummary,
+  VoiceTranscriptPage,
+} from "@t3tools/contracts/voiceConversation";
 import * as Effect from "effect/Effect";
 import { AsyncResult } from "effect/reactivity";
 import { describe, expect, it, vi } from "vite-plus/test";

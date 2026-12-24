@@ -1,4 +1,5 @@
-import type { AccountLimitsNamespace, ProviderDriverKind } from "@t3tools/contracts";
+import type { AccountLimitsNamespace } from "@t3tools/contracts/accountLimits";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { resolveModelShortName } from "@t3tools/client-runtime/provider-clients";
 import { AntigravityIcon, ClaudeAI, Icon, OpenAI, OpenCodeIcon, ZaiIcon } from "../Icons";
 

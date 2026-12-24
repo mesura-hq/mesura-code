@@ -1,4 +1,4 @@
-import { KOSMOS_THREAD_PREFIX } from "@t3tools/contracts";
+import { KOSMOS_THREAD_PREFIX } from "@t3tools/contracts/kosmosThread";
 import { assert, describe, expect, it } from "@effect/vitest";
 
 import {

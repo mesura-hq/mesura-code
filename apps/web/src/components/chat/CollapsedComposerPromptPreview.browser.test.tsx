@@ -1,6 +1,7 @@
 import "~/index.css";
 
-import { DictationJobId, EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DictationJobId } from "@t3tools/contracts/dictation";
 import { serializeAssistantCitation } from "@t3tools/shared/assistantCitations";
 import { formatDictationSlot } from "@t3tools/shared/dictationSlots";
 import { expect, it } from "vite-plus/test";

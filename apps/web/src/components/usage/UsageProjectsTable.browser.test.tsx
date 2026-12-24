@@ -1,4 +1,5 @@
-import { EnvironmentId, type UsageAllocationMonth } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { UsageAllocationMonth } from "@t3tools/contracts/usageAllocation";
 import { type AllocationEnvironment, buildUsageAllocation } from "@t3tools/shared/usageAllocation";
 import { useState } from "react";
 import { expect, it } from "vite-plus/test";

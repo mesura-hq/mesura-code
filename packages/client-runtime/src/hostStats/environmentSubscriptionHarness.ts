@@ -3,7 +3,7 @@
  * to. The connection is always connected: the harness proves what the atom hands a listener, not
  * how the connection behaves.
  */
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

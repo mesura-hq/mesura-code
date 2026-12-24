@@ -1,4 +1,4 @@
-import type { GitWorkingTreeChange } from "@t3tools/contracts";
+import type { GitWorkingTreeChange } from "@t3tools/contracts/gitChanges";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

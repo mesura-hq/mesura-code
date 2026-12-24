@@ -3,17 +3,16 @@
  * `request` path over one fake RPC session per environment.
  */
 import { describe, expect, it } from "@effect/vitest";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentId,
   IssueTrackerKind,
   type IssueDetail,
   type IssueListEntry,
   type IssueListInput,
   type IssueListResult,
   type IssueRef,
-  ProjectId,
-  WS_METHODS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/issue";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";

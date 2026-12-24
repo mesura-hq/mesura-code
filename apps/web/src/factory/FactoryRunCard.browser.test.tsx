@@ -16,13 +16,9 @@ import {
 } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
-import {
-  EnvironmentId,
-  factoryRunActivityId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { factoryRunActivityId } from "@t3tools/contracts/factory";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
   makeFactoryRouteProviders,
   makeFactoryCardTurnItem,
@@ -32,7 +28,7 @@ import {
   type FactoryRunFixturePoint,
 } from "@t3tools/client-runtime/factory/testing";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { makeFenceThreadShell } from "../test/fenceThreadShell";
 import { appRootFence, installFenceFontEvents, makeFenceSession } from "../test/appRootFenceMocks";
 import { makeFactoryMessageItem } from "./factoryTestFixtures";
@@ -217,7 +213,7 @@ vi.mock("mermaid", () => ({
   },
 }));
 vi.mock("../hooks/useSettings", async (importOriginal) => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const settings = { ...DEFAULT_CLIENT_SETTINGS, ...DEFAULT_SERVER_SETTINGS };
   return {
@@ -858,7 +854,7 @@ import {
   foldFactoryRunTestLines,
   makeFactoryReportPayload,
 } from "@t3tools/client-runtime/factory/testing";
-import { factoryReportActivityId } from "@t3tools/contracts";
+import { factoryReportActivityId } from "@t3tools/contracts/factory";
 import reportMarkdown from "../../../../packages/shared/src/fixtures/invoice-csv-export.report.md?raw";
 
 const reportRowId = factoryReportActivityId(threadId, "invoice-csv-export");

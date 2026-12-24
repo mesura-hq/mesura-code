@@ -1,6 +1,7 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { THREAD_SEARCH_DEFAULT_TITLE, type ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { THREAD_SEARCH_DEFAULT_TITLE } from "@t3tools/contracts/threadSearchTools";
 import { Trash2Icon } from "lucide-react";
 
 import { cn } from "~/lib/utils";

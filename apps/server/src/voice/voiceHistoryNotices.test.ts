@@ -1,6 +1,6 @@
 // Entry point: `VoiceHistoryNotices`, the service behind `voice.subscribeHistory`. This file pins
 // the bounded queue's overflow contract, which needs a producer that runs ahead of the reader.
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { assert, describe, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Stream from "effect/Stream";

@@ -1,4 +1,4 @@
-import type { ServerProviderSkill } from "@t3tools/contracts";
+import type { ServerProviderSkill } from "@t3tools/contracts/server";
 import { createRef, useSyncExternalStore } from "react";
 
 import { act, render } from "../../test/render";

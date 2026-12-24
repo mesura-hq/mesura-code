@@ -1,5 +1,6 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
-import { CommandId, MessageId, type DictationTarget } from "@t3tools/contracts";
+import { CommandId, MessageId } from "@t3tools/contracts/baseSchemas";
+import type { DictationTarget } from "@t3tools/contracts/dictation";
 import { armedDraftSendDecision, dictatedMessageText } from "@t3tools/client-runtime/dictation";
 import { findDictationSlots, withVoicedPrefix } from "@t3tools/shared/dictationSlots";
 import { create } from "zustand";

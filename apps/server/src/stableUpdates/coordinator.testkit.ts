@@ -2,13 +2,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationReadScope,
-  AuthSessionId,
-  RunId,
-  ThreadId,
-  WsRpcGroupMesura,
   type AuthEnvironmentScope,
-  type StableUpdatePullRequest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthSessionId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { WsRpcGroupMesura } from "@t3tools/contracts/rpc";
+import type { StableUpdatePullRequest } from "@t3tools/contracts/stableUpdates";
 import {
   verifyStablePackage,
   type StableUpdateWorkState,

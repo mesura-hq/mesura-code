@@ -1,4 +1,5 @@
-import type { ProviderApprovalDecision, RuntimeRequestId } from "@t3tools/contracts";
+import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import { ShieldIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
 

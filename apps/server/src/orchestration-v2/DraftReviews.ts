@@ -1,14 +1,14 @@
+import { NodeId, RuntimeRequestId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   draftReviewQuestions,
   draftReviewRequestId,
   reviewedDraft,
-  NodeId,
-  RuntimeRequestId,
-  TurnItemId,
-  type OrchestrationV2Command,
-  type OrchestrationV2DomainEvent,
-  type OrchestrationV2ThreadProjection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/draftReview";
+import type {
+  OrchestrationV2Command,
+  OrchestrationV2DomainEvent,
+  OrchestrationV2ThreadProjection,
+} from "@t3tools/contracts/orchestrationV2";
 import type * as DateTime from "effect/DateTime";
 
 type Command = Extract<

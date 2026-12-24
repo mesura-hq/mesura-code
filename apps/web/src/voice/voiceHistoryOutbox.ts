@@ -14,11 +14,11 @@ import {
   type VoiceHistoryPendingStore,
   type VoiceHistoryResumeResult,
 } from "@t3tools/client-runtime/voice-conversation/history";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  type EnvironmentId,
   type VoiceConversationSettings,
   VoiceTranscriptFragment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voiceConversation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { runtime } from "~/lib/runtime";

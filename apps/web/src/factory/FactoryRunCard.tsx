@@ -1,5 +1,5 @@
 import { useMessages } from "gt-react";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { FactoryRunTimelineItem } from "@t3tools/client-runtime/factory/run-activities";
 import {
   factoryPhaseMarkTone,

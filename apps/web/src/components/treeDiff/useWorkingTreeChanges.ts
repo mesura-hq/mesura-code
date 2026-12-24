@@ -1,10 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  GitWorkingTreeChangesResult,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { GitWorkingTreeChangesResult } from "@t3tools/contracts/gitChanges";
 import { useCallback, useMemo, useState } from "react";
 
 import { useRightPanelStore } from "../../rightPanelStore";

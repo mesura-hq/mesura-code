@@ -8,11 +8,10 @@ import {
   ACCOUNT_LIMITS_IDENTIFIER_MAX_LENGTH,
   accountLimitsSubscriptionKey,
   boundedAccountLimitsLabel,
-  ServerProviderUsageLimits,
   type AccountLimitsWindow,
-  type ProviderDriverKind,
-  type ProviderInstanceId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountLimits";
+import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
 import type { AccountLimitsRead } from "@t3tools/provider-core/server/driver";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
 import * as Clock from "effect/Clock";

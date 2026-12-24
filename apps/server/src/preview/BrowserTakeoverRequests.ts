@@ -3,16 +3,17 @@
  * tabs, for a login, a check or a payment step, and waits for the answer. The
  * card is a `browser_takeover_request` turn item, recorded like a secret card.
  */
+import { CommandId, TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   BrowserTakeoverError,
   type BrowserTakeoverAnswerInput,
-  CommandId,
-  OrchestratorMcpFailure,
-  type OrchestrationV2BrowserTakeoverRequestStatus,
-  type PreviewAutomationStatus,
-  type PreviewTabId,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/browserTakeover";
+import type {
+  OrchestrationV2BrowserTakeoverRequestStatus,
+} from "@t3tools/contracts/orchestrationV2";
+import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
+import type { PreviewTabId } from "@t3tools/contracts/preview";
+import type { PreviewAutomationStatus } from "@t3tools/contracts/previewAutomation";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Duration from "effect/Duration";

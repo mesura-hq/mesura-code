@@ -4,7 +4,7 @@
  * `Sidebar.tsx` runs: scope rule, then `filterVisibleThreadListThreads`, then `searchSidebarThreads`.
  */
 import { threadSearchMatchKey } from "@t3tools/client-runtime/state/thread-search";
-import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "vite-plus/test";
 
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";

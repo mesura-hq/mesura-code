@@ -1,7 +1,7 @@
 import type {
   StableUpdateInstallationOutcome,
   StableUpdateSupervisorReport,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import * as Schema from "effect/Schema";
 
 import type * as Inventory from "./inventory.ts";

@@ -1,6 +1,6 @@
 import { m } from "../i18n/messages";
 import { msg } from "gt-react";
-import type { KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { KeyBinding, KeyGroup, KeymapConfig } from "@mesura/keys/keymap";
 
 /**

@@ -1,12 +1,12 @@
+import type { PreviewViewportSetting } from "@t3tools/contracts/preview";
 import type {
   BackgroundActivityProfile,
   BackgroundActivitySettings,
-  PreviewViewportSetting,
   ServerSettings,
   SidebarProjectGroupingMode,
   SidebarThreadSortOrder,
   UnifiedSettings,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
 import {
   DEFAULT_UNIFIED_SETTINGS,
   MAX_SIDEBAR_AUTO_SETTLE_AFTER_DAYS,

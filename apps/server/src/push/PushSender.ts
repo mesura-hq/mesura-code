@@ -3,7 +3,7 @@
  * (`aes128gcm`); the request goes through the Effect `HttpClient` rather than
  * `sendNotification`'s own `https.request`, so the server's HTTP stack and test fakes apply.
  */
-import { PushNotificationPayload } from "@t3tools/contracts";
+import { PushNotificationPayload } from "@t3tools/contracts/pushNotifications";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

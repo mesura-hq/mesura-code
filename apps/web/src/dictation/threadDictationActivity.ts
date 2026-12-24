@@ -1,5 +1,6 @@
 import { useSyncExternalStore } from "react";
-import type { DictationMode, DictationTarget, ScopedThreadRef } from "@t3tools/contracts";
+import type { DictationMode, DictationTarget } from "@t3tools/contracts/dictation";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import {
   type DictationRecordingSession,

@@ -42,7 +42,7 @@ const server = vi.hoisted(() => ({
   /** The server's archived threads, by environment. */
   archived: [] as Array<{
     environmentId: string;
-    threads: import("@t3tools/contracts").OrchestrationV2ThreadShell[];
+    threads: import("@t3tools/contracts/orchestrationV2").OrchestrationV2ThreadShell[];
   }>,
   unarchived: [] as unknown[],
   /** Reacts to an unarchive; set by `setup()`. */
@@ -83,7 +83,7 @@ const fenceShell = vi.hoisted(() => {
     const { createEnvironmentProjectAtoms } =
       await import("@t3tools/client-runtime/state/projects");
     const { PrimaryConnectionTarget } = await import("@t3tools/client-runtime/connection");
-    const { EnvironmentId } = await import("@t3tools/contracts");
+    const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
     const Option = await import("effect/Option");
     const environmentId = EnvironmentId.make(mocks.FENCE_ENVIRONMENT_ID);
     const catalogValueAtom = Atom.make({
@@ -106,7 +106,7 @@ const fenceShell = vi.hoisted(() => {
     });
     const snapshotAtom = Atom.family((id: typeof environmentId) =>
       Atom.make((get) => {
-        const read = (): import("@t3tools/contracts").OrchestrationV2ShellSnapshot => ({
+        const read = (): import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot => ({
           schemaVersion: 1,
           snapshotSequence: 0,
           threads: sidebarLists.threads
@@ -115,7 +115,7 @@ const fenceShell = vi.hoisted(() => {
           archivedThreads: [],
           projects: sidebarLists.projects.filter(
             (project) => (project as { environmentId?: string }).environmentId === id,
-          ) as import("@t3tools/contracts").OrchestrationV2ShellSnapshot["projects"],
+          ) as import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot["projects"],
         });
         const listener = () => get.setSelf(read());
         sidebarLists.listeners.add(listener);
@@ -154,16 +154,16 @@ vi.mock("./state/entities", async (original) => {
     ...(await mocks.mockEntities(original)),
     useThreadShells: () => useAtomValue(shells.threadShellsAtom),
     useQuietThreadShells: () => useAtomValue(shells.quietThreadShellsAtom),
-    useThreadShell: (ref: import("@t3tools/contracts").ScopedThreadRef | null) =>
+    useThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef | null) =>
       useAtomValue(ref === null ? emptyShell : shells.threadShellAtom(ref)),
-    useQuietThreadShell: (ref: import("@t3tools/contracts").ScopedThreadRef | null) =>
+    useQuietThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef | null) =>
       useAtomValue(ref === null ? emptyShell : shells.quietThreadShellAtom(ref)),
     useServerConfigs: () => useAtomValue(environmentServerConfigsAtom),
     // The app's own project lists, over the live-shaped snapshot above.
     useProjects: actual.useProjects,
     readProjects: actual.readProjects,
     // The same shells `useThreadShell` reads, as in the app.
-    readThreadShell: (ref: import("@t3tools/contracts").ScopedThreadRef) =>
+    readThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef) =>
       sidebarLists.threads.find(
         (thread) => thread.environmentId === ref.environmentId && thread.id === ref.threadId,
       ) ?? null,
@@ -224,7 +224,7 @@ vi.mock("./state/use-atom-query-runner", async () => (await fenceMocks()).mockAt
 vi.mock("./state/server", async (original) => {
   const mocks = await fenceMocks();
   const { Atom } = await import("effect/reactivity");
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const [environment] = mocks.appRootFence.environments;
   const configs = new Map([
     [
@@ -301,10 +301,10 @@ import {
   ProjectId,
   RunId,
   RuntimeRequestId,
-  THREAD_SEARCH_PROJECT_ID,
   ThreadId,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
+import { THREAD_SEARCH_PROJECT_ID } from "@t3tools/contracts/threadSearchTools";
 import * as DateTime from "effect/DateTime";
 
 import { useFileManagerStore } from "./components/files/mesuraFileManager/fileManagerStore";

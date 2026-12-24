@@ -1,9 +1,5 @@
-import type {
-  EnvironmentId,
-  PushPreferences,
-  PushSubscriptionInput,
-  ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { PushPreferences, PushSubscriptionInput } from "@t3tools/contracts/pushNotifications";
 
 /**
  * Mesura: the browser half of Web Push. The desktop shell never registers the worker:

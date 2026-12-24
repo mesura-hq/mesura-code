@@ -10,12 +10,8 @@ import {
   makeFactoryPlanPayload,
   makeFactoryRunSummary,
 } from "@t3tools/client-runtime/factory/testing";
-import {
-  EnvironmentId,
-  MessageId,
-  ThreadId,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { expect, it } from "vite-plus/test";
 
 import { makeFactoryMessageItem, projectFactoryTurnItems } from "../../factory/factoryTestFixtures";

@@ -7,16 +7,11 @@ import {
   type StartThreadTurnInput,
 } from "@t3tools/client-runtime/operations";
 import type { VoiceAgentRequest } from "@t3tools/client-runtime/voice-conversation/controller";
-import {
-  CommandId,
-  MessageId,
-  type ModelSelection,
-  type ProviderDriverKind,
-  type ProviderInteractionMode,
-  type RuntimeMode,
-  type ServerProvider,
-  type ThreadId,
-} from "@t3tools/contracts";
+import { CommandId, MessageId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import type { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
+import type { ProviderInteractionMode, RuntimeMode } from "@t3tools/contracts/providerPolicy";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import { resolvePromptInjectedEffort } from "@t3tools/shared/model";
 import { getProviderModelCapabilities } from "../providerModels";
 import { callThreadAwaitsTitle, callThreadTitled } from "./draftCall";

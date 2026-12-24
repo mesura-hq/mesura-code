@@ -18,7 +18,7 @@ import {
   type StableUpdatePullRequestInterval,
   type StableUpdateStatusSnapshot,
   type StableUpdateSupervisorReport,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import type { StableUpdateHostRole } from "@t3tools/shared/stableUpdateInstaller";
 import { replaceFileDurably } from "@t3tools/shared/stableUpdateSnapshot";
 import * as DateTime from "effect/DateTime";

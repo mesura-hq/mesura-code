@@ -1,7 +1,7 @@
 // Phase 2 pure fence: command catalog, default leader map, popup rows, and navigation.
 // Popup behavior is covered through AppRoot in AppRoot.snoozeKeys.fence.browser.test.tsx.
 import { expect, it } from "vite-plus/test";
-import { STATIC_KEYBINDING_COMMANDS } from "@t3tools/contracts";
+import { STATIC_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { DEFAULT_KEYMAP } from "../../keys/defaultKeymap";
 import { moveSnoozeHighlight, snoozePopupRows } from "./snoozePopup.logic";

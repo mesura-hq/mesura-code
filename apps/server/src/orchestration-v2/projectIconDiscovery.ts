@@ -4,12 +4,12 @@
  * manual choice: a completion saves image and outcome in one event, or changes nothing.
  * @module projectIconDiscovery
  */
+import type { CommandId } from "@t3tools/contracts/baseSchemas";
 import {
   ProjectIconOverride,
-  type CommandId,
   type ProjectIconDiscoveryState,
   type ProjectIconDiscoveryStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/project";
 import * as Schema from "effect/Schema";
 
 import type { ProjectRow } from "./ProjectStore.ts";

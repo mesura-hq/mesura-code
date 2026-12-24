@@ -1,12 +1,14 @@
 import {
   CommandId,
   MessageId,
-  isDeliveredProviderTurn,
-  type OrchestrationV2Run,
   type ProviderSessionId,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import {
+  isDeliveredProviderTurn,
+  type OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";

@@ -3,8 +3,8 @@ import {
   FACTORY_REPORT_ACTIVITY_KIND,
   FactoryPlanActivityPayload,
   FactoryReportActivityPayload,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as Schema from "effect/Schema";
 
 import {

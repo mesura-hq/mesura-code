@@ -8,15 +8,15 @@ import * as NodePath from "node:path";
 
 import { NodeHttpServer } from "@effect/platform-node";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { AuthSessionId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthSessionId,
   ORCHESTRATION_PROTOCOL_VERSION,
-  RunId,
+  type ExecutionEnvironmentDescriptor,
+} from "@t3tools/contracts/environment";
+import {
   STABLE_UPDATE_PEER_ROUTES,
   StableUpdateCoordinatorError,
-  ThreadId,
-  type ExecutionEnvironmentDescriptor,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {

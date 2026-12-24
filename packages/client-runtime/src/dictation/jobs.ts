@@ -1,4 +1,5 @@
-import { WS_METHODS, type DictationJob, type DictationJobEvent } from "@t3tools/contracts";
+import type { DictationJob, DictationJobEvent } from "@t3tools/contracts/dictation";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Stream from "effect/Stream";
 import type { Atom } from "effect/reactivity";
 

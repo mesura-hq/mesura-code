@@ -6,7 +6,7 @@ import {
   type BoardVersionId,
   type BoardVersionScene,
   type BoardView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import * as Schema from "effect/Schema";
 import { msg } from "gt-react";
 

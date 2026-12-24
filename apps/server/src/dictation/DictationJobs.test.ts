@@ -6,14 +6,13 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
  * wait until the test answers, so every transition is observed in order without a sleep.
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   type DictationJob,
   type DictationJobEvent,
   DictationJobId,
   type DictationStartInput,
-  EnvironmentId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";

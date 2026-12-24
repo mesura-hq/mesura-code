@@ -3,19 +3,18 @@
  * decisions that split a fee. The arithmetic is in `packages/shared/src/usageAllocation.ts` and the
  * design in `docs/mesura/adr-013-usage-allocation.md`.
  */
+import { unfoldableInstanceSubscription } from "@t3tools/contracts/accountLimits";
+import { UsageDay, type UsageProviderKind } from "@t3tools/contracts/usage";
 import {
-  unfoldableInstanceSubscription,
   UsageAllocationError,
   type UsageAllocationMonth,
   type UsageAllocationReadInput,
   UsageAllocationRecord,
   usageAllocationRecordKey,
   type UsageAllocationSaveInput,
-  UsageDay,
   UsageMonthLedger,
   type UsageOwner,
-  type UsageProviderKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/usageAllocation";
 import { usageMonthBounds, usageMonthShift } from "@t3tools/shared/usageAllocation";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

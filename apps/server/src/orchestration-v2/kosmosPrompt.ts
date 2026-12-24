@@ -1,4 +1,5 @@
-import { isKosmosThread, type ThreadId } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { isKosmosThread } from "@t3tools/contracts/kosmosThread";
 
 import { SKILL_MENTION_PATTERN } from "@t3tools/shared/composerInlineTokens";
 import { isSlashCommandMessage } from "./ContextHandoffDelivery.ts";

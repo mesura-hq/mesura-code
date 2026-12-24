@@ -1,4 +1,4 @@
-import type { UserInputQuestion } from "@t3tools/contracts";
+import type { UserInputQuestion } from "@t3tools/contracts/providerRuntime";
 
 export interface PendingUserInputDraftAnswer {
   selectedOptionValues?: ReadonlyArray<string>;

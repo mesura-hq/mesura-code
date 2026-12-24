@@ -5,7 +5,8 @@ import "../mesura.css";
 import { lazy, Suspense } from "react";
 import { act, render, type Screen } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { EnvironmentId, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 
 const state = vi.hoisted(() => {
   let completeRepositoryRead: () => void = () => undefined;

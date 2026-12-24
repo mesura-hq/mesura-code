@@ -2,13 +2,9 @@
 // MCP server `McpHttpServer.toolkitRegistration` builds. The broker is a fake
 // that records the forwarded call; `../../ThreadSearchBroker.test.ts` covers it.
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type ThreadSearchToolResult,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ThreadSearchToolResult } from "@t3tools/contracts/threadSearchTools";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

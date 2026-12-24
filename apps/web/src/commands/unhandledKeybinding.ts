@@ -1,4 +1,4 @@
-import type { KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { ShortcutEventLike } from "@t3tools/shared/keybindings";
 
 const pendingEvents = new WeakMap<KeyboardEvent, Set<KeybindingCommand>>();

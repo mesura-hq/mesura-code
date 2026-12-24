@@ -3,7 +3,7 @@ import { act, render as renderBrowser, type Screen } from "../../test/render";
 // engine's window `keydown` listener (`installKeyEngine`), driven by real `KeyboardEvent`s.
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { parseKeySequence } from "@mesura/keys/keyToken";
 

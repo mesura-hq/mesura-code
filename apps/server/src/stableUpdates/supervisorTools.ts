@@ -6,14 +6,12 @@ import * as NodeFSP from "node:fs/promises";
 import * as NodeHttp from "node:http";
 import * as NodePath from "node:path";
 
+import { CommandId, type ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
+import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import {
-  CommandId,
   isStableUpdateInvestigationThreadId,
   isStableUpdateManagedThreadId,
-  type ModelSelection,
-  type ProjectId,
-  ProviderDriverKind,
-  RunId,
   STABLE_UPDATE_INSPECT_TOOL,
   STABLE_UPDATE_INVESTIGATE_DEFECT_TOOL,
   STABLE_UPDATE_INVESTIGATION_THREAD_PREFIX,
@@ -24,8 +22,7 @@ import {
   type StableUpdateInstallationOutcome,
   type StableUpdateSupervisorInvestigationRequest,
   type StableUpdateSupervisorRepairTarget,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { resolveCommandPath } from "@t3tools/shared/shell";
 import { stableUpdatePaths } from "@t3tools/shared/stableUpdateInstaller";

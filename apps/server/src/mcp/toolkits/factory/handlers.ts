@@ -1,10 +1,5 @@
-import {
-  CommandId,
-  factoryPlanCardId,
-  type FactoryPlanActivityPayload,
-  type ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+import { CommandId, type ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { factoryPlanCardId, type FactoryPlanActivityPayload } from "@t3tools/contracts/factory";
 import { readFactoryPhases, splitFactoryDocument } from "@t3tools/shared/factoryDocument";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Digest from "effect/crypto/Digest";

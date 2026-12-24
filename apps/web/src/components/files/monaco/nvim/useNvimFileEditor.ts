@@ -1,5 +1,7 @@
 import { RegistryContext, useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import type { EditorTextEdit, EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { EditorTextEdit } from "@t3tools/contracts/editorSession";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
 import { AsyncResult, Atom } from "effect/reactivity";
 import type * as monaco from "monaco-editor";

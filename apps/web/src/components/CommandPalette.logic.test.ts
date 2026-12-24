@@ -3,14 +3,9 @@ import { describe, expect, it, vi } from "vite-plus/test";
 // Default mod+number bindings belong to Electron; web browsers own these chords.
 vi.mock("../env", () => ({ isElectron: true }));
 
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  RunId,
-  THREAD_JUMP_KEYBINDING_COMMANDS,
-  ThreadId,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { THREAD_JUMP_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import type { Thread } from "../types";
 import { makeThreadFixture } from "../test-fixtures";

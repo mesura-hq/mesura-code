@@ -13,7 +13,7 @@ import {
   hostStatsFleet,
   withNoAccessHost,
 } from "@t3tools/client-runtime/host-stats/fixtures";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
 
 import { describe, expect, it, vi } from "vite-plus/test";

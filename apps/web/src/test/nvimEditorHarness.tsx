@@ -6,17 +6,16 @@ import { flushBrowserTasks } from "./browserTasks";
  * atom. Mock `~/connection/runtime`, `~/state/server` and `monaco-editor` before the editor loads.
  */
 import { RegistryContext } from "@effect/atom-react";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   EditorSessionInputLostError,
   EditorSessionRpcError,
-  EnvironmentId,
-  ThreadId,
-  WS_METHODS,
   type EditorSessionEvent,
   type EditorSessionInputResult,
   type EditorSessionSnapshot,
-  type ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/editorSession";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import {
   EnvironmentRegistry,
   EnvironmentSupervisor,

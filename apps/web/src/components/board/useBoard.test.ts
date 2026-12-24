@@ -1,4 +1,4 @@
-import { BoardVersionId, type BoardVersionScene } from "@t3tools/contracts";
+import { BoardVersionId, type BoardVersionScene } from "@t3tools/contracts/board";
 import { expect, it, vi } from "vite-plus/test";
 
 import type { BoardClient } from "./boardClient";

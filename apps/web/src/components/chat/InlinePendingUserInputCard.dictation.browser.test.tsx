@@ -1,4 +1,5 @@
-import { DictationJobId, EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { DictationJobId } from "@t3tools/contracts/dictation";
 import {
   fillDictationSlot,
   formatDictationSlot,

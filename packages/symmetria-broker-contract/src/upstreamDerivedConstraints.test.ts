@@ -3,7 +3,7 @@
 // exemption, and same reason, as `jsonSchema.test.ts`.
 import * as NodeFS from "node:fs";
 
-import { IsoDateTime } from "@t3tools/contracts";
+import { IsoDateTime } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 import { describe, expect, it } from "vite-plus/test";
 

@@ -5,7 +5,7 @@ import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
 
-import type { ProjectWriteFileInput } from "@t3tools/contracts";
+import type { ProjectWriteFileInput } from "@t3tools/contracts/project";
 
 const key = NodeCrypto.randomBytes(32);
 const copyCommand = "/usr/bin/cp";

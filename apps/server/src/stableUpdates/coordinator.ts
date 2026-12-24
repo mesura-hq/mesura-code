@@ -1,17 +1,16 @@
 import * as NodeOS from "node:os";
 
+import { CommandId, EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  CommandId,
-  EnvironmentId,
-  ORCHESTRATION_PROTOCOL_VERSION,
-  ProviderInstanceId,
   STABLE_UPDATE_CHECKS_API_BASE_URL_ENV,
   STABLE_UPDATE_LAPTOP_ENV_ID,
   STABLE_UPDATE_SOURCE_REPO_ENV,
   STABLE_UPDATE_TRUSTED_SOURCE_DEFAULT,
   STABLE_UPDATE_TRUSTED_SOURCE_ENV,
   StableUpdateCoordinatorError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import {
   readSelectedRevisionFile,

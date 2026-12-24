@@ -5,19 +5,19 @@ import { act, render as renderBrowser, type Screen } from "../../../test/render"
  * the launcher shows over a browser tab the native view is hidden, and choosing a profile from the
  * Browser row's chevron closes the launcher so the view shows again.
  */
+import { AuthPreviewOperateScope, AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthPreviewOperateScope,
-  AuthOrchestrationOperateScope,
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
+  INCOGNITO_BROWSER_PROFILE_ID,
+} from "@t3tools/contracts/browserProfile";
+import {
   DEFAULT_PREVIEW_APPEARANCE,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
-  EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
-  INCOGNITO_BROWSER_PROFILE_ID,
-  ThreadId,
   type PreviewSessionSnapshot,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/preview";
 import type { ThreadPreviewState } from "~/previewStateStore";
 
 import { describe, expect, it, vi } from "vite-plus/test";

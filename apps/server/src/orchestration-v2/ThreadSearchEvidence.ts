@@ -4,20 +4,17 @@
  * Every page, cursor, title and excerpt is bounded, and each evidence request
  * scans at most THREAD_SEARCH_EVIDENCE_SCAN_BUDGET messages.
  */
+import { IsoDateTime, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { OrchestrationThreadSearchSource } from "@t3tools/contracts/threadSearch";
 import {
-  IsoDateTime,
-  MessageId,
-  OrchestrationThreadSearchSource,
-  ProjectId,
   THREAD_SEARCH_EVIDENCE_EXCERPT_MAX_LENGTH,
-  THREAD_SEARCH_PROJECT_ID,
   THREAD_SEARCH_TITLE_MAX_LENGTH,
-  ThreadId,
   type OrchestrationThreadSearchCatalogInput,
   type OrchestrationThreadSearchCatalogPage,
   type OrchestrationThreadSearchEvidenceInput,
   type OrchestrationThreadSearchEvidencePage,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchEvidence";
+import { THREAD_SEARCH_PROJECT_ID } from "@t3tools/contracts/threadSearchTools";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

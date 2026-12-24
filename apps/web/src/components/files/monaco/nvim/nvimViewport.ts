@@ -5,7 +5,10 @@
  * grid sized to the text hides flash labels at line ends.
  */
 
-import { EDITOR_VIEWPORT_MAX_COLS, type EditorViewportSource } from "@t3tools/contracts";
+import {
+  EDITOR_VIEWPORT_MAX_COLS,
+  type EditorViewportSource,
+} from "@t3tools/contracts/editorSession";
 
 /** A line range Monaco reports as visible, in Monaco's one-based terms. */
 export interface VisibleRange {

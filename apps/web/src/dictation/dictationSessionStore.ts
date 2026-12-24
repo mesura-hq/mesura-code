@@ -1,11 +1,11 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   DictationJobId,
   DictationMode,
   DictationTarget,
   DictationThreadTarget,
-  EnvironmentId,
-  ModelSelection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { create } from "zustand";
 
 /**

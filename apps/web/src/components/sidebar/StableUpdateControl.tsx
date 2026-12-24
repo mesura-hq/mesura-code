@@ -4,7 +4,7 @@ import {
   resolveRemainingWaitMs,
   shortStableRevision,
 } from "@t3tools/client-runtime/stable-updates";
-import type { StableUpdateHostPendingReason } from "@t3tools/contracts";
+import type { StableUpdateHostPendingReason } from "@t3tools/contracts/stableUpdates";
 import { CircleArrowUpIcon, LoaderCircleIcon } from "lucide-react";
 import { T, useGT } from "gt-react";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useState } from "react";

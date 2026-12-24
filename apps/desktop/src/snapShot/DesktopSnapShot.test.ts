@@ -4,12 +4,8 @@ import type { MesuraDesktopChannelIdentity } from "../app/mesuraChannel.ts";
 
 import * as MacPermissions from "../permissions/MacPermissions.ts";
 import { assert, it } from "@effect/vitest";
-import {
-  DEFAULT_CLIENT_SETTINGS,
-  DesktopPendingSnapShot,
-  type ClientSettings,
-  type DesktopSnapShotEvent,
-} from "@t3tools/contracts";
+import { DesktopPendingSnapShot, type DesktopSnapShotEvent } from "@t3tools/contracts/ipc";
+import { DEFAULT_CLIENT_SETTINGS, type ClientSettings } from "@t3tools/contracts/settings";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

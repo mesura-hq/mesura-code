@@ -4,7 +4,8 @@
  * Agent thread search adds a separate path; these pin that the lexical picker
  * still reaches only `orchestration.searchThreads` in the environment it names.
  */
-import { EnvironmentId, ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
 import { expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

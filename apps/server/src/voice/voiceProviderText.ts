@@ -1,5 +1,6 @@
 import { kosmosPrompt } from "../orchestration-v2/kosmosPrompt.ts";
-import type { ThreadId, OrchestrationMessageContext } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationMessageContext } from "@t3tools/contracts/composerContext";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import { voiceAgentPrompt } from "@t3tools/shared/voice-conversation-prompts";
 

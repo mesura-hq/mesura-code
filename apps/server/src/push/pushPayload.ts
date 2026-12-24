@@ -5,7 +5,10 @@
  * host. Message text, command output and the relay's failure detail stay
  * behind: the push service relays the payload, and a lock screen shows it.
  */
-import type { PushNotificationPayload, PushPreferences } from "@t3tools/contracts";
+import type {
+  PushNotificationPayload,
+  PushPreferences,
+} from "@t3tools/contracts/pushNotifications";
 import type { AgentAwarenessPhase, AgentAwarenessState } from "@t3tools/shared/agentAwareness";
 
 /** The phases a device can ask to be told about, each behind one preference. */

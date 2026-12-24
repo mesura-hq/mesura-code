@@ -1,8 +1,5 @@
-import {
-  FACTORY_RUN_ACTIVITY_KIND,
-  FactoryRunActivityPayload,
-  type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+import { FACTORY_RUN_ACTIVITY_KIND, FactoryRunActivityPayload } from "@t3tools/contracts/factory";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";

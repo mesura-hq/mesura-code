@@ -4,11 +4,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 // title carries "thread search broker" so a name-filtered re-run matches it.
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
-import {
-  ThreadId,
-  type ThreadSearchToolEvent,
-  type ThreadSearchToolResult,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  ThreadSearchToolEvent,
+  ThreadSearchToolResult,
+} from "@t3tools/contracts/threadSearchTools";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";

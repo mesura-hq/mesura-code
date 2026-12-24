@@ -1,4 +1,4 @@
-import { DICTATION_CONTEXT_KIND } from "@t3tools/contracts";
+import { DICTATION_CONTEXT_KIND } from "@t3tools/contracts/composerContext";
 import { findDictationSlots } from "@t3tools/shared/dictationSlots";
 
 /**

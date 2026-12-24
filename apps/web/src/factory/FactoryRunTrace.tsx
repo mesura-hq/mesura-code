@@ -1,4 +1,5 @@
-import type { FactoryRunRole, FactoryRunSummary, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { FactoryRunRole, FactoryRunSummary } from "@t3tools/contracts/factory";
 import { factoryNodeDisplayName } from "@t3tools/client-runtime/factory/run-presentation";
 import {
   decodeFactoryTraceStrip,

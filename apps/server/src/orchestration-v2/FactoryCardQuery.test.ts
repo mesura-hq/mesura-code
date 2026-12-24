@@ -2,12 +2,12 @@
 // cards were written through `ProjectionStoreV2.apply`, as the event sink does.
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import { expect, it } from "@effect/vitest";
+import { TurnItemId } from "@t3tools/contracts/baseSchemas";
 import {
   factoryPlanCardId,
   factoryReportActivityId,
   factoryRunActivityId,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

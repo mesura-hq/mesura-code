@@ -2,7 +2,7 @@ import { useConversationOwnsShortcuts } from "../searches/conversationShortcutOw
 import { getClientSettings } from "../../hooks/useSettings";
 import { useFileManagerStore } from "../files/mesuraFileManager/fileManagerStore";
 import { getFocusedPane, getLastFocusedPane } from "../../lib/paneFocus";
-import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { KeybindingCommand, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { normalizeThreadSearchQuery } from "@t3tools/shared/String";
 import { useEffect, useEffectEvent, useRef } from "react";
 import { isCommandPaletteOpen } from "../../commandPaletteBus";

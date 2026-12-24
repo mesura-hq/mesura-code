@@ -8,7 +8,7 @@ import type {
   BoardVersionId,
   BoardVersionScene,
   BoardView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import {
   boardElementText,
   compareBoardScenes,

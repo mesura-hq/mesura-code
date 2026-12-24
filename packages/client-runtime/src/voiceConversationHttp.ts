@@ -1,8 +1,8 @@
-import {
-  ThreadId,
-  type VoiceConversationCreateInput,
-  type VoiceTranscriptAppendInput,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  VoiceConversationCreateInput,
+  VoiceTranscriptAppendInput,
+} from "@t3tools/contracts/voiceConversation";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import { RemoteEnvironmentAuthorization } from "./authorization/service.ts";

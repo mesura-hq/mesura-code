@@ -1,12 +1,10 @@
+import { EventId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { FactoryThreadCard } from "@t3tools/contracts/factory";
 import {
-  EventId,
-  FactoryThreadCard,
   OrchestrationV2AppThreadJson,
   OrchestrationV2TurnItemJson,
   type OrchestrationV2DomainEvent,
-  ThreadId,
-  TurnItemId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";

@@ -15,13 +15,9 @@ import {
 } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   FACTORY_DEFAULT_TEST_ROUTES,
   FACTORY_OTHER_PLAN_DIGEST,
@@ -34,7 +30,7 @@ import {
   writeFactoryApprovalMessage,
 } from "@t3tools/client-runtime/factory/testing";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { makeFenceThreadShell } from "../test/fenceThreadShell";
 import { appRootFence, installFenceFontEvents, makeFenceSession } from "../test/appRootFenceMocks";
 import { makeFactoryMessageItem } from "./factoryTestFixtures";
@@ -170,7 +166,7 @@ vi.mock("../state/factory", async () => {
   };
 });
 vi.mock("../hooks/useSettings", async (importOriginal) => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const settings = { ...DEFAULT_CLIENT_SETTINGS, ...DEFAULT_SERVER_SETTINGS };
   return {

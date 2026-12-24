@@ -1,4 +1,5 @@
-import type { DictationMode, ScopedThreadRef } from "@t3tools/contracts";
+import type { DictationMode } from "@t3tools/contracts/dictation";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { memo, type MouseEvent as ReactMouseEvent } from "react";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "~/components/ui/tooltip";

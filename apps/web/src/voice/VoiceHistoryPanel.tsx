@@ -1,7 +1,8 @@
 import { useAtomValue } from "@effect/atom-react";
 import { createEnvironmentRpcSubscriptionAtomFamily } from "@t3tools/client-runtime/state/runtime";
 import { listVoiceCalls, listVoiceTranscript } from "@t3tools/client-runtime/voice-conversation";
-import { type ScopedThreadRef, VOICE_WS_METHODS, type VoiceCallSummary } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { VOICE_WS_METHODS, type VoiceCallSummary } from "@t3tools/contracts/voiceConversation";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import { AsyncResult } from "effect/reactivity";

@@ -16,11 +16,11 @@ import * as Path from "effect/Path";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";
 
+import { PortSchema } from "@t3tools/contracts/baseSchemas";
 import {
   DesktopBackendBootstrap,
-  PortSchema,
   type DesktopBackendBootstrap as DesktopBackendBootstrapValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/desktopBootstrap";
 import * as NetService from "@t3tools/shared/Net";
 import { STABLE_UPDATE_TRIAL_CONTEXT_ENV } from "@t3tools/shared/stableUpdateInstaller";
 import { DEFAULT_SIGNAL_EXPORT } from "@t3tools/shared/observability";

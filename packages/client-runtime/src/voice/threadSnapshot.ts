@@ -3,7 +3,7 @@ import type {
   OrchestrationV2ExecutionNode,
   OrchestrationV2Run,
   OrchestrationV2RunStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import type { VoiceConversationSnapshot } from "./conversation.ts";
 
 /** The parts of an orchestration v2 thread projection the voice controller reads. */
