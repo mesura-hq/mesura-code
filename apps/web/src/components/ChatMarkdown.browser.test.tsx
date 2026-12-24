@@ -1819,6 +1819,11 @@ describe("ChatMarkdown Windows file links", () => {
 describe("ChatMarkdown inline code paths of another OS", () => {
   const windowsPath = String.raw`C:\Users\alice\Downloads\report.pdf`;
   const posixPath = "/home/alice/notes/plan.md";
+  // A chip has an address only where its thread's panel can open the file.
+  const threadOn = (host: string) => ({
+    environmentId: EnvironmentId.make(host),
+    threadId: ThreadId.make("another-os-thread"),
+  });
 
   it.each([
     // A Linux host cannot reach `C:\…`; the reply names a file on another machine.
@@ -1832,6 +1837,7 @@ describe("ChatMarkdown inline code paths of another OS", () => {
     await using screen = await renderText(`See \`${windowsPath}\` and \`${posixPath}\`.`, {
       cwd: host === "host-windows" ? "C:/Users/alice/project" : "/home/alice/project",
       environmentId: EnvironmentId.make(host),
+      threadRef: threadOn(host),
     });
     const { container } = screen;
     await vi.waitFor(() =>
@@ -1859,6 +1865,7 @@ describe("ChatMarkdown inline code paths of another OS", () => {
     await using screen = await renderText(`See ${windowsPath} and ${posixPath}.`, {
       cwd: host === "host-windows" ? "C:/Users/alice/project" : "/home/alice/project",
       environmentId: EnvironmentId.make(host),
+      threadRef: threadOn(host),
     });
     const { container } = screen;
     await vi.waitFor(() =>

@@ -51,9 +51,9 @@ vi.mock("./state/use-atom-command", async () => (await fenceMocks()).mockAtomCom
 vi.mock("./state/use-atom-query-runner", async () => (await fenceMocks()).mockAtomQueryRunner());
 vi.mock("./state/server", async (original) => (await fenceMocks()).mockServer(original));
 vi.mock("./hooks/useSettings", async (original) => (await fenceMocks()).mockSettings(original));
-vi.mock("./hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => success }));
+vi.mock("./hooks/useHandleNewThread", async () => (await fenceMocks()).mockHandleNewThread());
 vi.mock("./hooks/useThreadActions", () => ({
-  useAcknowledgeThreadWoke: () => success,
+  useMarkThreadVisited: () => success,
   useThreadActions: () => ({
     settleThread: (ref: unknown) => {
       fixture.threadActions.settleThread.push(ref);

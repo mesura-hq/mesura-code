@@ -283,7 +283,7 @@ describe("the sidebar's recording mark", () => {
       await using screen = await render(threadRow(variant, width));
       const stop = screen.getByRole("button", { name: /^Stop recording/ });
       await expect.element(stop).toBeVisible();
-      const title = screen.container.querySelector<HTMLElement>("span[dir]")!;
+      const title = screen.getByText(LONG_TITLE, { exact: true }).element();
       const indicator = stop.element();
       expect(
         title.compareDocumentPosition(indicator) & Node.DOCUMENT_POSITION_FOLLOWING,

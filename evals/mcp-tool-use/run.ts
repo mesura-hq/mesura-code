@@ -13,19 +13,29 @@ import * as NodeZlib from "node:zlib";
 import * as NodeRuntime from "@effect/platform-node/NodeRuntime";
 import * as PlatformNodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import * as SecretRequest from "@t3tools/contracts/secretRequest";
 import { ComposerContextRecord } from "@t3tools/contracts/composerContext";
 import { DeviceOperationError, DeviceSummary } from "@t3tools/contracts/device";
+import {
+  OrchestrationV2AppThreadLineage,
+  OrchestrationV2CreationSource,
+  OrchestrationV2UserInputQuestion,
+} from "@t3tools/contracts/orchestrationV2";
 import {
   OrchestratorMcpTaskRole,
   orchestratorMcpQuestionBlocksSend,
   orchestratorMcpReadOnlySubagentSend,
   orchestratorMcpThreadReadOnly,
+  ORCHESTRATOR_MCP_RUNNING_TASK_NEXT,
 } from "@t3tools/contracts/orchestratorMcp";
 import {
   PreviewAutomationError,
   PreviewAutomationUnavailableError,
 } from "@t3tools/contracts/previewAutomation";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { PullRequestOperationError, PullRequestState } from "@t3tools/contracts/pullRequest";
+import { AgentFeedbackMode, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Config from "effect/Config";
@@ -49,15 +59,6 @@ import { remoteQuestionNotice } from "../../apps/server/src/peer/remoteQuestion.
 import { taskPrompt } from "../../apps/server/src/mcp/delegatedTaskModes.ts";
 import * as McpInvocationContext from "../../apps/server/src/mcp/McpInvocationContext.ts";
 import { advertisedJsonSchema } from "../../apps/server/src/mcp/advertisedJsonSchema.ts";
-import { AgentFeedbackMode, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
-import {
-  OrchestrationV2AppThreadLineage,
-  OrchestrationV2CreationSource,
-  OrchestrationV2UserInputQuestion,
-} from "@t3tools/contracts/orchestrationV2";
-import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
-import { ORCHESTRATOR_MCP_RUNNING_TASK_NEXT } from "@t3tools/contracts/orchestratorMcp";
-import { PullRequestState, PullRequestOperationError } from "@t3tools/contracts/pullRequest";
 import { projectComposerContextForProvider } from "@t3tools/shared/composerContextReferences";
 import {
   DEFAULT_STORED_SIDEBAR_ROW_LAYOUT,
@@ -1968,7 +1969,7 @@ const EVAL_ENVIRONMENT_ID = EnvironmentId.make("eeeeeeee-eeee-4eee-8eee-eeeeeeee
 
 // The note T3 adds when a secret card ends unsaved, on refs that have one (looked up by name so
 // the runner still builds on refs without it).
-const unsavedSecretNote = (Contracts as Record<string, unknown>).SECRET_REQUEST_UNSAVED_NOTE as
+const unsavedSecretNote = (SecretRequest as Record<string, unknown>).SECRET_REQUEST_UNSAVED_NOTE as
   | Readonly<Record<string, string>>
   | undefined;
 

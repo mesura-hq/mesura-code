@@ -3705,6 +3705,24 @@ const args = process.argv.slice(2);
 const expectedKey = ${JSON.stringify(dummyAntigravityKey)};
 const expectedProxy = ${JSON.stringify(dummyProxyUrl)};
 const sessionId = "9d4e3f21-6c8b-4a12-8b90-0a1b2c3d4e5f";
+const configOptions = [
+  {
+    id: "model",
+    category: "model",
+    name: "Model",
+    type: "select",
+    currentValue: "gemini-4-neon",
+    options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }],
+  },
+  {
+    id: "thinking_level",
+    category: "thought_level",
+    name: "Thinking",
+    type: "select",
+    currentValue: "medium",
+    options: [{ value: "medium", name: "Medium" }],
+  },
+];
 
 function send(msg) {
   process.stdout.write(JSON.stringify(msg) + "\\n");
@@ -3739,26 +3757,14 @@ rl.on("line", (line) => {
       result: {
         sessionId,
         modes: { currentModeId: "default", availableModes: [{ id: "default", name: "Default" }] },
-        configOptions: [
-          {
-            id: "model",
-            category: "model",
-            name: "Model",
-            type: "select",
-            currentValue: "gemini-4-neon",
-            options: [{ value: "gemini-4-neon", name: "Gemini 4 Neon" }],
-          },
-          {
-            id: "thinking_level",
-            category: "thought_level",
-            name: "Thinking",
-            type: "select",
-            currentValue: "medium",
-            options: [{ value: "medium", name: "Medium" }],
-          },
-        ],
+        configOptions,
       },
     });
+    return;
+  }
+  // The runtime sends the model again even when the agent already reports it as current.
+  if (msg.method === "session/set_config_option") {
+    send({ jsonrpc: "2.0", id: msg.id, result: { configOptions } });
     return;
   }
   if (msg.method === "session/prompt") {

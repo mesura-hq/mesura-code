@@ -1,6 +1,4 @@
-import { m } from "../../i18n/messages";
-import { msg } from "gt-react";
-import { useGT } from "gt-react";
+import { getMessages, msg, useGT, useMessages } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -61,6 +59,7 @@ async function reportAction(
   const result = await pending;
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
   const error = squashAtomCommandFailure(result);
+  const m = await getMessages();
   toastManager.add(
     stackedThreadToast({
       type: "error",
@@ -175,7 +174,8 @@ function SnoozePopup(props: {
   readonly onPick: (row: SnoozePopupRow) => void;
 }) {
   const gt = useGT();
-  const rows = snoozePopupRows(props.request.presets, props.request.snoozed);
+  const messages = useMessages();
+  const rows = snoozePopupRows(props.request.presets, props.request.snoozed, messages);
   const [highlight, setHighlight] = useState(0);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const move = (index: number) => {

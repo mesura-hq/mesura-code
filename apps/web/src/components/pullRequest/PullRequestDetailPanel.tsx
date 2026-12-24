@@ -433,7 +433,7 @@ export function PullRequestDetailPanel({
   shortcutsEnabled: boolean;
   // The fork fills the pane-focus fields from the document inside
   // `resolveShortcutCommand`, so a caller hands over only what it knows.
-  getShortcutContext: () => Partial<ShortcutMatchContext>;
+  getShortcutContext: () => ShortcutMatchContext;
   onSelectPullRequest?: ((reference: PullRequestRef) => void) | undefined;
   threadRef?: ScopedThreadRef | null;
   reference: PullRequestRef;

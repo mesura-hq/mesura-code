@@ -3,7 +3,7 @@ import { formatSubagentDisplayTitle } from "@t3tools/client-runtime/state/subage
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
-import { msg, part, plural, useGT, useMessages } from "gt-react";
+import { part, plural, useGT, useMessages } from "gt-react";
 import {
   ChevronDownIcon,
   ListChecksIcon,
@@ -13,6 +13,7 @@ import {
 } from "lucide-react";
 import { memo } from "react";
 import { useAtomValue } from "@effect/atom-react";
+import { formatCompactRelativeTime } from "@t3tools/client-runtime/relative-time";
 import { ModelMark, type ModelMarkProvider } from "../components/ModelMark";
 import { ThreadDetailsControl } from "../components/chat/ThreadDetailsControl";
 import { ThreadDetailsSection } from "../components/chat/ThreadDetailsSection";
@@ -26,7 +27,6 @@ import { cn } from "../lib/utils";
 import { deriveProviderInstanceEntries, shouldShowInstanceBadge } from "../providerInstances";
 import { useEnvironmentProviders } from "../state/environments";
 import { environmentThreadShells } from "../state/threads";
-import { formatRelativeTime } from "../timestampFormat";
 import { useUiStateStore } from "../uiStateStore";
 import {
   partitionSubthreads,
@@ -57,10 +57,8 @@ function SubthreadRelativeTime({ timestamp }: { timestamp: string | null }) {
   const nowMinute = useNowMinute();
   const messages = useMessages();
   if (timestamp === null) return null;
-  const parts = formatRelativeTime(timestamp, Date.parse(`${nowMinute}:00.000Z`), messages);
-  if (parts === null) return null;
-  const label =
-    parts.suffix === null ? messages(msg({ context: "relative time" })`now`) : parts.value;
+  const label = formatCompactRelativeTime(timestamp, messages, Date.parse(`${nowMinute}:00.000Z`));
+  if (label === "") return null;
   return <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{label}</span>;
 }
 

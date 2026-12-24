@@ -22,7 +22,6 @@ import type {
 import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-react";
 
-import { m } from "../i18n/messages";
 import { randomUUID } from "../lib/utils";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { readEnvironment, useEnvironments } from "../state/environments";
@@ -237,6 +236,7 @@ function createIdempotencyKey(revision: string): string {
   return `su-${revision.slice(0, 8)}-${randomUUID()}`;
 }
 
+/** The fallback is a `msg()` string: the views resolve what this returns with `useMessages()`. */
 function extractFailureMessage(error: unknown): string {
   if (
     typeof error === "object" &&
@@ -246,7 +246,7 @@ function extractFailureMessage(error: unknown): string {
   ) {
     return (error as { message: string }).message;
   }
-  return thrownErrorMessage(error) ?? m(msg("Stable update action failed."));
+  return thrownErrorMessage(error) ?? msg("Stable update action failed.");
 }
 
 function isCoordinatorUnavailableError(error: unknown): boolean {

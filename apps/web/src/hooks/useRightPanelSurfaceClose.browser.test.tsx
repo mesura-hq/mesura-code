@@ -25,7 +25,6 @@ vi.mock("../components/ChatView.logic", () => ({
 vi.mock("../previewStateStore", () => ({
   readThreadPreviewState: () => ({ sessions: fixture.previewSessions, desktopByTabId: {} }),
   useThreadPreviewState: () => ({ sessions: fixture.previewSessions, desktopByTabId: {} }),
-  readThreadPreviewState: () => ({ sessions: fixture.previewSessions, desktopByTabId: {} }),
   setActivePreviewTab: () => {},
   beginPreviewSessionClose: () => {},
   cancelPreviewSessionClose: () => {},

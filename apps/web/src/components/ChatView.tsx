@@ -3054,7 +3054,7 @@ export default function ChatView(props: ChatViewProps) {
         gitStatusQuery.data?.hasWorkingTreeChanges === true,
     );
     if (diffOpen && rightPanelOpen && selection.kind === "tree") {
-      useRightPanelStore.getState().toggle(activeThreadRef, "diff");
+      useRightPanelStore.getState().close(activeThreadRef);
       return;
     }
     useDiffPanelStore.getState().selectGitScope(activeThreadRef, "tree");
@@ -5400,6 +5400,7 @@ export default function ChatView(props: ChatViewProps) {
           projectName={activeProject?.title ?? null}
           projectId={activeProject?.id}
           composerDraftTarget={composerDraftTarget}
+          keybindings={keybindings}
           pendingProjectKey={activeProjectKey}
           pendingSurfaceIds={pendingFileSurfaceIds}
           onPendingChange={handleFilePendingChangeStable}

@@ -20,6 +20,7 @@ import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { checkpointWorkspace } from "@t3tools/provider-testing/replayWorkspace";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 import * as Quiescence from "@t3tools/shared/Quiescence";
+import * as TestSourceControlHost from "@t3tools/source-control-testing/TestSourceControlHost";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -666,13 +667,12 @@ describe("Stable update rework Group 1: start eligibility, ownership, delivery s
             }),
           ),
           Layer.provide(
-            Layer.succeed(SourceControlProviderRegistry.SourceControlProviderRegistry, {
-              resolveLink: () => Effect.undefined,
-              get: () => Effect.die("unused SourceControlProviderRegistry.get"),
-              resolveHandle: () => Effect.die("unused SourceControlProviderRegistry.resolveHandle"),
-              resolve: () => Effect.die("unused SourceControlProviderRegistry.resolve"),
-              discover: Effect.succeed([]),
-            }),
+            Layer.effect(
+              SourceControlProviderRegistry.SourceControlProviderRegistry,
+              SourceControlProviderRegistry.makeWithProviders([]),
+            ).pipe(
+              Layer.provide(Layer.merge(layerVcsDriverRegistry, TestSourceControlHost.layer())),
+            ),
           ),
           Layer.provide(McpSessionRegistryTestkit.layer),
           Layer.provide(McpProviderSessions.layer),

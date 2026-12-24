@@ -15,7 +15,7 @@ import * as ProviderAdapterRegistry from "../orchestration-v2/ProviderAdapterReg
 import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
-import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
+import { layerNoProjectFavicons } from "../project/testkit/projectFaviconResolver.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
@@ -72,11 +72,6 @@ function makeTestLayer() {
           : null,
     ),
   );
-  const layerFavicon = Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-    invalidate: () => Effect.void,
-    resolvePath: () => Effect.succeed(null),
-    resolveEffectiveImage: () => Effect.succeed(null),
-  });
   const layerOrchestrator = ProviderReplayHarness.layerWithRegistry(
     { name: "link-created-pr" },
     ProviderAdapterRegistry.layerFromAdapters([]),
@@ -86,7 +81,7 @@ function makeTestLayer() {
     Layer.provideMerge(ProjectEnrichmentService.layer),
     Layer.provideMerge(layerWorkspacePaths),
     Layer.provideMerge(layerIdentities),
-    Layer.provideMerge(layerFavicon),
+    Layer.provideMerge(layerNoProjectFavicons),
     Layer.provideMerge(databaseLayer),
     Layer.provideMerge(ServerSettings.layerTest()),
     Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "link-created-pr-" })),

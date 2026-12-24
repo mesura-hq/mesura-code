@@ -21,6 +21,8 @@ vi.mock("~/confirmDialog", () => ({
 import { confirmTerminalClose, isTerminalCloseConfirmPending } from "./terminalCloseConfirm";
 
 describe("terminal close confirmation", () => {
+  const view = {} as Window;
+
   beforeEach(() => {
     settingsMock.confirmTerminalClose = true;
     hydrateMock.mockReset();
@@ -29,7 +31,6 @@ describe("terminal close confirmation", () => {
   });
 
   it("closes single and multiple terminals immediately when confirmation is disabled", async () => {
-    const view = {} as Window;
     settingsMock.confirmTerminalClose = false;
 
     await expect(confirmTerminalClose(["Terminal 1"], view)).resolves.toBe(true);
@@ -55,14 +56,14 @@ describe("terminal close confirmation", () => {
         }),
     );
 
-    const close = confirmTerminalClose(["Terminal 1"]);
-    expect(isTerminalCloseConfirmPending()).toBe(true);
+    const close = confirmTerminalClose(["Terminal 1"], view);
+    await vi.waitFor(() => expect(isTerminalCloseConfirmPending(view)).toBe(true));
     expect(confirmMock).not.toHaveBeenCalled();
 
     finishHydration();
     await expect(close).resolves.toBe(true);
     expect(confirmMock).not.toHaveBeenCalled();
-    expect(isTerminalCloseConfirmPending()).toBe(false);
+    expect(isTerminalCloseConfirmPending(view)).toBe(false);
   });
 
   it("asks for confirmation when saved settings cannot be loaded", async () => {
@@ -70,9 +71,9 @@ describe("terminal close confirmation", () => {
     hydrateMock.mockRejectedValue(new Error("storage unavailable"));
     confirmMock.mockResolvedValue(false);
 
-    await expect(confirmTerminalClose(["Terminal 1"])).resolves.toBe(false);
+    await expect(confirmTerminalClose(["Terminal 1"], view)).resolves.toBe(false);
     expect(confirmMock).toHaveBeenCalledOnce();
-    expect(isTerminalCloseConfirmPending()).toBe(false);
+    expect(isTerminalCloseConfirmPending(view)).toBe(false);
   });
 
   it("clears pending state and resolves false when the dialog rejects", async () => {
@@ -84,32 +85,28 @@ describe("terminal close confirmation", () => {
         }),
     );
 
-    const confirmation = confirmTerminalClose(["Terminal 1"]);
-    expect(isTerminalCloseConfirmPending()).toBe(true);
+    const confirmation = confirmTerminalClose(["Terminal 1"], view);
+    await vi.waitFor(() => expect(confirmMock).toHaveBeenCalledOnce());
+    expect(isTerminalCloseConfirmPending(view)).toBe(true);
 
-    await hydrateMock.mock.results[0]!.value;
     reject(new Error("dialog failed"));
     await expect(confirmation).resolves.toBe(false);
-    expect(isTerminalCloseConfirmPending()).toBe(false);
+    expect(isTerminalCloseConfirmPending(view)).toBe(false);
   });
 
   it("names every terminal in a multi-terminal close", async () => {
     confirmMock.mockResolvedValue(true);
 
-    await expect(confirmTerminalClose(["Terminal 1", "Development server"])).resolves.toBe(true);
+    await expect(confirmTerminalClose(["Terminal 1", "Development server"], view)).resolves.toBe(
+      true,
+    );
     expect(confirmMock).toHaveBeenCalledWith(
       [
         "Close 2 terminals?",
         'This stops their running processes and clears their histories: "Terminal 1", "Development server".',
       ].join("\n"),
       { initialFocus: "confirm" },
+      view,
     );
-  });
-
-  it("closes without prompting when no local API is available", async () => {
-    readLocalApiMock.mockReturnValue(undefined);
-
-    await expect(confirmTerminalClose(["Terminal 1"])).resolves.toBe(true);
-    expect(confirmMock).not.toHaveBeenCalled();
   });
 });

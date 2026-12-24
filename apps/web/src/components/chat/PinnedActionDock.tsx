@@ -1,4 +1,4 @@
-import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { EnvironmentId, RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
 import type { ProviderApprovalDecision } from "@t3tools/contracts/providerPolicy";
 import { ShieldIcon } from "lucide-react";
 import { useState, type ReactNode } from "react";
@@ -16,6 +16,7 @@ import {
 } from "./pinnedActionDock.logic";
 
 interface PinnedActionDockProps {
+  readonly environmentId: EnvironmentId;
   readonly approvals: ReadonlyArray<PendingApproval>;
   readonly respondingRequestIds: ReadonlyArray<RuntimeRequestId>;
   readonly canOperate: boolean;
@@ -142,6 +143,7 @@ function DockItemBody(props: {
       </ComposerBanner.Content>
       <ComposerBanner.Actions>
         <ComposerPendingApprovalActions
+          environmentId={dock.environmentId}
           requestId={item.approval.requestId}
           disabled={!dock.canOperate}
           isResponding={props.responding}

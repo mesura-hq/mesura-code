@@ -4,7 +4,7 @@ import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useNavigate } from "@tanstack/react-router";
-import { useGT } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import { openSideThread } from "../lib/sideChatPane";
 import { newThreadId } from "../lib/utils";
 import { buildThreadRouteParams } from "../threadRoutes";
@@ -27,7 +27,7 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
-import { m } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { useState } from "react";
 
 function useNavigateToChild() {
@@ -54,9 +54,10 @@ export function useOpenChild(parent: ScopedThreadRef) {
 function reportFailure(
   result: Extract<AtomCommandResult<unknown, unknown>, { _tag: "Failure" }>,
   title: string,
+  resolve: MessageResolver,
 ) {
   if (isAtomCommandInterrupted(result)) return;
-  const description = thrownErrorMessage(squashAtomCommandFailure(result), m);
+  const description = thrownErrorMessage(squashAtomCommandFailure(result), resolve);
   toastManager.add({ type: "error", title, ...(description ? { description } : {}) });
 }
 
@@ -73,7 +74,7 @@ export function useSubthreadAccess(parent: ScopedThreadRef | null) {
   );
 }
 
-function rejectIncompatibleMode(ref: ScopedThreadRef) {
+function rejectIncompatibleMode(ref: ScopedThreadRef, resolve: MessageResolver) {
   const thread = readThreadShell(ref);
   if (!thread) return false;
   const provider = readEnvironmentProviders(ref.environmentId)?.find(
@@ -83,7 +84,7 @@ function rejectIncompatibleMode(ref: ScopedThreadRef) {
     !resolveCompatibleRuntimeMode(thread.runtimeMode, provider?.supportedRuntimeModes, true).blocked
   )
     return false;
-  toastManager.add({ type: "error", title: m(SUBTHREAD_ACCESS_REQUIRED) });
+  toastManager.add({ type: "error", title: resolve(SUBTHREAD_ACCESS_REQUIRED) });
   return true;
 }
 
@@ -99,24 +100,27 @@ function useSubthreadMutation() {
 
 export function useChangeSubthread() {
   const gt = useGT();
+  const messages = useMessages();
   const { pending, run } = useSubthreadMutation();
   const update = useOrchestrationCommand(threadEnvironment.updateMetadata, {
     reportFailure: false,
   });
   const change = (child: ScopedThreadRef, subthread: boolean) =>
     run(async () => {
-      if (subthread && rejectIncompatibleMode(child)) return;
+      if (subthread && rejectIncompatibleMode(child, messages)) return;
       const result = await update({
         environmentId: child.environmentId,
         input: { threadId: child.threadId, subthread },
       });
-      if (result._tag === "Failure") reportFailure(result, gt`Could not synchronize the thread.`);
+      if (result._tag === "Failure")
+        reportFailure(result, gt`Could not synchronize the thread.`, messages);
     });
   return { change, pending };
 }
 
 export function useNewSubthread(parent: ScopedThreadRef | null) {
   const gt = useGT();
+  const messages = useMessages();
   const fork = useOrchestrationCommand(threadEnvironment.forkSideChat, { reportFailure: false });
   const navigate = useNavigateToChild();
   const allowed = useSubthreadAccess(parent);
@@ -125,7 +129,7 @@ export function useNewSubthread(parent: ScopedThreadRef | null) {
   if (!parent || !thread || !allowed || thread.archivedAt || !canStartSideChat(thread)) return null;
   const create = () =>
     run(async () => {
-      if (rejectIncompatibleMode(parent)) return;
+      if (rejectIncompatibleMode(parent, messages)) return;
       const targetThreadId = newThreadId();
       const result = await fork({
         environmentId: parent.environmentId,
@@ -137,7 +141,7 @@ export function useNewSubthread(parent: ScopedThreadRef | null) {
         },
       });
       if (result._tag === "Failure") {
-        reportFailure(result, gt`Could not create thread`);
+        reportFailure(result, gt`Could not create thread`, messages);
         return;
       }
       const child = scopeThreadRef(parent.environmentId, targetThreadId);

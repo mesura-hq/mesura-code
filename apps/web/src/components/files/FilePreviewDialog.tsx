@@ -1,6 +1,7 @@
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { useNavigate } from "@tanstack/react-router";
 import * as Schema from "effect/Schema";
 import { T } from "gt-react";
@@ -139,6 +140,7 @@ export function FilePreviewDialogHost(props: {
   readonly projectName: string | null;
   readonly projectId: ProjectId | undefined;
   readonly composerDraftTarget: ScopedThreadRef | DraftId;
+  readonly keybindings: ResolvedKeybindingsConfig;
   readonly pendingProjectKey: string | null;
   readonly pendingSurfaceIds: ReadonlySet<string>;
   readonly onPendingChange: (relativePath: string, pending: boolean) => void;

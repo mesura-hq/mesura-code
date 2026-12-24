@@ -1,6 +1,6 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
 import { msg } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 export type ModelLab = "anthropic" | "openai" | "google";
 
@@ -88,7 +88,7 @@ export function resolveModelMark(
     readonly displayName?: string | null | undefined;
     readonly providerDisplayName?: string | null | undefined;
   },
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ): ModelMarkResolution {
   const trimmedDisplay = input.displayName?.trim() || "";
   const trimmedId = input.modelId.trim();

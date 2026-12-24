@@ -22,7 +22,7 @@ import * as ThreadManagementService from "../orchestration-v2/ThreadManagementSe
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
-import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
+import { layerNoProjectFavicons } from "../project/testkit/projectFaviconResolver.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 import * as VcsDriverRegistry from "../vcs/VcsDriverRegistry.ts";
@@ -185,13 +185,7 @@ describe("assertCheckoutIdle", () => {
       Layer.provideMerge(ProjectEnrichmentService.layer),
       Layer.provideMerge(layerWorkspacePaths),
       Layer.provideMerge(repositoryIdentityResolverTestLayer()),
-      Layer.provideMerge(
-        Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-          invalidate: () => Effect.void,
-          resolvePath: () => Effect.succeed(null),
-          resolveEffectiveImage: () => Effect.succeed(null),
-        }),
-      ),
+      Layer.provideMerge(layerNoProjectFavicons),
       Layer.provideMerge(databaseLayer),
       Layer.provideMerge(layerServerSettings),
       Layer.provideMerge(layerServerConfig),

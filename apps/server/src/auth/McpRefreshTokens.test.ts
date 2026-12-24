@@ -7,7 +7,7 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
  * `HttpRouter.serve` inside `it.effect`, so `TestClock` drives lifetimes; `/mcp`
  * acceptance is `EnvironmentAuth.authenticateMcpClient`, as in production.
  */
-import { NodeHttpServer } from "@effect/platform-node";
+import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import {
   type AuthMcpClientAccess,

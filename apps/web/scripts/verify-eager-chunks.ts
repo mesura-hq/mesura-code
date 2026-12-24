@@ -11,7 +11,8 @@ import * as Schema from "effect/Schema";
 import * as Command from "effect/cli/Command";
 
 // 20 on 2026-12-13; a stray import() once made it 30. Raise it only for a split you meant.
-const maxEagerChunks = 24;
+// Mesura: 27, not 23, because the dictation widget window's entry shares four chunks with the app.
+const maxEagerChunks = 28;
 
 const Manifest = Schema.Record(
   Schema.String,

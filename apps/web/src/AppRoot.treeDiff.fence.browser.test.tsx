@@ -38,6 +38,7 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
+import * as Stream from "effect/Stream";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { AppRouter } from "./router";
 import { appRootFence, installFenceFontEvents, makeFenceSession } from "./test/appRootFenceMocks";
@@ -188,6 +189,24 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => {
       familyFor(options.label),
     createEnvironmentSubscriptionAtomFamily: (_runtime: unknown, options: { label: string }) =>
       familyFor(options.label),
+  };
+});
+// The status streams from its own service, not from the families above.
+vi.mock("@t3tools/client-runtime/state/vcs", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("@t3tools/client-runtime/state/vcs")>();
+  const { createEnvironmentSubscriptionAtomFamily } =
+    await import("@t3tools/client-runtime/state/runtime");
+  return {
+    ...actual,
+    createVcsEnvironmentAtoms: (
+      runtime: Parameters<typeof actual.createVcsEnvironmentAtoms>[0],
+    ) => ({
+      ...actual.createVcsEnvironmentAtoms(runtime),
+      status: createEnvironmentSubscriptionAtomFamily(runtime, {
+        label: "environment-data:vcs:status",
+        subscribe: () => Stream.never,
+      }),
+    }),
   };
 });
 vi.mock("./state/entities", async (original) => ({

@@ -147,7 +147,7 @@ import {
   usePendingUserInputDraftStore,
 } from "./pendingUserInputDraftStore";
 
-import { threadEnvironment } from "./state/threads";
+import { startComposerTurn, threadEnvironment } from "./state/threads";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { questionAttachmentDraftId, useQuestionAttachmentPreparation } from "./questionAttachments";
@@ -177,7 +177,7 @@ async function setupBrowserFixture0() {
   fixture.dismiss.mockResolvedValue({ _tag: "Success", value: undefined });
   fixture.commands.set(threadEnvironment.dismissUserInput, fixture.dismiss);
   fixture.commands.set(threadEnvironment.respondToUserInput, fixture.respond);
-  fixture.commands.set(threadEnvironment.startTurn, fixture.startTurn);
+  fixture.commands.set(startComposerTurn, fixture.startTurn);
   installFenceFontEvents();
   Object.assign(appRootFence.environments[0]!.serverConfig.environment.capabilities, {
     questionAttachments: true,
@@ -1524,7 +1524,8 @@ it("Enter validation skips optional unanswered questions and focuses the require
     ],
   };
   await using _screen = await mountApp();
-  await userEvent.click(questionField("final-timing")!);
+  // The replaced list reserves no space for the composer, which covers this last field.
+  await act(async () => questionField("final-timing")!.focus());
   await userEvent.keyboard("Later{Enter}");
   expect(fixture.respond).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(questionField("required-scope"));

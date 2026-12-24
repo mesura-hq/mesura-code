@@ -40,7 +40,7 @@ import * as RuntimeLayer from "../orchestration-v2/runtimeLayer.ts";
 import * as Threads from "../orchestration-v2/ThreadManagementService.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as ProjectEnrichmentService from "../project/ProjectEnrichmentService.ts";
-import * as ProjectFaviconResolver from "../project/ProjectFaviconResolver.ts";
+import { layerNoProjectFavicons } from "../project/testkit/projectFaviconResolver.ts";
 import * as Projects from "../project/ProjectService.ts";
 import * as RepositoryIdentityResolver from "../project/RepositoryIdentityResolver.ts";
 import * as Providers from "../provider/ProviderRegistry.ts";
@@ -316,11 +316,7 @@ const withHarness = <A, E>(
                 rootPath: workspaceRoot,
               }),
           }),
-          Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-            invalidate: () => Effect.void,
-            resolvePath: () => Effect.succeed(null),
-            resolveEffectiveImage: () => Effect.succeed(null),
-          }),
+          layerNoProjectFavicons,
         ),
       ),
       Layer.provideMerge(layerDb),

@@ -1,6 +1,5 @@
 import { useOpenKosmosThread } from "../KosmosThread";
-import { m } from "../../i18n/messages";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { type RefObject, useEffect } from "react";
@@ -350,6 +349,7 @@ export function useSidebarCommandTarget(input: {
   readonly projectScopeItems: ReadonlyArray<{ readonly value: string; readonly label: string }>;
 }): void {
   const { searchInputRef, openProjectFilter, projectScopeItems } = input;
+  const messages = useMessages();
   const target = useSidebarFocusRequestStore((store) => store.target);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: publishes the mounted sidebar's project names to the module map the toast reads
@@ -366,7 +366,7 @@ export function useSidebarCommandTarget(input: {
         else if (focusTarget === "snoozed") {
           const header = document.querySelector<HTMLElement>('[data-sidebar-row="shelf:snoozed"]');
           if (header) header.focus();
-          else toastManager.add({ title: m(msg("No snoozed threads")) });
+          else toastManager.add({ title: messages(msg("No snoozed threads")) });
         } else if (focusTarget === "stableUpdate") {
           const button =
             document.querySelector<HTMLElement>(

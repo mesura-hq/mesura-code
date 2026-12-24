@@ -759,11 +759,26 @@ describe("sidebar render isolation", () => {
     // The message search debounce renders the sidebar once; polling assertions advance fake
     // timers, so finish it before counting.
     vi.advanceTimersByTime(1_000);
-    const untouched = new Set(threads.slice(4).map((thread) => thread.id));
+    // Mesura: rows with equal times list in the fork's order, so read the last two from the list.
+    const untouched = new Set(
+      results
+        .elements()
+        .slice(4)
+        .map(
+          (row) => row.closest<HTMLElement>("[data-search-result-key]")!.dataset.searchResultKey!,
+        ),
+    );
     const rendersOfUntouched = () =>
       vi
         .mocked(useThreadRunningTerminalIds)
-        .mock.calls.filter(([ref]) => ref.threadId !== null && untouched.has(ref.threadId)).length;
+        .mock.calls.filter(
+          ([ref]) =>
+            ref.environmentId !== null &&
+            ref.threadId !== null &&
+            untouched.has(
+              scopedThreadKey({ environmentId: ref.environmentId, threadId: ref.threadId }),
+            ),
+        ).length;
 
     vi.mocked(useThreadRunningTerminalIds).mockClear();
     await userEvent.keyboard("{ArrowDown}");

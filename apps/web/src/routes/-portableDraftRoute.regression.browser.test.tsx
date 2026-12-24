@@ -113,6 +113,7 @@ vi.mock("../state/environments", async (original) => ({
   usePrimaryEnvironment: () => fixture.environments[0],
   usePrimaryEnvironmentId: () => fixture.environments[0]?.environmentId,
   useEnvironmentProviders: () => fixture.providersByEnvironment,
+  useEnvironmentProvidersIgnoringCheckedAt: () => fixture.providersByEnvironment,
 }));
 vi.mock("../state/entities", async (original) => ({
   ...(await original<typeof import("../state/entities")>()),
@@ -131,7 +132,7 @@ vi.mock("../state/entities", async (original) => ({
   useThreadHistory: () => EMPTY_THREAD_HISTORY_META,
   useThreadVisibleTurnItems: () => fixture.empty,
   useThreadCheckpointSummaries: () => fixture.empty,
-  useThreadShells: () => fixture.empty,
+  useVisibleThreadShells: () => fixture.empty,
 }));
 vi.mock("../state/session", async (original) => ({
   ...(await original<typeof import("../state/session")>()),

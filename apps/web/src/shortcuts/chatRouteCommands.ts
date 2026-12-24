@@ -24,6 +24,7 @@ import { createScratchProjectActions } from "../hooks/useScratchProject";
 import { getClientSettings } from "../hooks/useSettings";
 import { startNewThreadFromContext } from "../lib/chatThreadActions";
 import { readNewThreadProjectRef } from "../lib/newThreadProject";
+import { useProjectScopeStore } from "../projectScopeStore";
 import {
   pickableProjectGroups,
   selectProjectGroupingSettings,
@@ -158,13 +159,15 @@ export function installChatRouteCommands(router: AnyRouter, m: M = mSource): () 
       void scratch.startScratchThread(environmentId);
     },
     "chat.new": (event) => {
-      const { sidebarExcludedEnvironmentIds, sidebarProjectScopeKeys } = useUiStateStore.getState();
-      const excludedEnvironmentIds = new Set(sidebarExcludedEnvironmentIds);
+      const excludedEnvironmentIds = new Set(
+        useUiStateStore.getState().sidebarExcludedEnvironmentIds,
+      );
       const groups = readProjectGroups(excludedEnvironmentIds);
       const settings = getClientSettings();
       const scopeKeys = resolveSidebarProjectScopeKeys({
         groups,
-        keys: sidebarProjectScopeKeys,
+        // Mesura: the fork's sidebar filters projects in its own store.
+        keys: useProjectScopeStore.getState().projectScopeKeys,
         settings: selectProjectGroupingSettings(settings),
       });
       const { activeThread, activeDraftThread } = readThreadContext();

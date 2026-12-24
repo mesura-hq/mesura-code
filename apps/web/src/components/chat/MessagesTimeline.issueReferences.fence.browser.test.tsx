@@ -83,7 +83,8 @@ vi.mock("~/state/entities", async (importOriginal) => {
     useServerConfigs: serverConfigs,
     useThreadShell: shellFor,
     readThreadShell: shellFor,
-    useThreadShells: () => [...fixture.threadShells.values()],
+    useQuietThreadShellSelector: (ref: never, select: (shell: unknown) => unknown) =>
+      select(shellFor(ref)),
     readThreadShells: () => [...fixture.threadShells.values()],
   };
 });

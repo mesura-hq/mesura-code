@@ -24,6 +24,7 @@ vi.mock("~/browser/previewRuntime", () => ({
 vi.mock("~/state/server", async () => ({
   environmentServerConfigsAtom: (await import("~/test/threadLinkFixture")).threadLinkFixture
     .configs,
+  providersByEnvironmentIgnoringCheckedAtAtom: Atom.make(new Map()),
   serverEnvironment: {
     configValueAtom: () => Atom.make(null),
     threadGroupsEnabledAtom: () => Atom.make(false),

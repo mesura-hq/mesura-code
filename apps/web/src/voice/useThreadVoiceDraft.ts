@@ -19,7 +19,6 @@ import {
   type DraftId,
 } from "../composerDraftStore";
 import { connectionAtomRuntime } from "../connection/runtime";
-import { m } from "../i18n/messages";
 import { draftSendGroup } from "../lib/draftThreadGroup";
 import { readPendingWorkspaceDefault } from "../lib/draftWorkspaceDefaults";
 import { appAtomRegistry } from "../rpc/atomRegistry";
@@ -144,25 +143,28 @@ export function useThreadVoiceDraft(input: {
     launchThread: async (expectedProjectId) => {
       // React Compiler cannot compile a throw inside the panel's try, so the check lives here.
       if (projectId !== expectedProjectId)
-        throw new Error(m(msg("This draft moved to another project. Call again.")));
-      const reason = draftCallUnavailableReason(readLiveReadiness(), m);
+        throw new Error(resolve(msg("This draft moved to another project. Call again.")));
+      const reason = draftCallUnavailableReason(readLiveReadiness(), resolve);
       // A draft without a project always has a reason, so the second test only narrows the type.
       if (reason !== null || projectId === null) throw new Error(reason ?? "");
       const session = useComposerDraftStore.getState().getDraftSession(draftId);
-      await launchThreadForDraftCall({
-        threadRef,
-        draftId,
-        draftSession: session,
-        projectId,
-        runtimeMode: input.runtimeMode,
-        branch: input.branch,
-        worktreePath: input.worktreePath,
-        group: draftSendGroup(session?.group, threadRef.environmentId),
-        sendInFlight: input.sendInFlight,
-        readSelection: input.readSelection,
-        launchThread: (launchInput) =>
-          launch({ environmentId: threadRef.environmentId, input: launchInput }),
-      });
+      await launchThreadForDraftCall(
+        {
+          threadRef,
+          draftId,
+          draftSession: session,
+          projectId,
+          runtimeMode: input.runtimeMode,
+          branch: input.branch,
+          worktreePath: input.worktreePath,
+          group: draftSendGroup(session?.group, threadRef.environmentId),
+          sendInFlight: input.sendInFlight,
+          readSelection: input.readSelection,
+          launchThread: (launchInput) =>
+            launch({ environmentId: threadRef.environmentId, input: launchInput }),
+        },
+        resolve,
+      );
       finalizeWhenThreadArrives(
         threadRef,
         draftId,

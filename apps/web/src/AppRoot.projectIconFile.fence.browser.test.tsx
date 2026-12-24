@@ -141,7 +141,7 @@ vi.mock("./state/entities", async (importOriginal) => {
     useProject: findProject,
     readProject: findProject,
     useThreadRefs: () => fixture.empty,
-    useThreadShells: () => fixture.empty,
+    useVisibleThreadShells: () => fixture.empty,
   };
 });
 vi.mock("./state/environments", async (importOriginal) => ({
@@ -174,6 +174,7 @@ vi.mock("./hooks/useHandleNewThread", async (importOriginal) => ({
   useNewThreadHandler: () => fixture.noopCommand,
 }));
 vi.mock("./hooks/useThreadActions", () => ({
+  useMarkThreadVisited: () => fixture.noopCommand,
   useThreadActions: () => ({
     settleThread: fixture.noopCommand,
     pinThread: fixture.noopCommand,

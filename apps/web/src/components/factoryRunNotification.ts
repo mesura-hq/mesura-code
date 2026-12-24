@@ -6,7 +6,7 @@
 import { isFactoryRunFinished, type FactoryRunShellSummary } from "@t3tools/contracts/factory";
 
 import { msg } from "gt-react";
-import { m } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 
 export type FactoryRunFinish = "done" | "degraded";
 
@@ -22,10 +22,13 @@ export function factoryRunJustFinished(
   return next.status === "done" || next.status === "degraded" ? next.status : null;
 }
 
-export function factoryRunFinishedTitle(finish: FactoryRunFinish): string {
+export function factoryRunFinishedTitle(
+  finish: FactoryRunFinish,
+  resolve: MessageResolver,
+): string {
   return finish === "done"
-    ? m(msg("Factory run finished"))
-    : m(msg("Factory run finished degraded"));
+    ? resolve(msg("Factory run finished"))
+    : resolve(msg("Factory run finished degraded"));
 }
 
 /**

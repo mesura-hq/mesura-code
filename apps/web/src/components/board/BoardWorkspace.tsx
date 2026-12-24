@@ -38,7 +38,6 @@ import {
 } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { m } from "~/i18n/messages";
 import { cn, randomUUID } from "~/lib/utils";
 
 import {
@@ -119,9 +118,6 @@ function createViewportHolder() {
   };
 }
 
-const showFailure = (error: unknown) =>
-  toastManager.add({ type: "error", title: boardFailureText(error, m) });
-
 /** The same screen for the owner and for a guest; what each may do comes from `view.me`. */
 export function BoardWorkspace({
   boardClient,
@@ -138,6 +134,9 @@ export function BoardWorkspace({
   readonly handleRef?: Ref<BoardWorkspaceHandle> | undefined;
 }) {
   const gt = useGT();
+  const messages = useMessages();
+  const showFailure = (error: unknown) =>
+    toastManager.add({ type: "error", title: boardFailureText(error, messages) });
   const canContribute = view.me.access === "contribute";
   const canAnnotate = view.me.access !== "view";
   const [chosenMode, setMode] = useState<BoardMode>(() => {

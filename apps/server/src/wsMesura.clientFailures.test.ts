@@ -1,6 +1,5 @@
 // Mesura: client failure reports over a real WebSocket. `makeWsRoute` serves only the fork's
 // handlers, identified by `provideMesuraRpcSession` as `ws.ts` does for every connection.
-import * as NodeHttp from "node:http";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeHttpServer from "@effect/platform-node/NodeHttpServer";
@@ -106,9 +105,7 @@ const openMesuraSocket = Effect.fn("WsMesuraTest.openSocket")(function* (query: 
   );
   const context = yield* Layer.build(
     HttpRouter.serve(route, { disableListenLog: true }).pipe(
-      Layer.provideMerge(
-        NodeHttpServer.layer(NodeHttp.createServer, { host: "127.0.0.1", port: 0 }),
-      ),
+      Layer.provideMerge(NodeHttpServer.layerTest),
       Layer.provide(Layer.merge(layerAcceptedSession, NodeCrypto.layer)),
     ),
   );

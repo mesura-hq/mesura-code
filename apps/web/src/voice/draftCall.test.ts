@@ -4,6 +4,7 @@ import { scopeProjectRef, scopeThreadRef } from "@t3tools/client-runtime/environ
 import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Cause from "effect/Cause";
+import { mSource } from "gt-react";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { DraftId, useComposerDraftStore } from "../composerDraftStore";
@@ -67,7 +68,7 @@ const promotedTo = () => useComposerDraftStore.getState().getDraftSession(draftI
 
 describe("draft call availability", () => {
   it("lets a plain draft call", () => {
-    expect(draftCallUnavailableReason(ready)).toBeNull();
+    expect(draftCallUnavailableReason(ready, mSource)).toBeNull();
   });
 
   it("keeps the phone off with a reason for each draft a call cannot create", () => {
@@ -80,9 +81,11 @@ describe("draft call availability", () => {
       { multipleModels: true },
       { needsNewWorktree: true },
     ]) {
-      expect(draftCallUnavailableReason({ ...ready, ...blocked })).toMatch(/\S/);
+      expect(draftCallUnavailableReason({ ...ready, ...blocked }, mSource)).toMatch(/\S/);
     }
-    expect(draftCallUnavailableReason({ ...ready, needsNewWorktree: true })).toContain("worktree");
+    expect(draftCallUnavailableReason({ ...ready, needsNewWorktree: true }, mSource)).toContain(
+      "worktree",
+    );
   });
 });
 
@@ -90,7 +93,7 @@ describe("creating a draft's thread for a call", () => {
   it("launches the thread the draft reserved, untitled, and keeps the draft promoting", async () => {
     setup();
     const call = draftCall();
-    await launchThreadForDraftCall(call);
+    await launchThreadForDraftCall(call, mSource);
     expect(call.launchThread).toHaveBeenCalledWith(
       expect.objectContaining({
         threadId,
@@ -128,14 +131,14 @@ describe("creating a draft's thread for a call", () => {
         return { _tag: "Success", value: undefined } as never;
       }),
     });
-    await launchThreadForDraftCall(call);
+    await launchThreadForDraftCall(call, mSource);
     expect(claimedDuringLaunch).toBe(true);
     // Held until the draft turns into its thread, so a typed send cannot create it again.
     expect(sendInFlight.current).toBe(true);
 
     setup();
     const busy = draftCall({ sendInFlight: { current: true } });
-    await expect(launchThreadForDraftCall(busy)).rejects.toThrow(/starting/);
+    await expect(launchThreadForDraftCall(busy, mSource)).rejects.toThrow(/starting/);
     expect(busy.launchThread).not.toHaveBeenCalled();
     expect(promotedTo()).toBeFalsy();
   });
@@ -144,7 +147,7 @@ describe("creating a draft's thread for a call", () => {
     setup();
     const group = { id: "group-1", name: "Study" };
     const call = draftCall({ group, worktreePath: "/repo/.worktrees/a" });
-    await launchThreadForDraftCall(call);
+    await launchThreadForDraftCall(call, mSource);
     expect(call.launchThread).toHaveBeenCalledWith(
       expect.objectContaining({
         group,
@@ -167,7 +170,7 @@ describe("creating a draft's thread for a call", () => {
       ),
     });
     // The call shows the server's reason.
-    await expect(launchThreadForDraftCall(call)).rejects.toThrow("Project was deleted.");
+    await expect(launchThreadForDraftCall(call, mSource)).rejects.toThrow("Project was deleted.");
     // One retry with the same command, then the claim is free again.
     expect(call.launchThread).toHaveBeenCalledTimes(2);
     const [first, second] = vi.mocked(call.launchThread).mock.calls;
@@ -184,7 +187,7 @@ describe("creating a draft's thread for a call", () => {
       .fn()
       .mockResolvedValueOnce({ _tag: "Failure", cause: Cause.fail(new Error("Socket closed.")) })
       .mockResolvedValueOnce({ _tag: "Success", value: undefined });
-    await launchThreadForDraftCall(draftCall({ launchThread }));
+    await launchThreadForDraftCall(draftCall({ launchThread }), mSource);
     expect(promotedTo()).toEqual(threadRef);
   });
 
@@ -193,7 +196,7 @@ describe("creating a draft's thread for a call", () => {
     const call = draftCall({
       readSelection: () => ({ providerAvailable: false, selectedModelSelection: modelSelection }),
     });
-    await expect(launchThreadForDraftCall(call)).rejects.toThrow(/available agent/);
+    await expect(launchThreadForDraftCall(call, mSource)).rejects.toThrow(/available agent/);
     expect(call.launchThread).not.toHaveBeenCalled();
     expect(promotedTo()).toBeFalsy();
   });

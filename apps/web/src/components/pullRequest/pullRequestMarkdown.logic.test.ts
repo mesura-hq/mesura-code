@@ -196,7 +196,7 @@ describe("pullRequestMarkdownExtensions", () => {
 describe("same-repository reference autolinks (issues phase 3 fence)", () => {
   const SHA = "0123456789abcdef0123456789abcdef01234567";
   const sameRepository = (repositoryUrl: string): MarkdownExtensions => ({
-    changeRequest: { repositoryUrl, autolinks: sameRepositoryReferenceAutolinker(repositoryUrl) },
+    referenceAutolinks: sameRepositoryReferenceAutolinker(repositoryUrl),
   });
 
   it("issues phase 3 fence: agent prose links an explicit issue-number reference without linking commit hashes", () => {

@@ -8,12 +8,11 @@ import {
   focusPanelSurfaceAfterRender,
   usePanelSurfaceKeys,
 } from "@mesura/panel-surface-focus";
-import { initializeI18n } from "~/i18n/initializeI18n";
+// The sheet reads the GT context as well as the translation catalog; this import sets GT up.
+import "~/i18n/initializeI18n";
 
 // This fixture uses the real sheet and shared handoff, not the application's
 // provider/store boundary. RightPanelTabs wiring is pinned by its focused suite.
-// The sheet reads the GT context as well as the translation catalog.
-initializeI18n();
 const parameters = new URLSearchParams(location.search);
 const legacy = parameters.get("policy") === "legacy";
 const inline = parameters.get("mode") === "inline";

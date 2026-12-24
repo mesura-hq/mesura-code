@@ -53,10 +53,11 @@ vi.mock("~/hooks/useSettings", async () => {
       select ? select(DEFAULT_CLIENT_SETTINGS) : DEFAULT_CLIENT_SETTINGS,
   };
 });
-vi.mock("~/state/server", async () => {
+vi.mock("~/state/server", async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
   return {
+    ...(await importOriginal<typeof import("~/state/server")>()),
     environmentServerConfigsAtom: (await import("~/test/threadLinkFixture")).threadLinkFixture
       .configs,
     primaryServerKeybindingsAtom: Atom.make(compileResolvedKeybindingsConfig([])),
@@ -66,12 +67,14 @@ vi.mock("~/connection/catalog", async () => {
   const f = (await import("~/test/threadLinkFixture")).threadLinkFixture;
   return { environmentCatalog: { catalogValueAtom: f.catalog, stateAtom: f.connection } };
 });
-vi.mock("~/state/session", async () => {
+vi.mock("~/state/session", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/session")>();
   const f = (await import("~/test/threadLinkFixture")).threadLinkFixture;
   const { appAtomRegistry } = await import("~/rpc/atomRegistry");
   const Option = await import("effect/Option");
   return {
-    environmentSession: { preparedConnectionValueAtom: f.prepared },
+    ...actual,
+    environmentSession: { ...actual.environmentSession, preparedConnectionValueAtom: f.prepared },
     readPreparedConnection: (id: EnvironmentId) =>
       Option.getOrNull(appAtomRegistry.get(f.prepared(id))),
     usePreparedConnection: (id: EnvironmentId | null) =>
@@ -82,7 +85,8 @@ vi.mock("~/state/session", async () => {
 });
 vi.mock("~/state/entities", () => ({ useEnvironmentSupportsServerBrowser: () => true }));
 vi.mock("./PreviewAnnotationSpeech", () => ({ PreviewAnnotationSpeech: () => null }));
-vi.mock("~/state/environments", () => ({
+vi.mock("~/state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/environments")>()),
   useEnvironment: () => ({ label: "Fixture", connection: { phase: "disconnected" } }),
   useEnvironmentHttpBaseUrl: () => "https://fixture.invalid",
   usePrimaryEnvironmentId: () => EnvironmentId.make("view-lease-env"),

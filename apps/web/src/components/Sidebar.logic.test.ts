@@ -273,14 +273,14 @@ describe("resolveAdjacentThreadId", () => {
       ).toBe(threads[11]);
     });
 
-    it("answers nothing for a thread that is not in the list", () => {
+    it("enters the list from a thread that is not in it, as a single step does", () => {
       expect(
         resolveAdjacentThreadId({
           threadIds: threads,
           currentThreadId: ThreadId.make("thread-absent"),
           direction: "next-page",
         }),
-      ).toBeNull();
+      ).toBe(threads[0]);
     });
   });
 });

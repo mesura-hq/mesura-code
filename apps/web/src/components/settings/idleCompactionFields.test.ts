@@ -1,11 +1,11 @@
+import { deriveProviderSettingsFields } from "@t3tools/client-runtime/provider-settings-form";
+import { mSource } from "gt-react";
 import { describe, expect, it } from "vite-plus/test";
 import { ProviderDriverKind } from "@t3tools/contracts/providerInstance";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 
-import { m } from "../../i18n/messages";
 import { hiddenIdleCompactionFields } from "./idleCompactionFields";
 import { providerClients } from "./providerDriverMeta";
-import { deriveProviderSettingsFields } from "./ProviderSettingsForm";
 
 const fieldKeys = (driver: string, enabled: boolean, serverReadsSwitch = true) => {
   const definition = providerClients.get(ProviderDriverKind.make(driver));
@@ -13,7 +13,7 @@ const fieldKeys = (driver: string, enabled: boolean, serverReadsSwitch = true) =
   return deriveProviderSettingsFields(
     definition!,
     undefined,
-    m,
+    mSource,
     hiddenIdleCompactionFields(
       { ...DEFAULT_SERVER_SETTINGS, idleCompactionEnabled: enabled },
       serverReadsSwitch,

@@ -26,8 +26,10 @@ import { clerkFrontendApiHostnameFromPublishableKey } from "@t3tools/shared/rela
 import * as ElectronApp from "../electron/ElectronApp.ts";
 import * as ElectronProtocol from "../electron/ElectronProtocol.ts";
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
-import { forwardDictationCommand } from "../dictation/dictationCommandForwarding.ts";
-import { parseDictationCommandLine } from "../dictation/dictationCommandLine.ts";
+import {
+  carriesDictationCommand,
+  forwardDictationCommand,
+} from "../dictation/dictationCommandForwarding.ts";
 import * as DesktopUserData from "./DesktopUserData.ts";
 import * as DesktopEnvironment from "./DesktopEnvironment.ts";
 import * as DesktopState from "./DesktopState.ts";
@@ -380,7 +382,7 @@ export const make = Effect.gen(function* () {
         // Electron starts it again once this process exits.
         if (Ref.getUnsafe(quitClosedWindows)) {
           // Mesura: a dictation command steers a running app; it must not bring back a closed one.
-          if (relaunchAfterQuit || parseDictationCommandLine(argv) !== null) return;
+          if (relaunchAfterQuit || carriesDictationCommand(argv)) return;
           relaunchAfterQuit = true;
           const incoming = decodeLaunchInstanceMetadata(additionalData);
           void runPromise(

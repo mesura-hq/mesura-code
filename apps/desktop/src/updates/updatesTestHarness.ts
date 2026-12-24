@@ -267,7 +267,11 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
       : DesktopAppSettings.layer;
 
   const updateRestartMarkers = new Set<string>();
-  const updateMarkerContents = new Map<string, string>();
+  const updateMarkerContents = new Map<string, string>(
+    options.appUpdateYml === undefined
+      ? []
+      : [["/missing/resources/app-update.yml", options.appUpdateYml]],
+  );
   const installRecords = new Map<string, string>();
   const deletedFiles = new Set<string>();
   let previousInstallRecord = options.installRecord;
@@ -295,9 +299,6 @@ export function makeHarness(options: UpdatesHarnessOptions = {}) {
         ? (installRecords.get(path) ?? previousInstallRecord)
         : undefined;
       if (installRecord !== undefined) return Effect.succeed(installRecord);
-      if (path === "/missing/resources/app-update.yml" && options.appUpdateYml !== undefined) {
-        return Effect.succeed(options.appUpdateYml);
-      }
       return path === "/missing/resources/package-type" && options.packageType !== undefined
         ? Effect.succeed(options.packageType)
         : Effect.fail(

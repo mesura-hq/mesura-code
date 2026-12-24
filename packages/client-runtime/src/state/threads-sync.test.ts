@@ -2616,6 +2616,7 @@ describe("EnvironmentThreads", () => {
         threadId: THREAD_ID,
         resolvedRequestIds: [PENDING_QUESTION.id],
         unansweredRequestIds: [],
+        resolvedAnswers: [{ id: PENDING_QUESTION.id, answers: { color: "Red" } }],
       });
       expect(yield* Queue.size(announced)).toBe(0);
     }),

@@ -1,5 +1,5 @@
 import { useEffect, useRef, useState } from "react";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { createPortal } from "react-dom";
 import { Phone, PhoneOff } from "lucide-react";
 import * as Option from "effect/Option";
@@ -16,7 +16,6 @@ import { Button } from "~/components/ui/button";
 import { toastManager } from "~/components/ui/toast";
 import { getClientSettings } from "~/hooks/useSettings";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { m } from "~/i18n/messages";
 import { runtime } from "~/lib/runtime";
 import { randomUUID } from "~/lib/utils";
 import { resolveThreadDetailRef, useThreadProjection, useThreadShell } from "~/state/entities";
@@ -159,6 +158,7 @@ export function ThreadVoicePanel({
   /** Set while the thread is still a draft that has never reached the server. */
   draft: ThreadVoiceDraft | null;
 }) {
+  const messages = useMessages();
   // The shell carries the pending approval and input flags the call must not act through.
   const shell = useThreadShell(threadRef);
   // The live projection, not the quiet one: spoken progress needs streamed assistant text.
@@ -284,7 +284,7 @@ export function ThreadVoicePanel({
     return new Promise((resolve, reject) => {
       const timeout = setTimeout(() => {
         threadReadyRef.current = null;
-        reject(new Error(m(msg("The new thread did not load. Try the call again."))));
+        reject(new Error(messages(msg("The new thread did not load. Try the call again."))));
       }, NEW_THREAD_LOAD_TIMEOUT_MS);
       threadReadyRef.current = () => {
         clearTimeout(timeout);
@@ -361,7 +361,7 @@ export function ThreadVoicePanel({
       return;
     }
     if (startDraft) {
-      setStatus(m(msg("Starting the thread…")));
+      setStatus(messages(msg("Starting the thread…")));
       try {
         // A typed send that started during the history check already launches the thread.
         // The call's learning space and history belong to the project read at the press.
@@ -458,7 +458,7 @@ export function ThreadVoicePanel({
                 endStatus = "The voice connection ended.";
                 void call.hangup(
                   cause === null
-                    ? m(msg("The connection to Mesura Code was lost."))
+                    ? messages(msg("The connection to Mesura Code was lost."))
                     : errorMessage(cause),
                 );
               },
@@ -551,7 +551,7 @@ export function ThreadVoicePanel({
       onMicrophoneMayHaveStopped: () => {
         if (!isCurrentCall()) return;
         // The guard sees a hidden page, which a locked screen and another app both produce.
-        setNotice(m(msg("While you were away, Android may have muted the microphone.")));
+        setNotice(messages(msg("While you were away, Android may have muted the microphone.")));
         clearTimeout(noticeTimerRef.current);
         noticeTimerRef.current = setTimeout(() => setNotice(null), CALL_NOTICE_MS);
       },
@@ -633,7 +633,7 @@ export function ThreadVoicePanel({
       {phase === "connecting" || phase === "connected" ? (
         <VoiceCallToolbar
           connecting={phase === "connecting"}
-          status={reconnecting ? m(msg("Reconnecting…")) : status}
+          status={reconnecting ? messages(msg("Reconnecting…")) : status}
           layout={layout}
           onLayoutChange={onLayoutChange}
           muted={muted}

@@ -37,6 +37,7 @@ import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as EffectOutbox from "./EffectOutbox.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as ServerSettings from "../serverSettings.ts";
+import * as FactoryRunShellSummaries from "../factory/FactoryRunShellSummaries.ts";
 import * as PendingSettleScripts from "./PendingSettleScripts.ts";
 import * as ProjectionStore from "./ProjectionStore.ts";
 import { isTerminalRunStatus } from "./ThreadManagementService.ts";
@@ -914,4 +915,44 @@ it.effect("sql: settlement candidate sweep walks active shell index without temp
       [newer],
     );
   }).pipe(Effect.provide(layerSql)),
+);
+
+// Mesura: the settlement query carries no Factory run; the worker adds it from the summaries.
+it.effect("the worker keeps a thread whose Factory run is running and settles a finished one", () =>
+  Effect.gen(function* () {
+    yield* TestClock.setTime(DateTime.toEpochMillis(now));
+    const running = ThreadId.make("thread:settlement:factory-running");
+    const finished = ThreadId.make("thread:settlement:factory-finished");
+    const swept = yield* Deferred.make<void>();
+    const summaries = FactoryRunShellSummaries.make();
+    const run = { phaseIndex: 5, phaseCount: 11, node: "review" };
+    summaries.set(running, { ...run, status: "running" });
+    summaries.set(finished, { ...run, status: "done" });
+    const dependencies = Layer.mergeAll(
+      PendingSettleScripts.layer,
+      pullRequestServiceTestLayer(),
+      gitManagerTestLayer({}),
+      Layer.succeed(FactoryRunShellSummaries.FactoryRunShellSummaries, {
+        ...summaries,
+        get: (threadId) => {
+          Deferred.doneUnsafe(swept, Effect.void);
+          return summaries.get(threadId);
+        },
+      }),
+    ).pipe(
+      Layer.provideMerge(makeMcpTestBaseLayer({ settings: { sidebarAutoSettleAfterDays: 2 } })),
+    );
+    yield* Effect.gen(function* () {
+      const store = yield* ProjectionStore.ProjectionStoreV2;
+      for (const name of ["factory-running", "factory-finished"]) {
+        yield* createRun(yield* createThread(name, { branch: null }));
+      }
+      const service = yield* ThreadSettlementService.make;
+      yield* service.start();
+      yield* Deferred.await(swept);
+      yield* service.drain;
+      assert.isNull((yield* store.getThread(running)).settledAt);
+      assert.isNotNull((yield* store.getThread(finished)).settledAt);
+    }).pipe(Effect.provide(dependencies));
+  }),
 );

@@ -104,6 +104,7 @@ export function useComposerSelection(input: ComposerSelectionInput) {
       noticeRuntimeModeChangeDuringTurn({
         activeRunId: activeRuntime?.activeRunId,
         nextMode: mode,
+        resolve: messages,
       });
     }
     scheduleComposerFocus();

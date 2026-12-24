@@ -1,5 +1,6 @@
 // Phase 2 pure fence: command catalog, default leader map, popup rows, and navigation.
 // Popup behavior is covered through AppRoot in AppRoot.snoozeKeys.fence.browser.test.tsx.
+import { mSource } from "gt-react";
 import { expect, it } from "vite-plus/test";
 import { STATIC_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
@@ -21,13 +22,15 @@ it("snooze keys phase 2 rows: wake keeps preset hints stable and preserves resol
       snoozedUntil: "2026-11-02T13:00:00.000Z",
     },
   ];
-  const awake = snoozePopupRows(presets, false);
-  const asleep = snoozePopupRows(presets, true);
+  const awake = snoozePopupRows(presets, false, mSource);
+  const asleep = snoozePopupRows(presets, true, mSource);
   expect(awake.map((row) => row.hint)).toEqual(["1", "2", "c"]);
   expect(asleep.map((row) => row.hint)).toEqual(["w", "1", "2", "c"]);
   expect(asleep.slice(1)).toEqual(awake);
   expect(awake[0]).toHaveProperty("preset", presets[0]);
-  expect(snoozePopupRows([], false)).toEqual([{ kind: "custom", hint: "c", label: "Custom…" }]);
+  expect(snoozePopupRows([], false, mSource)).toEqual([
+    { kind: "custom", hint: "c", label: "Custom…" },
+  ]);
 });
 
 it("snooze keys phase 2 highlight: navigation wraps in both directions including the custom row", () => {

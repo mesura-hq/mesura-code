@@ -164,7 +164,8 @@ export function sweepDomainEvent(
           ordinalWithinScope: eventCounter,
           appRunOrdinal: 1,
           ref: CheckpointRef.make(`refs/t3/checkpoints/${thread.id}/${eventCounter}`),
-          status: "ready",
+          // As a rollback leaves it; a turn's own capture queues no lookup.
+          status: "stale",
           files: [],
           capturedAt: SWEEP_NOW,
         },

@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import type { NetworkStatus } from "@t3tools/client-runtime/connection";
 import {
@@ -21,6 +22,7 @@ import * as Option from "effect/Option";
 import { useEffect, useEffectEvent, useRef, useState } from "react";
 
 import { composerDraftHasUserContent, useComposerDraftStore } from "../composerDraftStore";
+import { environmentCatalog } from "../connection/catalog";
 import { onPageInput } from "../pushNotifications/pageInput";
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import { useEnvironments } from "../state/environments";
@@ -390,7 +392,8 @@ function StableUpdateCoordinatorPoller({
  * per-connection work evidence reporter, and refreshes active stable update progress.
  */
 export function StableUpdateRuntime() {
-  const { environments, networkStatus } = useEnvironments();
+  const { environments } = useEnvironments();
+  const networkStatus = useAtomValue(environmentCatalog.networkStatusValueAtom);
   const state = useStableUpdateState();
   const workSnapshot = useWorkReporterSnapshot();
 

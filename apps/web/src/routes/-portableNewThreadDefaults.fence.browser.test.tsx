@@ -223,6 +223,13 @@ vi.mock("../state/olderSettledShelf", async (importOriginal) => ({
 vi.mock("../state/environments", () => ({
   useEnvironments: () => ({ environments: [], isReady: true }),
   useEnvironment: () => ({ connection: { phase: state.phase } }),
+  usePrimaryEnvironment: () => null,
+  useConnectedEnvironmentIds: () => [],
+}));
+vi.mock("../state/shell", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("../state/shell")>()),
+  expectsPrimaryEnvironment: () => false,
+  useEnvironmentShellHasSnapshot: () => false,
 }));
 vi.mock("../state/server", () => ({
   environmentServerConfigsAtom: "configs",
@@ -277,6 +284,7 @@ vi.mock("@t3tools/client-runtime/state/runtime", async (importOriginal) => ({
 }));
 vi.mock("../state/presentation", () => ({
   environmentPresentations: { presentationAtom: () => "connection" },
+  environmentSummaries: { connectedEnvironmentIdsAtom: "connected" },
 }));
 vi.mock("../rpc/atomRegistry", () => {
   return {
@@ -284,9 +292,11 @@ vi.mock("../rpc/atomRegistry", () => {
       get: (atom: unknown) =>
         atom === "configs"
           ? readServerConfigs()
-          : atom === "providers"
-            ? readServerConfigs().get("remote-environment")!.providers
-            : { connection: { phase: state.phase } },
+          : atom === "connected"
+            ? []
+            : atom === "providers"
+              ? readServerConfigs().get("remote-environment")!.providers
+              : { connection: { phase: state.phase } },
       subscribe: (_atom: unknown, listener: () => void) => {
         state.connectionListeners.add(listener);
         return () => state.connectionListeners.delete(listener);

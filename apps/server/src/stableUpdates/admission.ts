@@ -74,7 +74,7 @@ export interface OutboxHoldState {
 /**
  * Single indexed lookup summarizing whether any stable-update cut, active drain deadline, or
  * thread block currently affects `EffectOutbox.nextClaimableAt`. When none are active,
- * `nextClaimableAt` runs the unmodified indexed `MIN(candidate.available_at)` query.
+ * `nextClaimableAt` runs upstream's indexed query unchanged.
  */
 export const readOutboxHoldState = Effect.fnUntraced(function* (
   sql: SqlClient.SqlClient,

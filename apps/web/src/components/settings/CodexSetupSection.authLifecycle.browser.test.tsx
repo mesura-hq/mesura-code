@@ -18,6 +18,8 @@ import { StrictMode, type ReactNode } from "react";
 import { act, render as renderBrowser, type Screen } from "../../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
 
+import { appAtomRegistry } from "../../rpc/atomRegistry";
+import { primaryEnvironmentIdAtom } from "../../state/primaryEnvironment";
 import { CodexSetupSection } from "./CodexSetupSection";
 
 type HandoffTarget = { environmentId: EnvironmentId; input: ChatGptHandoffInput };
@@ -54,7 +56,8 @@ const fixture = vi.hoisted(() => ({
   openExternal: vi.fn<(url: string) => Promise<void>>(),
   consumed: vi.fn(),
 }));
-vi.mock("../../state/server", async () => {
+vi.mock("../../state/server", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../state/server")>();
   const { Atom, AsyncResult } = await import("effect/reactivity");
   const Cause = await import("effect/Cause");
   const { appAtomRegistry } = await import("../../rpc/atomRegistry");
@@ -80,8 +83,10 @@ vi.mock("../../state/server", async () => {
     );
   };
   return {
+    ...actual,
     environmentServerConfigsAtom: Atom.make(new Map()),
     serverEnvironment: {
+      ...actual.serverEnvironment,
       providerAuthState: () => fixture.authQuery,
       providerInstallState: () => ({ kind: "install" }),
       chatGptHandoffState: fixture.handoffQuery,
@@ -110,9 +115,14 @@ vi.mock("../../state/environments", () => ({
   useEnvironment: () => ({ connection: { phase: "connected" } }),
 }));
 // Sign-in routing reads the primary environment and its connection from the atom registry.
-vi.mock("../../state/primaryEnvironment", async () => {
+vi.mock("../../state/primaryEnvironment", async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
-  return { primaryEnvironmentIdAtom: Atom.make(() => fixture.primary) };
+  const primaryEnvironmentIdAtom = Atom.make(() => fixture.primary);
+  return {
+    ...(await importOriginal<typeof import("../../state/primaryEnvironment")>()),
+    primaryEnvironmentIdAtom,
+    localEnvironmentIdAtom: primaryEnvironmentIdAtom,
+  };
 });
 vi.mock("../../state/presentation", async (importOriginal) => {
   const actual = await importOriginal<typeof import("../../state/presentation")>();
@@ -126,7 +136,8 @@ vi.mock("../../state/presentation", async (importOriginal) => {
     },
   };
 });
-vi.mock("../../state/session", () => {
+vi.mock("../../state/session", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("../../state/session")>();
   const readPreparedConnection = (environmentId: EnvironmentId) => {
     const httpBaseUrl = fixture.httpBaseUrl(environmentId);
     const wsBaseUrl = httpBaseUrl.replace(/^http/, "ws");
@@ -141,6 +152,7 @@ vi.mock("../../state/session", () => {
     };
   };
   return {
+    ...actual,
     readPreparedConnection,
     usePreparedConnection: (environmentId: EnvironmentId) =>
       Option.some(readPreparedConnection(environmentId)),
@@ -222,6 +234,7 @@ let autoStart: boolean;
 let strict: boolean;
 async function render() {
   fixture.publishQueries();
+  appAtomRegistry.refresh(primaryEnvironmentIdAtom);
   await act(async () => {
     const content = (
       <CodexSetupSection

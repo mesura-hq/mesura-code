@@ -19,7 +19,7 @@ import {
 } from "./Migrations.ts";
 import { missingDatabaseError } from "./databaseMigrationHead.ts";
 import { initializeV2Database } from "./initializeV2Database.ts";
-import { ensureMesuraSchema } from "./mesuraSchema.ts";
+import { ensureMesuraDatabase } from "./mesuraSchema.ts";
 import * as ServerConfig from "../config.ts";
 import * as ServerOwnership from "../serverOwnership.ts";
 
@@ -143,7 +143,7 @@ const makeLayerSetup = <E, R>(
         }
       }
       // Mesura: fork tables have no migration id, so a current ledger does not prove they exist.
-      if (latest >= BUILD_MIGRATION_HEAD) yield* ensureMesuraSchema();
+      if (latest >= BUILD_MIGRATION_HEAD) yield* ensureMesuraDatabase();
       lastSetup.durationMs = Math.max(0, (yield* Clock.currentTimeMillis) - startedAtMs);
       lastSetup.migrated = latest < BUILD_MIGRATION_HEAD;
     }).pipe(Effect.withSpan("Sqlite.setup")),

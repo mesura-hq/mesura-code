@@ -247,6 +247,7 @@ describe("announcing resolved thread requests", () => {
         threadId,
         resolvedRequestIds: [first, second],
         unansweredRequestIds: [first],
+        resolvedAnswers: [{ id: second, answers: { color: "Red" } }],
       },
     ]);
   });
@@ -267,6 +268,7 @@ describe("announcing resolved thread requests", () => {
       threadId,
       resolvedRequestIds: [first, second],
       unansweredRequestIds: [first],
+      resolvedAnswers: [{ id: second, answers: { color: "Red" } }],
     });
   });
 });

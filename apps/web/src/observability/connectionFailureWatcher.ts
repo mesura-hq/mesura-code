@@ -15,9 +15,6 @@ import * as Option from "effect/Option";
 import type * as AsyncResult from "effect/reactivity/AsyncResult";
 import type * as Atom from "effect/reactivity/Atom";
 import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
-import { msg } from "gt-react";
-
-import { m } from "../i18n/messages";
 
 /** How long a connected environment may leave its session state unanswered. */
 export const SESSION_UNRESOLVED_AFTER_MS = 30_000;
@@ -99,9 +96,8 @@ function watchEnvironment(
       report({
         kind: "session",
         reasonCode: "session-unresolved",
-        message: m(
-          msg`The session state stayed unresolved for ${{ seconds: SESSION_UNRESOLVED_AFTER_MS / 1000 }} seconds while connected.`,
-        ),
+        // oxlint-disable-next-line t3code/no-untranslated-copy -- log text; no screen shows it
+        message: `The session state stayed unresolved for ${SESSION_UNRESOLVED_AFTER_MS / 1000} seconds while connected.`,
         surface: "environment-session",
         environmentId,
       });

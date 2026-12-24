@@ -17,6 +17,7 @@ import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Atom from "effect/reactivity/Atom";
+import { mSource } from "gt-react";
 import { expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
 
@@ -224,7 +225,7 @@ it.each([
     title,
   ).toEqual([]);
   const sessionMessage =
-    session._tag === "Failure" ? formatEnvironmentQueryError(session.cause) : null;
+    session._tag === "Failure" ? formatEnvironmentQueryError(session.cause, mSource) : null;
   expect(capture.reports).toContainEqual(
     expect.objectContaining(
       kind === "query"

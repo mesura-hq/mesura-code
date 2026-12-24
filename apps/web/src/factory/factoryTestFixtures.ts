@@ -8,8 +8,13 @@ import type {
   EnvironmentThread,
   EnvironmentThreadShell,
 } from "@t3tools/client-runtime/state/models";
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  type EnvironmentThreadState,
+} from "@t3tools/client-runtime/state/threads";
 import * as DateTime from "effect/DateTime";
-import { useMemo, useSyncExternalStore } from "react";
+import * as Option from "effect/Option";
+import type { FixtureThreadSource } from "../test/appRootFenceMocks";
 import { makeFenceThreadProjection } from "../test/fenceThreadShell";
 
 export const factoryCoordinatorRunId = RunId.make("factory-coordinator-run");
@@ -155,77 +160,31 @@ interface FactoryThreadFixture {
   readonly projectionExtras?: FactoryProjectionExtras;
   readonly threadListeners: Set<() => void>;
 }
-type FactoryFixtureSubscribe = (listener: () => void) => () => void;
 
-const NO_PROJECTION_EXTRAS: FactoryProjectionExtras = {};
-
-// Keep hooks at module scope. A nested hook factory lets React Compiler hoist
-// fixture reads outside their closure, which produced "fixture is not defined".
-// A null ref reads no thread, as the real hook does: the tab strip asks with null for non-chat tabs.
-function useFactoryFixtureThreadShell(
-  fixture: FactoryThreadFixture,
-  subscribe: FactoryFixtureSubscribe,
-  ref?: unknown,
-) {
-  const thread = useSyncExternalStore(subscribe, () => fixture.thread);
-  return ref === null ? null : thread;
-}
-
-function useFactoryFixtureThreadProjection(
-  fixture: FactoryThreadFixture,
-  subscribe: FactoryFixtureSubscribe,
-) {
-  const shell = useFactoryFixtureThreadShell(fixture, subscribe);
-  const items = useSyncExternalStore(subscribe, () => fixture.turnItems);
-  const extras = useSyncExternalStore(
-    subscribe,
-    () => fixture.projectionExtras ?? NO_PROJECTION_EXTRAS,
-  );
-  return useMemo(
-    () => (shell === null ? null : makeFactoryThreadProjection(shell, items, extras)),
-    [shell, items, extras],
-  );
-}
-
-const EMPTY_FACTORY_ITEMS: OrchestrationV2ProjectedTurnItem[] = [];
-
-function useFactoryFixtureVisibleTurnItems(
-  fixture: FactoryThreadFixture,
-  subscribe: FactoryFixtureSubscribe,
-) {
-  return (
-    useFactoryFixtureThreadProjection(fixture, subscribe)?.projection.visibleTurnItems ??
-    EMPTY_FACTORY_ITEMS
-  );
-}
-
-/** State boundaries shared by the Factory AppRoot fixtures. */
-export function factoryThreadFixtureReads(fixture: FactoryThreadFixture) {
-  const subscribe: FactoryFixtureSubscribe = (listener) => {
-    fixture.threadListeners.add(listener);
-    return () => {
-      fixture.threadListeners.delete(listener);
-    };
-  };
-  const useThreadProjection = useFactoryFixtureThreadProjection.bind(null, fixture, subscribe);
-  const useThreadVisibleTurnItems = useFactoryFixtureVisibleTurnItems.bind(
-    null,
-    fixture,
-    subscribe,
-  );
+/** The Factory AppRoot fixtures hold one thread, which answers for every thread ref. */
+export function factoryThreadSource(fixture: FactoryThreadFixture): FixtureThreadSource {
+  let read: readonly unknown[] = [];
+  let state: EnvironmentThreadState | undefined;
   return {
-    useThreadShell: useFactoryFixtureThreadShell.bind(null, fixture, subscribe),
-    readThreadShell: () => fixture.thread,
-    useThreadProjection,
-    // ChatView reads the quiet thread structure; a full projection is assignable to it.
-    useQuietThreadProjection: useThreadProjection,
-    useQuietThreadVisibleTurnItems: useThreadVisibleTurnItems,
-    readThread: () =>
-      fixture.thread === null
-        ? null
-        : makeFactoryThreadProjection(fixture.thread, fixture.turnItems),
-    useThreadStatus: () => "live",
-    useThreadVisibleTurnItems,
-    useTimelineVisibleTurnItems: useThreadVisibleTurnItems,
+    shellFor: (ref) => (ref === null ? null : fixture.thread),
+    stateFor: () => {
+      const { thread, turnItems, projectionExtras } = fixture;
+      const inputs = [thread, turnItems, projectionExtras];
+      if (state !== undefined && inputs.every((input, index) => input === read[index]))
+        return state;
+      read = inputs;
+      state =
+        thread === null
+          ? undefined
+          : {
+              ...EMPTY_ENVIRONMENT_THREAD_STATE,
+              status: "live",
+              data: Option.some(
+                makeFactoryThreadProjection(thread, turnItems, projectionExtras).projection,
+              ),
+            };
+      return state;
+    },
+    listeners: fixture.threadListeners,
   };
 }

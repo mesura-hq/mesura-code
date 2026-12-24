@@ -3,6 +3,7 @@ import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { resolveIssueLinkTarget } from "@t3tools/client-runtime/issue-links";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
+import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -20,7 +21,7 @@ import { ISSUES_PANEL_REF, PULL_REQUESTS_PANEL_REF, useRightPanelStore } from ".
 import { agentReplyReferenceExtensions } from "../components/pullRequest/pullRequestMarkdown.logic";
 import type { MarkdownExtensions } from "../markdown/wordsHast";
 import { appAtomRegistry } from "../rpc/atomRegistry";
-import { readProjects, useProjects, useThreadShell } from "../state/entities";
+import { readProjects, useProjects, useQuietThreadShellSelector } from "../state/entities";
 import { useEnvironment } from "../state/environments";
 import { issueReference } from "../state/issues";
 import { environmentServerConfigsAtom } from "../state/server";
@@ -320,6 +321,8 @@ export function useOpenIssueReference(
 /** One extension object per repository: chat Markdown caches its renderers by identity. */
 const issueReferenceExtensions = new Map<string, MarkdownExtensions>();
 
+const selectShellProjectId = (shell: EnvironmentThreadShell | null) => shell?.projectId ?? null;
+
 /**
  * Markdown extensions that link `#123` in agent prose to the thread project's repository (never
  * one read from a title or working directory), or none when it is unknown. `enabled: false`
@@ -329,14 +332,14 @@ export function useIssueReferenceAutolinks(
   threadRef: ScopedThreadRef | null | undefined,
   enabled: boolean,
 ): MarkdownExtensions | undefined {
-  const shell = useThreadShell(threadRef ?? null);
+  const projectId = useQuietThreadShellSelector(threadRef ?? null, selectShellProjectId);
   const projects = useProjects();
   const project =
-    shell?.projectId == null || threadRef == null
+    projectId === null || threadRef == null
       ? undefined
       : projects.find(
           (candidate) =>
-            candidate.environmentId === threadRef.environmentId && candidate.id === shell.projectId,
+            candidate.environmentId === threadRef.environmentId && candidate.id === projectId,
         );
   const repositoryUrl =
     project?.repositoryIdentity?.provider === "github"

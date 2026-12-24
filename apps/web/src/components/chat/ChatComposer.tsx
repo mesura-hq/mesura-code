@@ -353,7 +353,7 @@ import { hasProviderSetup } from "./ProviderStatusBanner";
 import { type AppModelOption, getAppModelOptionsForInstance } from "../../modelSelection";
 import type { UnifiedSettings } from "@t3tools/contracts/settings";
 import { isVideoAttachment, type SessionPhase, type Thread } from "../../types";
-import type { ThreadSyncPhase } from "../../threadSync";
+import type { ThreadSyncPhase } from "@t3tools/client-runtime/state/threads";
 import {
   type ComposerPromptHistory,
   type ComposerPromptHistoryPosition,
@@ -5263,6 +5263,7 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
           <ReadAloudBar />
           {props.pinnedActions ? (
             <PinnedActionDock
+              environmentId={environmentId}
               approvals={shownPendingApprovals}
               respondingRequestIds={respondingRequestIds}
               canOperate={canOperateThread}

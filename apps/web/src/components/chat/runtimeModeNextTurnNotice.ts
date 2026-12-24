@@ -1,7 +1,7 @@
 import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { msg } from "gt-react";
 
-import { m } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import { toastManager } from "../ui/toast";
 import { runtimeModeConfig } from "./runtimeModeConfig";
 
@@ -12,13 +12,17 @@ import { runtimeModeConfig } from "./runtimeModeConfig";
 export function noticeRuntimeModeChangeDuringTurn(input: {
   readonly activeRunId: string | null | undefined;
   readonly nextMode: RuntimeMode;
+  readonly resolve: MessageResolver;
 }): void {
   if (input.activeRunId == null) return;
+  const { resolve } = input;
   toastManager.add({
     type: "info",
-    title: m(
-      msg`${{ mode: m(runtimeModeConfig[input.nextMode].label) }} may not reach the running turn`,
+    title: resolve(
+      msg`${{ mode: resolve(runtimeModeConfig[input.nextMode].label) }} may not reach the running turn`,
     ),
-    description: m(msg("A turn usually keeps the permissions it started with until it ends.")),
+    description: resolve(
+      msg("A turn usually keeps the permissions it started with until it ends."),
+    ),
   });
 }

@@ -322,7 +322,7 @@ export function startThreadNotifications(
                 : m(msg("Input needed"));
     // Mesura: the notification that announces a Factory run's finish names it.
     if (kind === "completion" && factoryRunFinish !== undefined) {
-      title = factoryRunFinishedTitle(factoryRunFinish);
+      title = factoryRunFinishedTitle(factoryRunFinish, m);
     }
     if (hasNotificationSound(mode)) {
       void playNotificationSound(kind, () =>

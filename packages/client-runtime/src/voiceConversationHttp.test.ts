@@ -1,30 +1,32 @@
 // Entry point: the voice conversation HTTP operations through the real
-// executeAuthenticatedEnvironmentHttpRequest. Authorization, proof signing and the
-// environment's responses are synthetic.
+// executeAuthenticatedEnvironmentHttpRequest. The host, the relay and the responses are synthetic.
 import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
-import * as Layer from "effect/Layer";
 
-import { RemoteEnvironmentAuthorization } from "./authorization/service.ts";
-import { type PreparedConnection, RelayConnectionTarget } from "./connection/model.ts";
-import { ManagedRelayDpopSigner } from "./relay/managedRelay.ts";
+import * as Story from "../testkit/story/Story.ts";
+import {
+  BearerConnectionTarget,
+  type PreparedConnection,
+  RelayConnectionTarget,
+} from "./connection/model.ts";
 import { layerRemoteHttpClient } from "./rpc/http.ts";
 import { endVoiceConversation, voiceConversationSettings } from "./voiceConversationHttp.ts";
 
-const CURRENT_ORIGIN = "https://current.example.test";
-const TARGET = new RelayConnectionTarget({
-  environmentId: EnvironmentId.make("environment-1"),
-  label: "Remote environment",
-});
-/** Prepared before the relay moved the environment to `CURRENT_ORIGIN`. */
+const { CURRENT_ORIGIN, PREVIOUS_ORIGIN } = Story.HttpAuth;
+const ENVIRONMENT_ID = EnvironmentId.make("environment-1");
+const LABEL = "Remote environment";
 const PREPARED: PreparedConnection = {
-  environmentId: TARGET.environmentId,
-  label: TARGET.label,
-  httpBaseUrl: "https://previous.example.test",
-  socketUrl: "wss://previous.example.test/ws",
-  httpAuthorization: { _tag: "Dpop", accessToken: "expired-token", expiresAtEpochMs: 0 },
-  target: TARGET,
+  environmentId: ENVIRONMENT_ID,
+  label: LABEL,
+  httpBaseUrl: CURRENT_ORIGIN,
+  socketUrl: "wss://current.example.test/ws",
+  httpAuthorization: { _tag: "Bearer", token: "token" },
+  target: new BearerConnectionTarget({
+    environmentId: ENVIRONMENT_ID,
+    label: LABEL,
+    connectionId: "connection-1",
+  }),
 };
 const VOICE_SETTINGS = {
   configured: true,
@@ -35,58 +37,57 @@ const VOICE_SETTINGS = {
 
 function makeHarness(reply: () => Response) {
   const calls: Array<{ readonly url: string; readonly init: RequestInit }> = [];
-  const remoteAuthorization = RemoteEnvironmentAuthorization.of({
-    authorizeBearer: () => Effect.die("Unexpected bearer connection preparation."),
-    authorizeDpop: () => Effect.die("HTTP requests must not prepare a WebSocket connection."),
-    authorizeDirectDpop: () => Effect.die("HTTP requests must not prepare a WebSocket connection."),
-    authorizeDirectDpopHttp: () => Effect.die("Unexpected direct DPoP authorization."),
-    rememberCheckedDescriptor: () => Effect.void,
-    renewDpopBeforeExpiry: () => Effect.die("HTTP requests must not renew a socket's token."),
-    authorizeDpopHttp: () =>
-      Effect.succeed({
-        environmentId: TARGET.environmentId,
-        label: TARGET.label,
-        httpBaseUrl: CURRENT_ORIGIN,
-        httpAuthorization: {
-          _tag: "Dpop" as const,
-          accessToken: "current-token",
-          expiresAtEpochMs: 3_600_000,
-        },
-      }),
-  });
-  const signer = ManagedRelayDpopSigner.of({
-    thumbprint: Effect.succeed("test-thumbprint"),
-    createProof: () => Effect.succeed("synthetic-proof"),
-  });
   const fetchFn: typeof fetch = async (request, init) => {
     calls.push({ url: String(request), init: init ?? {} });
     return reply();
   };
-  return {
-    calls,
-    layer: Layer.mergeAll(
-      Layer.succeed(RemoteEnvironmentAuthorization, remoteAuthorization),
-      Layer.succeed(ManagedRelayDpopSigner, signer),
-      layerRemoteHttpClient(fetchFn),
-    ),
-  };
+  return { calls, layer: layerRemoteHttpClient(fetchFn) };
 }
 
 describe("voice conversation HTTP requests", () => {
-  it.effect("reads the settings with the current relay authorization and endpoint", () =>
-    Effect.gen(function* () {
-      const harness = makeHarness(() => Response.json(VOICE_SETTINGS));
-      const settings = yield* voiceConversationSettings(PREPARED).pipe(
-        Effect.provide(harness.layer),
-      );
-      expect(settings).toEqual(VOICE_SETTINGS);
-      expect(harness.calls).toHaveLength(1);
-      expect(harness.calls[0]?.url).toBe(`${CURRENT_ORIGIN}/api/voice/settings`);
-      expect(new Headers(harness.calls[0]?.init.headers).get("authorization")).toBe(
-        "DPoP current-token",
-      );
-    }),
-  );
+  it.effect("reads the settings with the current relay authorization and endpoint", () => {
+    const host = Story.HttpAuth.host(ENVIRONMENT_ID, {
+      httpBaseUrl: CURRENT_ORIGIN,
+      aliasOrigins: [PREVIOUS_ORIGIN],
+      dpopEnabled: true,
+    });
+    /** Prepared before the relay moved the environment to `CURRENT_ORIGIN`. */
+    const stale: PreparedConnection = {
+      environmentId: ENVIRONMENT_ID,
+      label: LABEL,
+      httpBaseUrl: PREVIOUS_ORIGIN,
+      socketUrl: "wss://previous.example.test/ws",
+      httpAuthorization: { _tag: "Dpop", accessToken: "expired-token", expiresAtEpochMs: 0 },
+      target: new RelayConnectionTarget({ environmentId: ENVIRONMENT_ID, label: LABEL }),
+    };
+    return Story.make({
+      name: "voice-settings-current-relay",
+      initialCloudAccount: { accountId: "account-1" },
+      hosts: [host],
+    })(
+      Story.Relay.linkHost(host, { httpBaseUrl: CURRENT_ORIGIN }),
+      Story.do("the client reads the voice settings", (state) =>
+        Effect.gen(function* () {
+          state
+            .host(host)
+            .setHttpHandler("/api/voice/settings", () =>
+              Effect.succeed(Response.json(VOICE_SETTINGS)),
+            );
+          const settings = yield* voiceConversationSettings(stale).pipe(
+            Effect.provide(state.runtimeLayer()),
+          );
+          expect(settings).toEqual(VOICE_SETTINGS);
+          const requests = state
+            .host(host)
+            .httpRequests.filter((request) => request.pathname === "/api/voice/settings");
+          expect(requests.map((request) => request.url)).toEqual([
+            `${CURRENT_ORIGIN}/api/voice/settings`,
+          ]);
+          expect(requests[0]?.headers.authorization).toMatch(/^DPoP (?!expired-token$)/);
+        }),
+      ),
+    );
+  });
 
   it.effect("rejects a settings response of another shape", () =>
     Effect.gen(function* () {

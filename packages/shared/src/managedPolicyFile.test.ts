@@ -30,6 +30,7 @@ import {
   WindowsRegistry,
   WindowsRegistryError,
 } from "./managedPolicyFile.ts";
+import { DEFAULT_STATE_HOME_DIR_NAME } from "./stateHome.ts";
 
 const policy = JSON.stringify({ schemaVersion: 1, organization: "Example Corp" });
 
@@ -474,7 +475,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))("resolveRemotePol
       }
       assert.deepEqual(yield* resolve(yield* sign(next, draft), true), draft);
 
-      const t3Home = path.join(home, ".t3");
+      const t3Home = path.join(home, DEFAULT_STATE_HOME_DIR_NAME);
       for (const name of yield* fs.readDirectory(t3Home)) {
         yield* fs.writeFileString(path.join(t3Home, name), yield* sign(user));
       }

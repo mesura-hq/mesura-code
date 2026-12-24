@@ -17,6 +17,7 @@
     "branchNameInstructions": { "value": "", "locked": true },
     "branchNamePrefix": { "value": "corp", "locked": false },
     "branchNamingMode": { "value": "static", "locked": true },
+    "browserPaymentDomains": { "value": ["checkout.stripe.com"], "locked": true },
     "cloudSpeechCredentials": {
       "value": { "openai": "", "xai": "", "openrouter": "", "elevenlabs": "" },
       "locked": true
@@ -39,6 +40,7 @@
       "locked": true
     },
     "deviceOnboardingCompleted": { "value": false, "locked": true },
+    "dictation": { "value": { "openAiApiKey": "", "vocabularyHints": [] }, "locked": true },
     "disabledAgentMcpServers": { "value": [], "locked": true },
     "disabledSkills": { "value": [], "locked": true },
     "dismissedMcpSignIns": { "value": [], "locked": true },
@@ -61,8 +63,10 @@
     "hiddenThreadTags": { "value": [], "locked": true },
     "hideTaggedThreads": { "value": false, "locked": true },
     "idleCompaction": { "value": "off", "locked": true },
+    "idleCompactionEnabled": { "value": false, "locked": true },
     "keepAwakeWhileAgentsWork": { "value": true, "locked": true },
     "mcpServers": { "value": {}, "locked": true },
+    "neovimConfigDirectory": { "value": "~/.neovim", "locked": true },
     "newWorktreesStartFromOrigin": { "value": true, "locked": true },
     "offeredSourceControlProviders": { "value": {}, "locked": true },
     "previousWorktreesDirectories": { "value": [], "locked": true },
@@ -95,6 +99,7 @@
       ],
       "locked": true
     },
+    "snoozeTimeZone": { "value": null, "locked": true },
     "sourceControlHosts": { "value": {}, "locked": true },
     "sourceControlWriterModelSelection": { "value": null, "locked": true },
     "sourceControlWritingStyle": {

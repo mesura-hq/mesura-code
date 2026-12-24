@@ -95,14 +95,11 @@ vi.mock("../../state/presentation", async (importOriginal) =>
   ),
 );
 vi.mock("../../state/entities", async (importOriginal) => {
-  const { factoryThreadFixtureReads } = await import("../../factory/factoryTestFixtures");
-  const threadReads = factoryThreadFixtureReads(fixture);
+  const { factoryThreadSource } = await import("../../factory/factoryTestFixtures");
   return {
-    ...(await importOriginal<typeof import("../../state/entities")>()),
-    ...threadReads,
-    useQuietThreadShell: threadReads.useThreadShell,
-    useThreadRefs: () => fixture.empty,
-    useProjects: () => fixture.empty,
+    ...(await (
+      await import("../../test/appRootFenceMocks")
+    ).mockEntities(importOriginal, factoryThreadSource(fixture))),
     useProject: () => ({
       id: "pinned-dock-project",
       environmentId: "pinned-dock-environment",
@@ -115,26 +112,21 @@ vi.mock("../../state/entities", async (importOriginal) => {
   };
 });
 vi.mock("../../state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../../state/environments")>()),
-  useEnvironments: () => ({ environments: fixture.environments, isReady: true }),
+  ...(await (
+    await import("../../test/appRootFenceMocks")
+  ).mockEnvironments(importOriginal, () => fixture.environments)),
   useEnvironment: (environmentId: EnvironmentId | null) =>
     fixture.environments.find((environment) => environment.environmentId === environmentId) ?? null,
-  useEnvironmentProviders: () =>
-    new Map(
-      fixture.environments.map((environment) => [
-        environment.environmentId,
-        environment.serverConfig.providers,
-      ]),
-    ),
-  usePrimaryEnvironment: () => null,
 }));
 vi.mock("../../state/query", async (original) =>
   (await import("../../test/appRootFenceMocks")).mockQuery(original),
 );
 vi.mock("../../state/threads", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../../state/threads")>();
-  const { EMPTY_ENVIRONMENT_THREAD_STATE } = await import("@t3tools/client-runtime/state/threads");
-  return { ...actual, useEnvironmentThread: () => EMPTY_ENVIRONMENT_THREAD_STATE };
+  const { factoryThreadSource } = await import("../../factory/factoryTestFixtures");
+  return (await import("../../test/appRootFenceMocks")).mockThreads(
+    importOriginal,
+    factoryThreadSource(fixture),
+  );
 });
 vi.mock("../../state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) => fixture.commands.get(command) ?? fixture.noopCommand,
@@ -191,11 +183,12 @@ vi.mock("../../hooks/useSettings", async (importOriginal) => {
     useClientSettingsHydrated: () => true,
   };
 });
-vi.mock("../../hooks/useHandleNewThread", () => ({
+vi.mock("../../hooks/useHandleNewThread", async () => ({
+  ...(await (await import("../../test/appRootFenceMocks")).mockHandleNewThread()),
   useNewThreadHandler: () => fixture.noopCommand,
 }));
 vi.mock("../../hooks/useThreadActions", () => ({
-  useAcknowledgeThreadWoke: () => fixture.noopCommand,
+  useMarkThreadVisited: () => fixture.noopCommand,
   useThreadActions: () => ({
     settleThread: fixture.noopCommand,
     pinThread: fixture.noopCommand,
@@ -240,7 +233,7 @@ vi.mock("@legendapp/list/react", () => ({
 const { AppRoot } = await import("../../AppRoot");
 const { default: ChatView } = await import("../ChatView");
 const { SidebarProvider } = await import("../ui/sidebar");
-import { threadEnvironment } from "../../state/threads";
+import { startComposerTurn, threadEnvironment } from "../../state/threads";
 import { useComposerDraftStore } from "../../composerDraftStore";
 import { useRightPanelStore } from "../../rightPanelStore";
 import {
@@ -413,6 +406,7 @@ async function setupDockFixture(
   });
   for (const [command, spy] of [
     [threadEnvironment.startTurn, fixture.startTurn],
+    [startComposerTurn, fixture.startTurn],
     [threadEnvironment.respondToApproval, fixture.respondToApproval],
     [threadEnvironment.respondToUserInput, fixture.respondToUserInput],
     [threadEnvironment.dismissUserInput, fixture.dismissUserInput],

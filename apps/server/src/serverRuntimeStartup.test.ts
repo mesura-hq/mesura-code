@@ -82,7 +82,7 @@ import * as PreviewAgentActivity from "./preview/PreviewAgentActivity.ts";
 import * as ProcessRunner from "./processRunner.ts";
 import * as ExternalLauncher from "./process/externalLauncher.ts";
 import * as ProjectEnrichmentService from "./project/ProjectEnrichmentService.ts";
-import * as ProjectFaviconResolver from "./project/ProjectFaviconResolver.ts";
+import { layerNoProjectFavicons } from "./project/testkit/projectFaviconResolver.ts";
 import * as ProjectService from "./project/ProjectService.ts";
 import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts";
 import * as RepositoryIdentityResolver from "./project/RepositoryIdentityResolver.ts";
@@ -268,14 +268,7 @@ const layerStartupDependencies = (options: {
         resolve: () => Effect.succeed(null),
       }),
     ),
-    Layer.succeed(
-      ProjectFaviconResolver.ProjectFaviconResolver,
-      ProjectFaviconResolver.ProjectFaviconResolver.of({
-        invalidate: () => Effect.void,
-        resolvePath: () => Effect.succeed(null),
-        resolveEffectiveImage: () => Effect.succeed(null),
-      }),
-    ),
+    layerNoProjectFavicons,
   );
   const layerCoreBase = Layer.mergeAll(
     RuntimeLayer.layerCore,
@@ -1141,10 +1134,15 @@ it.effect(
         }).pipe(Effect.provide(Sqlite.layerFromPath(dbPath))),
       );
 
+      // Closed before startup: an open file database shares its memoized setup layer with the
+      // startup's in-memory one, which would then get no tables.
+      const pending = yield* hasPendingMigrations().pipe(
+        Effect.provide(Sqlite.layerFromPath(dbPath)),
+      );
+      assert.isTrue(pending);
+
       yield* Effect.scoped(
         Effect.gen(function* () {
-          assert.isTrue(yield* hasPendingMigrations());
-
           const sent: Array<unknown> = [];
           const listeners = new Map<string, Set<(...args: ReadonlyArray<unknown>) => void>>();
           const fakeHost = {
@@ -1241,7 +1239,7 @@ it.effect(
               "welcome/ready events must not publish on failed trial",
             );
           }).pipe(Effect.provide(layer));
-        }).pipe(Effect.provide(Sqlite.layerFromPath(dbPath))),
+        }),
       );
     }).pipe(Effect.scoped, Effect.provide(NodeServices.layer)),
 );

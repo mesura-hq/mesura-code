@@ -726,11 +726,9 @@ export const checkDatabaseFile = Effect.fn("checkDatabaseFile")(function* (
 const run = Migrator.make({});
 
 // Mesura: the peer-link reconcile runs the skipped migrations itself, inside its own transaction.
-const loadedMigration = (
+const loadedMigration = <E>(
   name: string,
-  load: () => Promise<{
-    readonly default: Effect.Effect<unknown, unknown, SqlClient.SqlClient>;
-  }>,
+  load: () => Promise<{ readonly default: Effect.Effect<unknown, E, SqlClient.SqlClient> }>,
 ) =>
   Effect.promise(load).pipe(
     Effect.flatMap((module) => module.default),

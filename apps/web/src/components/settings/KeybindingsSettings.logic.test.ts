@@ -87,9 +87,16 @@ describe("KeybindingsSettings.logic", () => {
       DEFAULT_RESOLVED_KEYBINDINGS,
       DEFAULT_RESOLVED_KEYBINDINGS.toReversed(),
     ]) {
+      // Month and quarter have one binding for macOS and one for the other platforms.
       expect(
         filterKeybindingRows(buildKeybindingRows(bindings), "usage").map((row) => row.command),
-      ).toEqual(expected);
+      ).toEqual(
+        expected.flatMap((command) =>
+          command === "usage.period.month" || command === "usage.period.quarter"
+            ? [command, command]
+            : [command],
+        ),
+      );
       expect(
         buildKeybindingCommandOptions(bindings).filter((command) => command.startsWith("usage.")),
       ).toEqual(expected);
@@ -172,7 +179,8 @@ describe("KeybindingsSettings.logic", () => {
   it("finds disabled and never-bound shortcuts by their Unassigned label", () => {
     const rows = buildKeybindingRows(
       compileResolvedKeybindingsConfig([
-        { command: "commandPalette.toggle", key: "mod+k", when: "false" },
+        // Mesura: the fork's default for the palette, which a disabled row must still name.
+        { command: "commandPalette.toggle", key: "mod+o", when: "false" },
         { command: "chat.new", key: "mod+shift+o" },
       ]),
       "Linux x86_64",

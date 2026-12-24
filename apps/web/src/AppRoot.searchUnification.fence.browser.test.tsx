@@ -40,7 +40,6 @@ vi.mock("./state/entities", async (original) => {
   const { PrimaryConnectionTarget } = await import("@t3tools/client-runtime/connection");
   const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const Option = await import("effect/Option");
-  const { environmentServerConfigsAtom } = await import("./state/server");
   const environmentId = EnvironmentId.make(mocks.FENCE_ENVIRONMENT_ID);
   const catalogValueAtom = Atom.make({
     isReady: true,
@@ -78,32 +77,23 @@ vi.mock("./state/entities", async (original) => {
       return read();
     }).pipe(Atom.setIdleTTL(0)),
   );
-  // One atom, as the production family keeps one per environment.
-  const connectedPhaseAtom = Atom.make("connected" as const);
   const shells = createEnvironmentThreadShellAtoms({
     catalogValueAtom,
-    connectionPhaseAtom: () => connectedPhaseAtom,
     snapshotAtom,
-    threadGroupsEnabledAtom: () => Atom.make(false),
-    hiddenThreadTagsAtom: () => Atom.make(null),
+    ...(await mocks.connectedShellInputs()),
   });
   const emptyShell = Atom.make(null);
   return {
     ...(await mocks.mockEntities(original)),
-    useThreadShells: () => useAtomValue(shells.threadShellsAtom),
-    useVisibleThreadShells: () => useAtomValue(shells.visibleThreadShellsAtom),
-    useQuietThreadShells: () => useAtomValue(shells.quietThreadShellsAtom),
-    useThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef | null) => {
+    ...(await mocks.shellEntityHooks(shells)),
+    useQuietThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef | null) => {
       if (ref)
         sidebarLists.shellReads.set(
           ref.threadId,
           (sidebarLists.shellReads.get(ref.threadId) ?? 0) + 1,
         );
-      return useAtomValue(ref === null ? emptyShell : shells.threadShellAtom(ref));
+      return useAtomValue(ref === null ? emptyShell : shells.quietThreadShellAtom(ref));
     },
-    useQuietThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef | null) =>
-      useAtomValue(ref === null ? emptyShell : shells.quietThreadShellAtom(ref)),
-    useServerConfigs: () => useAtomValue(environmentServerConfigsAtom),
     useProjects: () => sidebarLists.projects,
   };
 });

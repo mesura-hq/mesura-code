@@ -334,7 +334,7 @@ describe("PR sweep backoff for lookups a retry cannot change", () => {
   );
 
   const TRIGGERS: ReadonlyArray<readonly [SweepTriggerEvent, string]> = [
-    ["checkpoint.captured", "a checkpoint is captured"],
+    ["checkpoint.captured", "a rollback marks a checkpoint stale"],
     ["run.completed", "a run completes"],
     ["thread.unarchived", "the thread is unarchived"],
     ["thread.metadata-updated", "the thread's branch changes"],

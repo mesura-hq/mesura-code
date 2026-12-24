@@ -10,7 +10,10 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ProjectEnrichment from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
-import { projectFaviconResolverForPath } from "./testkit/projectFaviconResolver.ts";
+import {
+  layerNoProjectFavicons,
+  projectFaviconResolverForPath,
+} from "./testkit/projectFaviconResolver.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 import * as Fiber from "effect/Fiber";
 
@@ -284,11 +287,7 @@ it.effect("keeps the last repository identity when Git times out on a later look
             ),
           ),
       }),
-      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-        invalidate: () => Effect.void,
-        resolvePath: () => Effect.succeed(null),
-        resolveEffectiveImage: () => Effect.succeed(null),
-      }),
+      layerNoProjectFavicons,
     );
 
     yield* Effect.gen(function* () {
@@ -326,11 +325,7 @@ it.effect(
               return identity(workspaceRoot);
             }),
         }),
-        Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-          invalidate: () => Effect.void,
-          resolveEffectiveImage: () => Effect.succeed(null),
-          resolvePath: () => Effect.succeed(null),
-        }),
+        layerNoProjectFavicons,
       );
 
       yield* Effect.gen(function* () {
@@ -380,11 +375,7 @@ it.effect("does not let a lookup invalidated mid-flight replace a newer last ide
             return identity(workspaceRoot, call);
           }),
       }),
-      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-        invalidate: () => Effect.void,
-        resolveEffectiveImage: () => Effect.succeed(null),
-        resolvePath: () => Effect.succeed(null),
-      }),
+      layerNoProjectFavicons,
     );
 
     yield* Effect.gen(function* () {
@@ -417,11 +408,7 @@ it.effect("keeps a lookup's identity when another root is invalidated mid-flight
             Effect.as(identity(workspaceRoot)),
           ),
       }),
-      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-        invalidate: () => Effect.void,
-        resolveEffectiveImage: () => Effect.succeed(null),
-        resolvePath: () => Effect.succeed(null),
-      }),
+      layerNoProjectFavicons,
     );
 
     yield* Effect.gen(function* () {

@@ -124,15 +124,11 @@ const fenceShell = vi.hoisted(() => {
         return read();
       }).pipe(Atom.setIdleTTL(0)),
     );
-    // One atom, as the production family keeps one per environment.
-    const connectedPhaseAtom = Atom.make("connected" as const);
     return {
       shells: createEnvironmentThreadShellAtoms({
         catalogValueAtom,
-        connectionPhaseAtom: () => connectedPhaseAtom,
         snapshotAtom,
-        threadGroupsEnabledAtom: () => Atom.make(false),
-        hiddenThreadTagsAtom: () => Atom.make(null),
+        ...(await mocks.connectedShellInputs()),
       }),
       projects: createEnvironmentProjectAtoms({ catalogValueAtom, snapshotAtom }),
     };
@@ -146,20 +142,10 @@ vi.mock("./state/projects", async (original) => ({
 vi.mock("./state/entities", async (original) => {
   const mocks = await fenceMocks();
   const actual = await original<typeof import("./state/entities")>();
-  const { Atom } = await import("effect/reactivity");
-  const { useAtomValue } = await import("@effect/atom-react");
-  const { environmentServerConfigsAtom } = await import("./state/server");
   const { shells } = await fenceShell.build();
-  const emptyShell = Atom.make(null);
   return {
     ...(await mocks.mockEntities(original)),
-    useThreadShells: () => useAtomValue(shells.threadShellsAtom),
-    useQuietThreadShells: () => useAtomValue(shells.quietThreadShellsAtom),
-    useThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef | null) =>
-      useAtomValue(ref === null ? emptyShell : shells.threadShellAtom(ref)),
-    useQuietThreadShell: (ref: import("@t3tools/contracts/environment").ScopedThreadRef | null) =>
-      useAtomValue(ref === null ? emptyShell : shells.quietThreadShellAtom(ref)),
-    useServerConfigs: () => useAtomValue(environmentServerConfigsAtom),
+    ...(await mocks.shellEntityHooks(shells)),
     // The app's own project lists, over the live-shaped snapshot above.
     useProjects: actual.useProjects,
     readProjects: actual.readProjects,
@@ -203,7 +189,11 @@ vi.mock("./state/query", async (original) => {
   };
 });
 vi.mock("./state/queries", async (original) => (await fenceMocks()).mockQueries(original));
-vi.mock("./state/threads", async (original) => (await fenceMocks()).mockThreads(original));
+// Thread links read the shell atoms directly.
+vi.mock("./state/threads", async (original) => ({
+  ...(await (await fenceMocks()).mockThreads(original)),
+  environmentThreadShells: (await fenceShell.build()).shells,
+}));
 vi.mock("./state/use-atom-command", async () => ({
   useAtomCommand:
     (command: { readonly label?: string } | null | undefined) => async (value: unknown) => {

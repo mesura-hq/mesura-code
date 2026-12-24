@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import { selectPairingEndpoint } from "@t3tools/client-runtime/environment-access";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   BoardAccess,
@@ -18,7 +19,6 @@ import { boardsOf } from "~/state/boardRpc";
 import { desktopNetworkAccessStateAtom } from "~/state/desktopNetworkAccess";
 import { usePreparedConnection } from "~/state/session";
 
-import { selectPairingEndpoint } from "../settings/ConnectionsSettings.logic";
 import { Button } from "../ui/button";
 import {
   Dialog,

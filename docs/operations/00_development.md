@@ -2,7 +2,7 @@
 
 ## First checkout
 
-Install [Vite+](https://viteplus.dev/guide/). This fork pins Node 26.13.1 (`.nvmrc`, and `engines.node` in `package.json`); Bun is optional:
+Install [Vite+](https://viteplus.dev/guide/). This fork pins Node 26.15.1 (`.nvmrc`, and `engines.node` in `package.json`); Bun is optional:
 
 ```sh
 curl -fsSL https://vite.plus | bash

@@ -253,7 +253,10 @@ vi.mock("@legendapp/list/react", () => ({
 }));
 
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { EMPTY_ENVIRONMENT_THREAD_STATE } from "@t3tools/client-runtime/state/threads";
+import {
+  EMPTY_ENVIRONMENT_THREAD_STATE,
+  ThreadSyncError,
+} from "@t3tools/client-runtime/state/threads";
 import * as Cause from "effect/Cause";
 import * as Option from "effect/Option";
 import * as AsyncResult from "effect/reactivity/AsyncResult";
@@ -283,7 +286,7 @@ import { setDictationMediaBackend } from "./dictation/recorder";
 import { __setClientSettingsForTests, getClientSettings } from "./hooks/useSettings";
 
 import { dictationEnvironment } from "./state/dictation";
-import { threadEnvironment } from "./state/threads";
+import { startComposerTurn, threadEnvironment } from "./state/threads";
 
 import {
   appRootFence,
@@ -363,6 +366,7 @@ async function setupBrowserFixture0() {
     [dictationEnvironment.retry, "retry"],
     [dictationEnvironment.cancel, "cancel"],
     [dictationEnvironment.setMode, "setMode"],
+    [startComposerTurn, "startTurn"],
     [threadEnvironment.startTurn, "startTurn"],
     [threadEnvironment.respondToUserInput, "respond"],
   ]);
@@ -1963,7 +1967,10 @@ describe("dictation phase 5 fence", () => {
     await recordInMode("send");
     const { jobId } = startedJob(0).input;
     await navigateAwayFromThread();
-    await setThreadState({ status: "synchronizing", error: Option.some("socket closed") });
+    await setThreadState({
+      status: "synchronizing",
+      error: Option.some(new ThreadSyncError({ detail: "socket closed" })),
+    });
 
     await pushJobs([job(jobId, { status: "completed", mode: "submit", text: "y resume" })]);
     expect(turnStarts()).toHaveLength(0);

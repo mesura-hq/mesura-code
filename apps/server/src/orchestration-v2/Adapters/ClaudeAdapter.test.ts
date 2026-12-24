@@ -2375,6 +2375,8 @@ describe("ClaudeAdapter approvals, permissions, settings restrictions & plan mod
         assert.deepStrictEqual((yield* opened()).env, {
           PATH: "/usr/bin",
           CLAUDE_CODE_ENABLE_CFC: "1",
+          // Mesura: present as undefined, which outranks an inherited probe marker.
+          MESURA_PROVIDER_PROBE: undefined,
         });
         assert.deepStrictEqual(sharedEnv, { PATH: "/usr/bin" });
 

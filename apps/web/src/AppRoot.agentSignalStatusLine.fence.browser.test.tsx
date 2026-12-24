@@ -69,7 +69,7 @@ vi.mock("./hooks/useHandleNewThread", async () => ({
 }));
 vi.mock("./hooks/useThreadActions", () => ({
   canTurnThreadIntoProject: () => false,
-  useAcknowledgeThreadWoke: () => fixture.acknowledgeWoke,
+  useMarkThreadVisited: () => fixture.acknowledgeWoke,
   useThreadActions: () => ({
     settleThread: fixture.settleThread,
     pinThread: async () => ({ _tag: "Success", value: undefined }),

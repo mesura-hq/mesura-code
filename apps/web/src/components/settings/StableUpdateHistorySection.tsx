@@ -16,7 +16,7 @@ import type {
   StableUpdateSupervisorReport,
 } from "@t3tools/contracts/stableUpdates";
 import { ExternalLinkIcon } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { useClientSettings } from "../../hooks/useSettings";
@@ -629,6 +629,7 @@ function StableUpdateAttemptCard({
  */
 export function StableUpdateHistorySection() {
   const gt = useGT();
+  const messages = useMessages();
   const state = useStableUpdateState();
   const { environments } = useEnvironments();
   const resolveHostLabel = useStableUpdateHostLabelResolver();
@@ -688,13 +689,13 @@ export function StableUpdateHistorySection() {
 
       {state.historyError !== null ? (
         <div role="alert" className="px-3 py-2.5 text-xs text-destructive sm:px-4">
-          {state.historyError}
+          {messages(state.historyError)}
         </div>
       ) : null}
 
       {state.lastError !== null ? (
         <div role="alert" className="px-3 py-2.5 text-xs text-destructive sm:px-4">
-          {state.lastError}
+          {messages(state.lastError)}
         </div>
       ) : null}
 

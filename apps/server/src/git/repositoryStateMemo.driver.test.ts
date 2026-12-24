@@ -113,6 +113,8 @@ describe("repository state memo through the git driver", () => {
         const systemConfig = NodePath.join(NodePath.dirname(repo), "system.gitconfig");
         NodeFS.writeFileSync(systemConfig, "[t3code]\n\tsystem = one\n");
         vi.stubEnv("GIT_CONFIG_SYSTEM", systemConfig);
+        // An inherited value makes Git ignore the file above.
+        vi.stubEnv("GIT_CONFIG_NOSYSTEM", undefined);
         yield* Effect.addFinalizer(() => Effect.sync(() => vi.unstubAllEnvs()));
         expect(yield* asSweep(memoized.readConfigValue(repo, "t3code.system"))).toBe("one");
         yield* nextTurn;

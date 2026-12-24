@@ -6,7 +6,7 @@ import {
 } from "@t3tools/client-runtime/stable-updates";
 import type { StableUpdateHostPendingReason } from "@t3tools/contracts/stableUpdates";
 import { CircleArrowUpIcon, LoaderCircleIcon } from "lucide-react";
-import { T, useGT } from "gt-react";
+import { T, useGT, useMessages } from "gt-react";
 import { type KeyboardEvent as ReactKeyboardEvent, useEffect, useState } from "react";
 
 import { cn } from "../../lib/utils";
@@ -204,6 +204,7 @@ export function StableUpdateSidebarButton() {
  */
 export function StableUpdateStatusCard() {
   const gt = useGT();
+  const messages = useMessages();
   const resolveHostLabel = useStableUpdateHostLabelResolver();
   const resolvePendingReason = usePendingReasonText();
   const { state, summary, coordinatorConnected, canMaintain } = useStableUpdateLiveSummary();
@@ -443,7 +444,7 @@ export function StableUpdateStatusCard() {
       ))}
       {state.lastError !== null ? (
         <p role="alert" className="text-destructive leading-snug break-words">
-          {state.lastError}
+          {messages(state.lastError)}
         </p>
       ) : null}
       {hasActions ? (

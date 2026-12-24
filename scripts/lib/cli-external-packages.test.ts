@@ -65,6 +65,7 @@ describe("selectCliRuntimeExternalDependencies", () => {
         "koffi",
         "msgpackr",
         "node-pty",
+        "onnxruntime-node",
         "playwright-core",
         "speech-rule-engine",
         "transcribe-cpp",

@@ -13,6 +13,7 @@ import { applyThreadPullRequestLinkUpdate } from "../sourceControl/threadPullReq
 import { projectTurnItemForWire } from "./WireProjection.ts";
 // Mesura: the Software Factory run label on thread shells.
 import { factoryRunShellLabeler } from "./FactoryCards.ts";
+import { threadSubthreadMark } from "../persistence/mesuraSchema.ts";
 import * as Digest from "effect/crypto/Digest";
 import * as Stream from "effect/Stream";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
@@ -13122,6 +13123,13 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
         `CASE WHEN json_valid(t.payload_json) THEN ${read}(t.payload_json, '${path}') END`,
       );
 
+    // Mesura: migrations 98 and 138 do not index the mark, so it has its own partial index.
+    const indexedSubthreadMark = sql.literal(`(
+      SELECT ${threadSubthreadMark("marked.")}
+      FROM orchestration_v2_projection_threads marked INDEXED BY idx_mesura_threads_subthread
+      WHERE marked.thread_id = t.thread_id AND ${threadSubthreadMark("marked.")} IS NOT NULL
+    )`);
+
     // Mirrors threadShellFromProjection: a provider-native subagent's live runless root turn.
     const runlessWorkShellColumn = (column: "status" | "started_at") => {
       const value = sql.literal(`n.${column}`);
@@ -14697,7 +14705,7 @@ export const layer: Layer.Layer<ProjectionStoreV2, never, ProjectionStoreService
           ${indexedField("$.lineage.parentThreadId")} AS parent_thread_id,
           ${indexedField("$.lineage.rootThreadId")} AS root_thread_id,
           ${indexedField("$.lineage.sideChat")} AS side_chat,
-          ${indexedField("$.lineage.subthread")} AS subthread,
+          ${indexedSubthreadMark} AS subthread,
           ${indexedField("$.lineage.workflowStep")} AS workflow_step,
           ${indexedField("$.delegatedFrom.environmentId")} AS delegated_from_environment_id,
           ${indexedField("$.delegatedFrom.threadId")} AS delegated_from_thread_id,
