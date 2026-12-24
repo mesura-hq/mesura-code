@@ -1,5 +1,6 @@
 import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
 import { compareSemverVersions } from "@t3tools/shared/semver";
+import { PUBLISHED_RELEASE_BASE_URL } from "@t3tools/shared/stateHome";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Ref from "effect/Ref";
@@ -22,7 +23,8 @@ import * as DesktopState from "./DesktopState.ts";
 import { escapeHtml, renderHtml } from "../DesktopHtml.ts";
 import recoveryTemplate from "./startupRecovery.html?raw";
 
-const RELEASES_URL = "https://github.com/pingdotgg/t3code/releases";
+// Mesura: null while the fork publishes no releases. Upstream's page would install another product.
+const RELEASES_URL = PUBLISHED_RELEASE_BASE_URL?.replace(/\/download\/?$/u, "") ?? null;
 // Buttons are plain links to this host; will-navigate cancels them and runs the action.
 const ACTION_ORIGIN = "https://startup-recovery.invalid";
 
@@ -99,6 +101,14 @@ function describeOffer(offer: StartupRecoveryOffer): { text: string; action: str
         action: "",
       };
     case "Releases":
+      if (RELEASES_URL === null) {
+        return {
+          text: m(
+            msg("Install a newer Mesura Code build, or go back to the last one that worked."),
+          ),
+          action: "",
+        };
+      }
       return {
         text: m(msg("Check the releases page for updates.")),
         action: actionLink("releases", m(msg("Open releases")), true),
@@ -213,7 +223,7 @@ export const listen: Effect.Effect<
         return;
       }
       case "releases":
-        yield* electronShell.openExternal(RELEASES_URL);
+        if (RELEASES_URL !== null) yield* electronShell.openExternal(RELEASES_URL);
         return;
       case "copy": {
         const failure = yield* Ref.get(failureRef);

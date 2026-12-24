@@ -6376,7 +6376,9 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
       );
       const nowMs = DateTime.toEpochMillis(now);
       // As the client shows it: a wait marked for the user after the snooze wakes the member.
+      // Mesura: so does its agent's open question.
       const asleep = (member: (typeof members)[number]) =>
+        !agentSignalNeedsInput(member) &&
         isSnoozed(member, nowMs) &&
         !(member.pendingBackgroundTasks ?? []).some(
           (task) =>
@@ -6393,6 +6395,7 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
         // Unlike a snooze the user picks, a join never hides a card, a guest message or a failure.
         const needsUser =
           shell === null ||
+          agentSignalNeedsInput(shell) ||
           shell.pendingRuntimeRequest !== null ||
           (shell.pendingGuestMessageCount ?? 0) > 0 ||
           backgroundWorkNeedsUserAction(shell.pendingBackgroundTasks ?? []) ||
@@ -6433,6 +6436,8 @@ const makeOrchestrator = Effect.fn("orchestrationV2.Orchestrator.layer")(functio
             titleRegeneration: null,
             guestShare: null,
             pullRequests: thread.pullRequests?.map((link) => withPullRequestWatch(link, undefined)),
+            // Mesura: archiving resolves whatever the agent declared, as settling does.
+            agentSignal: null,
             updatedAt: now,
           };
         case "thread.unarchive":

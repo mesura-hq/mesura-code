@@ -33,7 +33,7 @@ import {
 import type { AntigravityInstallationError } from "./AntigravityInstallation.ts";
 
 /** The first release with `agy usage`. */
-const ANTIGRAVITY_USAGE_MIN_VERSION = "1.5.22";
+export const ANTIGRAVITY_USAGE_MIN_VERSION = "1.5.22";
 
 const PROBE_TIMEOUT_MS = 30_000;
 
@@ -77,7 +77,7 @@ const WINDOWS: Record<
 };
 
 /** Maps `agy usage --json` output; groups such as Gemini and Claude/GPT are metered apart. */
-function antigravityUsageOutputToLimits(
+export function antigravityUsageOutputToLimits(
   stdout: string,
   checkedAt: string,
 ): ServerProviderUsageLimits {

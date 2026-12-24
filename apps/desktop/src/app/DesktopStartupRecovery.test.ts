@@ -37,6 +37,12 @@ it("does not offer a downgrade after a startup failure", () => {
   ).toEqual({ _tag: "Releases" });
 });
 
+it("has no update to offer when the updater is off", () => {
+  expect(
+    resolveStartupRecoveryOffer(updateState({ enabled: false, status: "disabled" }), "generic"),
+  ).toEqual({ _tag: "Releases" });
+});
+
 it.effect.each([false, true])("shows a refusal after a crash (started: %s)", (started) =>
   Effect.scoped(
     Effect.gen(function* () {
@@ -100,7 +106,14 @@ it.effect.each([false, true])("shows a refusal after a crash (started: %s)", (st
         output: "Failure details",
       });
       yield* Deferred.await(checked);
-      if (!started) expect(yield* Queue.take(loaded)).toContain("Failure details");
+      if (!started) {
+        const generic = yield* Queue.take(loaded);
+        expect(generic).toContain("Failure details");
+        // Mesura publishes no releases, and upstream's page would install another product.
+        expect(generic).toContain("go back to the last one that worked");
+        expect(generic).toContain("https://startup-recovery.invalid/copy");
+        expect(generic).not.toContain("https://startup-recovery.invalid/releases");
+      }
       yield* SubscriptionRef.set(state.primaryBackendStartup, {
         _tag: "Failing",
         reason: "Server refused startup",

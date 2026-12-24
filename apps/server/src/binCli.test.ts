@@ -58,3 +58,11 @@ it.effect("runCliWith renders full subcommand help for `t3 --help true service`"
     assert.include(output, "status");
   }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
 );
+
+// `packages/ssh/src/tunnel.ts` runs a remote host's `t3` only when its help names this product.
+it.effect("root help names Mesura Code, not only the shared `t3` command", () =>
+  Effect.gen(function* () {
+    yield* runCliWith(["--help"], { version: "0.0.0" });
+    assert.include((yield* TestConsole.logLines).map(String).join("\n"), "Mesura Code");
+  }).pipe(Effect.provide(Layer.merge(CliTestLayer, Layer.fresh(TestConsole.layer)))),
+);

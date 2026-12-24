@@ -13,6 +13,10 @@ import { afterAll, expect } from "vite-plus/test";
 import * as NodeChildProcess from "node:child_process";
 
 import { ManagedPolicyFileError } from "@t3tools/shared/managedPolicyFile";
+import {
+  DEFAULT_STATE_HOME_DIR_NAME,
+  INSTALLED_T3_CODE_HOME_DIR_NAME,
+} from "@t3tools/shared/stateHome";
 import * as DesktopManagedPolicy from "../app/DesktopManagedPolicy.ts";
 import {
   buildWslRuntimeInstallScript,
@@ -120,6 +124,7 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     const archivePath = `${work}/wsl-runtime.tar.gz`;
     const archiveSha = readField(result.stdout, "archiveSha");
     const runtimeId = `sha256-${archiveSha}`;
+    const runtimeParent = `${work}/home/${DEFAULT_STATE_HOME_DIR_NAME}/wsl-runtime`;
     // WSL does not inherit HOME; embed the fixture's override in the script.
     const installScript = (archive = archivePath, sha = archiveSha, t3Home: string | null = null) =>
       [
@@ -132,9 +137,9 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
       archivePath,
       archiveSha,
       runtimeId,
-      runtimeParent: `${work}/home/.t3/wsl-runtime`,
-      runtimeRoot: `${work}/home/.t3/wsl-runtime/${runtimeId}`,
-      serverEntry: `${work}/home/.t3/wsl-runtime/${runtimeId}/t3`,
+      runtimeParent,
+      runtimeRoot: `${runtimeParent}/${runtimeId}`,
+      serverEntry: `${runtimeParent}/${runtimeId}/t3`,
       installScript,
       install: (archive?: string, sha?: string, t3Home?: string | null) =>
         runShell(installScript(archive, sha, t3Home)),
@@ -224,13 +229,49 @@ describe.skipIf(posixShellRunner === null)("WSL runtime install script (executed
     expect(leftovers.stdout.trim()).toBe("");
   });
 
+  it("stages, selects and prunes beside an installed T3 Code without touching its runtimes", () => {
+    const fixture = createFixture();
+    const theirs = `${fixture.work}/home/${INSTALLED_T3_CODE_HOME_DIR_NAME}/wsl-runtime`;
+    const seeded = runShell(
+      [
+        "set -eu",
+        // Old enough, unselected and idle: pruning in this directory would remove the oldest two.
+        ...["sha256-a", "sha256-b", "sha256-c"].flatMap((id, index) => [
+          `mkdir -p ${sh(`${theirs}/${id}`)}`,
+          `printf ready > ${sh(`${theirs}/${id}/.t3code-wsl-runtime-ready`)}`,
+          `touch -d "${String(9 - index)} hours ago" ${sh(`${theirs}/${id}`)}`,
+        ]),
+        `ln -s sha256-c ${sh(`${theirs}/current`)}`,
+      ].join("\n"),
+    );
+    expect(seeded.status, seeded.stderr).toBe(0);
+    const listTheirs = () =>
+      runShell(`set -eu\ncd ${sh(theirs)}\nfind . -printf '%p %l %T@\\n' | sort`).stdout;
+    const before = listTheirs();
+    expect(before).toContain("./current sha256-c");
+
+    expect(parseWslRuntimeRoot(fixture.install().stdout)).toBe(fixture.runtimeRoot);
+    const pruned = runShell(
+      `export HOME=${sh(`${fixture.work}/home`)}\n${buildWslRuntimePruneScript(fixture.runtimeId, null)}`,
+    );
+    expect(pruned.status, pruned.stderr).toBe(0);
+    expect(listTheirs()).toBe(before);
+
+    // A login shell's T3CODE_HOME still decides where the runtime goes.
+    const override = `${fixture.work}/custom-home`;
+    const overridden = fixture.install(undefined, undefined, override);
+    expect(parseWslRuntimeRoot(overridden.stdout)).toBe(
+      `${override}/wsl-runtime/${fixture.runtimeId}`,
+    );
+  });
+
   it("prunes old and markerless caches without touching retained, active, locked, or unrelated roots", () => {
     const result = runShell(
       [
         "set -eu",
         "work=$(mktemp -d)",
         'home="$work/home"',
-        'runtime_parent="$home/.t3/wsl-runtime"',
+        `runtime_parent="$home/${DEFAULT_STATE_HOME_DIR_NAME}/wsl-runtime"`,
         'mkdir -p "$runtime_parent"',
         'make_ready() { mkdir -p "$runtime_parent/$1"; printf ready > "$runtime_parent/$1/.t3code-wsl-runtime-ready"; }',
         "make_ready sha256-current",

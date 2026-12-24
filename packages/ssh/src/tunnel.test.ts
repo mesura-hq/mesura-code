@@ -176,11 +176,12 @@ describe("ssh tunnel scripts", () => {
   });
 
   it.each([
-    { installed: ARCHIVE.archiveVersion, status: 0, reuses: true },
-    { installed: "9.9.9", status: 0, reuses: false },
+    { product: "Mesura Code", installed: ARCHIVE.archiveVersion, status: 0, reuses: true },
+    { product: "Mesura Code", installed: "9.9.9", status: 0, reuses: false },
+    { product: "T3 Code", installed: ARCHIVE.archiveVersion, status: 0, reuses: false },
   ])(
-    "reuses a host t3 only at exactly the requested version: installed $installed, status $status",
-    ({ installed, status, reuses }) => {
+    "reuses a host t3 only at exactly the requested version: $product $installed, status $status",
+    ({ product, installed, status, reuses }) => {
       const root = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "t3-ssh-runner-"));
       try {
         const bin = NodePath.join(root, "bin");
@@ -194,7 +195,7 @@ describe("ssh tunnel scripts", () => {
         );
         NodeFS.writeFileSync(
           NodePath.join(bin, "t3"),
-          `#!/bin/sh\ncase "$1" in --version) echo "t3 v${installed}"; exit ${status} ;; *) echo "host t3 $*" ;; esac\n`,
+          `#!/bin/sh\ncase "$1" in --version) echo "t3 v${installed}"; exit ${status} ;; --help) echo "Run ${product} in this terminal." ;; *) echo "host t3 $*" ;; esac\n`,
           { mode: 0o755 },
         );
         const runner = NodePath.join(root, "run-t3.sh");
@@ -212,6 +213,16 @@ describe("ssh tunnel scripts", () => {
         } else {
           assert.notEqual(result.status, 0);
           assert.include(result.stderr, "has no t3 release archive.");
+          assert.equal(result.stdout, "");
+          // Without a release origin the launch refuses instead of settling for the host's t3.
+          NodeFS.writeFileSync(runner, SshTunnel.buildRemoteT3RunnerScript(ARCHIVE));
+          const refused = NodeChildProcess.spawnSync("sh", [runner, "serve"], {
+            encoding: "utf8",
+            env: { HOME: NodePath.join(root, "home"), PATH: `${bin}:${process.env.PATH ?? ""}` },
+          });
+          assert.notEqual(refused.status, 0);
+          assert.equal(refused.stdout, "");
+          assert.include(refused.stderr, "No Mesura Code server is installed on this host");
         }
       } finally {
         NodeFS.rmSync(root, { recursive: true, force: true });

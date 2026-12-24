@@ -1,6 +1,6 @@
 /**
  * Mesura: Antigravity's quota, read by the usage dock through the same `agy usage` probe the
- * composer already shows, so the dock opens no second route to Google.
+ * composer already shows. An instance with no sign-in of its own is read through the `agy` CLI's.
  *
  * @module usage/antigravityAccountLimits
  */
@@ -12,13 +12,34 @@ import {
 } from "@t3tools/contracts/accountLimits";
 import type { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
+import type { AntigravitySettings } from "@t3tools/contracts/settings";
+import { collectUint8StreamText } from "@t3tools/provider-core/server/collectStreamText";
 import type { AccountLimitsRead } from "@t3tools/provider-core/server/driver";
 import { ProviderDriverError } from "@t3tools/provider-core/server/errors";
+import { makeUnavailableUsageLimits } from "@t3tools/provider-core/server/usageLimits";
+import * as HostProcess from "@t3tools/shared/HostProcess";
+import { compareSemverVersions } from "@t3tools/shared/semver";
+import { resolveSpawnCommand } from "@t3tools/shared/shell";
 import * as Clock from "effect/Clock";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
+import * as Path from "effect/Path";
 import * as Schema from "effect/Schema";
+import type * as Scope from "effect/Scope";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
+import {
+  antigravityUsageEnvironment,
+  resolveAntigravityCaBundle,
+} from "../provider/antigravityAuthSupport.ts";
+import type { AntigravityInstallationError } from "../provider/AntigravityInstallation.ts";
+import {
+  ANTIGRAVITY_USAGE_MIN_VERSION,
+  antigravityUsageOutputToLimits,
+} from "../provider/antigravityUsageLimits.ts";
 import { type NormalizedAccountLimits, windowIdAndLabel } from "./accountLimitsNormalize.ts";
 
 const decodeUsageLimits = Schema.decodeUnknownOption(ServerProviderUsageLimits);
@@ -93,6 +114,134 @@ export function makeAntigravityAccountLimitsReader(input: {
     ];
   });
 }
+
+const TOKEN_FILE = "antigravity-oauth-token";
+const decodeTokenEmail = Schema.decodeUnknownOption(
+  Schema.fromJsonString(Schema.Struct({ id_token_email: Schema.optional(Schema.String) })),
+);
+
+/**
+ * The instance's probe and address, or the `agy` CLI's own sign-in while the instance has no
+ * token. The CLI reads its token in place: the dock never copies or moves it.
+ */
+export const withAntigravityCliSignIn = Effect.fn("AntigravityAccountLimits.withCliSignIn")(
+  function* (input: {
+    readonly probe: Effect.Effect<AntigravityUsageProbeResult>;
+    readonly accountEmail: Effect.Effect<string | undefined>;
+    readonly profileDirectory: string;
+    readonly authMethod: AntigravitySettings["authMethod"];
+    readonly environment: NodeJS.ProcessEnv;
+    readonly customExecutable: boolean;
+    readonly executable: Effect.Effect<
+      { readonly executablePath: string; readonly version: string | null },
+      AntigravityInstallationError,
+      Scope.Scope
+    >;
+  }) {
+    const fs = yield* FileSystem.FileSystem;
+    const path = yield* Path.Path;
+    const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
+    const platform = yield* HostProcess.Platform;
+    const home = input.environment.HOME;
+    // Only stock `agy` on Linux reads this home's token file: macOS may use the Keychain, Windows
+    // another home, and a custom launcher another HOME. Business quotas ignore their shared pool.
+    if (
+      platform !== "linux" ||
+      input.customExecutable ||
+      !home ||
+      input.authMethod !== "oauth-personal"
+    ) {
+      return { probe: input.probe, accountEmail: input.accountEmail };
+    }
+    const caBundlePath = yield* resolveAntigravityCaBundle(platform, input.environment);
+    const cliTokenPath = path.join(home, ".gemini", "antigravity-cli", TOKEN_FILE);
+    // A token this process cannot check counts as present, so it never yields to another account.
+    const instanceHasToken = Effect.forEach([TOKEN_FILE, `${TOKEN_FILE}-unified`], (file) =>
+      fs
+        .exists(path.join(input.profileDirectory, "antigravity-acp", file))
+        .pipe(Effect.orElseSucceed(() => true)),
+    ).pipe(Effect.map((present) => present.includes(true)));
+    // The session marker makes `agy` use its unified account, which this file does not name.
+    const cliFileEmail = Effect.gen(function* () {
+      if (yield* fs.exists(`${cliTokenPath}-unified-session`)) return undefined;
+      const token = decodeTokenEmail(yield* fs.readFileString(cliTokenPath));
+      return Option.getOrUndefined(token)?.id_token_email?.trim() || undefined;
+    }).pipe(Effect.orElseSucceed(() => undefined));
+
+    const readCliSignIn = Effect.gen(function* () {
+      const checkedAt = DateTime.formatIso(yield* DateTime.now);
+      const executable = yield* input.executable;
+      if (
+        executable.version !== null &&
+        compareSemverVersions(executable.version, ANTIGRAVITY_USAGE_MIN_VERSION) < 0
+      ) {
+        return makeUnavailableUsageLimits({ checkedAt, reason: "unsupported" });
+      }
+      const cwd = yield* fs.makeTempDirectoryScoped({ prefix: "mesura-agy-cli-usage-" });
+      const logFile = path.join(cwd, "usage.log");
+      const env = antigravityUsageEnvironment(platform, input.environment, home, caBundlePath);
+      const args = ["--log-file", logFile, "usage", "--json"];
+      const resolved = yield* resolveSpawnCommand(executable.executablePath, args, { env });
+      const emailBefore = yield* cliFileEmail;
+      const child = yield* spawner.spawn(
+        ChildProcess.make(resolved.command, resolved.args, {
+          cwd,
+          env,
+          extendEnv: false,
+          shell: resolved.shell,
+          stdin: "ignore",
+        }),
+      );
+      const [stdout, stderr, exitCode] = yield* Effect.all(
+        [
+          collectUint8StreamText({ stream: child.stdout, maxBytes: 256 * 1024 }),
+          collectUint8StreamText({ stream: child.stderr, maxBytes: 16 * 1024 }),
+          child.exitCode,
+        ],
+        { concurrency: "unbounded" },
+      );
+      if (Number(exitCode) !== 0) {
+        const signedOutOrOld = /please sign in|unexpected argument "usage"/i.test(stderr.text);
+        return makeUnavailableUsageLimits({
+          checkedAt,
+          reason: signedOutOrOld ? "unsupported" : "probeFailed",
+        });
+      }
+      const limits = antigravityUsageOutputToLimits(stdout.text, checkedAt);
+      // Upstream's probe reads the same line. It names the account this invocation used, while the
+      // token file proves it only if no sign-in replaced it during the read.
+      const log = yield* fs.readFileString(logFile).pipe(Effect.orElseSucceed(() => ""));
+      const logEmail = /applyAuthResult: email=([^,\s@]+@[^,\s@]+), authMethod=/u.exec(log)?.[1];
+      const emailAfter = yield* cliFileEmail;
+      return {
+        ...limits,
+        cliEmail: logEmail ?? (emailBefore === emailAfter ? emailAfter : undefined),
+      };
+    }).pipe(
+      Effect.scoped,
+      Effect.timeout("30 seconds"),
+      Effect.catch(() =>
+        Effect.map(DateTime.now, (now) =>
+          makeUnavailableUsageLimits({
+            checkedAt: DateTime.formatIso(now),
+            reason: "probeFailed",
+          }),
+        ),
+      ),
+    );
+
+    return {
+      probe: Effect.flatMap(
+        instanceHasToken,
+        (present): Effect.Effect<AntigravityUsageProbeResult> =>
+          present ? input.probe : readCliSignIn,
+      ),
+      accountEmail: Effect.flatMap(instanceHasToken, (present) =>
+        present ? input.accountEmail : cliFileEmail,
+      ),
+    };
+  },
+);
 
 /** The model group in a window label such as "Claude and GPT weekly"; Gemini's own omit it. */
 function windowFamily(label: string): string {

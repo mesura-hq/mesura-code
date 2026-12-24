@@ -65,17 +65,19 @@ const adapter = {
 } as ProviderAdapter.ProviderAdapter["Service"];
 
 const layerDatabase = SqlitePersistence.layerMemory;
-const layerOrchestration = Layer.mergeAll(
-  layerDatabase,
-  ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
-  CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
-  ServerSettings.layerTest().pipe(Layer.orDie),
-  ProviderReplayHarness.layerWithRegistry(
-    { name: "thread-signal" },
-    ProviderAdapterRegistry.layerFromAdapters([adapter]),
-    { databaseLayer: layerDatabase, runEffectWorker: false },
-  ),
-);
+const makeLayerOrchestration = (options: { readonly threadGroupsEnabled?: boolean } = {}) =>
+  Layer.mergeAll(
+    layerDatabase,
+    ProjectionStore.layer.pipe(Layer.provide(NodeCrypto.layer), Layer.provide(layerDatabase)),
+    CommandReceiptStore.layer.pipe(Layer.provide(layerDatabase)),
+    ServerSettings.layerTest().pipe(Layer.orDie),
+    ProviderReplayHarness.layerWithRegistry(
+      { name: "thread-signal" },
+      ProviderAdapterRegistry.layerFromAdapters([adapter]),
+      { databaseLayer: layerDatabase, runEffectWorker: false, ...options },
+    ),
+  );
+const layerOrchestration = makeLayerOrchestration();
 const layerThreadManagement = ThreadManagementService.layer.pipe(
   Layer.provideMerge(layerOrchestration),
 );
@@ -553,6 +555,85 @@ describe("thread signal review regressions", () => {
         note: "Which branch?",
       });
     }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect(
+    "signal regression: archiving clears the signal and unarchiving does not restore it",
+    () =>
+      Effect.gen(function* () {
+        const orchestrator = yield* Orchestrator.OrchestratorV2;
+        const threadManagement = yield* ThreadManagementService.ThreadManagementService;
+        const threadId = yield* createThread("archive-clears");
+        const run = yield* userMessage(threadId, "archive-clears");
+        const result = yield* callTool(threadId, "t3_thread_organize", { action: "archive" });
+        assert.deepEqual(result.structuredContent, { archivesWhenTurnEnds: true });
+        assert.equal((yield* readSignal(threadId))?.kind, "ready_to_close");
+
+        yield* endRun(run, "completed", "archive-clears");
+        // The deferred archive forked by the tool call is this same method.
+        yield* threadManagement.closeAfterRun({
+          action: "archive",
+          projectId: (yield* readShell(threadId)).projectId,
+          threadId,
+          runId: run.id,
+        });
+        const archived = (yield* orchestrator.getThreadProjection(threadId)).thread;
+        assert.isNotNull(archived.archivedAt);
+        assert.isNull(archived.agentSignal ?? null);
+
+        yield* orchestrator.dispatch({
+          type: "thread.unarchive",
+          commandId: CommandId.make("unarchive:archive-clears"),
+          threadId,
+        });
+        assert.isNull(yield* readSignal(threadId));
+      }).pipe(Effect.provide(layerTest)),
+  );
+
+  it.effect("signal regression: joining a group never hides a thread behind an open question", () =>
+    Effect.gen(function* () {
+      const orchestrator = yield* Orchestrator.OrchestratorV2;
+      const snoozedUntil = "2099-07-25T09:00:00.000Z";
+      const join = Effect.fnUntraced(function* (threadId: ThreadId, groupId: string) {
+        yield* orchestrator.dispatch({
+          type: "thread.group.set",
+          commandId: CommandId.make(`join:${groupId}:${threadId}`),
+          threadId,
+          group: { id: groupId, name: groupId },
+        });
+        const joined = (yield* orchestrator.getThreadProjection(threadId)).thread.snoozedUntil;
+        return joined == null ? null : DateTime.formatIso(joined);
+      });
+      const askUser = (threadId: ThreadId) =>
+        orchestrator.dispatch({
+          type: "thread.agent-signal.set",
+          commandId: CommandId.make(`ask:${threadId}`),
+          threadId,
+          kind: "needs_input",
+        });
+      const sleepingMember = Effect.fnUntraced(function* (groupId: string) {
+        const threadId = yield* createThread(`${groupId}-member`);
+        yield* join(threadId, groupId);
+        yield* orchestrator.dispatch({
+          type: "thread.snooze",
+          commandId: CommandId.make(`snooze:${threadId}`),
+          threadId,
+          snoozedUntil,
+        });
+        return threadId;
+      });
+
+      const member = yield* sleepingMember("asking-member");
+      // While every member sleeps, a joining thread sleeps too.
+      assert.equal(yield* join(yield* createThread("sleeps"), "asking-member"), snoozedUntil);
+      yield* askUser(member);
+      assert.isNull(yield* join(yield* createThread("stays-awake"), "asking-member"));
+
+      yield* sleepingMember("asking-joiner");
+      const joiner = yield* createThread("asking-joiner");
+      yield* askUser(joiner);
+      assert.isNull(yield* join(joiner, "asking-joiner"));
+    }).pipe(Effect.provide(makeLayerOrchestration({ threadGroupsEnabled: true }))),
   );
 
   it.effect("signal regression P2-1: a note over the bound is rejected, not truncated", () =>

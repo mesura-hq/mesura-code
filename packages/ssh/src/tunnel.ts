@@ -693,7 +693,11 @@ T3_SYSTEM_EXECUTABLE="$(command -v t3 2>/dev/null || true)"
 if [ -n "$T3_SYSTEM_EXECUTABLE" ] && T3_SYSTEM_VERSION="$("$T3_SYSTEM_EXECUTABLE" --version 2>/dev/null)" && [ "$T3_SYSTEM_VERSION" = "t3 v$T3_ARCHIVE_VERSION" ]; then
   # A matching host-provided runtime supports platforms such as musl Linux,
   # where the portable release archive cannot run.
-  exec "$T3_SYSTEM_EXECUTABLE" "$@"
+  # Mesura: an installed T3 Code has the same command and can have the same version. Only the
+  # fork's help names the product, and --help opens no state home.
+  case "$("$T3_SYSTEM_EXECUTABLE" --help 2>/dev/null || true)" in
+    *"Mesura Code"*) exec "$T3_SYSTEM_EXECUTABLE" "$@" ;;
+  esac
 fi
 # Self-contained release archive: no Node, npm, or compiler on the remote.
 # Unpacked into the pinned-runtime layout so \`t3 service install\` reuses it.

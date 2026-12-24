@@ -35,6 +35,33 @@ const layerHostScopes = Layer.effect(AgentScope, AgentScopeLive.make).pipe(
   Layer.provide(ServerConfig.layerTest(process.cwd(), { prefix: "t3-acp-scope-" })),
 );
 
+/** A program that reports to the probe on `port` and stays until something ends it. */
+const heldProgram = (port: number) =>
+  `(async () => { ${processProbeSource(port)} setInterval(() => {}, 1000); })();`;
+const spawnProgram = (program: string, detached: boolean) =>
+  `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(program)}], { detached: ${detached}, stdio: "ignore" }).unref();`;
+
+/** Opens a session whose agent runs `script`; closing the returned scope closes the session. */
+const openSession = Effect.fnUntraced(function* (script: string) {
+  const scope = yield* Scope.make();
+  yield* AcpSessionRuntime.make({
+    cwd: process.cwd(),
+    clientInfo: { name: "t3-test", version: "0.0.0" },
+    spawn: {
+      command: process.execPath,
+      args: ["-e", `${script} setInterval(() => {}, 1000);`],
+      shell: false,
+    },
+  }).pipe(
+    Effect.provideService(Scope.Scope, scope),
+    Effect.provideService(
+      SecureRandom.SecureRandom,
+      SecureRandom.make((size) => new Uint8Array(size).fill(8)),
+    ),
+  );
+  return scope;
+});
+
 describe("AcpSessionRuntime process scope", () => {
   it.live.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "reports an agent's SIGKILL to its scope, but not the one that closes the session",
@@ -77,55 +104,47 @@ describe("AcpSessionRuntime process scope", () => {
   // Mesura: agents leave detached helpers behind, which no signal to the agent's group reaches.
   it.effect.skipIf(HostProcess.Platform.defaultValue() !== "linux")(
     "closing a session ends a detached double fork and nothing outside the scope",
-    () =>
+    (ctx) =>
       Effect.gen(function* () {
         const agentScope = yield* AgentScope;
+        const { unit } = yield* agentScope.wrap({ command: "true", args: [], name: "acp" });
+        if (unit === undefined) {
+          return ctx.skip("Needs a systemd user manager that can hold the agent in a scope.");
+        }
         const outside = yield* makeProcessProbe;
         const detached = yield* makeProcessProbe;
-        const held = (port: number) =>
-          `(async () => { ${processProbeSource(port)} setInterval(() => {}, 1000); })();`;
         const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
         const bystander = yield* spawner.spawn(
-          ChildProcess.make(process.execPath, ["-e", held(outside.port)]),
+          ChildProcess.make(process.execPath, ["-e", heldProgram(outside.port)]),
         );
         yield* outside.started;
 
-        const fork = (program: string) =>
-          `require("node:child_process").spawn(process.execPath, ["-e", ${JSON.stringify(program)}], { detached: true, stdio: "ignore" }).unref();`;
-        const agent = `${fork(fork(held(detached.port)))} setInterval(() => {}, 1000);`;
-        let unit: string | undefined;
-        const scope = yield* Scope.make();
-        yield* AcpSessionRuntime.make({
-          cwd: process.cwd(),
-          clientInfo: { name: "t3-test", version: "0.0.0" },
-          spawn: { command: process.execPath, args: ["-e", agent], shell: false },
-        }).pipe(
-          Effect.provideService(Scope.Scope, scope),
-          Effect.provideService(
-            SecureRandom.SecureRandom,
-            SecureRandom.make((size) => new Uint8Array(size).fill(8)),
-          ),
-          Effect.provideService(AgentScope, {
-            ...agentScope,
-            wrap: (input) =>
-              agentScope.wrap(input).pipe(
-                Effect.tap((wrapped) =>
-                  Effect.sync(() => {
-                    unit = wrapped.unit;
-                  }),
-                ),
-              ),
-          }),
-        );
+        const doubleFork = spawnProgram(spawnProgram(heldProgram(detached.port), true), true);
+        const session = yield* openSession(doubleFork);
         yield* detached.started;
-        yield* Scope.close(scope, Exit.void).pipe(TestClock.withLive);
-        // A host without a systemd user manager has no scope, so only the agent's group ends.
-        if (unit === undefined) return;
+        yield* Scope.close(session, Exit.void).pipe(TestClock.withLive);
         yield* detached.exited;
         expect(yield* bystander.isRunning).toBe(true);
       }).pipe(
         Effect.scoped,
         Effect.provide(layerHostScopes.pipe(Layer.provideMerge(NodeServices.layer))),
+      ),
+  );
+
+  // A host without a systemd user manager has no scope, so only the agent's own group ends.
+  it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32")(
+    "closing a session without a scope still ends what the agent left in its process group",
+    () =>
+      Effect.gen(function* () {
+        const child = yield* makeProcessProbe;
+        const session = yield* openSession(spawnProgram(heldProgram(child.port), false));
+        yield* child.started;
+        yield* Scope.close(session, Exit.void).pipe(TestClock.withLive);
+        yield* child.exited;
+      }).pipe(
+        Effect.scoped,
+        Effect.provideService(AgentScope, AgentScope.defaultValue()),
+        Effect.provide(NodeServices.layer),
       ),
   );
 });

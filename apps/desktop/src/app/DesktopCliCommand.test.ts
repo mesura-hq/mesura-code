@@ -5,6 +5,10 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import * as HostProcess from "@t3tools/shared/HostProcess";
+import {
+  DEFAULT_STATE_HOME_DIR_NAME,
+  INSTALLED_T3_CODE_HOME_DIR_NAME,
+} from "@t3tools/shared/stateHome";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
@@ -470,7 +474,18 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         });
         expect(yield* command.install).toMatchObject({ installedPath: installed, onPath: true });
         expect(wslArgs[0]).toEqual(["-d", "Ubuntu", "--exec", "sh", "-s"]);
-        expect(runT3()).toMatchObject({ status: 127 });
+        // An installed T3 Code keeps its own runtimes in the distro; this command never runs them.
+        const theirRuntime = path.join(
+          linuxHome,
+          INSTALLED_T3_CODE_HOME_DIR_NAME,
+          "wsl-runtime",
+          "current",
+        );
+        yield* fs.makeDirectory(theirRuntime, { recursive: true });
+        yield* fs.writeFileString(path.join(theirRuntime, "t3"), "#!/bin/sh\necho theirs\n", {
+          mode: 0o755,
+        });
+        expect(runT3()).toMatchObject({ status: 127, stdout: "" });
 
         // A link to the launcher earlier on PATH is the launcher, not another t3.
         yield* fs.makeDirectory(aliasDir);
@@ -480,7 +495,7 @@ it.layer(NodeServices.layer)("DesktopCliCommand", (it) => {
         yield* fs.remove(aliasDir, { recursive: true });
 
         // Each app version stages a new runtime and prunes old ones; the backend moves `current`.
-        const runtimes = path.join(linuxHome, ".t3", "wsl-runtime");
+        const runtimes = path.join(linuxHome, DEFAULT_STATE_HOME_DIR_NAME, "wsl-runtime");
         for (const id of ["sha256-old", "sha256-new"]) {
           yield* fs.makeDirectory(path.join(runtimes, id), { recursive: true });
           yield* fs.writeFileString(

@@ -19,7 +19,11 @@ import {
   reconcileV2PreviewMigration,
 } from "./reconcileV2PreviewMigration.ts";
 import { ensureMesuraSchema } from "./mesuraSchema.ts";
-import { hasMesuraLedgerRows, reconcileMesuraMigrations } from "./reconcileMesuraMigrations.ts";
+import {
+  hasMesuraLedgerRows,
+  reconciledMesuraHistory,
+  reconcileMesuraMigrations,
+} from "./reconcileMesuraMigrations.ts";
 import { reconcilePeerLinksPreviewMigration } from "./reconcilePeerLinksPreviewMigration.ts";
 
 const migrationEntries = [
@@ -644,9 +648,10 @@ export function checkMigrationHistory(
     };
   }
 
+  // Mesura: `runMigrations` renames the fork's rows before the preview repair, so judge that ledger.
+  const ledger = reconciledMesuraHistory(recorded);
   // Preview ids move before the migrator skips everything up to the highest recorded id.
-  const v2History =
-    throughId < FIRST_V2_MIGRATION_ID ? recorded : reconciledV2PreviewHistory(recorded);
+  const v2History = throughId < FIRST_V2_MIGRATION_ID ? ledger : reconciledV2PreviewHistory(ledger);
   if (v2History === null) {
     return {
       reason:
@@ -666,7 +671,7 @@ export function checkMigrationHistory(
       };
     }
   }
-  return { history, latest, preview: history !== recorded };
+  return { history, latest, preview: history !== ledger };
 }
 
 export const checkMigrations = Effect.fn("checkMigrations")(function* (throughId?: number) {

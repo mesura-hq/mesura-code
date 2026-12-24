@@ -15,6 +15,7 @@
   "72dea87608e4858d": ["Atualizar para ", ["version"]],
   "6c20f0e321c37953": ["Baixando ", ["version"], "."],
   "c94fd55a1205c79a": ["Baixando ", ["version"], " (", ["percent"], "%)."],
+  "0ad277fee0e27546": "Instale uma compilação mais recente do Mesura Code ou volte para a última que funcionou.",
   "542df728e6d87def": "Confira se há atualizações na página de versões.",
   "c53bda742e62e95f": "Abrir versões",
   "1b72f23fba113a64": "Esta versão do T3 Code não é compatível com o histórico de migrações do banco de dados. Use a versão que gravou dados nele pela última vez ou instale uma atualização compatível.",

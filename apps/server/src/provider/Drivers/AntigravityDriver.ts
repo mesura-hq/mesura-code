@@ -91,7 +91,10 @@ import {
   makeAntigravityProvider,
 } from "../AntigravityProvider.ts";
 import { makeAntigravityUsageProbe } from "../antigravityUsageLimits.ts";
-import { makeAntigravityAccountLimitsReader } from "../../usage/antigravityAccountLimits.ts";
+import {
+  makeAntigravityAccountLimitsReader,
+  withAntigravityCliSignIn,
+} from "../../usage/antigravityAccountLimits.ts";
 import * as ProviderEventLoggers from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as ModelCatalog from "@t3tools/provider-core/server/ModelCatalog";
 import {
@@ -1124,6 +1127,20 @@ export const AntigravityDriver: ProviderDriver<
       Effect.provideService(Path.Path, path),
       Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
     );
+    // Mesura: only the usage dock reads the `agy` CLI's sign-in. The composer's usage stays the instance's.
+    const dockUsage = yield* withAntigravityCliSignIn({
+      probe: usage.probe,
+      accountEmail: usage.accountEmail,
+      profileDirectory,
+      authMethod: auth.authMethod,
+      environment: processEnvironment,
+      customExecutable: settings.binaryPath.trim() !== "",
+      executable: installation.acquire(settings.binaryPath, processEnvironment),
+    }).pipe(
+      Effect.provideService(FileSystem.FileSystem, fileSystem),
+      Effect.provideService(Path.Path, path),
+      Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+    );
     const provider = yield* makeAntigravityProvider(settings, {
       environment: processEnvironment,
       stampIdentity: classifyModels,
@@ -1377,11 +1394,9 @@ export const AntigravityDriver: ProviderDriver<
       auth: authFlow.controller,
       invalidateCaches: installation.invalidateUpdateCheck,
       refreshModels,
-      // Mesura: the usage dock reads the quota probe the composer already shows.
       readAccountLimits: makeAntigravityAccountLimitsReader({
-        probe: usage.probe,
+        ...dockUsage,
         usageAccess,
-        accountEmail: usage.accountEmail,
         driver: DRIVER,
         instanceId,
       }),
