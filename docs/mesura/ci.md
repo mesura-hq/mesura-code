@@ -75,9 +75,10 @@ re-enabling them bills macOS minutes on every pull request.
 
 The active workflows are `CI`, `Mesura Guards` (this fork's), `Agent Context
 Budget`, `Issue Labels`, `Issue Vouch`, `Close stale "needs more info" issues`,
-`Windows Tests` (manual dispatch only, on a Blacksmith Windows runner) and
-`Release desktop build` (`workflow_call` only: it runs only when a caller does,
-and both of its callers are disabled). An upstream sync can add a workflow, and a
+`Windows Tests` (manual dispatch only, on a Blacksmith Windows runner), `Sign
+audio.cpp for Windows` (manual dispatch only, and its job runs only in upstream's
+repository) and `Release desktop build` (`workflow_call` only: it runs only when a
+caller does, and both of its callers are disabled). An upstream sync can add a workflow, and a
 new workflow starts enabled.
 
 Disabling through repository settings rather than by editing or deleting the
