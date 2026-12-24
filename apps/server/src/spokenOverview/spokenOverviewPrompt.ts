@@ -49,10 +49,14 @@ export function htmlToVisibleText(html: string, maxLength: number): string {
   return text.length > maxLength ? `${text.slice(0, maxLength)}…` : text;
 }
 
-/** The page's inline scripts, cut to `maxLength`: a drawn chart keeps its labels and data there. */
+/**
+ * The page's own inline scripts, cut to `maxLength`: a drawn chart keeps its labels and data there.
+ * `html_render` puts a long script of the app's before them, which would use up the whole budget.
+ */
 export function htmlToInlineScripts(html: string, maxLength: number): string {
-  return [...html.matchAll(/<script\b[^>]*>([\s\S]*?)<\/script\s*>/gi)]
-    .map((match) => match[1]?.trim() ?? "")
+  return [...html.matchAll(/<script\b([^>]*)>([\s\S]*?)<\/script\s*>/gi)]
+    .filter(([, attributes]) => !attributes?.includes("data-mesura-html-bootstrap"))
+    .map(([, , source]) => source?.trim() ?? "")
     .filter(Boolean)
     .join("\n")
     .slice(0, maxLength);
