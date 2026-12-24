@@ -264,7 +264,20 @@ function AssistantMessageMeta({
         <AssistantReplyButton message={message} itemId={projectedItem.sourceItemId} />
       ) : null}
       {!copyStreaming && message.text?.trim() && (
-        <ReadAloudButton id={`${ctx.routeThreadKey}:${message.id}`} text={message.text} />
+        <ReadAloudButton
+          id={`${ctx.routeThreadKey}:${message.id}`}
+          text={message.text}
+          environmentId={ctx.activeThreadEnvironmentId}
+          overviewReply={
+            projectedItem?.item.type === "assistant_message"
+              ? {
+                  environmentId: ctx.activeThreadEnvironmentId,
+                  threadId: projectedItem.sourceThreadId,
+                  itemId: projectedItem.sourceItemId,
+                }
+              : null
+          }
+        />
       )}
       {!message.streaming && (
         <SharedTooltipTrigger

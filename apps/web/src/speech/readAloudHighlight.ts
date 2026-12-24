@@ -8,6 +8,7 @@ import {
   type ReadAloudCue,
 } from "@t3tools/shared/read-aloud";
 import { readAloudController } from "./readAloud";
+import { isSpokenOverviewId } from "./spokenOverview";
 
 const BLOCK_HIGHLIGHT = "t3-read-aloud-block";
 const WORD_HIGHLIGHT = "t3-read-aloud-word";
@@ -172,7 +173,9 @@ function markReading() {
 
 function paint() {
   if (!highlights) return;
-  const highlight = readAloudController.getHighlight();
+  const spoken = readAloudController.getHighlight();
+  // Mesura: an overview's words are not on the page, so there is nothing to mark or scroll back to.
+  const highlight = spoken && isSpokenOverviewId(spoken.id) ? null : spoken;
   highlights.block.clear();
   highlights.word.clear();
   for (const element of tinted) delete element.dataset.readAloud;

@@ -32,7 +32,7 @@ import {
   updateClientSettings,
 } from "../../hooks/useSettings";
 import { useFormattingLocale } from "~/i18n/I18nProvider";
-import { useEnvironments } from "../../state/environments";
+import { useEnvironments, usePrimaryEnvironmentId } from "../../state/environments";
 import { useEnvironmentScope, usePreparedConnection } from "../../state/session";
 import { runEnvironmentSpeech } from "../../speech/runEnvironmentSpeech";
 import { readAloudController } from "../../speech/readAloud";
@@ -70,6 +70,9 @@ import { preferredSpeechLanguages } from "../../speech/preferredSpeechLanguages"
 import { ReadAloudKeyDialog } from "./ReadAloudKeyDialog";
 import { SpeechProviderIcon } from "./SpeechProviderIcon";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
+
+/** The select's value for a local model on whichever environment owns the thread being read. */
+const THREAD_ENVIRONMENT_SOURCE = "local:";
 
 const formatSize = (bytes: number) => `${Math.round(bytes / 1024 / 1024)} MB`;
 
@@ -517,7 +520,10 @@ function LocalSpeechModelBrowser({
             onDownloaded={() => {
               // Settings may have moved on while the model downloaded.
               const current = getClientSettings().readAloud;
-              if (current.provider === "local" && current.environmentId === prepared.environmentId)
+              if (
+                current.provider === "local" &&
+                (current.environmentId === null || current.environmentId === prepared.environmentId)
+              )
                 void updateClientSettings({
                   readAloud: { ...current, model: entry.id, voice: "" },
                 });
@@ -536,15 +542,20 @@ export function ReadAloudSettingsSection() {
   const speedFormat = new Intl.NumberFormat(useFormattingLocale());
   const settings = useClientSettings((value) => value.readAloud);
   const { environments } = useEnvironments();
+  const primaryEnvironmentId = usePrimaryEnvironmentId();
+  // Mesura: without a chosen environment each thread's own makes the speech. The models, voices and
+  // preview here then come from the primary one.
+  const usesThreadEnvironment = settings.provider === "local" && settings.environmentId === null;
+  const catalogEnvironmentId = settings.environmentId ?? primaryEnvironmentId;
 
-  const prepared = Option.getOrNull(usePreparedConnection(settings.environmentId));
+  const prepared = Option.getOrNull(usePreparedConnection(catalogEnvironmentId));
   const [catalogVersion, setCatalogVersion] = useState(0);
   // A hosted provider is confirmed in its key dialog before read aloud switches to it.
   const [pendingCloud, setPendingCloud] = useState<{
     readonly provider: CloudSpeechSynthesisProvider;
     readonly environmentId: EnvironmentId;
   } | null>(null);
-  const catalogKey = JSON.stringify([settings.environmentId, settings.provider]);
+  const catalogKey = JSON.stringify([catalogEnvironmentId, settings.provider]);
   const [catalogState, setCatalogState] = useState<{
     key: string;
     version: number;
@@ -625,7 +636,9 @@ export function ReadAloudSettingsSection() {
           id: voice,
           name: modelEntry?.voiceNames?.[voice] ?? voice,
         }));
-  const source = remote ? `${settings.provider}:${settings.environmentId}` : settings.provider;
+  const source = remote
+    ? `${settings.provider}:${settings.environmentId ?? ""}`
+    : settings.provider;
   const cloudProvider =
     remote && settings.provider !== "local"
       ? (settings.provider as CloudSpeechSynthesisProvider)
@@ -670,6 +683,10 @@ export function ReadAloudSettingsSection() {
                     change({ provider: value, environmentId: null, model: "", voice: "" });
                   else {
                     const [provider, ...rest] = value.split(":");
+                    if (value === THREAD_ENVIRONMENT_SOURCE) {
+                      change({ provider: "local", environmentId: null, model: "", voice: "" });
+                      return;
+                    }
                     const environment = environments.find(
                       (entry) => entry.environmentId === rest.join(":"),
                     );
@@ -703,7 +720,11 @@ export function ReadAloudSettingsSection() {
                       )}
                       <span className="truncate">
                         {settings.provider === "local" ? (
-                          (selectedEnvironment?.label ?? gt`Chosen environment (unavailable)`)
+                          usesThreadEnvironment ? (
+                            gt`The thread’s environment`
+                          ) : (
+                            (selectedEnvironment?.label ?? gt`Chosen environment (unavailable)`)
+                          )
                         ) : remote ? (
                           // The environment is muted, as in the transcription picker.
                           <T>
@@ -745,6 +766,12 @@ export function ReadAloudSettingsSection() {
                       <SelectGroupLabel>
                         <T>On an environment</T>
                       </SelectGroupLabel>
+                      <SelectItem value={THREAD_ENVIRONMENT_SOURCE}>
+                        <span className="flex items-center gap-2">
+                          <MonitorIcon aria-hidden className="size-4" />
+                          {gt`The thread’s environment`}
+                        </span>
+                      </SelectItem>
                       {environments.map((environment) => (
                         <SelectItem
                           key={environment.environmentId}
@@ -779,7 +806,7 @@ export function ReadAloudSettingsSection() {
                       ))}
                     </SelectGroup>
                   ))}
-                  {remote && !selectedEnvironment && (
+                  {remote && !usesThreadEnvironment && !selectedEnvironment && (
                     <SelectItem value={source}>{gt`Chosen environment (unavailable)`}</SelectItem>
                   )}
                 </SelectPopup>
@@ -839,6 +866,17 @@ export function ReadAloudSettingsSection() {
       )}
       {settings.provider === "off" ? null : (
         <>
+          <SettingsRow
+            title={gt`Read an overview`}
+            description={gt`The button beside a reply reads a short overview in the reply’s language, without code or paths. OpenAI writes it with the API key of the thread’s environment. Turn this off to read the whole reply.`}
+            control={
+              <Switch
+                aria-label={gt`Read an overview instead of the whole reply`}
+                checked={settings.summarize}
+                onCheckedChange={(summarize) => change({ summarize })}
+              />
+            }
+          />
           {prepared && localModels.length > 0 && (
             <LocalSpeechModelBrowser
               prepared={prepared}
@@ -962,7 +1000,7 @@ export function ReadAloudSettingsSection() {
                     : void readAloudController.start(
                         "read-aloud-preview",
                         gt`This is T3 Code. Your agent’s response is ready to read aloud.`,
-                        settings,
+                        { ...settings, environmentId: catalogEnvironmentId },
                       )
                 }
               >

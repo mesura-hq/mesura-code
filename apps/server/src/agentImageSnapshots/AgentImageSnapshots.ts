@@ -11,6 +11,7 @@ import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Path from "effect/Path";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import * as Queue from "effect/Queue";
 import * as Schedule from "effect/Schedule";
 import * as SqlClient from "effect/sql/SqlClient";
@@ -20,7 +21,7 @@ import { guestHostImageType } from "../guest/guestAttachments.ts";
 import * as EventSink from "../orchestration-v2/EventSink.ts";
 import { forkParked } from "../serverActivation.ts";
 import { toHostDrivePath } from "../workspace/hostDrivePath.ts";
-import { makeSnapshotStore } from "./snapshotStore.ts";
+import { makeSnapshotStore, type ShownImageOwner } from "./snapshotStore.ts";
 
 interface Source {
   readonly threadId: string;
@@ -84,6 +85,11 @@ export class AgentImageSnapshots extends Context.Service<
       sourcePath: string,
       digest: string,
     ) => Effect.Effect<{ bytes: Uint8Array; mimeType: string } | null>;
+    /** The copies kept of the images an assistant message shows, in order. */
+    readonly readShown: (
+      message: ShownImageOwner & { readonly text: string },
+      limit: number,
+    ) => Effect.Effect<ReadonlyArray<{ bytes: Uint8Array; mimeType: string }>>;
   }
 >()("t3/agentImageSnapshots/AgentImageSnapshots") {}
 
@@ -100,43 +106,75 @@ export const layerWithOptions = (
       const sql = yield* SqlClient.SqlClient;
       const path = yield* Path.Path;
       const store = yield* makeSnapshotStore(options.budgetBytes ?? 2 * 1024 ** 3);
+      const spawner = yield* ChildProcessSpawner.ChildProcessSpawner;
 
-      const capture = Effect.fn("AgentImageSnapshots.captureReferences")(
-        function* (source: Source) {
-          if (
-            source.markdown !== null &&
-            !source.markdown.includes("![") &&
-            !/<img/i.test(source.markdown)
-          )
-            return;
-          const [thread] = yield* sql<{
-            root: string | null;
-          }>`
+      const referencedFiles = Effect.fn("AgentImageSnapshots.referencedFiles")(function* (
+        source: Omit<Source, "id">,
+      ) {
+        const paths = new Set<string>();
+        if (
+          source.markdown !== null &&
+          !source.markdown.includes("![") &&
+          !/<img/i.test(source.markdown)
+        )
+          return paths;
+        const [thread] = yield* sql<{
+          root: string | null;
+        }>`
             SELECT COALESCE(json_extract(t.payload_json,'$.worktreePath'),p.workspace_root) AS root
             FROM orchestration_v2_projection_threads t LEFT JOIN projection_projects p USING(project_id)
             WHERE t.thread_id=${source.threadId} AND t.deleted_at IS NULL
           `;
-          if (!thread) return;
-          const paths = new Set<string>();
-          const sources =
-            source.markdown === null
-              ? [viewedImageMarkdownSource(source.viewedImagePath!)]
-              : chatMarkdownImageSources(source.markdown);
-          for (const raw of sources) {
-            const image = classifyMarkdownImageSource(raw, thread.root);
-            if (image._tag !== "WorkspaceFile" || isNetworkPath(image.path)) continue;
-            const host = yield* toHostDrivePath(image.path);
-            if (!thread.root && !path.isAbsolute(host)) continue;
-            if (thread.root && isNetworkPath(thread.root) && !path.isAbsolute(host)) continue;
-            const normalized = path.resolve(thread.root ?? "", host);
-            if (guestHostImageType(normalized)) paths.add(normalized);
-            if (paths.size === 16) break;
-          }
-          yield* Effect.forEach(paths, (file) => store.capture(source.threadId, source.id, file), {
-            discard: true,
-          });
+        if (!thread) return paths;
+        const sources =
+          source.markdown === null
+            ? [viewedImageMarkdownSource(source.viewedImagePath!)]
+            : chatMarkdownImageSources(source.markdown);
+        for (const raw of sources) {
+          const image = classifyMarkdownImageSource(raw, thread.root);
+          if (image._tag !== "WorkspaceFile" || isNetworkPath(image.path)) continue;
+          const host = yield* toHostDrivePath(image.path);
+          if (!thread.root && !path.isAbsolute(host)) continue;
+          if (thread.root && isNetworkPath(thread.root) && !path.isAbsolute(host)) continue;
+          const normalized = path.resolve(thread.root ?? "", host);
+          if (guestHostImageType(normalized)) paths.add(normalized);
+          if (paths.size === 16) break;
+        }
+        return paths;
+      });
+
+      const capture = Effect.fn("AgentImageSnapshots.captureReferences")(
+        function* (source: Source) {
+          yield* Effect.forEach(
+            yield* referencedFiles(source),
+            (file) => store.capture(source.threadId, source.id, file),
+            { discard: true },
+          );
         },
         Effect.catchCause(() => Effect.logWarning("Could not inspect agent image references")),
+      );
+
+      const readShown = Effect.fn("AgentImageSnapshots.readShown")(
+        function* (message: ShownImageOwner & { readonly text: string }, limit: number) {
+          const files = yield* referencedFiles({
+            threadId: message.threadId,
+            markdown: message.text,
+            viewedImagePath: null,
+          });
+          const images: Array<{ bytes: Uint8Array; mimeType: string }> = [];
+          for (const file of files) {
+            if (images.length === limit) break;
+            const image = yield* store.readKept(message, file);
+            if (image) images.push(image);
+          }
+          return images;
+        },
+        Effect.provideService(ChildProcessSpawner.ChildProcessSpawner, spawner),
+        Effect.catchCause(() =>
+          Effect.logWarning("Could not read the images a response shows").pipe(
+            Effect.as<ReadonlyArray<{ bytes: Uint8Array; mimeType: string }>>([]),
+          ),
+        ),
       );
 
       const recover = Effect.fn("AgentImageSnapshots.recover")(function* () {
@@ -232,7 +270,7 @@ export const layerWithOptions = (
         Effect.retry(Schedule.spaced("2 seconds")),
       );
       yield* forkParked(follow);
-      return AgentImageSnapshots.of({ lookup: store.lookup, read: store.read });
+      return AgentImageSnapshots.of({ lookup: store.lookup, read: store.read, readShown });
     }),
   );
 export const layer = layerWithOptions();

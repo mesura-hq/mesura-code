@@ -12,6 +12,7 @@ import type * as Effect from "effect/Effect";
 import type { HttpClient } from "effect/http";
 import type { PreparedConnection } from "./connection/model.ts";
 import {
+  downloadSpeechSynthesisModel,
   getSpeechSynthesisModels,
   getSpeechSynthesisTimings,
   prepareSpeechSynthesis,
@@ -264,6 +265,8 @@ export type RunEnvironmentSpeech = <A, E>(
 export function createEnvironmentReadAloud(options: {
   readonly connection: (environmentId: EnvironmentId) => PreparedConnection | null;
   readonly run: RunEnvironmentSpeech;
+  /** Mesura: called when a local voice is missing, before it is downloaded and then used. */
+  readonly onVoiceDownload?: (voice: { readonly name: string; readonly bytes: number }) => void;
 }) {
   // A reply read in chunks asks for the catalog once, keyed by the reading's signal.
   const catalogs = new WeakMap<AbortSignal, Promise<SpeechSynthesisCatalog>>();
@@ -299,6 +302,13 @@ export function createEnvironmentReadAloud(options: {
       signal.throwIfAborted();
       if (catalog.error) throw new Error(catalog.error);
       const model = settings.model || catalog.defaultModel;
+      const local = catalog.models.find((entry) => entry.id === model);
+      if (local?.install && local.install.state !== "installed") {
+        options.onVoiceDownload?.({ name: local.name, bytes: local.install.size });
+        await options.run(downloadSpeechSynthesisModel(prepared, model), signal);
+        signal.throwIfAborted();
+        catalogs.delete(signal);
+      }
       const { url, token } = await options.run(
         startSpeechSynthesis(prepared, provider, {
           text,
@@ -341,6 +351,15 @@ function spokenWordStart(speech: ReadAloudSpeech, from: number) {
   const at = speech.sources.findIndex((source) => source >= from);
   return at === -1 ? undefined : spokenWordAt(speech.text, at).start;
 }
+
+/**
+ * Mesura: text that takes time to make before it can be read, such as a spoken overview, with the
+ * settings to read it with.
+ */
+export type ReadAloudSource = (signal: AbortSignal) => Promise<{
+  readonly markdown: string;
+  readonly settings: ReadAloudSettings;
+}>;
 
 /** Whether a reading is idle, making speech, playing, paused, or failed, and for which message. */
 export type ReadAloudState = {
@@ -444,8 +463,11 @@ export function createReadAloudController(
   } | null = null;
   // Counts starts and user stops, so a start still waiting for its words knows it was superseded.
   let requests = 0;
+  // Whether the active reading is still waiting for its text, so nothing of it can be heard yet.
+  let makingText = false;
   const release = () => {
     reading = null;
+    makingText = false;
     stopFollowing();
     active?.abort();
     active = null;
@@ -476,6 +498,8 @@ export function createReadAloudController(
     keepPaused = false,
   ) => {
     const request = ++requests;
+    // Text still being made for an earlier request must not arrive and replace this one.
+    if (makingText) release();
     // Only replies with formulas or emoji wait for their words, so others start in the same turn.
     const pendingMath = prepareMath(markdown);
     const pendingEmoji = prepareReadAloudEmoji(markdown);
@@ -575,6 +599,30 @@ export function createReadAloudController(
       });
     }
   };
+  /** Makes the text of `source`, shown as loading, then reads it; stop cancels and pause holds. */
+  const startSource = async (id: string, source: ReadAloudSource) => {
+    requests++;
+    release();
+    const owner = new AbortController();
+    active = owner;
+    makingText = true;
+    publish({ id, status: "loading" });
+    try {
+      const made = await source(owner.signal);
+      if (active !== owner) return;
+      makingText = false;
+      await start(id, made.markdown, made.settings, undefined, false, true);
+    } catch (error) {
+      if (active !== owner) return;
+      release();
+      publish({
+        id,
+        status: "error",
+        error:
+          error instanceof Error ? error.message : resolve(msg("Could not read this response.")),
+      });
+    }
+  };
   const isReading = (id: string) =>
     reading?.id === id && state.status !== "idle" && state.status !== "error";
   const controller = {
@@ -635,11 +683,12 @@ export function createReadAloudController(
     },
     start,
     /** What message `id`'s read-aloud button does; see `readAloudButtonAction`. */
-    async toggle(id: string, markdown: string, settings: ReadAloudSettings) {
+    async toggle(id: string, markdown: string | ReadAloudSource, settings: ReadAloudSettings) {
       const action = readAloudButtonAction(state, id);
       if (action === "stop" || action === "cancel") stop();
       else if (action === "resume") await controller.resume();
-      else await start(id, markdown, settings);
+      else if (typeof markdown === "string") await start(id, markdown, settings);
+      else await startSource(id, markdown);
     },
     /** Whether message `id` is being read, paused, or made into speech. */
     isReading,

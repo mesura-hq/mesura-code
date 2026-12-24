@@ -306,10 +306,20 @@ workspace, without focus or a frame, so your Hyprland config needs none.
 
 ## Read replies aloud
 
-Choose a speech provider in **Settings → Voice → Read aloud**, then use **Read aloud**
-beside a completed assistant reply. Select it again to stop playback. Leaving the
-thread stops it; on mobile, screens opened over the thread, such as a file preview, keep it
-reading. Code blocks are skipped by default.
+Use **Read an overview aloud** beside a completed assistant reply to hear a short spoken version
+of it, in the language of the reply. The overview leaves out code, commands and file paths, says
+what the reply's images and HTML pages show, and ends with the agent's question if it asked one.
+Select the button again to stop. Leaving the thread stops it too. A headset, the lock screen or a
+car's controls can pause and resume the reading.
+
+It works without setup if the environment that owns the thread has an OpenAI API key, either the
+one for voice calls in **Settings → Voice** or the one for dictation. OpenAI writes the overview
+from the reply; a local voice on that environment reads it, and the first reading on an environment
+downloads that voice (about 200 MB).
+
+**Settings → Voice → Read aloud** changes the voice, the speed and the environment, or turns read
+aloud off. Turn off **Read an overview** there to read whole replies as they are written, with code
+blocks skipped by default. The rest of this section is about reading whole replies.
 
 The paragraph and the word being read are highlighted, and the thread scrolls along until
 you scroll away. ElevenLabs reports when each word is spoken. For Grok TTS, OpenRouter and local
