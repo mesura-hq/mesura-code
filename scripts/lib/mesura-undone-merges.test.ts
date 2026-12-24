@@ -131,6 +131,20 @@ describe("findUndoneMerges", () => {
     expect(undoneSubjects()).toEqual(["Merge usage"]);
   });
 
+  it("does not let a declared revert excuse a later merge of the same file", () => {
+    const lines = (first: string, last: string) => `${first}\n${"kept\n".repeat(20)}${last}\n`;
+    write("shared.ts", lines("a", "z"));
+    commitAll("shared");
+    const [first] = mergeBranch("first", () => write("shared.ts", lines("b", "z")));
+    mergeBranch("second", () => write("shared.ts", lines("b", "y")));
+    git("switch", "--quiet", "--create", "revert");
+    git("revert", "--no-edit", first!);
+    write("shared.ts", lines("b", "z"));
+    commitAll("tidy");
+
+    expect(undoneSubjects()).toEqual(["Merge second"]);
+  });
+
   it("does not blame a change for a merge that main itself undid", () => {
     mergeBranch("usage", () => write("usage.ts", "a\n"));
     git("rm", "--quiet", "usage.ts");
@@ -151,6 +165,7 @@ describe("findUndoneMerges", () => {
     git("clone", "--quiet", "--depth", "3", `file://${root}`, shallow);
 
     expect(findUndoneMerges(root, "main").searchedCount).toBe(2);
+    expect(findUndoneMerges(root, "main~5").searchedCount).toBe(0);
     expect(() => findUndoneMerges(shallow, "main")).toThrow(/only 1 of the last 20 merges/u);
   });
 });

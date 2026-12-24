@@ -33,7 +33,7 @@ export interface UndoneMergeSearch {
  * back as one. Built in a copy of the index, so the real index stays as it is.
  */
 function candidateTree(root: string, { git }: GitRepository): string {
-  if (git(["status", "--porcelain"]).length === 0) return "HEAD";
+  if (git(["--no-optional-locks", "status", "--porcelain"]).length === 0) return "HEAD";
   const directory = NodeFS.mkdtempSync(NodePath.join(NodeOS.tmpdir(), "mesura-candidate-"));
   try {
     const index = NodePath.join(directory, "index");
@@ -77,32 +77,35 @@ export function findUndoneMerges(root: string, base: string): UndoneMergeSearch 
     .filter((line) => line.length > 0)
     .map((line) => line.split("\t") as [string, string]);
   const historyIsCut = git(["rev-parse", "--is-shallow-repository"]).trim() === "true";
-  if (merges.length === 0 || (historyIsCut && merges.length < SEARCH_DEPTH)) {
+  if (historyIsCut && merges.length < SEARCH_DEPTH) {
     throw new ToolingFailure(
       `only ${merges.length} of the last ${SEARCH_DEPTH} merges are reachable from ${base}: fetch more history`,
     );
   }
 
   const candidate = candidateTree(root, repository);
-  const oldestMerge = merges.at(-1)![0];
-  const searchedCommits = git(["rev-list", `${oldestMerge}^1..${base}`]).split("\n");
-  const deliberatePaths = new Set(
-    declaredReverts(git(["log", "--format=%B", `${base}..HEAD`])).flatMap((reverted) => {
-      const commit = searchedCommits.find((searched) => searched.startsWith(reverted));
-      return commit === undefined ? [] : changedPaths(`${commit}^1`, commit);
-    }),
-  );
   // Only the candidate's own changes: a merge that the base itself undid is not its doing.
-  const suspectPaths = new Set(
-    changedPaths(base, candidate).filter((path) => !deliberatePaths.has(path)),
-  );
+  const candidatePaths = new Set(changedPaths(base, candidate));
+  const reverts = declaredReverts(git(["log", "--format=%B", `${base}..HEAD`]));
+  /** Per merge: a later merge of the same file is not part of the revert that names this one. */
+  const deliberatelyRevertedPaths = (merge: string): ReadonlySet<string> => {
+    if (reverts.length === 0) return new Set();
+    const mergedCommits = git(["rev-list", `${merge}^1..${merge}`]).split("\n");
+    return new Set(
+      mergedCommits
+        .filter((commit) => reverts.some((reverted) => commit.startsWith(reverted)))
+        .flatMap((commit) => changedPaths(`${commit}^1`, commit)),
+    );
+  };
 
   const undone = merges.flatMap(([commit, subject]) => {
     const before = `${commit}^1`;
     const touchedPaths = changedPaths(before, commit);
     const pathsUnlikeBefore = new Set(changedPaths(before, candidate));
+    const deliberatePaths = deliberatelyRevertedPaths(commit);
     const undonePaths = touchedPaths.filter(
-      (path) => suspectPaths.has(path) && !pathsUnlikeBefore.has(path),
+      (path) =>
+        candidatePaths.has(path) && !pathsUnlikeBefore.has(path) && !deliberatePaths.has(path),
     );
     return undonePaths.length > touchedPaths.length * UNDONE_SHARE
       ? [{ commit, subject, undonePaths, touchedCount: touchedPaths.length }]
