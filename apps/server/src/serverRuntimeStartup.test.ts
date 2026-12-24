@@ -273,6 +273,7 @@ const layerStartupDependencies = (options: {
       ProjectFaviconResolver.ProjectFaviconResolver.of({
         invalidate: () => Effect.void,
         resolvePath: () => Effect.succeed(null),
+        resolveEffectiveImage: () => Effect.succeed(null),
       }),
     ),
   );

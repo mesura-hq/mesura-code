@@ -4,7 +4,7 @@ import type {
   VoiceTranscriptPage,
 } from "@t3tools/contracts/voiceConversation";
 import * as Effect from "effect/Effect";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 import { act, render } from "../../test/render";

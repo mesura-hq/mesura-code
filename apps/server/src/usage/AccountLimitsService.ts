@@ -29,7 +29,7 @@ import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import { ServerConfig } from "../config.ts";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import { ProviderInstanceRegistry } from "../provider/ProviderInstanceRegistry.ts";
-import { HttpClient } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
 
 import { makeRecordLimitReadings } from "../usageAllocation/limitReadings.ts";
 import * as SubscriptionRegistry from "./SubscriptionRegistry.ts";

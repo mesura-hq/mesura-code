@@ -7,7 +7,7 @@ import {
 import { followStreamInEnvironment, runInEnvironment } from "@t3tools/client-runtime/state/runtime";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { THREAD_SEARCH_WS_METHODS } from "@t3tools/contracts/threadSearchEvidence";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useLayoutEffect } from "react";
 
 import { connectionAtomRuntime } from "~/connection/runtime";

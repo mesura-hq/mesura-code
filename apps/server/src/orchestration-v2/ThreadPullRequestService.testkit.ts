@@ -251,10 +251,11 @@ export const makeSweepHarness = (input: {
                 (thread) =>
                   thread.archivedAt === null &&
                   (options?.threadId === undefined || thread.id === options.threadId) &&
-                  !(
-                    options?.unsettledOnly &&
-                    (thread.settledOverride === "settled" || thread.settledAt !== null)
-                  ),
+                  ((thread.settledOverride !== "settled" && thread.settledAt === null) ||
+                    options?.settled === undefined ||
+                    (options.settled !== "none" &&
+                      ("recent" in options.settled ||
+                        options.settled.threadIds.includes(thread.id)))),
               ),
               archivedThreads: [],
             }),
@@ -279,6 +280,7 @@ export const makeSweepHarness = (input: {
       }),
       Layer.mock(PullRequestService.PullRequestService)({
         notifyLinkedThreadsChanged: Effect.void,
+        pollsChecks: () => false,
       }),
       // A client is present, so the periodic sweep runs.
       Layer.mock(BackgroundPolicy.BackgroundPolicy)({

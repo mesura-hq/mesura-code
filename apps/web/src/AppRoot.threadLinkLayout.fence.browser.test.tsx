@@ -84,7 +84,7 @@ import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { applyPreviewDesktopState } from "./previewStateStore";
 import { ConfirmDialogHost } from "./components/ConfirmDialogHost";
 import { previewEnvironment } from "./state/preview";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import * as Cause from "effect/Cause";
 import { createDeferredPromise } from "./test/threadLinkFixture";
 import { dispatchMenuAction } from "./shortcuts/dispatcher";

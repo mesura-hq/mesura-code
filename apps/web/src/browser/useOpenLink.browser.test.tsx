@@ -2,7 +2,7 @@ import * as Schema from "effect/Schema";
 // Mounts the useOpenLink public button entry and activates it through a DOM click.
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { BrowserLinkTarget } from "@t3tools/contracts/settings";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useLayoutEffect, type ReactNode } from "react";
 import { act, render, type Screen } from "../../test/render";
 import { expect, it, vi } from "vite-plus/test";

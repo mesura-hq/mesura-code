@@ -1,6 +1,6 @@
 import { OPEN_KOSMOS_THREAD } from "@t3tools/contracts/kosmosThread";
 import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
-import { WS_METHODS, type WsRpcGroup } from "@t3tools/contracts/rpc";
+import { WS_METHODS, WsRpcGroup } from "@t3tools/contracts/rpc";
 import { STABLE_UPDATES_WS_METHODS } from "@t3tools/contracts/stableUpdates";
 import { THREAD_SEARCH_WS_METHODS } from "@t3tools/contracts/threadSearchEvidence";
 import { VOICE_WS_METHODS } from "@t3tools/contracts/voiceConversation";

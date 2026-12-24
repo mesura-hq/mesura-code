@@ -2,9 +2,10 @@
 // Use the parser properly, otherwise we'll end up writing a sloppy regex Markdown
 // parser inside our own Markdown plugins.
 
+// Mesura: brings the `inlineMath` node type to packages that compile this file on its own.
+/// <reference types="remark-math" />
 import type { ElementContent } from "hast";
 import type { PhrasingContent } from "mdast";
-import type {} from "remark-math";
 import { decodeString } from "micromark-util-decode-string";
 import type { mediaKindFromPath } from "./mediaPreview.ts";
 import {

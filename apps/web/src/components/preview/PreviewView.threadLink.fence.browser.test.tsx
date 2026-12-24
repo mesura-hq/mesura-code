@@ -160,7 +160,7 @@ vi.mock("./previewBridge", () => ({
   },
 }));
 
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";

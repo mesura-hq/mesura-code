@@ -10,7 +10,7 @@ import {
   type HostStatsSubscription,
 } from "@t3tools/client-runtime/host-stats";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useContext, useEffect, useState } from "react";
 
 import { environmentPresentations } from "./presentation";

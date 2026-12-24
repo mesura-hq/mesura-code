@@ -16,7 +16,7 @@ import type {
 } from "@t3tools/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useSyncExternalStore } from "react";
 
 import { appRootFence, makeFenceSession } from "./appRootFenceMocks";

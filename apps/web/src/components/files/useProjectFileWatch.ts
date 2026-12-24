@@ -2,7 +2,8 @@ import { useAtomValue } from "@effect/atom-react";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { ProjectFileWatchEvent } from "@t3tools/contracts/project";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useEffect, useRef } from "react";
 
 import { projectFileWatch } from "~/state/projectFileWatch";

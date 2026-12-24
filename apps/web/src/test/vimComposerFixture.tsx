@@ -8,7 +8,7 @@ import {
   type ComposerPromptEditorHandle,
 } from "~/components/ComposerPromptEditorTiptap";
 import { collapseExpandedComposerCursor } from "~/composer-logic";
-import { serializeEditorDoc } from "~/composer-rich-text-doc";
+import { serializeEditorDoc } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import { composerSurface } from "~/keys/composer/composerSurface";
 
 import { freshTestId } from "./freshTestId";

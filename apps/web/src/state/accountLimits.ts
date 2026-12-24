@@ -20,7 +20,8 @@ import type { ServerProviderResetCredits } from "@t3tools/contracts/providerUsag
 import type { ServerProvider } from "@t3tools/contracts/server";
 import { elapsedShare } from "@t3tools/shared/usageLimits";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { appAtomRegistry } from "../rpc/atomRegistry";
 import {

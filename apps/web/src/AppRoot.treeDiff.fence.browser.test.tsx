@@ -38,7 +38,7 @@ import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import type { AppRouter } from "./router";
 import { appRootFence, installFenceFontEvents, makeFenceSession } from "./test/appRootFenceMocks";
 

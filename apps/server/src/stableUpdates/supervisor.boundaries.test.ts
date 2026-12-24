@@ -1410,6 +1410,7 @@ const buildProductionSupervisorTestLayer = Effect.fn("SupervisorBoundaries.build
       updateSettings: () => Ref.get(settingsRef),
       updateProviderInstance: () => Ref.get(settingsRef),
       updateProjectMcpServer: () => Ref.get(settingsRef),
+      updateProjectSettingsOverrides: () => Ref.get(settingsRef),
       withSettingsSnapshot: (use) => Ref.get(settingsRef).pipe(Effect.flatMap(use)),
       streamChanges: Stream.fromPubSub(settingsPubSub),
       subscribeChanges: PubSub.subscribe(settingsPubSub).pipe(

@@ -19,7 +19,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as Scope from "effect/Scope";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectionStore from "../orchestration-v2/ProjectionStore.ts";
@@ -122,7 +122,7 @@ export const makeGitManagerOverRealGit = (options?: {
         Layer.mergeAll(
           Layer.mock(TextGeneration.TextGeneration)({}),
           Layer.mock(ProviderRegistry.ProviderRegistry)({ getProviders: Effect.succeed([]) }),
-          Layer.mock(PullRequestService.PullRequestService)({}),
+          Layer.mock(PullRequestService.PullRequestService)({ pollsChecks: () => false }),
           Layer.succeed(ProjectSetupScriptRunner.ProjectSetupScriptRunner, {
             runForThread: () => Effect.succeed({ status: "no-script" as const }),
           }),

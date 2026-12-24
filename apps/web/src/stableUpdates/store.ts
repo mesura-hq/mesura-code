@@ -19,7 +19,7 @@ import type {
   StableUpdateStatusSnapshot,
   StableUpdateSupervisorReport,
 } from "@t3tools/contracts/stableUpdates";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { msg } from "gt-react";
 
 import { m } from "../i18n/messages";

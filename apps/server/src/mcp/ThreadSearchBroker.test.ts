@@ -15,7 +15,7 @@ import * as Fiber from "effect/Fiber";
 import * as Layer from "effect/Layer";
 import * as Result from "effect/Result";
 import * as Stream from "effect/Stream";
-import { TestClock } from "effect/testing";
+import * as TestClock from "effect/testing/TestClock";
 import { ThreadSearchBroker, layer } from "./ThreadSearchBroker.ts";
 
 const threadId = ThreadId.make("search-chat");

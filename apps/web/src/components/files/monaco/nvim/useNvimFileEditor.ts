@@ -3,7 +3,8 @@ import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { EditorTextEdit } from "@t3tools/contracts/editorSession";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as Option from "effect/Option";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import type * as monaco from "monaco-editor";
 import { useCallback, useContext, useEffect, useMemo, useRef, useState } from "react";
 

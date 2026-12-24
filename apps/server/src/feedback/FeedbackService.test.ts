@@ -319,6 +319,7 @@ const withHarness = <A, E>(
           Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
             invalidate: () => Effect.void,
             resolvePath: () => Effect.succeed(null),
+            resolveEffectiveImage: () => Effect.succeed(null),
           }),
         ),
       ),

@@ -5,7 +5,7 @@ import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { VOICE_WS_METHODS, type VoiceCallSummary } from "@t3tools/contracts/voiceConversation";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { ArrowLeft } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 

@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { DictationJob } from "@t3tools/contracts/dictation";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useMemo, useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";

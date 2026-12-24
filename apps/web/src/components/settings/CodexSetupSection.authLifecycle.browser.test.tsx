@@ -13,7 +13,7 @@ import type {
 import { ServerProvider } from "@t3tools/contracts/server";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { StrictMode, type ReactNode } from "react";
 import { act, render as renderBrowser, type Screen } from "../../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";

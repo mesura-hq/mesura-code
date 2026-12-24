@@ -287,6 +287,7 @@ it.effect("keeps the last repository identity when Git times out on a later look
       Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
         invalidate: () => Effect.void,
         resolvePath: () => Effect.succeed(null),
+        resolveEffectiveImage: () => Effect.succeed(null),
       }),
     );
 

@@ -7,7 +7,7 @@ import { BOARD_GUEST_ROUTE_PREFIX, boardGuestCookieName } from "@t3tools/contrac
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
-import { HttpRouter } from "effect/http";
+import * as HttpRouter from "effect/http/HttpRouter";
 
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as BoardStore from "./BoardStore.ts";

@@ -3,7 +3,9 @@ import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
 import * as Schedule from "effect/Schedule";
 import * as Option from "effect/Option";
-import { HttpClient, HttpClientError, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientError from "effect/http/HttpClientError";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 export const OPENAI_TRANSCRIPTION_URL = "https://api.openai.com/v1/audio/transcriptions";
 

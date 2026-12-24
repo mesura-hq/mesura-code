@@ -4,14 +4,14 @@ import type { Transaction } from "@tiptap/pm/state";
 import { TextSelection } from "@tiptap/pm/state";
 
 import { collapseExpandedComposerCursor, expandCollapsedComposerCursor } from "~/composer-logic";
-import { setComposerMarkdownSourceEnabled } from "~/composer-markdown-source";
+import { setComposerMarkdownSourceEnabled } from "@t3tools/client-runtime/composer-editor/markdown-source";
 import {
   flatToMarkdown,
   flatToPm,
   markdownToFlat,
   pmToFlat,
   serializeEditorDoc,
-} from "~/composer-rich-text-doc";
+} from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 
 import type { KeySurface } from "../keyEngine";
 import { updateKeyEngineSnapshot, type EngineModeLabel } from "../keyEngineStore";

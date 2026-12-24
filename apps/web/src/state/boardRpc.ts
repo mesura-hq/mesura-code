@@ -11,7 +11,8 @@ import { BoardError, BoardId } from "@t3tools/contracts/board";
 import { WS_METHODS } from "@t3tools/contracts/rpc";
 import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 
 import { type BoardClient, BoardClientError } from "~/components/board/boardClient";
 import { appAtomRegistry } from "~/rpc/atomRegistry";

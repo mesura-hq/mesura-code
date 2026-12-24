@@ -189,6 +189,7 @@ describe("assertCheckoutIdle", () => {
         Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
           invalidate: () => Effect.void,
           resolvePath: () => Effect.succeed(null),
+          resolveEffectiveImage: () => Effect.succeed(null),
         }),
       ),
       Layer.provideMerge(databaseLayer),

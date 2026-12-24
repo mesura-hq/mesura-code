@@ -1,5 +1,6 @@
 import type { ReactNode } from "react";
-import type { AsyncResult, Atom } from "effect/reactivity";
+import type * as AsyncResult from "effect/reactivity/AsyncResult";
+import type * as Atom from "effect/reactivity/Atom";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import type { AuthEnvironmentScope, AuthSessionState } from "@t3tools/contracts/auth";

@@ -14,7 +14,7 @@ import {
 } from "@t3tools/contracts/dictation";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { findDictationSlots } from "@t3tools/shared/dictationSlots";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";

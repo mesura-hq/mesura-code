@@ -14,7 +14,9 @@ import {
   withNoAccessHost,
 } from "@t3tools/client-runtime/host-stats/fixtures";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { describe, expect, it, vi } from "vite-plus/test";
 

@@ -33,7 +33,8 @@ import { replaceFileDurably } from "@t3tools/shared/stableUpdateSnapshot";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
-import { HttpClient, HttpClientRequest } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 import { prepareServerStableUpdateCut, sealAndHandoffServerStableUpdate } from "./handoff.ts";
 import type {

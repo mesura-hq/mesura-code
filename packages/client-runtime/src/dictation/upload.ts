@@ -1,7 +1,7 @@
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { DictationJobId } from "@t3tools/contracts/dictation";
 import * as Effect from "effect/Effect";
-import type { AtomRegistry } from "effect/reactivity";
+import type * as AtomRegistry from "effect/reactivity/AtomRegistry";
 
 import { deletePendingAttachmentUpload, runAttachmentUploadCycle } from "../state/attachments.ts";
 

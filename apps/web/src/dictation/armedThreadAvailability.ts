@@ -3,7 +3,7 @@ import { sessionDeniesScope } from "@t3tools/client-runtime/state/session";
 import type { EnvironmentThreadState } from "@t3tools/client-runtime/state/threads";
 import { AuthOrchestrationReadScope, type AuthSessionState } from "@t3tools/contracts/auth";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 
 /**
  * `data` is satisfied by any snapshot, cached included. `live` needs the synchronized detail: a

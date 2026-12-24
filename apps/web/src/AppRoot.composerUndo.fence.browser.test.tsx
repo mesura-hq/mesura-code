@@ -53,7 +53,7 @@ vi.mock("@t3tools/client-runtime/state/session", async (original) =>
   (await fenceMocks()).mockRuntimeSession(original),
 );
 
-import { splitPromptIntoComposerSegments } from "./composer-editor-mentions";
+import { splitPromptIntoComposerSegments } from "@t3tools/client-runtime/composer-editor/mentions";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { composerEditorElement } from "./keys/focusScope";
 import { installKeyEngine } from "./keys/keyEngine";

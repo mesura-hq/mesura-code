@@ -24,7 +24,7 @@ import * as Schema from "effect/Schema";
 import * as Stream from "effect/Stream";
 import * as McpSchema from "effect/ai/McpSchema";
 import * as McpServer from "effect/ai/McpServer";
-import type { Tool } from "effect/ai";
+import type * as Tool from "effect/ai/Tool";
 
 import * as ServerConfig from "../../../config.ts";
 import * as FactoryRunTracker from "../../../factory/FactoryRunTracker.ts";

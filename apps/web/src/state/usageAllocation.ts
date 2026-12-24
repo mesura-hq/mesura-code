@@ -18,7 +18,8 @@ import {
   buildUsageAllocation,
   mergeAllocationRecords,
 } from "@t3tools/shared/usageAllocation";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { useGT } from "gt-react";
 
 import { connectionAtomRuntime } from "../connection/runtime";

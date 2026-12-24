@@ -6,7 +6,7 @@ import type {
   ProjectIconDiscoveryStatus,
 } from "@t3tools/contracts/project";
 import type { ProjectIconDiscoveryPreview } from "@t3tools/contracts/projectIcons";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useCallback, useEffect, useRef, useState } from "react";
 
 import { appAtomRegistry } from "../../rpc/atomRegistry";

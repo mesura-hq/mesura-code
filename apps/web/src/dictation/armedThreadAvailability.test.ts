@@ -9,7 +9,7 @@ import {
   type EnvironmentThreadState,
 } from "@t3tools/client-runtime/state/threads";
 import type { AuthSessionState } from "@t3tools/contracts/auth";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import { availabilityOf } from "./armedThreadAvailability";
