@@ -12,6 +12,7 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
+import { page } from "vite-plus/test/browser";
 import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { AppRouter } from "./router";
 
@@ -442,7 +443,7 @@ it("icon manual guard: a failed member names its environment and stops the palet
   await openPickerFromPalette();
   await click(option("logo.svg"));
   expect(fixture.updateRequests.map((request) => request.environmentId)).toEqual(["icon-laptop"]);
-  expect(document.body.textContent).toContain("Failed to update project icon on Laptop");
+  await expect.element(page.getByText("Failed to update project icon on Laptop")).toBeVisible();
   expect(document.body.textContent).not.toContain("Project icon saved");
 });
 
