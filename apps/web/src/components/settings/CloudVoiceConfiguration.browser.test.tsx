@@ -224,7 +224,7 @@ it("confirms a read-aloud provider in its key dialog, after the key lookup", asy
   });
   const writes: unknown[] = [];
   const previous = getClientSettings().readAloud;
-  await updateClientSettings({ readAloud: DEFAULT_READ_ALOUD_SETTINGS });
+  await updateClientSettings({ readAloud: { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "off" } });
   try {
     await withVoicePanel(
       (url, request, init) => {

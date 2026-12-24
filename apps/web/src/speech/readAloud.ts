@@ -1,4 +1,6 @@
-import { getMessages } from "gt-react";
+import { getMessages, msg } from "gt-react";
+import { toastManager } from "~/components/ui/toast";
+import { formatBytes } from "~/lib/formatBytes";
 import { prepareReadAloudMath } from "./readAloudMath";
 import {
   appleSystemSpeechRate,
@@ -9,6 +11,7 @@ import {
   type SpokenWord,
 } from "@t3tools/client-runtime/read-aloud";
 import { spokenWordAt } from "@t3tools/shared/read-aloud";
+import { controlReadAloudFromMediaSession } from "./readAloudMediaSession";
 import { readPreparedConnection } from "../state/session";
 import { canCapturePlayback, playbackLevels } from "./playbackLevels";
 import { runEnvironmentSpeech } from "./runEnvironmentSpeech";
@@ -72,6 +75,14 @@ const CLOCK_EVENTS = ["play", "playing", "pause", "seeked", "ratechange", "waiti
 const environmentReadAloud = createEnvironmentReadAloud({
   connection: readPreparedConnection,
   run: (effect, signal) => runEnvironmentSpeech(effect, signal && { signal }),
+  onVoiceDownload: ({ name, bytes }) =>
+    void getMessages().then((m) =>
+      toastManager.add({
+        type: "info",
+        title: m(msg`Downloading the ${{ voice: name }} voice (${{ size: formatBytes(bytes) }})`),
+        description: m(msg("This happens once per environment. Reading starts when it is done.")),
+      }),
+    ),
 });
 
 export const warmReadAloud = environmentReadAloud.warm;
@@ -168,6 +179,7 @@ export const readAloudController = createReadAloudController(
   prepareReadAloudMath,
   { primeAudio },
 );
+controlReadAloudFromMediaSession(readAloudController);
 
 function seekable(audio: HTMLAudioElement, seconds: number) {
   for (let index = 0; index < audio.seekable.length; index++)

@@ -309,6 +309,15 @@ function AssistantMessageMeta({
           text={message.text}
           environmentId={ctx.activeThreadEnvironmentId}
           windowsDrivePaths={ctx.windowsDrivePaths}
+          overviewReply={
+            projectedItem?.item.type === "assistant_message"
+              ? {
+                  environmentId: ctx.activeThreadEnvironmentId,
+                  threadId: projectedItem.sourceThreadId,
+                  itemId: projectedItem.sourceItemId,
+                }
+              : null
+          }
         />
       )}
       {!message.streaming && (

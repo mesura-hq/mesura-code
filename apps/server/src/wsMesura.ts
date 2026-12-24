@@ -9,6 +9,7 @@ import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
 import { OPEN_KOSMOS_THREAD } from "@t3tools/contracts/kosmosThread";
 import { ProjectReadFileError } from "@t3tools/contracts/project";
 import { WS_METHODS, WsRpcGroupMesura } from "@t3tools/contracts/rpc";
+import { SPOKEN_OVERVIEW_WS_METHODS } from "@t3tools/contracts/spokenOverview";
 import {
   STABLE_UPDATES_WS_METHODS,
   type StableUpdateClientWorkReportInput,
@@ -48,6 +49,7 @@ import { ProjectIconDiscovery } from "./project/ProjectIconDiscovery.ts";
 import { ClientPresence } from "./push/ClientPresence.ts";
 import { PushSubscriptions } from "./push/PushSubscriptions.ts";
 import * as ReviewService from "./review/ReviewService.ts";
+import * as SpokenOverview from "./spokenOverview/SpokenOverview.ts";
 import { StableUpdateCoordinator } from "./stableUpdates/coordinator.ts";
 import { StableUpdateWorkEvidence } from "./stableUpdates/workEvidence.ts";
 import * as StartThreadSearchChat from "./textGeneration/StartThreadSearchChat.ts";
@@ -81,6 +83,7 @@ export const layerMesuraServerScope = Layer.mergeAll(
   ClientFailureLog.layer,
   // The instance board/http.ts uses, by layer memoization, so a guest's change reaches the owner.
   BoardStore.layer,
+  SpokenOverview.layer,
 );
 
 /** The server-scope instances, as a layer to provide to one connection's handlers. */
@@ -92,6 +95,7 @@ export const captureMesuraServerScope = Effect.gen(function* () {
   const providerRetryNow = yield* ProviderRetryNow.ProviderRetryNow;
   const clientFailureLog = yield* ClientFailureLog.ClientFailureLog;
   const boardStore = yield* BoardStore.BoardStore;
+  const spokenOverview = yield* SpokenOverview.SpokenOverview;
   // Built with the voice history in server.ts, so notices reach every connection.
   const voiceHistoryNotices = yield* VoiceHistoryNotices;
   const stableUpdateCoordinator = yield* Effect.serviceOption(StableUpdateCoordinator);
@@ -109,6 +113,7 @@ export const captureMesuraServerScope = Effect.gen(function* () {
     Layer.succeed(VoiceHistoryNotices, voiceHistoryNotices),
     Layer.succeed(ClientFailureLog.ClientFailureLog, clientFailureLog),
     Layer.succeed(BoardStore.BoardStore, boardStore),
+    Layer.succeed(SpokenOverview.SpokenOverview, spokenOverview),
   );
   const withCoordinator = Option.isSome(stableUpdateCoordinator)
     ? Layer.merge(baseScope, Layer.succeed(StableUpdateCoordinator, stableUpdateCoordinator.value))
@@ -170,6 +175,7 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
     const voiceHistoryNotices = yield* VoiceHistoryNotices;
     const clientFailureLog = yield* ClientFailureLog.ClientFailureLog;
     const boards = yield* BoardStore.BoardStore;
+    const spokenOverview = yield* SpokenOverview.SpokenOverview;
     const stableUpdateCoordinator = yield* Effect.serviceOption(StableUpdateCoordinator);
     const stableUpdateWorkEvidence = yield* Effect.serviceOption(StableUpdateWorkEvidence);
     const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
@@ -396,6 +402,11 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
       [WS_METHODS.providerRetryNow]: (input) =>
         Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
           Effect.andThen(providerRetryNow.retry(input)),
+        ),
+
+      [SPOKEN_OVERVIEW_WS_METHODS.write]: (input) =>
+        Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+          Effect.andThen(spokenOverview.write(input)),
         ),
 
       // Change notices for an open voice history viewer. A notice names the changed call; the

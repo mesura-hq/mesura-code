@@ -40,6 +40,7 @@ import {
   type LocalAlignmentModel,
   type LocalSynthesisModel,
 } from "./localSynthesisWorker.ts";
+import { defaultLocalVoice } from "./localVoiceLanguage.ts";
 import { speechSentenceSpans, supertonicText } from "./synthesisAudio.ts";
 
 /** A preset the model names itself, one it reads from its own file, or a speaker it imitates. */
@@ -1940,7 +1941,12 @@ const make = Effect.gen(function* () {
     if (!definition)
       return yield* new SpeechSynthesisError({ provider: "local", reason: "model-unavailable" });
     const voice =
-      definition.voices.find((entry) => entry.id === request.voice) ?? definition.voices[0]!;
+      definition.voices.find((entry) => entry.id === request.voice) ??
+      defaultLocalVoice(
+        definition.id,
+        definition.voices,
+        localSynthesisLanguage(request.language, definition.languages),
+      );
     const voiceFile = voice.file ?? voice.clip?.file;
     const voicePath = voiceFile && (yield* store.installedPath(voiceFile));
     if (voiceFile && !voicePath)

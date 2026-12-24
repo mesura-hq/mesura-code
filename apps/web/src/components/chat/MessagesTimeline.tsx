@@ -19,6 +19,7 @@ import { readAloudController } from "../../speech/readAloud";
 import { setReadAloudRevealer } from "../../speech/readAloudHighlight";
 import { readAloudSourceAt } from "../../speech/readAloudHighlight";
 import { toastReadAloudError } from "./ReadAloudButton";
+import { readAloudSettingsFor } from "../../speech/spokenOverview";
 import { T, useGT, useMessages, Var } from "gt-react";
 import type { SideThreadOpenIntent } from "@t3tools/client-runtime/side-thread";
 import type { ThreadRunSummary } from "@t3tools/client-runtime/state/models";
@@ -889,10 +890,15 @@ const ConversationTimeline = memo(function ConversationTimeline({
             const id = `${routeThreadKey}:${messageId}`;
             const from = readAloudSourceAt(id, markdown, node, offset);
             void readAloudController
-              .start(id, markdown, readAloudSettings, from ?? undefined, from !== null, undefined, {
-                windowsDrivePaths,
-                appOrigins: threadLinkOrigins(activeThreadEnvironmentId),
-              })
+              .start(
+                id,
+                markdown,
+                readAloudSettingsFor(readAloudSettings, activeThreadEnvironmentId),
+                from ?? undefined,
+                from !== null,
+                undefined,
+                { windowsDrivePaths, appOrigins: threadLinkOrigins(activeThreadEnvironmentId) },
+              )
               .then(() => toastReadAloudError(id, gt`Could not read aloud`));
           },
         };

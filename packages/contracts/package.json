@@ -96,6 +96,7 @@
     "./snoozeDay": "./src/snoozeDay.ts",
     "./sourceControl": "./src/sourceControl.ts",
     "./speech": "./src/speech.ts",
+    "./spokenOverview": "./src/spokenOverview.ts",
     "./stableUpdates": "./src/stableUpdates.ts",
     "./t3ProjectFile": "./src/t3ProjectFile.ts",
     "./terminal": "./src/terminal.ts",

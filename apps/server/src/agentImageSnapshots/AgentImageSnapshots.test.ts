@@ -4,6 +4,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { expect, it } from "@effect/vitest";
 import {
   CommandId,
+  RunId,
   EventId,
   MessageId,
   ThreadId,
@@ -178,7 +179,12 @@ const setup = Effect.fn("AgentImageSnapshotsTest.setup")(function* () {
     },
   });
   const message = (...args: Parameters<typeof messageEvent>) => commit(messageEvent(...args));
-  const tool = (status: "completed" | "failed", viewedImagePath = file, id: string = status) =>
+  const tool = (
+    status: "completed" | "failed",
+    viewedImagePath = file,
+    id: string = status,
+    runId: RunId | null = null,
+  ) =>
     commit({
       type: "turn-item.updated",
       id: EventId.make(id),
@@ -191,7 +197,7 @@ const setup = Effect.fn("AgentImageSnapshotsTest.setup")(function* () {
         input: { file_path: viewedImagePath },
         viewedImagePath,
         threadId,
-        runId: null,
+        runId,
         nodeId: null,
         providerThreadId: null,
         providerTurnId: null,
@@ -391,6 +397,50 @@ it.effect(
         expect(yield* h.fs.readDirectory(h.directory)).toHaveLength(0);
       }).pipe(Effect.provide(h.service(png.length)));
     }).pipe(Effect.provide(base)),
+);
+
+it.effect("reads the images each reply showed after their files were replaced or removed", () =>
+  Effect.gen(function* () {
+    const h = yield* setup();
+    yield* Effect.gen(function* () {
+      yield* h.wait("startup");
+      const text = `![](page.png) ![never kept](missing.png) ![shot](${h.file})`;
+      const page = h.path.join(h.root, "page.png");
+      const first = new Uint8Array([...png, 1]);
+      const second = new Uint8Array([...png, 2]);
+      yield* h.fs.writeFile(page, first);
+      yield* h.message("first", text);
+      yield* h.wait("first");
+      // A later reply shows a new image at the same path.
+      yield* h.fs.writeFile(page, second);
+      yield* h.message("second", text);
+      yield* h.wait("second");
+      yield* h.fs.remove(page);
+      yield* h.fs.remove(h.file);
+
+      const { readShown } = yield* Snapshots.AgentImageSnapshots;
+      const shownBy = (messageId: string, threadId = h.threadId) => ({
+        threadId,
+        messageId: MessageId.make(messageId),
+        runId: RunId.make("run"),
+        text,
+      });
+      const shot = { bytes: png, mimeType: "image/png" };
+      expect(yield* readShown(shownBy("first"), 4)).toEqual([{ ...shot, bytes: first }, shot]);
+      expect(yield* readShown(shownBy("second"), 4)).toEqual([{ ...shot, bytes: second }, shot]);
+      expect(yield* readShown(shownBy("first"), 1)).toHaveLength(1);
+      // The agent viewed this file in the run and removed it before it replied.
+      const viewed = h.path.join(h.root, "viewed.png");
+      yield* h.fs.writeFile(viewed, second);
+      yield* h.tool("completed", viewed, "viewed", RunId.make("run"));
+      yield* h.wait("viewed");
+      yield* h.fs.remove(viewed);
+      const late = { ...shownBy("late"), text: `![](${viewed})` };
+      expect(yield* readShown(late, 4)).toEqual([{ ...shot, bytes: second }]);
+      expect(yield* readShown({ ...late, runId: RunId.make("other") }, 4)).toEqual([]);
+      expect(yield* readShown(shownBy("first", ThreadId.make("other")), 4)).toEqual([]);
+    }).pipe(Effect.provide(h.service()));
+  }).pipe(Effect.provide(base)),
 );
 
 it.effect("captures theme variants and binds each grant to the bytes at mint time", () =>

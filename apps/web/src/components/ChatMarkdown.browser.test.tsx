@@ -253,9 +253,11 @@ import {
 import { readAloudController } from "../speech/readAloud";
 import {
   jumpReadAloudOnClick,
+  readAloudAway,
   readAloudHighlightRoot,
   readAloudSourceAt,
 } from "../speech/readAloudHighlight";
+import { spokenOverviewId } from "../speech/spokenOverview";
 
 it("paints the block and the repeated word being read aloud, and clears them on stop", async () => {
   const markdown =
@@ -333,6 +335,30 @@ it("paints the block and the repeated word being read aloud, and clears them on 
   expect(marked()).toBe(false);
   expect(painted("t3-read-aloud-word")).toEqual([]);
   expect(painted("t3-read-aloud-block")).toEqual([]);
+});
+
+it("marks nothing in a reply, and offers no way back to it, while its overview is read", async () => {
+  await using screen = await render(
+    <div
+      ref={readAloudHighlightRoot("reply")}
+      onClick={(event) => void jumpReadAloudOnClick("reply", "The tests pass.", event.nativeEvent)}
+    >
+      <ChatMarkdown cwd={undefined} text="The tests pass." />
+    </div>,
+  );
+  const reading = readAloudController.start(spokenOverviewId("reply"), "The tests pass.", {
+    ...DEFAULT_READ_ALOUD_SETTINGS,
+    provider: "system",
+  });
+  await vi.waitFor(() => expect(readAloudController.getSnapshot().status).toBe("playing"));
+  await act(() => readAloudWords.emit({ start: 4, end: 9 }));
+  expect(readAloudController.getHighlight()).not.toBeNull();
+  expect([...(CSS.highlights.get("t3-read-aloud-word") ?? [])]).toEqual([]);
+  expect(readAloudAway()).toBeNull();
+  await screen.getByText("The tests pass.").click();
+  expect(readAloudController.getSnapshot().id).toBe(spokenOverviewId("reply"));
+  readAloudController.stop();
+  await reading;
 });
 
 it("reads from a clicked block or a selected point only while that reply is read", async () => {

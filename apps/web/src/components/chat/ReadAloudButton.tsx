@@ -1,3 +1,4 @@
+import { useAtomValue } from "@effect/atom-react";
 import { useEffect, useSyncExternalStore } from "react";
 import { useGT } from "gt-react";
 import { Volume2Icon } from "lucide-react";
@@ -6,6 +7,13 @@ import type { ReadAloudSettings } from "@t3tools/contracts/readAloud";
 import { useClientSettings } from "../../hooks/useSettings";
 import { readAloudButtonAction } from "@t3tools/client-runtime/read-aloud";
 import { readAloudController, warmReadAloud } from "../../speech/readAloud";
+import {
+  type OverviewReply,
+  readAloudSettingsFor,
+  spokenOverviewId,
+  spokenOverviewSource,
+  writeSpokenOverviewCommand,
+} from "../../speech/spokenOverview";
 import { Button } from "../ui/button";
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 import { toastManager } from "../ui/toast";
@@ -21,9 +29,12 @@ export function toastReadAloudError(id: string, title: string) {
 type ReadAloudButtonProps = {
   id: string;
   text: string;
+  /** Owns the thread, and makes the speech when no environment is chosen in Settings. */
   environmentId: EnvironmentId;
   /** The reply's host's `windowsDrivePaths` capability. */
   windowsDrivePaths: boolean | undefined;
+  /** Absent for a reply the environment cannot look up, which is then read as written. */
+  overviewReply: OverviewReply | null;
 };
 
 export function ReadAloudButton(props: ReadAloudButtonProps) {
@@ -33,12 +44,23 @@ export function ReadAloudButton(props: ReadAloudButtonProps) {
 }
 
 function EnabledReadAloudButton({
-  id,
+  id: replyId,
   text,
-  settings,
+  settings: savedSettings,
   environmentId,
   windowsDrivePaths,
+  overviewReply,
 }: ReadAloudButtonProps & { settings: ReadAloudSettings }) {
+  const settings = readAloudSettingsFor(savedSettings, environmentId);
+  const overview = settings.summarize ? overviewReply : null;
+  // Environments ask the same permission for an overview and for speech.
+  const canOperate = useAtomValue(writeSpokenOverviewCommand.permissionAtom(environmentId));
+  // "Read from here" reads the reply itself, and this button stops that too.
+  const id = useSyncExternalStore(readAloudController.subscribe, () =>
+    overview && readAloudButtonAction(readAloudController.getSnapshot(), replyId) === "read"
+      ? spokenOverviewId(replyId)
+      : replyId,
+  );
   const action = useSyncExternalStore(readAloudController.subscribe, () =>
     readAloudButtonAction(readAloudController.getSnapshot(), id),
   );
@@ -46,16 +68,23 @@ function EnabledReadAloudButton({
     const state = readAloudController.getSnapshot();
     return state.id === id ? state.error : undefined;
   });
+  // An overview loads the voice while it is written, so replies on screen keep none in memory.
+  const warmOnView = canOperate && overview === null;
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- Loading the environment's local model while replies are on screen hides its startup from the first click.
-  useEffect(() => warmReadAloud(settings), [settings]);
+  useEffect(() => {
+    if (warmOnView) warmReadAloud(readAloudSettingsFor(savedSettings, environmentId));
+  }, [warmOnView, savedSettings, environmentId]);
   const gt = useGT();
+  if (!canOperate && (overview || settings.provider !== "system")) return null;
   const reading = action !== "read";
   const label =
     action === "stop" || action === "cancel"
       ? gt`Stop reading`
       : action === "resume"
         ? gt`Resume reading`
-        : gt`Read aloud`;
+        : overview
+          ? gt`Read an overview aloud`
+          : gt`Read aloud`;
   return (
     <Tooltip>
       <TooltipTrigger
@@ -68,10 +97,13 @@ function EnabledReadAloudButton({
             aria-label={label}
             aria-pressed={reading}
             onClick={async () => {
-              await readAloudController.toggle(id, text, settings, {
-                windowsDrivePaths,
-                appOrigins: threadLinkOrigins(environmentId),
-              });
+              if (overview && action === "read") warmReadAloud(settings);
+              await readAloudController.toggle(
+                id,
+                overview ? spokenOverviewSource(overview) : text,
+                settings,
+                { windowsDrivePaths, appOrigins: threadLinkOrigins(environmentId) },
+              );
               toastReadAloudError(id, gt`Could not read aloud`);
             }}
           >

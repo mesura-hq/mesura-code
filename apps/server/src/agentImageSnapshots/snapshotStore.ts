@@ -1,4 +1,4 @@
-import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { MessageId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   IMAGE_DIMENSIONS_HEADER_BYTES,
   readImageDimensions,
@@ -24,6 +24,13 @@ import { optionOnNotFound } from "../project/ProjectFaviconResolver.ts";
 const maxBytes = 10 * 1024 * 1024;
 const validDigest = /^[a-f0-9]{64}$/;
 const temporaryBlob = /^\.[a-f0-9-]{36}\.tmp$/;
+
+/** The message that shows an image, and the run it answers. */
+export interface ShownImageOwner {
+  readonly threadId: ThreadId;
+  readonly messageId: MessageId;
+  readonly runId: RunId | null;
+}
 
 export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(function* (
   budgetBytes: number,
@@ -192,6 +199,25 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
     Effect.orElseSucceed(() => null),
   );
 
+  /**
+   * The copy kept for the message, as it showed the image, or else for an image tool of its run:
+   * a file the agent viewed and then removed is only kept there.
+   */
+  const readKept = Effect.fn("AgentImageSnapshots.readKept")(
+    function* ({ threadId, messageId, runId }: ShownImageOwner, sourcePath: string) {
+      const [row] = yield* sql<{ digest: string }>`
+        SELECT s.digest FROM mesura_agent_image_snapshots s
+        LEFT JOIN orchestration_v2_projection_turn_items tool
+          ON tool.turn_item_id = s.source_id AND tool.type = 'dynamic_tool'
+        WHERE s.thread_id = ${threadId} AND s.source_path = ${sourcePath}
+          AND (s.source_id = ${messageId} OR tool.run_id = ${runId})
+        ORDER BY s.source_id = ${messageId} DESC, s.captured_at DESC, s.rowid DESC LIMIT 1
+      `;
+      return row ? yield* read(threadId, sourcePath, row.digest) : null;
+    },
+    Effect.orElseSucceed(() => null),
+  );
+
   const lookup = Effect.fn("AgentImageSnapshots.lookup")(
     function* (threadId: ThreadId, sourcePath: string) {
       const mimeType = guestHostImageType(sourcePath);
@@ -231,5 +257,5 @@ export const makeSnapshotStore = Effect.fn("AgentImageSnapshots.makeStore")(func
     },
     Effect.orElseSucceed(() => null),
   );
-  return { capture, collect, lookup, read };
+  return { capture, collect, lookup, read, readKept };
 });

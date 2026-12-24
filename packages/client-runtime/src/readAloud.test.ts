@@ -786,3 +786,104 @@ it("scales Apple system speech rates above 1x and detects Apple WebKit user agen
     expect(isAppleWebKit(ua)).toBe(false);
   }
 });
+
+it("shows a reading as loading while its text is made, then reads it with the settings that came with it", async () => {
+  const written = deferred<string>();
+  const finished = deferred<void>();
+  const started = deferred<void>();
+  const heard: Array<{ text: string; language: string }> = [];
+  const controller = createReadAloudController(async (text, { language }) => {
+    heard.push({ text, language });
+    return {
+      play: async () => started.resolve(),
+      pause: () => {},
+      stop: () => finished.resolve(),
+      finished: finished.promise,
+    };
+  });
+  const settings = { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "system" as const };
+  const reading = controller.toggle(
+    "1",
+    async () => ({ markdown: await written.promise, settings: { ...settings, language: "es" } }),
+    settings,
+  );
+  expect(controller.getSnapshot()).toEqual({ id: "1", status: "loading" });
+  // A pause made while the text is written holds the reading until the user resumes.
+  controller.pause();
+  written.resolve("Listo.");
+  await vi.waitFor(() => expect(heard).toEqual([{ text: "Listo.", language: "es" }]));
+  expect(controller.getSnapshot().status).toBe("paused");
+  await controller.resume();
+  await started.promise;
+  expect(controller.isReading("1")).toBe(true);
+  controller.stop();
+  await reading;
+});
+
+it("unlocks the player in the click on an overview, before its text is made", async () => {
+  const primeAudio = vi.fn();
+  const controller = createReadAloudController(vi.fn(), undefined, undefined, { primeAudio });
+  const settings = { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "local" as const };
+  const reading = controller.toggle("1", () => new Promise(() => {}), settings);
+  expect(controller.getSnapshot().status).toBe("loading");
+  expect(primeAudio).toHaveBeenCalledTimes(1);
+  await controller.toggle("1", () => new Promise(() => {}), settings);
+  expect(controller.getSnapshot().status).toBe("idle");
+  void reading;
+});
+
+it("drops text that arrives after a stop, and reports text that could not be made", async () => {
+  const written = deferred<string>();
+  const prepare = vi.fn<Parameters<typeof createReadAloudController>[0]>();
+  const controller = createReadAloudController(prepare);
+  const settings = { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "system" as const };
+  let aborted = false;
+  const stopped = controller.toggle(
+    "1",
+    async (signal) => {
+      signal.addEventListener("abort", () => (aborted = true));
+      return { markdown: await written.promise, settings };
+    },
+    settings,
+  );
+  await controller.toggle("1", "reply", settings);
+  expect(aborted).toBe(true);
+  written.resolve("Too late.");
+  await stopped;
+  expect(controller.getSnapshot()).toEqual({ id: null, status: "idle" });
+
+  await controller.toggle("2", () => Promise.reject(new Error("No key.")), settings);
+  expect(controller.getSnapshot()).toEqual({ id: "2", status: "error", error: "No key." });
+  expect(prepare).not.toHaveBeenCalled();
+});
+
+it("keeps the reading picked last when an older one's text arrives while it prepares", async () => {
+  const written = deferred<string>();
+  const math = deferred<(tex: string) => string>();
+  const heard: string[] = [];
+  const controller = createReadAloudController(
+    async (text) => {
+      heard.push(text);
+      return {
+        play: async () => {},
+        pause: () => {},
+        stop: () => {},
+        finished: Promise.resolve(),
+      };
+    },
+    undefined,
+    (markdown) => (markdown.includes("$x$") ? math.promise : undefined),
+  );
+  const settings = { ...DEFAULT_READ_ALOUD_SETTINGS, provider: "system" as const };
+  const older = controller.toggle(
+    "1",
+    async () => ({ markdown: await written.promise, settings }),
+    settings,
+  );
+  const newer = controller.start("2", "Formula: $x$.", settings);
+  written.resolve("Older overview.");
+  await older;
+  math.resolve(() => "ex");
+  await newer;
+  expect(heard).toEqual(["Formula: ex."]);
+});
