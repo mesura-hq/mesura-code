@@ -182,6 +182,17 @@ export function owningPackage(
 const ROOT_TYPECHECK_INPUTS =
   /^(?:tsconfig[^/]*\.json|package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml)$/u;
 
+/** Each package that owns a changed file, without its dependents. */
+export function packagesOwningChanges(
+  packages: ReadonlyArray<WorkspacePackage>,
+  changedFiles: ReadonlyArray<string>,
+): WorkspacePackage[] {
+  const owners = new Set(changedFiles.map((file) => owningPackage(packages, file)?.name));
+  return packages.filter(
+    (candidate) => owners.has(candidate.name) && candidate.typecheckScript !== undefined,
+  );
+}
+
 /**
  * Each package that owns a changed file, plus its transitive dependents. `changedFiles` includes
  * deleted paths, because removing a module breaks its importers. `importingFiles` cover relative
@@ -229,4 +240,52 @@ export function withoutTypecheckSuggestions(output: string): string {
     .split("\n")
     .filter((line) => !/\bsuggestion TS\d+:/u.test(line))
     .join("\n");
+}
+
+/** A merge already on the base branch, and what the candidate did to the files it changed. */
+export interface MergedChange {
+  readonly commit: string;
+  readonly subject: string;
+  readonly touchedPaths: ReadonlyArray<string>;
+  /** The paths whose candidate version differs from the version right before this merge. */
+  readonly pathsUnlikeBefore: ReadonlySet<string>;
+}
+
+export interface UndoneMerge {
+  readonly commit: string;
+  readonly subject: string;
+  readonly undonePaths: ReadonlyArray<string>;
+  readonly touchedCount: number;
+}
+
+/**
+ * Below this share, a change that restores a few earlier lines of a recent merge is ordinary work:
+ * the highest share in 57 merges of this repository was 0.27. The commit that undid a whole
+ * unrelated pull request (`git reset --soft origin/main` after a fetch) restored 0.62 of it.
+ */
+const UNDONE_SHARE = 0.5;
+
+/**
+ * Merges whose files the candidate puts back to the version from before the merge. `changedPaths`
+ * are the candidate's own changes against its base: a merge the base itself undid is not its doing.
+ */
+export function findUndoneMerges(
+  merges: ReadonlyArray<MergedChange>,
+  changedPaths: ReadonlySet<string>,
+): UndoneMerge[] {
+  return merges.flatMap(({ commit, subject, touchedPaths, pathsUnlikeBefore }) => {
+    const undonePaths = touchedPaths.filter(
+      (path) => changedPaths.has(path) && !pathsUnlikeBefore.has(path),
+    );
+    return undonePaths.length > 0 && undonePaths.length >= touchedPaths.length * UNDONE_SHARE
+      ? [{ commit, subject, undonePaths, touchedCount: touchedPaths.length }]
+      : [];
+  });
+}
+
+/** The commits a message declares reverted, in the words `git revert` writes. */
+export function declaredReverts(commitMessages: string): string[] {
+  return [...commitMessages.matchAll(/\bThis reverts commit ([0-9a-f]{7,40})\b/gu)].map(
+    ([, commit]) => commit!,
+  );
 }

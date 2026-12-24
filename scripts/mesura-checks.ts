@@ -1,9 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- A plain CLI over git and the repository toolchain; no Effect runtime.
 /**
- * AGENTS.md `Deterministic Checks`, one check per run: `<fmt|lint|typecheck|knip> [<base> | --all]`.
- * `<base>` defaults to the merge base with `origin/main`; untracked files count as changed.
- * It resolves `vp` and Node itself, and type-checks one package at a time under a host-wide lock with
- * a hard kill, because parallel TypeScript 7 `tsc` runs exhausted host memory and TS 7 can ignore SIGTERM.
+ * AGENTS.md `Deterministic Checks`, one per run. `<base>` defaults to the merge base with `origin/main`;
+ * untracked files count as changed. Finds `vp` and Node itself. Type-checks one package at a time under
+ * a host-wide lock with a hard kill: parallel TypeScript 7 `tsc` runs exhausted host memory, and it can
+ * ignore SIGTERM.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -12,6 +12,9 @@ import * as NodePath from "node:path";
 import {
   type LintDiagnostic,
   type WorkspacePackage,
+  declaredReverts,
+  findUndoneMerges,
+  packagesOwningChanges,
   packagesToTypecheck,
   parseChangedLineRanges,
   readWorkspacePackages,
@@ -29,6 +32,8 @@ const EXCLUDED_PREFIXES = [".repos/", "vendor/"];
 const LINTABLE_EXTENSIONS = /\.(?:[cm]?[jt]sx?)$/u;
 const TYPECHECK_LOCK = "/tmp/mesura-typecheck.lock";
 const TYPECHECK_TIMEOUT_SECONDS = 900;
+/** How many merges back `reverts` looks. A branch rarely starts further behind `main`. */
+const REVERT_SEARCH_DEPTH = 20;
 
 /** `vp` prints this after every built-in `fmt` and `lint` run; it is noise here. */
 const VITE_PLUS_BUILTIN_NOTE = /as a Vite\+ built-in command/u;
@@ -279,7 +284,11 @@ function checkLint(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEnv)
   return reportable.length === 0 ? EXIT_CLEAN : EXIT_FINDINGS;
 }
 
-function checkTypes(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEnv): number {
+function checkTypes(
+  changeSet: ChangeSet | "all",
+  includeDependents: boolean,
+  environment: NodeJS.ProcessEnv,
+): number {
   let packages: WorkspacePackage[];
   try {
     packages = readWorkspacePackages(repositoryRoot).filter((candidate) =>
@@ -291,11 +300,18 @@ function checkTypes(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEnv
   const selected =
     changeSet === "all"
       ? packages.filter((candidate) => candidate.typecheckScript !== undefined)
-      : packagesToTypecheck(
-          packages,
-          changeSet.changedPaths,
-          filesNamingChangedSources(changeSet.changedPaths),
-        );
+      : includeDependents
+        ? packagesToTypecheck(
+            packages,
+            changeSet.changedPaths,
+            filesNamingChangedSources(changeSet.changedPaths),
+          )
+        : packagesOwningChanges(packages, changeSet.changedPaths);
+  if (changeSet !== "all" && !includeDependents) {
+    process.stdout.write(
+      "typecheck: packages that own a changed file; CI's Lint job type-checks the whole workspace\n",
+    );
+  }
   if (selected.length === 0) {
     process.stdout.write("typecheck: no workspace package owns a changed file\n");
     return EXIT_CLEAN;
@@ -345,6 +361,62 @@ function checkTypes(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEnv
   return worst;
 }
 
+/**
+ * Fails when the change puts most of a recent merge's files back to their earlier version, unless
+ * one of its commits declares that revert. Nothing else notices: the resulting tree is one that
+ * `main` really had, so it compiles, lints and passes its own tests.
+ */
+function checkReverts(changeSet: ChangeSet): number {
+  const merges = git([
+    "log",
+    "--first-parent",
+    "--merges",
+    `--max-count=${REVERT_SEARCH_DEPTH}`,
+    "--format=%H%x09%s",
+    changeSet.base,
+  ])
+    .split("\n")
+    .filter((line) => line.length > 0)
+    .map((line) => {
+      const [commit, subject] = line.split("\t") as [string, string];
+      const before = `${commit}^1`;
+      return {
+        commit,
+        subject,
+        touchedPaths: gitPaths(["diff", "--name-only", "--no-renames", before, commit, "--"]),
+        pathsUnlikeBefore: new Set(gitPaths(["diff", "--name-only", "--no-renames", before, "--"])),
+      };
+    });
+  if (merges.length === 0) {
+    throw new ToolingFailure(`no merge is reachable from ${changeSet.base}: fetch more history`);
+  }
+  const declared = declaredReverts(git(["log", "--format=%B", `${changeSet.base}..HEAD`]));
+  const isDeclared = (merge: string) =>
+    declared.some((reverted) =>
+      git(["rev-list", `${merge}^1..${merge}`])
+        .split("\n")
+        .some((commit) => commit.startsWith(reverted)),
+    );
+  const undone = findUndoneMerges(merges, new Set(changeSet.changedPaths)).filter(
+    ({ commit }) => !isDeclared(commit),
+  );
+  for (const { commit, subject, undonePaths, touchedCount } of undone) {
+    process.stdout.write(
+      [
+        `reverts: this change undoes ${commit.slice(0, 11)} "${subject}"`,
+        `  ${undonePaths.length} of its ${touchedCount} files are back to their version from before it:`,
+        ...undonePaths.slice(0, 5).map((path) => `    ${path}`),
+        "  By accident, as after `git fetch` and `git reset --soft origin/main`: reset to the branch's",
+        "  old base from `git reflog` instead, commit, then rebase.",
+        "  On purpose: use `git revert`, whose message this check accepts.",
+        "",
+      ].join("\n"),
+    );
+  }
+  process.stdout.write(`reverts: ${undone.length} of the last ${merges.length} merges undone\n`);
+  return undone.length === 0 ? EXIT_CLEAN : EXIT_FINDINGS;
+}
+
 function checkUnusedCode(environment: NodeJS.ProcessEnv): number {
   // knip's file and dependency checks are repository-wide by nature; CI runs this first.
   const result = run("vp", ["run", "knip:check"], environment);
@@ -353,11 +425,17 @@ function checkUnusedCode(environment: NodeJS.ProcessEnv): number {
 }
 
 function main(argv: ReadonlyArray<string>): number {
-  const [check, target] = argv;
-  const usage = "usage: node scripts/mesura-checks.ts <fmt|lint|typecheck|knip> [<base> | --all]\n";
+  const includeDependents = argv.includes("--dependents");
+  const [check, target] = argv.filter((argument) => argument !== "--dependents");
+  const usage =
+    "usage: node scripts/mesura-checks.ts <fmt|lint|typecheck|reverts|knip> [<base> | --all] [--dependents]\n";
   if (check === undefined || check === "--help" || check === "-h") {
     process.stdout.write(usage);
     return check === undefined ? EXIT_TOOLING_FAILURE : EXIT_CLEAN;
+  }
+  // Only git: CI runs it before the toolchain is installed.
+  if (check === "reverts" && target !== "--all") {
+    return checkReverts(readChangeSet(target ?? defaultBase()));
   }
   const environment = toolchainEnvironment(repositoryRoot);
   if (check === "knip") return checkUnusedCode(environment);
@@ -368,7 +446,7 @@ function main(argv: ReadonlyArray<string>): number {
     case "lint":
       return checkLint(changeSet, environment);
     case "typecheck":
-      return checkTypes(changeSet, environment);
+      return checkTypes(changeSet, includeDependents, environment);
     default:
       process.stderr.write(usage);
       return EXIT_TOOLING_FAILURE;

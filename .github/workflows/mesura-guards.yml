@@ -1,0 +1,47 @@
+name: Mesura Guards
+
+# The fork's own guards, on every pull request. CI's `Test` job picks packages from the workspace
+# dependency graph (`.github/scripts/ci-changes.cjs`). `tests/` reads the whole tree as text and
+# declares no dependency, so pull requests skipped it: 15 merges in a row left `main` red
+# (2026-12-12 to 2026-12-20) with every pull request green. This is a separate workflow because
+# both of those files are upstream's and change at almost every sync.
+#
+# Pushes to `main` are not repeated here: there `Test` already runs every package.
+on:
+  pull_request:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: mesura-guards-${{ github.event.pull_request.number }}
+  cancel-in-progress: true
+
+jobs:
+  guards:
+    name: Fork guards
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 10
+    steps:
+      # The merge commit GitHub proposes, with enough history to reach the last 20 merges of `main`.
+      - name: Checkout
+        uses: actions/checkout@d23441a48e516b6c34aea4fa41551a30e30af803 # v6.1.0
+        with:
+          fetch-depth: 40
+          sparse-checkout: |
+            /*
+            !/.repos/
+          sparse-checkout-cone-mode: false
+
+      # Against the merge commit's first parent, so this reads what the merge would do to `main`.
+      - name: Reject undone merges
+        run: node scripts/mesura-checks.ts reverts HEAD^1
+
+      - name: Setup Vite+
+        uses: ./.github/actions/setup-ci-deps
+        with:
+          save-pnpm-store: "false"
+
+      - name: Test repository guards
+        if: ${{ !cancelled() }}
+        run: vp run --filter @symmetria/acceptance-tests test

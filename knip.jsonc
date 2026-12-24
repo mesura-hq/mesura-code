@@ -47,6 +47,7 @@
         "mesura-channel/channel.ts",
         "mesura-checks.ts",
         "mesura-browser.ts",
+        "mesura-setup-worktree.ts",
         "linux-after-pack.ts",
         // e2e loads its config and the scenarios by path, and starts the app script.
         "e2e.config.ts",
