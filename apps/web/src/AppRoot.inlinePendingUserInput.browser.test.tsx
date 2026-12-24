@@ -127,7 +127,8 @@ vi.mock("@legendapp/list/react", () => ({
       () => fixture.pendingRowsVisible,
     );
     return (
-      <div>
+      // Scrolls under the composer, as the real list does; the footer holds the composer's inset.
+      <div style={{ height: "100%", overflowY: "auto" }}>
         {ListHeaderComponent}
         {data
           .filter((item) => pendingRowsVisible || !item.id.startsWith("pending-user-input:"))
@@ -1524,8 +1525,7 @@ it("Enter validation skips optional unanswered questions and focuses the require
     ],
   };
   await using _screen = await mountApp();
-  // The replaced list reserves no space for the composer, which covers this last field.
-  await act(async () => questionField("final-timing")!.focus());
+  await userEvent.click(questionField("final-timing")!);
   await userEvent.keyboard("Later{Enter}");
   expect(fixture.respond).not.toHaveBeenCalled();
   expect(document.activeElement).toBe(questionField("required-scope"));

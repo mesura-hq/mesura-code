@@ -25,7 +25,7 @@ export function popOutThread(threadRef: ScopedThreadRef, m: M): void {
  * For the chat a thread pop-out shows: closes the window and shows its thread in the main window,
  * which comes to the front. Null in the main window, which has nowhere to return to.
  */
-export function useReturnToMainWindow(): (() => void) | null {
+export function useReturnToMainWindow(): (() => Promise<void>) | null {
   const view = useOwnerWindow();
   // In a pop-out this is the pop-out's router, which brings the main window forward.
   const navigate = useNavigate();
@@ -35,6 +35,6 @@ export function useReturnToMainWindow(): (() => void) | null {
   if (threadRef === undefined) return null;
   return () => {
     closeThreadPopout(threadRef);
-    void navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
+    return navigate({ to: "/$environmentId/$threadId", params: buildThreadRouteParams(threadRef) });
   };
 }

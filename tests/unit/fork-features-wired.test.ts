@@ -284,15 +284,15 @@ it("orders the active sidebar list through the fork's sort setting", () => {
     "function partitionSidebarThreads(",
     "function isOptimisticDropReleased(",
   );
-  assert.include(
+  assert.match(
     partition,
-    "sortActive: (active) => sortActiveThreadsForSidebar(active, input.sidebarThreadSortOrder)",
+    /sortActive: \(active, context\) =>\s*sortActiveThreadsForSidebar\(active, input\.sidebarThreadSortOrder, context\)/,
     "the sidebar sorts the active list without the thread sort setting, so the setting is inert again",
   );
   const threadList = read("packages/client-runtime/src/state/threadList.ts");
   assert.match(
     between(threadList, "const activeThreads = input.sortActiveBySend", "const workingThreads ="),
-    /input\.sortActive\s*\? input\.sortActive\(active\)/,
+    /input\.sortActive\s*\? input\.sortActive\(active, visibleThreads\)/,
     "the shared partition no longer calls the supplied active sort before grouping",
   );
   assert.match(

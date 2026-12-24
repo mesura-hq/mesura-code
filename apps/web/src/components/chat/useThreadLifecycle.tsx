@@ -855,7 +855,7 @@ export function useThreadLifecycle(input: ThreadLifecycleInput) {
       if (returnToMainWindow === null && !getClientSettings().threadPopoutWindowsEnabled)
         return false;
       if (event.repeat) return;
-      if (returnToMainWindow) returnToMainWindow();
+      if (returnToMainWindow) void returnToMainWindow();
       else popOutThread(activeThreadRef, messages);
     },
     "thread.regenerateTitle": ({ event }) => {

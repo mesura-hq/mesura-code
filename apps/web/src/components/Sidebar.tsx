@@ -826,7 +826,8 @@ function partitionSidebarThreads(input: SidebarThreadPartitionInput) {
     workingShelfEnabled,
     sortActiveBySend,
     isWorking: inboxObservation.isWorking,
-    sortActive: (active) => sortActiveThreadsForSidebar(active, input.sidebarThreadSortOrder),
+    sortActive: (active, context) =>
+      sortActiveThreadsForSidebar(active, input.sidebarThreadSortOrder, context),
     sortWorking: orderWorkingThreads,
     inboxReturnAt: inboxObservation.returnedAt,
     sortSettled,

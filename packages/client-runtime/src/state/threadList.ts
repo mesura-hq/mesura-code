@@ -217,7 +217,10 @@ export interface PartitionThreadListInput<T extends PartitionableThread> {
   readonly sortActiveBySend?: boolean | undefined;
   readonly isWorking?: ((thread: T) => boolean) | undefined;
   readonly inboxReturnAt?: ((thread: T) => number | undefined) | undefined;
-  readonly sortActive?: ((threads: readonly T[]) => readonly T[]) | undefined;
+  /** Mesura: `context` holds every visible thread; a group keeps its place after its first one settles. */
+  readonly sortActive?:
+    | ((threads: readonly T[], context: readonly T[]) => readonly T[])
+    | undefined;
   readonly sortWorking?: ((threads: readonly T[]) => readonly T[]) | undefined;
   readonly sortSettled?: ((threads: readonly T[]) => readonly T[]) | undefined;
   readonly sortSections?: ThreadListSectionSorters<T> | undefined;
@@ -300,7 +303,7 @@ export function partitionThreadList<T extends PartitionableThread>(
     ? sortWorkingThreadsBySend(active)
     : adjacentGroupMembers(
         input.sortActive
-          ? input.sortActive(active)
+          ? input.sortActive(active, visibleThreads)
           : workingShelfEnabled
             ? sortInboxThreadsByReturn(active, input.inboxReturnAt, visibleThreads)
             : (input.sortSections?.active(active, visibleThreads) ??

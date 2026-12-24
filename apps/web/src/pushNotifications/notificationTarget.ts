@@ -1,8 +1,12 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 import { openAgentSearch } from "../components/searches/agentSearchNotification";
+import { resolveThreadOpenRoute } from "../lib/sideChatPane";
 import type { AppRouter } from "../router";
+import { readThreadShell, waitForThreadShell } from "../state/entities";
+import { buildThreadRouteParams, isThreadRoutePathname } from "../threadRoutes";
 import { listenForPushOpen, threadRoutePath } from "./pushRegistration";
 
 /**
@@ -17,13 +21,16 @@ export interface NotificationTarget {
   readonly agentSearch: boolean;
 }
 
-const AGENT_SEARCH_PARAM = "open";
+/** `push-sw.js` also sets it, to `notification`, on the URL of a window it opens for a tap. */
+const OPEN_PARAM = "open";
 const AGENT_SEARCH_VALUE = "agent-search";
+/** How long a tapped thread may take to load on a cold start before its own route stays. */
+const THREAD_LOAD_TIMEOUT_MS = 60_000;
 
 /** The URL path a worker notification carries: the thread route, marked for a search. */
 export function notificationTargetPath(target: NotificationTarget): string {
   const path = threadRoutePath(target.environmentId, target.threadId);
-  return target.agentSearch ? `${path}?${AGENT_SEARCH_PARAM}=${AGENT_SEARCH_VALUE}` : path;
+  return target.agentSearch ? `${path}?${OPEN_PARAM}=${AGENT_SEARCH_VALUE}` : path;
 }
 
 /** The target a thread route path names, or null for any other path. */
@@ -36,7 +43,7 @@ export function parseNotificationTargetPath(path: string): NotificationTarget | 
     return {
       environmentId: EnvironmentId.make(environmentId!),
       threadId: ThreadId.make(threadId!),
-      agentSearch: url.searchParams.get(AGENT_SEARCH_PARAM) === AGENT_SEARCH_VALUE,
+      agentSearch: url.searchParams.get(OPEN_PARAM) === AGENT_SEARCH_VALUE,
     };
   } catch {
     return null;
@@ -45,26 +52,47 @@ export function parseNotificationTargetPath(path: string): NotificationTarget | 
 
 export function openNotificationTarget(
   target: NotificationTarget,
-  navigateToThread: (environmentId: EnvironmentId, threadId: ThreadId) => void,
+  openThread: (threadRef: ScopedThreadRef) => void,
 ): void {
-  if (target.agentSearch) {
-    openAgentSearch(scopeThreadRef(target.environmentId, target.threadId));
-    return;
-  }
-  navigateToThread(target.environmentId, target.threadId);
+  const threadRef = scopeThreadRef(target.environmentId, target.threadId);
+  if (target.agentSearch) openAgentSearch(threadRef);
+  else openThread(threadRef);
+}
+
+/** Opens a tapped thread where its toast does: a side chat as a tab of its parent. */
+function openTappedThread(router: AppRouter, threadRef: ScopedThreadRef): void {
+  const isShown = () => isThreadRoutePathname(router.latestLocation.pathname, threadRef);
+  const show = (thread: ReturnType<typeof readThreadShell>) => {
+    const route = resolveThreadOpenRoute(threadRef, thread, false);
+    if (route === threadRef && isShown()) return;
+    void router.navigate({
+      to: "/$environmentId/$threadId",
+      params: buildThreadRouteParams(route),
+      replace: isShown(),
+    });
+  };
+  const thread = readThreadShell(threadRef);
+  show(thread);
+  if (thread !== null) return;
+  // Not loaded yet, so it could be a side chat. Move it unless the user went elsewhere meanwhile.
+  void waitForThreadShell(threadRef, THREAD_LOAD_TIMEOUT_MS).then((loaded) => {
+    if (loaded && isShown()) show(readThreadShell(threadRef));
+  });
 }
 
 /** Opens what the push worker asks this window to open; returns the cleanup. */
 export function openPushTargets(router: AppRouter): () => void {
-  const navigateToThread = (environmentId: EnvironmentId, threadId: ThreadId) =>
-    void router.navigate({ to: "/$environmentId/$threadId", params: { environmentId, threadId } });
-  // A tap with no window open loads the target's URL; its route is already the
-  // thread, so only a search still needs its popup.
-  const initial = parseNotificationTargetPath(router.state.location.href);
-  if (initial?.agentSearch) openNotificationTarget(initial, navigateToThread);
+  const openThread = (threadRef: ScopedThreadRef) => openTappedThread(router, threadRef);
+  // A tap with no window open loads the target's URL. A reload or a link does not carry the
+  // parameter: a side chat the user opened in the main view stays there.
+  const { href } = router.state.location;
+  const initial = parseNotificationTargetPath(href);
+  if (initial && new URL(href, window.location.origin).searchParams.has(OPEN_PARAM)) {
+    openNotificationTarget(initial, openThread);
+  }
   return listenForPushOpen((path) => {
     const target = parseNotificationTargetPath(path);
     if (target === null) void router.navigate({ href: path });
-    else openNotificationTarget(target, navigateToThread);
+    else openNotificationTarget(target, openThread);
   });
 }

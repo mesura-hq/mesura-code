@@ -4,6 +4,7 @@
  * are the side (staged ●, unstaged ○, untracked ✦), whose glyphs stay neutral.
  */
 import type { GitStatus } from "@pierre/trees";
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import type { GitWorkingTreeChange } from "@t3tools/contracts/gitChanges";
 
 import { resolveDiffPathForWorkspace } from "../../diffFileActions";
@@ -137,15 +138,18 @@ export function gitChangeRows(
   repositoryRoot: string | null,
   cwd: string,
 ): ReadonlyArray<GitChangeRow> {
-  return files.map((change) => ({
-    path: change.path,
-    workspacePath: resolveDiffPathForWorkspace({
+  return files.map((change) => {
+    const workspacePath = resolveDiffPathForWorkspace({
       filePath: change.path,
       workspaceRoot: cwd,
       repositoryRoot: repositoryRoot ?? undefined,
-    }),
-    change,
-  }));
+    });
+    return {
+      path: change.path,
+      workspacePath: workspacePath === null ? null : projectPanelPath(workspacePath),
+      change,
+    };
+  });
 }
 
 export function gitChangeTreeEntries(

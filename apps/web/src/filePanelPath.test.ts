@@ -59,6 +59,12 @@ describe("terminalPathPanelTarget", () => {
     });
   });
 
+  it("opens a file in a workspace folder named ~, not in the home folder", () => {
+    expect(terminalPathPanelTarget("/repo/~/notes.txt", { cwd: "/repo" })?.path).toBe(
+      "./~/notes.txt",
+    );
+  });
+
   it("opens nothing when the terminal cannot tell where ~ is", () => {
     expect(terminalPathPanelTarget("~/notes.txt:3", { cwd: "/tmp/project" })).toBeNull();
   });

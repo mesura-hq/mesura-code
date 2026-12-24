@@ -12,7 +12,11 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import * as ThreadUndo from "@t3tools/client-runtime/state/thread-undo";
-import { sortSettledThreads } from "@t3tools/client-runtime/state/thread-sort";
+import {
+  activeThreadSortKey,
+  pinOrderKeyBetween,
+  sortSettledThreads,
+} from "@t3tools/client-runtime/state/thread-sort";
 import * as shelfHooks from "../state/olderSettledShelf";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/shell";
 import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
@@ -1695,6 +1699,63 @@ describe("sidebar thread group collapse", () => {
     await userEvent.click(heading("snoozed"));
     await expect.element(heading("snoozed")).toHaveAttribute("aria-expanded", "true");
     expect(heading("active").getAttribute("aria-expanded")).toBe("true");
+  });
+});
+
+describe("sidebar thread group order", () => {
+  it("keeps a group below another one when its first thread settles, sorted by Created at", async () => {
+    using stack = new DisposableStack();
+    const previousSettings = getClientSettings();
+    stack.defer(() => __setClientSettingsForTests(previousSettings));
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      sidebarThreadSortOrder: "created_at",
+    });
+    const proj = project("t3code");
+    const groupA = { id: "group-a", name: "Group A" };
+    const groupB = { id: "group-b", name: "Group B" };
+    const thread = (input: Partial<EnvironmentThreadShell> & { id: ThreadId }) =>
+      makeThreadFixture({
+        environmentId: proj.environmentId,
+        projectId: proj.id,
+        title: input.id,
+        ...input,
+      });
+    const b1 = thread({
+      id: ThreadId.make("b1"),
+      createdAt: "2026-06-02T09:00:00.000Z",
+      group: groupB,
+    });
+    // Its heading was dragged below B, then it settled.
+    const a1 = thread({
+      id: ThreadId.make("a1"),
+      createdAt: "2026-06-01T09:00:00.000Z",
+      settledOverride: "settled",
+      settledAt: "2026-06-06T09:00:00.000Z",
+      unsettledAt: "2026-06-03T09:00:00.000Z",
+      activeOrderKey: pinOrderKeyBetween(activeThreadSortKey(b1), null)!,
+      activeOrderAt: "2026-06-04T09:00:00.000Z",
+      group: groupA,
+    });
+    const a2 = thread({
+      id: ThreadId.make("a2"),
+      createdAt: "2026-06-05T09:00:00.000Z",
+      group: groupA,
+    });
+    vi.mocked(useProjects).mockReturnValue([proj]);
+    vi.mocked(useQuietThreadShells).mockReturnValue([b1, a1, a2]);
+    vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([proj.environmentId]));
+
+    await using screen = await render(
+      <SidebarProvider>
+        <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+      </SidebarProvider>,
+    );
+    const headings = () =>
+      [
+        ...screen.container.querySelectorAll<HTMLElement>('[data-sidebar-row^="group:active:"]'),
+      ].map((heading) => heading.dataset.sidebarRow);
+    await expect.poll(headings).toEqual(["group:active:group-b", "group:active:group-a"]);
   });
 });
 

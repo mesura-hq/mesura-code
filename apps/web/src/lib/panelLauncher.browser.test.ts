@@ -4,6 +4,7 @@ vi.mock("~/components/ui/toast", () => ({ toastManager: { add: vi.fn() } }));
 
 import { registerCommandHandlers } from "~/commands/commandRegistry";
 import { toastManager } from "~/components/ui/toast";
+import { type ThreadPopout, useThreadPopoutStore } from "~/threadPopoutStore";
 
 import {
   closePanelLauncher,
@@ -40,6 +41,31 @@ describe("panel launcher", () => {
     dispose();
     expect(maximize).toHaveBeenCalledOnce();
     expect(add).not.toHaveBeenCalled();
+  });
+
+  it("runs an action in the thread pop-out that has the keyboard, not in the main window", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    const popout = frame.contentWindow!;
+    const button = popout.document.createElement("button");
+    popout.document.body.append(button);
+    useThreadPopoutStore.setState({ popouts: [{ window: popout } as ThreadPopout] });
+    using stack = new DisposableStack();
+    stack.defer(() => useThreadPopoutStore.setState({ popouts: [] }));
+    const inMain = vi.fn();
+    const inPopout = vi.fn();
+    stack.defer(registerCommandHandlers({ "fileTree.miller": inPopout }, popout));
+    stack.defer(registerCommandHandlers({ "fileTree.miller": inMain }));
+
+    button.focus();
+    runPanelLauncherAction(actionFor("C"));
+    expect([inMain.mock.calls.length, inPopout.mock.calls.length]).toEqual([0, 1]);
+
+    frame.blur();
+    window.focus();
+    runPanelLauncherAction(actionFor("C"));
+    expect([inMain.mock.calls.length, inPopout.mock.calls.length]).toEqual([1, 1]);
   });
 
   it("says why an action cannot run instead of doing nothing", async () => {

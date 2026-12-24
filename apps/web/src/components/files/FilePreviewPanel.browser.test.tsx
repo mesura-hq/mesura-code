@@ -33,6 +33,7 @@ const state = vi.hoisted(() => ({
   browserAssetMints: 0,
   openedBrowserUrls: [] as string[],
   diffWorkersReady: true,
+  entries: [] as Array<import("@t3tools/contracts/project").ProjectEntry>,
 }));
 
 vi.mock(import("@t3tools/client-runtime/state/runtime"), async (original) => {
@@ -172,10 +173,7 @@ vi.mock(import("./projectFilesQueryState"), async (original) => ({
   ...(await original()),
   useProjectEntriesQuery: () => ({
     data: {
-      entries: [
-        { path: "src", kind: "directory" },
-        { path: "server.ts", kind: "file" },
-      ],
+      entries: state.entries,
       truncated: false,
     },
     error: null,
@@ -258,6 +256,10 @@ function setup() {
   state.assetResources = [];
   state.openedBrowserUrls = [];
   state.diffWorkersReady = true;
+  state.entries = [
+    { path: "src", kind: "directory" },
+    { path: "server.ts", kind: "file" },
+  ];
   let mints = 0;
   state.mintUrl.mockReset().mockImplementation(async () => `/assets/report.docx?mint=${++mints}`);
   state.writeFile.mockReset().mockResolvedValue(AsyncResult.success(undefined));
@@ -423,6 +425,37 @@ describe("source file focus", () => {
     await act(() =>
       flushFileSaveSession({ environmentId, cwd: "/workspace", relativePath: "server.ts" }),
     );
+  });
+
+  it("opens and reveals a file in a project folder named ~, not one in the home folder", async () => {
+    using _settings = setup();
+    useFileTreeStore.getState().setExplorerOpen(true);
+    using _style = withAppCss();
+    state.entries = [
+      { path: "~", kind: "directory" },
+      { path: "~/example.txt", kind: "file" },
+      { path: "server.ts", kind: "file" },
+    ];
+    const onOpenFile = vi.fn<(relativePath: string) => void>();
+    const panel = (relativePath: string, requestId: number) => {
+      state.file = { relativePath, contents: "text\n", byteLength: 5, truncated: false };
+      return (
+        <div style={{ width: 900, height: 600, display: "flex" }}>
+          {filePreview(relativePath, null, { line: 1, requestId }, threadRef, onOpenFile)}
+        </div>
+      );
+    };
+    await using screen = await render(panel("server.ts", 1));
+    const row = screen.getByRole("treeitem", { name: "example.txt" });
+    await expect.element(row).toHaveAttribute("aria-selected", "false");
+
+    // Another entry point opened the file, so the tree has to find its row.
+    await screen.rerender(panel("./~/example.txt", 2));
+    await expect.element(row).toHaveAttribute("aria-selected", "true");
+
+    await userEvent.click(row);
+    await userEvent.keyboard("{Enter}");
+    expect(onOpenFile).toHaveBeenCalledExactlyOnceWith("./~/example.txt");
   });
 
   it("selects file rows with a click and opens files with Enter while folders keep tree focus", async () => {

@@ -46,6 +46,24 @@ describe("command registry", () => {
     expect(run).toHaveBeenCalledTimes(1);
   });
 
+  it("runs the handler of the window that asks, not the newest one of another window", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    using _frame = { [Symbol.dispose]: () => frame.remove() };
+    const popout = frame.contentWindow!;
+
+    const inMain = vi.fn();
+    const inPopout = vi.fn();
+    register({ "rightPanel.close": inMain });
+    disposers.push(registerCommandHandlers({ "rightPanel.close": inPopout }, popout));
+
+    expect(runRegisteredCommand("rightPanel.close")).toBe(true);
+    expect([inMain.mock.calls.length, inPopout.mock.calls.length]).toEqual([1, 0]);
+    expect(runRegisteredCommand("rightPanel.close", popout)).toBe(true);
+    expect([inMain.mock.calls.length, inPopout.mock.calls.length]).toEqual([1, 1]);
+  });
+
   it("reports a command with no registered handler as not run", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 

@@ -76,7 +76,7 @@ function focusEntry(entry: HTMLElement): boolean {
   if (target === null) return false;
   if (!target.hasAttribute("tabindex")) target.tabIndex = -1;
   target.focus({ preventScroll: true });
-  return entry.contains(document.activeElement);
+  return entry.contains(entry.ownerDocument.activeElement);
 }
 
 /**
@@ -104,7 +104,7 @@ export function focusPanelSurface(panel: Element): boolean {
   const terminal = content.querySelector<HTMLElement>(TERMINAL_INPUT_SELECTOR);
   if (terminal !== null && isShown(terminal.parentElement ?? terminal)) {
     terminal.focus({ preventScroll: true });
-    return document.activeElement === terminal;
+    return terminal.ownerDocument.activeElement === terminal;
   }
   return false;
 }
@@ -253,20 +253,22 @@ export function focusPanelSurfaceAfterRender(
   previousTitle: Element | null = null,
 ): void {
   cancelPendingEntry?.();
+  // The panel's own window: a thread pop-out has its own focus.
+  const owner = panel.ownerDocument;
   let frames = 0;
   let cancelled = false;
-  const initialFocus = document.activeElement;
+  const initialFocus = owner.activeElement;
   // A user or surface focus move wins even before the tab's first frame.
   const stop = () => {
     cancelled = true;
     if (frame !== 0) window.cancelAnimationFrame(frame);
-    document.removeEventListener("focusin", onFocusIn, true);
+    owner.removeEventListener("focusin", onFocusIn, true);
     if (cancelPendingEntry === stop) cancelPendingEntry = null;
   };
   const onFocusIn = (event: FocusEvent) => {
     if (event.target !== initialFocus) stop();
   };
-  document.addEventListener("focusin", onFocusIn, true);
+  owner.addEventListener("focusin", onFocusIn, true);
   let frame = window.requestAnimationFrame(function waitForTab() {
     frame = 0;
     if (cancelled) return;
@@ -283,7 +285,7 @@ export function focusPanelSurfaceAfterRender(
     }
     stop();
     const content = panel.querySelector(SURFACE_CONTENT_SELECTOR);
-    if (content?.contains(document.activeElement) && document.activeElement !== content) return;
+    if (content?.contains(owner.activeElement) && owner.activeElement !== content) return;
     if (focusPanelSurface(panel)) return;
     title.focus({ preventScroll: true });
     waitForEntry(panel, title);
@@ -294,11 +296,12 @@ export function focusPanelSurfaceAfterRender(
 function waitForEntry(panel: Element, parkedOn: HTMLElement): void {
   const content = panel.querySelector(SURFACE_CONTENT_SELECTOR);
   if (content === null) return;
+  const owner = panel.ownerDocument;
   let frame = 0;
   const stop = () => {
     observer.disconnect();
     window.clearTimeout(timer);
-    document.removeEventListener("focusin", onFocusIn, true);
+    owner.removeEventListener("focusin", onFocusIn, true);
     if (frame !== 0) window.cancelAnimationFrame(frame);
     if (cancelPendingEntry === stop) cancelPendingEntry = null;
   };
@@ -310,15 +313,15 @@ function waitForEntry(panel: Element, parkedOn: HTMLElement): void {
   };
   const attempt = () => {
     frame = 0;
-    const active = document.activeElement;
-    if (active !== parkedOn && active !== document.body) return stop();
+    const active = owner.activeElement;
+    if (active !== parkedOn && active !== owner.body) return stop();
     if (focusPanelSurface(panel)) stop();
   };
   const observer = new MutationObserver(() => {
     if (frame === 0) frame = window.requestAnimationFrame(attempt);
   });
   observer.observe(content, { childList: true, subtree: true });
-  document.addEventListener("focusin", onFocusIn, true);
+  owner.addEventListener("focusin", onFocusIn, true);
   const timer = window.setTimeout(stop, ENTRY_WAIT_MS);
   cancelPendingEntry = stop;
 }

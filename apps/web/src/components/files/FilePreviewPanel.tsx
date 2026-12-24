@@ -1,6 +1,7 @@
 import { joinPath } from "@symmetria/fm-core/pane";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
+import { projectEntryPath, projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import { type FileTabMode, useRightPanelStore } from "~/rightPanelStore";
 import { DownloadIcon, CopyIcon, CheckIcon, Code2Icon, EyeIcon, Table2Icon } from "lucide-react";
 import { msg, T, useGT, useMessages, Var, plural, part } from "gt-react";
@@ -1979,12 +1980,14 @@ function FilePreviewPanelContent({
               projectName={hostFolderPath ?? projectName}
               selectedPath={
                 hostFolderPath === null
-                  ? relativePath
+                  ? relativePath && projectEntryPath(relativePath)
                   : trailChildOf(hostFolderPath, breadcrumbTrail ?? hostFolderPath)
               }
               selectedPathRevealId={revealRequestId}
               onOpenFile={(path) =>
-                onOpenFile(hostFolderPath === null ? path : joinPath(hostFolderPath, path))
+                onOpenFile(
+                  hostFolderPath === null ? projectPanelPath(path) : joinPath(hostFolderPath, path),
+                )
               }
               workspaceMutationId={workspaceMutationId}
               {...(previewPath

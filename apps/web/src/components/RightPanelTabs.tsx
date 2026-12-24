@@ -1571,10 +1571,12 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     },
   }));
 
+  // The panel's own window: a thread pop-out's panel must not take the main window's keys.
+  const view = useOwnerWindow();
   // Mesura: upstream's `rightPanel.new` (Mod+T while the panel is open) opens
   // the panel launcher, this fork's one menu for new tabs, instead of a dropdown.
   const openLauncherFromShortcut = () => {
-    if (!isPanelLauncherKeyboardAvailable(props.open !== false)) return false;
+    if (!isPanelLauncherKeyboardAvailable(props.open !== false, null, view.document)) return false;
     openPanelLauncher(tabListRef.current?.closest("[data-preview-panel-mode]"));
     return true;
   };
@@ -1582,17 +1584,20 @@ export function RightPanelTabs({ ref, ...props }: RightPanelTabsProps) {
     if (event.defaultPrevented || event.isComposing) return;
     if (
       resolveShortcutCommand(event, props.keybindings, {
-        context: { ...props.getShortcutContext(), rightPanelOpen: true },
+        context: {
+          ...props.getShortcutContext(),
+          rightPanelOpen: true,
+          // Mesura: pane focus is read from the main window, which this key did not go to.
+          ...(view === window ? {} : { panelFocus: false }),
+        },
       }) !== "rightPanel.new"
     )
       return;
-    if (!isPanelLauncherKeyboardAvailable(props.open !== false)) return;
+    if (!isPanelLauncherKeyboardAvailable(props.open !== false, null, view.document)) return;
     event.preventDefault();
     event.stopPropagation();
     if (!event.repeat) openLauncherFromShortcut();
   });
-  // The panel's own window: a thread pop-out's panel must not take the main window's keys.
-  const view = useOwnerWindow();
   // Forwarded from a focused browser page, where no keydown reaches this document.
   const onMenuAction = useEffectEvent((action: string) => {
     if (action === "rightPanel.new") openLauncherFromShortcut();

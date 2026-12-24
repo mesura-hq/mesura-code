@@ -1,10 +1,13 @@
 import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { useEffect, useLayoutEffect, useMemo, useRef } from "react";
 
+import { useOwnerWindow } from "~/lib/ownerWindow";
+
 /**
  * Owners register the function their chord branch already calls, so a Vim leader key and a chord
  * run one effect. A stack per command: two owners can be mounted together (chat and pull requests
- * both own the right panel), the newest wins, and disposing it restores the previous one.
+ * both own the right panel), the newest wins, and disposing it restores the previous one. A thread
+ * pop-out's chat registers the same commands, so each entry belongs to the window that shows it.
  */
 
 /** An owner's handlers; a command left `undefined` is not registered, so an owner can opt out while it does not apply. */
@@ -12,18 +15,27 @@ export type CommandHandlers = {
   readonly [Command in KeybindingCommand]?: (() => void) | undefined;
 };
 
-const handlers = new Map<KeybindingCommand, Array<() => void>>();
+interface CommandEntry {
+  /** The thread pop-out that shows the owner, or undefined for this page's own window. */
+  readonly popout: Window | undefined;
+  readonly run: () => void;
+}
+
+// Read from `globalThis`: unit tests load the owners without a page.
+const popoutOf = (view: Window | undefined) => (view === globalThis.window ? undefined : view);
+
+const handlers = new Map<KeybindingCommand, CommandEntry[]>();
 
 /** Registers every handler in the map; the returned function removes them all. */
-export function registerCommandHandlers(entries: CommandHandlers): () => void {
-  const registered: Array<readonly [KeybindingCommand, () => void]> = [];
+export function registerCommandHandlers(entries: CommandHandlers, view?: Window): () => void {
+  const registered: Array<readonly [KeybindingCommand, CommandEntry]> = [];
   for (const [command, run] of Object.entries(entries) as Array<
     [KeybindingCommand, (() => void) | undefined]
   >) {
     if (run === undefined) continue;
     // Each registration gets its own entry, so disposing removes exactly it
     // even when one function is registered twice.
-    const entry = () => run();
+    const entry = { popout: popoutOf(view), run };
     const stack = handlers.get(command) ?? [];
     stack.push(entry);
     handlers.set(command, stack);
@@ -40,11 +52,12 @@ export function registerCommandHandlers(entries: CommandHandlers): () => void {
   };
 }
 
-/** Runs the command's current handler; false when no owner has registered one. */
-export function runRegisteredCommand(command: KeybindingCommand): boolean {
-  const run = handlers.get(command)?.at(-1);
-  if (run === undefined) return false;
-  run();
+/** Runs the command's current handler in `view`; false when no owner there has registered one. */
+export function runRegisteredCommand(command: KeybindingCommand, view?: Window): boolean {
+  const popout = popoutOf(view);
+  const entry = handlers.get(command)?.findLast((candidate) => candidate.popout === popout);
+  if (entry === undefined) return false;
+  entry.run();
   return true;
 }
 
@@ -54,6 +67,7 @@ export function runRegisteredCommand(command: KeybindingCommand): boolean {
  * registration changes only when the set of commands does.
  */
 export function useCommandHandlers(entries: CommandHandlers): void {
+  const view = useOwnerWindow();
   const latest = useRef(entries);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- latest-ref: the registered closures read the newest handlers without re-registering
   useLayoutEffect(() => {
@@ -72,5 +86,5 @@ export function useCommandHandlers(entries: CommandHandlers): void {
   }, [commandsKey]);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- registers in the module-level registry while mounted; cleanup unregisters
-  useEffect(() => registerCommandHandlers(stable), [stable]);
+  useEffect(() => registerCommandHandlers(stable, view), [stable, view]);
 }
