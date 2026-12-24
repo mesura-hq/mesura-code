@@ -7,6 +7,7 @@ import {
   acceptLiveDoubt,
   applySpokenCorrection,
   beginLiveWords,
+  closeLiveWords,
   hearTranscript,
   liveWordsPlugin,
   markLiveDoubts,
@@ -35,15 +36,23 @@ function draft(text = "", caret = text.length) {
     if (tr) state = state.apply(tr);
   };
   apply(state.tr.setSelection(TextSelection.create(state.doc, caret + 1)));
-  apply(beginLiveWords(state, "a", true));
+  apply(beginLiveWords(state, "a", caret + 1));
   return {
     apply,
     get state() {
       return state;
     },
+    /** The draft without the spaces that mark the place's edges. */
     get text() {
+      return state.doc.textContent.replace(/ +/g, " ").trim();
+    },
+    get raw() {
       return state.doc.textContent;
     },
+    type(text: string) {
+      apply(state.tr.insertText(text));
+    },
+    close: () => apply(closeLiveWords(state, "a")),
     get caret() {
       return state.selection.from - 1;
     },
@@ -68,12 +77,66 @@ describe("wordChanges", () => {
 });
 
 describe("live words in a draft", () => {
-  it("arrive as text and carry a caret that has not moved away", () => {
+  it("arrive as text and leave the caret where it was", () => {
     const d = draft("Hola.");
     d.hear("", "el di");
     d.hear("", "el diploy queda");
     expect(d.text).toBe("Hola. el diploy queda");
-    expect(d.caret).toBe(d.text.length);
+    expect(d.caret).toBe("Hola.".length);
+  });
+
+  it("keep out what the user writes before them", () => {
+    const d = draft();
+    d.hear("", "el deploy");
+    d.type("Equipo: ");
+    d.hear("", "el deploy queda");
+    d.type("ojo,");
+    d.hear("El deploy queda listo.");
+    d.close();
+    expect(d.raw).toBe("Equipo: ojo, El deploy queda listo.");
+  });
+
+  it("keep out what the user writes after them, which stays last", () => {
+    const d = draft();
+    d.hear("", "el deploy");
+    d.moveTo(d.raw.length);
+    d.type("gracias");
+    d.hear("", "el deploy queda");
+    d.type(" a todos");
+    d.hear("El deploy queda listo.");
+    d.close();
+    expect(d.raw).toBe("El deploy queda listo. gracias a todos");
+  });
+
+  it("stay on their line when the user goes on in a new one", () => {
+    const d = draft();
+    d.hear("", "el deploy");
+    d.moveTo(d.raw.length);
+    d.apply(d.state.tr.split(d.state.selection.from));
+    d.type("Abajo");
+    d.hear("El deploy queda.");
+    d.close();
+    expect(d.state.doc.child(0).textContent).toBe("El deploy queda.");
+    expect(d.state.doc.child(1).textContent).toBe("Abajo");
+  });
+
+  it("put the caret after them when the user never moved", () => {
+    const d = draft("Hola.");
+    d.hear("El deploy queda.");
+    d.close();
+    expect(d.raw).toBe("Hola. El deploy queda.");
+    expect(d.caret).toBe(d.raw.length);
+  });
+
+  it("keep their place when the composer writes the whole draft again", () => {
+    const d = draft();
+    d.hear("", "el diploy queda");
+    d.replace("diploy", "deploy");
+    d.moveTo(0);
+    const whole = schema.node("paragraph", null, [schema.text("$skill el " + d.raw.trimStart())]);
+    d.apply(d.state.tr.replaceWith(0, d.state.doc.content.size, whole));
+    d.hear("", "el diploy queda para el jueves");
+    expect(d.text).toBe("$skill el el deploy queda para el jueves");
   });
 
   it("keep the space on both sides in the middle of a draft", () => {
@@ -95,7 +158,7 @@ describe("live words in a draft", () => {
   it("keep a word the user made longer", () => {
     const d = draft();
     d.hear("", "las casa rojas");
-    d.apply(d.state.tr.insertText("s", 9));
+    d.apply(d.state.tr.insertText("s", 10));
     d.hear("Las casa, rojas.");
     expect(d.text).toBe("Las casas rojas.");
   });
@@ -119,19 +182,10 @@ describe("live words in a draft", () => {
   it("leave a caret that moved away where it is", () => {
     const d = draft();
     d.hear("", "uno dos tres");
-    d.moveTo(5);
+    d.moveTo(6);
     d.hear("", "uno dos tres cuatro");
-    expect(d.caret).toBe(5);
+    expect(d.caret).toBe(6);
     expect(d.text).toBe("uno dos tres cuatro");
-  });
-
-  it("do not split what the user is typing at their end", () => {
-    const d = draft();
-    d.hear("", "uno dos");
-    d.apply(d.state.tr.insertText(", y"));
-    d.hear("", "uno dos tres");
-    expect(d.text).toBe("uno dos, y tres");
-    expect(d.caret).toBe("uno dos, y".length);
   });
 
   it("are not undone with the user's edit", () => {
@@ -173,7 +227,7 @@ describe("live words in a draft", () => {
     const other = draft("uno deploy tres y algo");
     other.apply(resumeLiveWords(other.state, "a", parked));
     other.hear("Uno diploy tres cuatro");
-    expect(other.text).toBe("Uno deploy tres y algo cuatro");
+    expect(other.text).toBe("Uno deploy tres cuatro y algo");
   });
 });
 
@@ -224,5 +278,27 @@ describe("doubted words", () => {
       ]),
     );
     expect(words(d)).toEqual([]);
+  });
+
+  it("mark a name everywhere, until the user says it is right", () => {
+    const d = draft();
+    d.hear("", "Garzón y Kosmos y Garzón");
+    const mark = () =>
+      d.apply(
+        markLiveDoubts(
+          d.state,
+          "a",
+          0,
+          9,
+          ["Garzón", "Kosmos"].map((word) => ({ word, likely: null })),
+        ),
+      );
+    mark();
+    expect(words(d)).toEqual(["Garzón", "Kosmos", "Garzón"]);
+    d.apply(acceptLiveDoubt(d.state, readLiveDoubts(d.state)[0]!));
+    d.hear("", "Garzón y Kosmos y Garzón otra vez Garzón");
+    mark();
+    expect(words(d)).toEqual(["Kosmos"]);
+    expect(d.text).toBe("Garzón y Kosmos y Garzón otra vez Garzón");
   });
 });

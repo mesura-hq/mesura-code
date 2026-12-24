@@ -47,7 +47,9 @@ const INSTRUCTIONS = `You review a live speech transcript, mostly Rioplatense Sp
 A misheard word does not exist, or makes no sense in its sentence while a similar-sounding word would. Correct voseo ("armá", "revisá"), slang, names and software terms are not errors. Missing accents or capitals are not errors. A sentence that is merely odd, unfinished or factually doubtful is not an error. Most transcripts have none: when unsure, mark nothing.
 Return each as "word", copied character for character from <new> without punctuation, and "likely", what was probably said.
 
-2. correction: set only when <new> contains a phrase whose whole purpose is to correct earlier words, for example "perdón, quise decir X", "no, X, no Y", "corrección: X", "I meant X".
+2. names: every proper name and term of the speaker's own in <new>, even when it looks right, because transcription gets these wrong most often: people, companies, clients, products, projects, places, acronyms, file and branch names, and rare technical terms. Leave out common software vocabulary (deploy, pull request, merge, bug, branch, commit, API, skill, thread), everyday words, days and months. Copy each character for character from <new>, without punctuation, once. A word in doubts is not in names.
+
+3. correction: set only when <new> contains a phrase whose whole purpose is to correct earlier words, for example "perdón, quise decir X", "no, X, no Y", "corrección: X", "I meant X".
 - wrong: the fewest words to replace, copied character for character from the text before that phrase. A misheard word usually sounds like its correction.
 - right: what replaces them, as the speaker means it, with fitting capitals and no added punctuation. The transcription may mishear the correction the same way it misheard the word: then use the sentence to choose the term.
 - spoken: that phrase itself, copied character for character, from its first word to its last. It is removed, so never include words that belong to the message.
@@ -57,7 +59,7 @@ const string = { type: "string" } as const;
 const OUTPUT_SCHEMA = {
   type: "object",
   additionalProperties: false,
-  required: ["doubts", "correction"],
+  required: ["doubts", "names", "correction"],
   properties: {
     doubts: {
       type: "array",
@@ -68,6 +70,7 @@ const OUTPUT_SCHEMA = {
         properties: { word: string, likely: string },
       },
     },
+    names: { type: "array", items: string },
     correction: {
       type: "object",
       additionalProperties: false,
@@ -81,6 +84,7 @@ const decodeAnswer = Schema.decodeUnknownEffect(
   Schema.fromJsonString(
     Schema.Struct({
       doubts: Schema.Array(Schema.Struct({ word: Schema.String, likely: Schema.String })),
+      names: Schema.Array(Schema.String),
       correction: Schema.Struct({
         wrong: Schema.String,
         right: Schema.String,
@@ -167,15 +171,20 @@ export const openDictationReviewer = Effect.fn("DictationReview.open")(function*
         return yield* Deferred.await(turn);
       });
       const [elapsed, reply] = yield* read.pipe(Effect.timeout(REVIEW_TIMEOUT), Effect.timed);
-      const { doubts, correction } = yield* decodeAnswer(reply);
+      const { doubts, names, correction } = yield* decodeAnswer(reply);
       yield* Effect.logInfo("dictation reviewed", {
         elapsed: String(elapsed),
         doubts: doubts.length,
+        names: names.length,
         corrects: correction.wrong !== "",
       });
       const isCorrection =
         correction.wrong !== "" && correction.right !== "" && correction.spoken !== "";
-      return { doubts, correction: isCorrection ? correction : null } satisfies DictationReview;
+      return {
+        doubts,
+        names,
+        correction: isCorrection ? correction : null,
+      } satisfies DictationReview;
     },
     (effect) => oneAtATime.withPermits(1)(effect),
   );

@@ -4,11 +4,12 @@ import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { cn } from "~/lib/utils";
 import { attachLiveDraftEditor, isRecordingLiveWords } from "./liveDraft";
 import { useLiveTranscriptInDraft } from "./liveTranscriptStore";
 import { LiveDoubtHint } from "./LiveDoubtHint";
 import { LiveTranscriptInline } from "./LiveTranscriptText";
-import { caretFollowsWords, liveWordsKey, liveWordsPlugin } from "./liveWords";
+import { hasTouchedDraft, liveWordsKey, liveWordsPlugin } from "./liveWords";
 
 interface LiveTranscriptHost {
   readonly element: HTMLElement;
@@ -47,9 +48,11 @@ function liveWordsDecorations(state: EditorState, host: LiveTranscriptHost | und
   if (regions.length === 0 && doubts.length === 0) return null;
   const decorations = doubts.map((doubt) =>
     Decoration.inline(doubt.from, doubt.to, {
-      class:
-        "underline decoration-destructive decoration-wavy decoration-from-font underline-offset-4",
-      "data-dictation-doubt": doubt.likely,
+      class: cn(
+        "underline decoration-wavy decoration-from-font underline-offset-4",
+        doubt.likely === null ? "decoration-(--mesura-dictation-name)" : "decoration-destructive",
+      ),
+      "data-dictation-doubt": doubt.likely ?? "",
     }),
   );
   for (const [id, region] of regions) {
@@ -63,11 +66,17 @@ function liveWordsDecorations(state: EditorState, host: LiveTranscriptHost | und
       );
     }
     if (!host || !isRecordingLiveWords(id)) continue;
+    if (region.end > region.start) {
+      decorations.push(
+        Decoration.inline(region.start, region.end, {
+          class: "bg-primary/10",
+          "data-dictation-place": "",
+        }),
+      );
+    }
     const { parent, parentOffset } = state.doc.resolve(region.end);
     const before = parent.textBetween(0, parentOffset, undefined, "\uFFFC");
     host.element.toggleAttribute("data-space-before", /\S$/.test(before));
-    host.element.toggleAttribute("data-empty", region.words.length === 0);
-    host.element.toggleAttribute("data-caret-away", !caretFollowsWords(state, region));
     decorations.push(
       Decoration.widget(region.end, host.element, { key: "mesura-live-transcript", side: -1 }),
     );
@@ -112,7 +121,7 @@ function PlacedLiveTranscript(props: {
   const { editor, hasCaret } = props;
   const [element] = useState(() => {
     const created = document.createElement("span");
-    created.className = "group/live data-space-before:before:content-['_']";
+    created.className = "data-space-before:before:content-['_']";
     return created;
   });
 
@@ -123,7 +132,7 @@ function PlacedLiveTranscript(props: {
     };
     hosts.set(editor, { element, hasCaret });
     redraw();
-    const stopFollowing = keepNewestWordsInView(editor.view.dom, element);
+    const stopFollowing = keepNewestWordsInView(editor, element);
     return () => {
       stopFollowing();
       hosts.delete(editor);
@@ -135,7 +144,8 @@ function PlacedLiveTranscript(props: {
 }
 
 /** Scrolls the text box as words arrive, unless the user scrolled up to read. */
-function keepNewestWordsInView(scroller: HTMLElement, words: HTMLElement): () => void {
+function keepNewestWordsInView(editor: Editor, words: HTMLElement): () => void {
+  const scroller = editor.view.dom;
   /** How far below the visible text the newest word sits. */
   const hiddenHeight = () => {
     const bottom = [...words.getClientRects()].at(-1)?.bottom;
@@ -149,9 +159,12 @@ function keepNewestWordsInView(scroller: HTMLElement, words: HTMLElement): () =>
     following = hiddenHeight() <= 4;
   };
   const follow = () => {
-    // The user is editing further up: the newest words must not take the view from them.
-    if (words.hasAttribute("data-caret-away")) return;
-    const hidden = following ? hiddenHeight() : 0;
+    let hidden = following ? hiddenHeight() : 0;
+    if (hidden > 0 && editor.view.hasFocus() && hasTouchedDraft(editor.state)) {
+      // The user is writing further up: the newest words must not take the view from them.
+      const caret = editor.view.coordsAtPos(editor.state.selection.head);
+      hidden = Math.min(hidden, caret.top - scroller.getBoundingClientRect().top - 4);
+    }
     if (hidden > 0) scroller.scrollTop += Math.ceil(hidden);
   };
   // Returning to the recording's thread mounts the words already said.

@@ -18,6 +18,7 @@ import {
   acceptLiveDoubt,
   doubtAtCaret,
   draftHasLiveWords,
+  liveWordsKey,
   readLiveDoubts,
 } from "~/dictation/liveWords";
 
@@ -335,10 +336,11 @@ function onEditorTransaction({ transaction }: { transaction: Transaction }): voi
   const editor = session.editor;
   const before = session.snapshot;
   const snapshot = snapshotComposerDoc(editor.state.doc);
-  let offset = offsetAtPmPosition(
-    snapshot,
-    transaction.mapping.map(pmPositionAt(before, currentOffset())),
-  );
+  // Dictated words say where the caret stays; a mapped cursor at their edge would go past them.
+  const position = transaction.getMeta(liveWordsKey)
+    ? editor.state.selection.from
+    : transaction.mapping.map(pmPositionAt(before, currentOffset()));
+  let offset = offsetAtPmPosition(snapshot, position);
   if (pendingWrite !== null && promptOf(snapshot) === pendingWrite.prompt) {
     offset = offsetOfCollapsedCursor(snapshot, pendingWrite.cursor);
     pendingWrite = null;

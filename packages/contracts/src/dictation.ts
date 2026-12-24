@@ -135,6 +135,8 @@ export type DictationLiveStatus = typeof DictationLiveStatus.Type;
 export const DictationReview = Schema.Struct({
   /** Words of the text that were probably misheard, and what was probably said. */
   doubts: Schema.Array(Schema.Struct({ word: Schema.String, likely: Schema.String })),
+  /** Names and terms of the user's own in the text, right or not: the likeliest to be misheard. */
+  names: Schema.Array(Schema.String),
   /** What the user corrected aloud. `spoken` only gave the correction and leaves the text. */
   correction: Schema.NullOr(
     Schema.Struct({ wrong: Schema.String, right: Schema.String, spoken: Schema.String }),

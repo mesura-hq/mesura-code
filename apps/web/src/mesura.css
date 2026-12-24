@@ -346,6 +346,8 @@ html[data-theme-id]:not([data-theme-id=""]) {
    (`keys/flashSession.ts`), the file tree's, and the file manager's Miller and
    overview flashes. Change the look here, once. */
 :root {
+  /* A name in dictated text, to check. Yellow, apart from the orange of a warning. */
+  --mesura-dictation-name: oklch(85.2% 0.199 91.936);
   --mesura-flash-accent: #6d94e9;
   --mesura-flash-ink: #131313;
   --mesura-flash-dim-opacity: 0.4;

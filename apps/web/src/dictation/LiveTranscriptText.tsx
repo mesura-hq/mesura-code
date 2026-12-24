@@ -1,4 +1,5 @@
 import { msg, type Msg, useGT, useMessages } from "gt-react";
+import { MicIcon } from "lucide-react";
 import { memo, type ReactNode } from "react";
 
 import { type LiveTranscript, useLiveTranscriptStore } from "./liveTranscriptStore";
@@ -39,7 +40,7 @@ function LiveTranscriptWords({ transcript }: { readonly transcript: LiveTranscri
 
 /**
  * Where the recording's next word lands in a text box: the box's placeholder before the first
- * word, then a mark, shown while the caret is somewhere else.
+ * word, then a mark of its own: the user's caret is elsewhere.
  */
 export function LiveTranscriptInline() {
   const transcript = useLiveTranscriptStore((state) => state.transcript);
@@ -55,8 +56,11 @@ export function LiveTranscriptInline() {
         <span
           aria-hidden
           data-dictation-end
-          className="invisible ml-0.5 inline-block h-[1.1em] w-0.5 rounded-full bg-primary align-text-bottom group-data-caret-away/live:visible"
-        />
+          className="ml-0.5 inline-flex h-[1.2em] items-center gap-0.5 align-text-bottom text-primary"
+        >
+          <span className="h-full w-0.5 rounded-full bg-primary" />
+          <MicIcon className="size-3" />
+        </span>
       )}
     </span>
   );

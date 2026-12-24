@@ -4,14 +4,7 @@ import { CheckIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
-import {
-  acceptLiveDoubt,
-  caretFollowsWords,
-  dismissLiveDoubt,
-  doubtAtCaret,
-  type LiveDoubt,
-  liveWordsKey,
-} from "./liveWords";
+import { acceptLiveDoubt, dismissLiveDoubt, doubtAtCaret, type LiveDoubt } from "./liveWords";
 
 interface ShownDoubt {
   readonly doubt: LiveDoubt;
@@ -19,14 +12,12 @@ interface ShownDoubt {
   readonly top: number;
 }
 
-/** The doubt the user's caret is on; never the word a dictation is only passing through. */
+/** The doubt the user's caret is on. */
 function doubtInUse(editor: Editor): ShownDoubt | null {
   if (editor.isDestroyed || !editor.view.hasFocus()) return null;
   const { state, view } = editor;
   const doubt = doubtAtCaret(state);
   if (!doubt) return null;
-  const regions = Object.values(liveWordsKey.getState(state)?.regions ?? {});
-  if (regions.some((region) => caretFollowsWords(state, region))) return null;
   const { left, top } = view.coordsAtPos(doubt.from);
   return { doubt, left, top };
 }
@@ -78,21 +69,25 @@ export function LiveDoubtHint({ editor }: { readonly editor: Editor }) {
     >
       <button
         type="button"
-        aria-label={gt`Replace with ${doubt.likely}`}
-        className="inline-flex min-h-8 items-center gap-1.5 rounded-l-md px-2 hover:bg-muted pointer-coarse:min-h-11"
+        aria-label={
+          doubt.likely === null ? gt`This word is right` : gt`Replace with ${doubt.likely}`
+        }
+        className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 hover:bg-muted pointer-coarse:min-h-11"
         onClick={() => editor.view.dispatch(acceptLiveDoubt(editor.state, doubt))}
       >
         <CheckIcon className="size-3.5 shrink-0 text-success" />
-        <span className="max-w-28 truncate">{doubt.likely}</span>
+        <span className="max-w-28 truncate">{doubt.likely ?? gt`Right`}</span>
       </button>
-      <button
-        type="button"
-        aria-label={gt`Keep the word`}
-        className="inline-flex min-h-8 items-center rounded-r-md border-l border-border px-2 text-muted-foreground hover:bg-muted pointer-coarse:min-h-11"
-        onClick={() => editor.view.dispatch(dismissLiveDoubt(editor.state, doubt))}
-      >
-        <XIcon className="size-3.5" />
-      </button>
+      {doubt.likely === null ? null : (
+        <button
+          type="button"
+          aria-label={gt`Keep the word`}
+          className="inline-flex min-h-8 items-center rounded-r-md border-l border-border px-2 text-muted-foreground hover:bg-muted pointer-coarse:min-h-11"
+          onClick={() => editor.view.dispatch(dismissLiveDoubt(editor.state, doubt))}
+        >
+          <XIcon className="size-3.5" />
+        </button>
+      )}
     </span>,
     document.body,
   );

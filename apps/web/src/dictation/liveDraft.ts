@@ -11,6 +11,7 @@ import { type LiveTranscript, useLiveTranscriptStore } from "./liveTranscriptSto
 import {
   applySpokenCorrection,
   beginLiveWords,
+  closeLiveWords,
   liveWordsText,
   markLiveDoubts,
   endLiveWords,
@@ -158,7 +159,9 @@ function review(draft: LiveDraft, last: number) {
       // A later transcript may have split or joined words before these ones.
       const from = Math.max(0, first - UNSETTLED_WORDS);
       const to = Math.min(wordCount(draft, editor), last + UNSETTLED_WORDS);
-      dispatch(editor, markLiveDoubts(editor.state, draft.id, from, to, answer.doubts));
+      const names = answer.names.map((word) => ({ word, likely: null }));
+      const found = [...answer.doubts, ...names];
+      dispatch(editor, markLiveDoubts(editor.state, draft.id, from, to, found));
     })
     .finally(() => {
       draft.asking = null;
@@ -204,6 +207,18 @@ export function attachLiveDraftEditor(
   };
 }
 
+/** Where a recording's words go: at the caret, or `null` for the draft's end. */
+function placeForWords({ editor, hasCaret }: AttachedEditor): number | null {
+  if (!hasCaret()) return null;
+  const { selection } = editor.state;
+  const isOnCharacter =
+    composerSurface.mode() === "normal" &&
+    editor.view.hasFocus() &&
+    selection.$to.parentOffset < selection.$to.parent.content.size;
+  // Vim's cursor sits on a character: the words go after it, as `a` would write.
+  return isOnCharacter ? selection.to + 1 : selection.to;
+}
+
 useLiveTranscriptStore.subscribe((state, previous) => {
   const { transcript, draftKey } = state;
   for (const [jobId, draft] of stopped) {
@@ -231,7 +246,7 @@ useLiveTranscriptStore.subscribe((state, previous) => {
     };
     dispatch(
       attached.editor,
-      beginLiveWords(attached.editor.state, recording.id, attached.hasCaret()),
+      beginLiveWords(attached.editor.state, recording.id, placeForWords(attached)),
     );
   } else if (recording.transcript === transcript) return;
   recording.transcript = transcript;
@@ -317,6 +332,7 @@ export function deliverLiveDraft(jobId: string, text: string): boolean {
     tr.delete(spaced ? from - 1 : from, from + node.nodeSize);
   });
   dispatch(editor, tr.setMeta("addToHistory", false));
+  dispatch(editor, closeLiveWords(editor.state, draft.id));
   dispatch(editor, closeHistory(editor.state.tr));
   void finishReview(draft).finally(() => {
     endReview(draft);

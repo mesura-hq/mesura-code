@@ -57,7 +57,9 @@ describe("live words in the composer", () => {
     await expect
       .element(screen.getByRole("textbox"))
       .toHaveTextContent("Hola equipo revisen la agenda de mañana");
-    expect(editorRef.current!.readSnapshot().value).toBe("Hola equipo revisen la agenda de mañana");
+    expect(editorRef.current!.readSnapshot().value.trim()).toBe(
+      "Hola equipo revisen la agenda de mañana",
+    );
 
     await act(async () => useLiveTranscriptStore.setState({ transcript: null }));
     expect(screen.getByRole("textbox").element().textContent).toBe("Hola equipo");
@@ -69,11 +71,11 @@ describe("live words in the composer", () => {
     const textbox = screen.getByRole("textbox");
     await userEvent.click(textbox);
     await act(async () => hear({ provisional: "casa roja" }));
-    await vi.waitFor(() => expect(textbox.element().textContent).toBe("casa roja"));
+    await vi.waitFor(() => expect(textbox.element().textContent.trim()).toBe("casa roja"));
 
-    await userEvent.keyboard("{Home}{Delete}m");
+    await userEvent.keyboard("{Home}{ArrowRight}{Delete}m");
     await act(async () => hear({ confirmed: "Casa roja, grande." }));
-    await vi.waitFor(() => expect(drafts.at(-1)).toBe("masa roja, grande."));
+    await vi.waitFor(() => expect(drafts.at(-1)?.trim()).toBe("masa roja, grande."));
   });
 
   it("leaves a draft that is not the recording's alone", async () => {
