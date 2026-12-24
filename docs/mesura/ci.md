@@ -20,11 +20,8 @@ rate. Linux jobs are the normal cost. A `blacksmith-*-macos-*` or
 `blacksmith-*-windows-*` label is also served, and costs more: a workflow that
 requests one runs and is billed, it does not queue.
 
-`CI` runs on every pull request and on pushes to `main` and to `dev`. This
-fork's edits to `ci.yml` each carry a `# Mesura:` comment: the `dev` trigger
-(`dev` is where pull requests land and are tested together, so a merge result
-needs its own run) and the Neovim setup for the editor conformance tests. The
-native mobile jobs were deleted with the app, in `69c16ab7cb`.
+`CI` runs on every pull request and on pushes to `main`. The native mobile jobs
+were deleted with the app, in `69c16ab7cb`.
 
 The repository is public. Workflows from a fork's pull request need approval
 for every outside contributor (repository setting, `all_external_contributors`),
@@ -38,16 +35,37 @@ Mesura Code server and every agent session, and CI competed with them for its
 30G of memory; the jobs were also about 6x slower than on Blacksmith. Do not
 bring CI back onto that box.
 
-## Eight workflows are disabled, and only GitHub knows
+## What a green pull request does not cover
+
+- **`CI` runs only the tests a pull request can affect**, by the dependency graph
+  in `.github/scripts/ci-changes.cjs`. A push to `main` runs all of them. A
+  suite that reads files of packages it does not declare is therefore skipped on
+  pull requests and fails after the merge. `Mesura Guards`
+  (`.github/workflows/mesura-guards.yml`) runs the fork's one such suite,
+  `tests/`, on every pull request.
+- **`main` has no branch protection.** Nothing blocks a merge or reports a red
+  `main`, so whoever merges confirms the `CI` run of the merge commit:
+  `gh run list --workflow CI --event push --commit <merge sha>`.
+
+`Lint` is the job that type-checks: `vpr check` covers format, lint and types for
+the whole workspace. `Check` only reports whether the other jobs passed.
+
+## Twelve workflows are disabled, and only GitHub knows
 
 `gh workflow disable` was run against every workflow that publishes, deploys,
 belongs to upstream's own organization, or would bill macOS minutes:
 
 ```
-Deploy T3 Connect relay   PR Vouch                Publish AUR package
-Release                   Thread Transfer Report  Web Preview
-Desktop macOS Preview     Desktop macOS Preview Publish
+Clean up relay preview            PR Limits               Release
+Deploy relay preview              PR Size                 Thread Transfer Report
+Deploy T3 Connect relay           PR Vouch                Web Preview
+Desktop macOS Preview             Publish AUR package
+Desktop macOS Preview Publish
 ```
+
+`PR Size` and `PR Limits` serve upstream's outside contributors. From 2026-12-05
+every pull request run of both ended in `startup_failure`, as did `Clean up relay
+preview`. The cause was not found; all three use `pull_request_target`.
 
 **Read this before re-enabling any of them.** `Release` carries
 `schedule: cron "0 */3 * * *"` and creates nightly tags: re-enabling it starts
@@ -55,11 +73,13 @@ tagging this fork every three hours, silently, forever. The two `Desktop macOS
 Preview` workflows trigger on pull requests and run on macOS runners, so
 re-enabling them bills macOS minutes on every pull request.
 
-The active workflows are `CI`, `PR Size`, `Issue Labels`, `Forward to Cursor
-hygiene` (upstream's, on GitHub-hosted runners), `Windows Tests` (manual
-dispatch only, on a Blacksmith Windows runner) and `Release desktop build`
-(`workflow_call` only: it runs only when a caller does, and both of its callers
-are disabled).
+The active workflows are `CI`, `Mesura Guards` (this fork's), `Agent Context
+Budget`, `Issue Labels`, `Issue Vouch`, `Close stale "needs more info" issues`,
+`Windows Tests` (manual dispatch only, on a Blacksmith Windows runner), `Sign
+audio.cpp for Windows` (manual dispatch only, and its job runs only in upstream's
+repository) and `Release desktop build` (`workflow_call` only: it runs only when a
+caller does, and both of its callers are disabled). An upstream sync can add a workflow, and a
+new workflow starts enabled.
 
 Disabling through repository settings rather than by editing or deleting the
 workflow files costs nothing at merge time. The price is exactly this

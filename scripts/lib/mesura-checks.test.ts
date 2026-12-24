@@ -7,6 +7,7 @@ import { describe, expect, it } from "vite-plus/test";
 import {
   type LintDiagnostic,
   type WorkspacePackage,
+  packagesOwningChanges,
   packagesToTypecheck,
   parseChangedLineRanges,
   readWorkspaceGlobs,
@@ -255,5 +256,22 @@ describe("satisfiesNodeRange", () => {
     expect(satisfiesNodeRange("v24.0.0", "24.x")).toBe(true);
     expect(satisfiesNodeRange("v24.13.0", "24.13.1")).toBe(false);
     expect(satisfiesNodeRange("v24.13.0", ">=22")).toBe(false);
+  });
+});
+
+describe("packagesOwningChanges", () => {
+  it("selects the owners of the changed files and leaves their dependents out", () => {
+    const packages = [
+      workspacePackage("contracts", "packages/contracts"),
+      workspacePackage("web", "apps/web", ["contracts"]),
+      workspacePackage("untyped", "packages/untyped", [], { hasTypecheck: false }),
+    ];
+    const owners = packagesOwningChanges(packages, [
+      "packages/contracts/src/rpc.ts",
+      "packages/untyped/index.js",
+      "README.md",
+    ]);
+
+    expect(owners.map(({ name }) => name)).toEqual(["contracts"]);
   });
 });

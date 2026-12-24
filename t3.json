@@ -10,7 +10,7 @@
     },
     {
       "name": "Setup Worktree",
-      "command": "node scripts/setup-worktree.ts",
+      "command": "node scripts/mesura-setup-worktree.ts",
       "icon": "configure",
       "runOnWorktreeCreate": true
     }
