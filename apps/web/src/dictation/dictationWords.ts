@@ -12,12 +12,13 @@ import {
 } from "./liveWords";
 
 /** PROTOTYPE. The open "Add word to dictation" dialog, asked for from the palette or a draft. */
-interface AddWordRequest {
+export interface AddWordRequest {
   /** `null`: the server that dictation writes into, else the first one. */
   readonly environmentId: EnvironmentId | null;
   readonly term: string;
   /** Gets the word as it was saved. */
   readonly onAdded?: (term: string) => void;
+  readonly onClose?: () => void;
 }
 
 export const useAddWordRequest = create<{ readonly request: AddWordRequest | null }>(() => ({
@@ -60,7 +61,11 @@ export function saveDictationWord(
 export const openAddDictationWord = (request: AddWordRequest) =>
   useAddWordRequest.setState({ request });
 export const isAddDictationWordOpen = () => useAddWordRequest.getState().request !== null;
-export const closeAddDictationWord = () => useAddWordRequest.setState({ request: null });
+export function closeAddDictationWord(): void {
+  const { request } = useAddWordRequest.getState();
+  useAddWordRequest.setState({ request: null });
+  request?.onClose?.();
+}
 
 /**
  * Teaches dictation a word of the draft: `range`, or the marked word at the caret. The mark follows
@@ -68,7 +73,8 @@ export const closeAddDictationWord = () => useAddWordRequest.setState({ request:
  */
 export function teachWordInDraft(
   editor: Editor,
-  range?: { readonly from: number; readonly to: number },
+  range: { readonly from: number; readonly to: number } | undefined,
+  onClose: () => void,
 ): void {
   let word: LiveDoubt | null = range ? null : doubtAtCaret(editor.state);
   if (range) {
@@ -82,6 +88,7 @@ export function teachWordInDraft(
   const taught = word;
   openAddDictationWord({
     environmentId: null,
+    onClose,
     term: taught?.likely ?? taught?.word ?? "",
     onAdded: (term) => {
       if (!taught || editor.isDestroyed) return;

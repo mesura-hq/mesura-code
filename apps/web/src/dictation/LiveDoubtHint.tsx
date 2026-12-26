@@ -4,7 +4,7 @@ import { BookPlusIcon, CheckIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
-import { teachWordInDraft } from "./dictationWords";
+import { teachWord } from "../keys/composer/composerSurface";
 import { acceptLiveDoubt, dismissLiveDoubt, doubtAtCaret, type LiveDoubt } from "./liveWords";
 
 interface ShownDoubt {
@@ -84,7 +84,7 @@ export function LiveDoubtHint({ editor }: { readonly editor: Editor }) {
           type="button"
           aria-label={gt`Add to dictation`}
           className="inline-flex min-h-8 items-center rounded-r-md border-l border-border px-2 text-muted-foreground hover:bg-muted pointer-coarse:min-h-11 pointer-coarse:px-3"
-          onClick={() => teachWordInDraft(editor)}
+          onClick={() => teachWord(editor)}
         >
           <BookPlusIcon className="size-3.5" />
         </button>

@@ -202,12 +202,8 @@ export const openDictationReviewer = Effect.fn("DictationReview.open")(function*
       });
       const isCorrection =
         correction.wrong !== "" && correction.right !== "" && correction.spoken !== "";
-      const misspelled = names.flatMap((name) => {
-        const taught = findDictationWord(words, name);
-        return taught && taught.term !== name ? [{ word: name, likely: taught.term }] : [];
-      });
       return {
-        doubts: [...doubts.filter(({ word, likely }) => isHeardAlike(word, likely)), ...misspelled],
+        doubts: doubts.filter(({ word, likely }) => isHeardAlike(word, likely)),
         names: names.filter((name) => findDictationWord(words, name) === undefined),
         correction: isCorrection ? correction : null,
       } satisfies DictationReview;

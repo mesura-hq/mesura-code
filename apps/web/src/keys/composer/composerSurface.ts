@@ -748,6 +748,15 @@ function acceptDoubtAtCursor(current: Session): boolean {
 }
 
 /** The selected words, or the one under the cursor, as Vim's own `zg` takes them. */
+/** Teaches dictation a word of the draft, and comes back from the dialog in the mode it left. */
+export function teachWord(editor: Editor, range?: { from: number; to: number }): void {
+  const normalOffset = composerNormalOffset();
+  // Asked for as the dialog closes: a key typed in it would cancel an earlier resume.
+  teachWordInDraft(editor, range, () => {
+    if (normalOffset !== null) resumeComposerNormalOnFocus(normalOffset);
+  });
+}
+
 function teachWordAtCursor(): void {
   const current = currentSession();
   if (!current) return;
@@ -761,9 +770,9 @@ function teachWordAtCursor(): void {
     span = { start: Math.min(anchor, offset), last: Math.max(anchor, offset) };
   }
   const marked = isVisual() ? null : doubtAtCaret(editor.state);
-  if (marked) teachWordInDraft(editor, marked);
+  if (marked) teachWord(editor, marked);
   else if (span) {
-    teachWordInDraft(editor, {
+    teachWord(editor, {
       from: pmPositionAt(snapshot, span.start),
       to: pmPositionAt(snapshot, span.last) + 1,
     });

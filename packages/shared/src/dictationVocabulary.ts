@@ -72,3 +72,35 @@ export function findDictationWord(
   const key = soundKey(heard);
   return words.find(({ term }) => soundKey(term) === key);
 }
+
+const WORD = /[\p{L}\p{M}\p{N}]+/gu;
+/** Not "C++" or ".NET": without the signs they are other words. */
+const ONLY_WORDS = /^[\p{L}\p{M}\p{N} -]+$/u;
+
+/** Writes the user's words their way where `text` has them with other capitals, accents or spaces. */
+export function spellDictationWords(text: string, words: ReadonlyArray<DictationWord>): string {
+  const terms = words.map(({ term }) => term).filter((term) => ONLY_WORDS.test(term));
+  const spelling = new Map(terms.map((term) => [soundKey(term), term]));
+  const longest = Math.max(0, ...terms.map((term) => term.match(WORD)?.length ?? 0));
+  const heard = [...text.matchAll(WORD)].map(({ 0: word, index }) => ({
+    start: index,
+    end: index + word.length,
+  }));
+  let spelled = "";
+  let copied = 0;
+  for (let first = 0; first < heard.length; first += 1) {
+    // One more than the term has: "Arch Linux" may be heard for "ArchLinux".
+    for (let last = Math.min(first + longest, heard.length - 1); last >= first; last -= 1) {
+      const { start } = heard[first]!;
+      const { end } = heard[last]!;
+      const said = text.slice(start, end);
+      const term = ONLY_WORDS.test(said) ? spelling.get(soundKey(said)) : undefined;
+      if (term === undefined) continue;
+      spelled += text.slice(copied, start) + term;
+      copied = end;
+      first = last;
+      break;
+    }
+  }
+  return spelled + text.slice(copied);
+}

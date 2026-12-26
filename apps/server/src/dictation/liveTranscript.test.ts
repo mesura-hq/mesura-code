@@ -106,6 +106,21 @@ describe("LiveTranscript", () => {
     assert.strictEqual(join("hablé con", "Marta ayer"), "hablé con Marta ayer");
   });
 
+  it("spells the user's words their way, and leaves confirmed text as clients got it", () => {
+    const transcript = new LiveTranscript();
+    transcript.spell = (text) => text.replaceAll(/vigilia/gi, "Vigilia");
+    transcript.append(spokenFrame(0));
+    transcript.nextOutgoing();
+    transcript.delta("one", "revisá vigilia");
+    assert.strictEqual(transcript.provisional, "revisá Vigilia");
+    transcript.finish();
+    while (transcript.nextOutgoing());
+    transcript.completed("one", "Revisá vigilia.");
+    assert.strictEqual(transcript.text, "Revisá Vigilia.");
+    transcript.spell = (text) => text.toUpperCase();
+    assert.strictEqual(transcript.text, "Revisá Vigilia.");
+  });
+
   it("cuts a segment without a pause, and pads a tail too short for OpenAI", () => {
     const transcript = new LiveTranscript();
     for (let frame = 0; frame < 451; frame += 1) transcript.append(spokenFrame(frame));

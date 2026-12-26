@@ -6,6 +6,8 @@ import {
   isHeardAlike,
   formatDictationWord,
   parseDictationWord,
+  parseDictationWords,
+  spellDictationWords,
 } from "./dictationVocabulary.ts";
 
 describe("dictation words", () => {
@@ -29,6 +31,23 @@ describe("dictation words", () => {
     expect(isHeardAlike("simetría", "Symmetria")).toBe(true);
     expect(isHeardAlike("Cosmos", "Vigilia")).toBe(false);
     expect(findDictationWord([{ term: "Garzón", meaning: "" }], "garzon")?.term).toBe("Garzón");
+  });
+
+  it("are written the user's way wherever they were heard right", () => {
+    const words = parseDictationWords([
+      "Vigilia: una empresa",
+      "Juan Cruz",
+      "ArchLinux",
+      "kubectl",
+    ]);
+    expect(
+      spellDictationWords("Pasale a juan  cruz lo de vigilia, y Arch Linux. Kubectl no.", words),
+    ).toBe("Pasale a Juan Cruz lo de Vigilia, y ArchLinux. kubectl no.");
+    const other = "Las vigilias de Juan. Cruz el río: vi, gilia.";
+    expect(spellDictationWords(other, words)).toBe(other);
+    expect(
+      spellDictationWords("el net, c y sf team", parseDictationWords([".NET", "C++", "sf-team"])),
+    ).toBe("el net, c y sf-team");
   });
 
   it("add a word once, and keep its meaning when only the spelling changes", () => {

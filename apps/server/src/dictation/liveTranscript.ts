@@ -32,6 +32,8 @@ interface Segment {
   /** `null` until OpenAI confirms it. */
   text: string | null;
   partial: string;
+  /** The confirmed text as clients got it, which does not change any more. */
+  heard: string | null;
   // What the current connection has been sent, and the name it gave the segment.
   sentChunks: number;
   commitSent: boolean;
@@ -46,6 +48,7 @@ const newSegment = (): Segment => ({
   committed: false,
   text: null,
   partial: "",
+  heard: null,
   sentChunks: 0,
   commitSent: false,
   itemId: null,
@@ -73,6 +76,8 @@ export class LiveTranscript {
   private quietSamples = 0;
   private speechLevel = 0;
   private ended = false;
+  /** Writes the user's own words their way. */
+  spell: (text: string) => string = (text) => text;
 
   get receivedSamples(): number {
     return this.received;
@@ -114,8 +119,12 @@ export class LiveTranscript {
   /** Each segment's text as it reads after the ones before it. */
   private heardTexts(): string[] {
     let before = "";
-    return this.segments.map((segment) => {
-      const text = continueSentence(before, segment.text ?? segment.partial.trim());
+    const { confirmedCount } = this;
+    return this.segments.map((segment, index) => {
+      const text =
+        segment.heard ??
+        this.spell(continueSentence(before, segment.text ?? segment.partial.trim()));
+      if (index < confirmedCount) segment.heard = text;
       if (text.length > 0) before = text;
       return text;
     });

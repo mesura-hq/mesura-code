@@ -3,7 +3,7 @@ import {
   type DictationLiveEvent,
   type DictationLiveStatus,
 } from "@t3tools/contracts";
-import { parseDictationWords } from "@t3tools/shared/dictationVocabulary";
+import { parseDictationWords, spellDictationWords } from "@t3tools/shared/dictationVocabulary";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -37,7 +37,8 @@ const SETTING =
 
 /** What helps the model hear the user's own words: the words, and what the ones it knows least mean. */
 function transcriptionContext(vocabularyHints: ReadonlyArray<string>) {
-  const words = parseDictationWords(vocabularyHints)
+  const allWords = parseDictationWords(vocabularyHints);
+  const words = allWords
     .filter(({ term }) => !KEYWORD_FORBIDDEN.test(term))
     // The newest are last, and the likeliest to come up.
     .slice(-MAX_KEYWORDS);
@@ -47,7 +48,11 @@ function transcriptionContext(vocabularyHints: ReadonlyArray<string>) {
       continue;
     prompt += ` ${term}: ${meaning}.`;
   }
-  return { prompt, keywords: words.map(({ term }) => term) };
+  return {
+    prompt,
+    keywords: words.map(({ term }) => term),
+    spell: (text: string) => spellDictationWords(text, allWords),
+  };
 }
 
 const MAX_SESSIONS = 3;
@@ -225,8 +230,9 @@ export const make = Effect.gen(function* () {
     const failure = (reason: string) => new LiveDictationError({ reason });
 
     session.connections += 1;
-    const configure = ({ prompt, keywords }: ReturnType<typeof transcriptionContext>) =>
-      writer.write(
+    const configure = ({ prompt, keywords, spell }: ReturnType<typeof transcriptionContext>) => {
+      transcript.spell = spell;
+      return writer.write(
         encodeMessage({
           type: "session.update",
           session: {
@@ -247,6 +253,7 @@ export const make = Effect.gen(function* () {
           },
         }),
       );
+    };
     yield* configure(context);
     yield* Effect.gen(function* () {
       while (true) {

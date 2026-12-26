@@ -5,6 +5,7 @@ import { useId, useState } from "react";
 
 import { currentDictationEnvironmentId } from "../../dictation/dictationController";
 import {
+  type AddWordRequest,
   closeAddDictationWord,
   saveDictationWord,
   useAddWordRequest,
@@ -28,8 +29,11 @@ import { toastManager } from "../ui/toast";
 /** PROTOTYPE. Teaches dictation one word, from the command palette or from a word in a draft. */
 export function AddDictationWordDialogHost() {
   const request = useAddWordRequest((state) => state.request);
+  return request === null ? null : <AddDictationWordDialog request={request} />;
+}
+
+function AddDictationWordDialog({ request }: { readonly request: AddWordRequest }) {
   const primary = usePrimaryEnvironment()?.environmentId ?? null;
-  if (request === null) return null;
   const environmentId = request.environmentId ?? currentDictationEnvironmentId() ?? primary;
   if (environmentId === null) return null;
   return (
