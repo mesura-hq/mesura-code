@@ -1,0 +1,25 @@
+import { EnvironmentId } from "@t3tools/contracts";
+import { expect, it, vi } from "vite-plus/test";
+
+import { saveDictationWord } from "./dictationWords";
+
+const HOME = EnvironmentId.make("home");
+const word = (term: string) => ({ term, meaning: "" });
+
+it("keeps every word when the server's settings arrive late, or not in time for all of them", () => {
+  using _timers = { [Symbol.dispose]: () => void vi.useRealTimers() };
+  vi.useFakeTimers();
+
+  const first = saveDictationWord(HOME, [], word("Kosmos"));
+  const second = saveDictationWord(HOME, [], word("Vigilia"));
+  const third = saveDictationWord(HOME, ["Kosmos"], word("Symmetria"));
+  expect(third.lines).toEqual(["Kosmos", "Vigilia", "Symmetria"]);
+
+  for (const save of [first, second, third]) save.onSaved();
+  vi.runAllTimers();
+  // "Vigilia" was removed in Settings since: a later word does not bring it back.
+  const later = saveDictationWord(HOME, ["Kosmos", "Symmetria"], word("Luna"));
+  expect(later.lines).toEqual(["Kosmos", "Symmetria", "Luna"]);
+  later.onFailed();
+  expect(saveDictationWord(HOME, ["Kosmos"], word("Terra")).lines).toEqual(["Kosmos", "Terra"]);
+});

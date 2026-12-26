@@ -14,6 +14,7 @@ import {
   serializeEditorDoc,
 } from "~/composer-rich-text-doc";
 
+import { teachWordInDraft } from "~/dictation/dictationWords";
 import {
   acceptLiveDoubt,
   doubtAtCaret,
@@ -85,7 +86,7 @@ export interface ComposerVimAdapter {
   insertAtEnd?(markdown: string): boolean;
 }
 
-const OWNED_BY_KEYMAP = new Set(["s", "S", "[", "]"]);
+const OWNED_BY_KEYMAP = new Set(["s", "S", "z", "[", "]"]);
 const NORMAL_OWNED_BY_KEYMAP = new Set([":"]);
 /** Keys that, with no operator pending, delete whole lines in visual-line mode. */
 const LINE_DELETE_KEYS = new Set(["d", "x", "X", "D"]);
@@ -746,6 +747,29 @@ function acceptDoubtAtCursor(current: Session): boolean {
   return true;
 }
 
+/** The selected words, or the one under the cursor, as Vim's own `zg` takes them. */
+function teachWordAtCursor(): void {
+  const current = currentSession();
+  if (!current) return;
+  const { editor, snapshot } = current;
+  const offset = currentOffset();
+  let span = composerWords(snapshot.text).find(
+    ({ start, last }) => start <= offset && offset <= last,
+  );
+  if (isVisual() && context.visualAnchor) {
+    const anchor = offsetOf(snapshot.text, context.visualAnchor.line, context.visualAnchor.col);
+    span = { start: Math.min(anchor, offset), last: Math.max(anchor, offset) };
+  }
+  const marked = isVisual() ? null : doubtAtCaret(editor.state);
+  if (marked) teachWordInDraft(editor, marked);
+  else if (span) {
+    teachWordInDraft(editor, {
+      from: pmPositionAt(snapshot, span.start),
+      to: pmPositionAt(snapshot, span.last) + 1,
+    });
+  } else updateKeyEngineSnapshot({ notice: "no word here" });
+}
+
 interface ComposerWord {
   readonly start: number;
   /** The word's last character. */
@@ -962,6 +986,10 @@ export const composerSurface: KeySurface = {
     if (mode !== "normal") return false;
     if (command === "dictation.nextDoubt" || command === "dictation.previousDoubt") {
       moveToDoubt(command === "dictation.nextDoubt" ? 1 : -1);
+      return true;
+    }
+    if (command === "dictation.addWord") {
+      teachWordAtCursor();
       return true;
     }
     if (command === "flash.words") {

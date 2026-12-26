@@ -537,6 +537,15 @@ export function acceptLiveDoubt(state: EditorState, doubt: LiveDoubt): Transacti
     : state.tr.insertText(doubt.likely, doubt.from, doubt.to);
 }
 
+/** Marks a word the user points at, so it can be followed while they decide about it. */
+export function markWordToCheck(
+  state: EditorState,
+  { from, to }: { readonly from: number; readonly to: number },
+): Transaction {
+  const word = state.doc.textBetween(from, to, "\n", "\uFFFC");
+  return writeDoubts(state.tr, [...readLiveDoubts(state), { word, likely: null, from, to }]);
+}
+
 /** The word is right, here and wherever else this draft says it. */
 export function dismissLiveDoubt(state: EditorState, doubt: LiveDoubt): Transaction {
   return writeDoubts(

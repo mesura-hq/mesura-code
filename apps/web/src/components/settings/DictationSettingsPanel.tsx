@@ -115,12 +115,12 @@ export function DictationSettingsPanel({
         >
           <SettingsRow
             {...searchableSetting("dictation-vocabulary-hints")}
-            description="Names and terms the transcription should spell correctly, one per line."
+            description={gt`Names and terms the transcription should spell correctly, one per line. Say what a word is after a colon, to tell it from words that sound the same.`}
           >
             <div className="grid gap-2 pt-2">
               <Textarea
                 aria-label="Vocabulary hints"
-                placeholder={"Mesura\nSymmetria\nHyprland"}
+                placeholder={"Hyprland\nKosmos: the agent that runs on the home server"}
                 value={hintsText}
                 onChange={(event) => setHintsDraft(event.target.value)}
               />

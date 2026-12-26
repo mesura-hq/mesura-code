@@ -1,9 +1,10 @@
 import type { Editor } from "@tiptap/core";
 import { useGT } from "gt-react";
-import { CheckIcon, XIcon } from "lucide-react";
+import { BookPlusIcon, CheckIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { teachWordInDraft } from "./dictationWords";
 import { acceptLiveDoubt, dismissLiveDoubt, doubtAtCaret, type LiveDoubt } from "./liveWords";
 
 interface ShownDoubt {
@@ -78,7 +79,16 @@ export function LiveDoubtHint({ editor }: { readonly editor: Editor }) {
         <CheckIcon className="size-3.5 shrink-0 text-success" />
         <span className="max-w-28 truncate">{doubt.likely ?? gt`Right`}</span>
       </button>
-      {doubt.likely === null ? null : (
+      {doubt.likely === null ? (
+        <button
+          type="button"
+          aria-label={gt`Add to dictation`}
+          className="inline-flex min-h-8 items-center rounded-r-md border-l border-border px-2 text-muted-foreground hover:bg-muted pointer-coarse:min-h-11 pointer-coarse:px-3"
+          onClick={() => teachWordInDraft(editor)}
+        >
+          <BookPlusIcon className="size-3.5" />
+        </button>
+      ) : (
         <button
           type="button"
           aria-label={gt`Keep the word`}

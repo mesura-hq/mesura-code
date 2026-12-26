@@ -1,0 +1,74 @@
+/**
+ * The words dictation should spell the user's way. Each is one line of the `vocabularyHints`
+ * setting: the word alone, or "word: what it is".
+ */
+export interface DictationWord {
+  readonly term: string;
+  /** What the word names, for a model to tell it from words that sound the same. */
+  readonly meaning: string;
+}
+
+const SEPARATOR = /:\s+/;
+const oneLine = (text: string) => text.replace(/\s+/g, " ").trim();
+const wordKey = (term: string) => term.normalize("NFC").toLocaleLowerCase();
+
+export function parseDictationWord(line: string): DictationWord {
+  const [term = "", ...meaning] = line.split(SEPARATOR);
+  return { term: oneLine(term), meaning: oneLine(meaning.join(": ")) };
+}
+
+export const parseDictationWords = (lines: ReadonlyArray<string>): DictationWord[] =>
+  lines.map(parseDictationWord).filter(({ term }) => term.length > 0);
+
+export function formatDictationWord({ term, meaning }: DictationWord): string {
+  const word = oneLine(term).replace(SEPARATOR, " ");
+  return oneLine(meaning) ? `${word}: ${oneLine(meaning)}` : word;
+}
+
+/** `lines` with `word` in them once: a word already there takes the new spelling and meaning. */
+export function addDictationWord(lines: ReadonlyArray<string>, word: DictationWord): string[] {
+  const key = wordKey(oneLine(word.term));
+  const known = lines.find((line) => wordKey(parseDictationWord(line).term) === key);
+  const meaning = word.meaning || (known === undefined ? "" : parseDictationWord(known).meaning);
+  const line = formatDictationWord({ term: word.term, meaning });
+  return known === undefined
+    ? [...lines, line]
+    : lines.map((existing) => (existing === known ? line : existing));
+}
+
+/** The word as heard, without what spelling alone changes. */
+const soundKey = (text: string) =>
+  text
+    .normalize("NFD")
+    .replace(/[^\p{L}\p{N}]/gu, "")
+    .toLocaleLowerCase();
+
+/** Whether one could be the other misheard: at most half of the letters differ. */
+export function isHeardAlike(left: string, right: string): boolean {
+  const from = soundKey(left);
+  const to = soundKey(right);
+  let previous = Array.from({ length: to.length + 1 }, (_, index) => index);
+  for (let row = 1; row <= from.length; row += 1) {
+    const current = [row];
+    for (let column = 1; column <= to.length; column += 1) {
+      current.push(
+        Math.min(
+          previous[column]! + 1,
+          current[column - 1]! + 1,
+          previous[column - 1]! + (from[row - 1] === to[column - 1] ? 0 : 1),
+        ),
+      );
+    }
+    previous = current;
+  }
+  return previous[to.length]! * 2 <= Math.max(from.length, to.length);
+}
+
+/** The user's word that `heard` is, but for capitals, accents and spaces. */
+export function findDictationWord(
+  words: ReadonlyArray<DictationWord>,
+  heard: string,
+): DictationWord | undefined {
+  const key = soundKey(heard);
+  return words.find(({ term }) => soundKey(term) === key);
+}

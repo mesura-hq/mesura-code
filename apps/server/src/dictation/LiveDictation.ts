@@ -3,6 +3,7 @@ import {
   type DictationLiveEvent,
   type DictationLiveStatus,
 } from "@t3tools/contracts";
+import { parseDictationWords } from "@t3tools/shared/dictationVocabulary";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";
 import * as Context from "effect/Context";
@@ -14,6 +15,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
+import * as Stream from "effect/Stream";
 import * as Socket from "effect/socket/Socket";
 
 import { upstreamWebSocketConstructor } from "../device/DeviceHubProxy.ts";
@@ -29,6 +31,24 @@ const LIVE_MODEL = "gpt-live-transcribe";
 const LIVE_LANGUAGES = ["es"];
 const LIVE_USD_PER_MINUTE = 0.017;
 const MAX_KEYWORDS = 50;
+const MAX_PROMPT_LENGTH = 900;
+const SETTING =
+  "A developer dictates messages to coding agents, in Rioplatense Spanish with English software terms.";
+
+/** What helps the model hear the user's own words: the words, and what the ones it knows least mean. */
+function transcriptionContext(vocabularyHints: ReadonlyArray<string>) {
+  const words = parseDictationWords(vocabularyHints)
+    .filter(({ term }) => !KEYWORD_FORBIDDEN.test(term))
+    // The newest are last, and the likeliest to come up.
+    .slice(-MAX_KEYWORDS);
+  let prompt = SETTING;
+  for (const { term, meaning } of words.toReversed()) {
+    if (meaning === "" || prompt.length + term.length + meaning.length > MAX_PROMPT_LENGTH)
+      continue;
+    prompt += ` ${term}: ${meaning}.`;
+  }
+  return { prompt, keywords: words.map(({ term }) => term) };
+}
 
 const MAX_SESSIONS = 3;
 /** The client stops at 45 minutes; this bounds the cost if it does not. */
@@ -172,7 +192,7 @@ export const make = Effect.gen(function* () {
   const connection = Effect.fn("LiveDictation.connection")(function* (
     session: SessionState,
     apiKey: string,
-    keywords: ReadonlyArray<string>,
+    context: ReturnType<typeof transcriptionContext>,
   ) {
     const { transcript } = session;
     const socket = yield* Socket.makeWebSocket(realtimeUrl, {
@@ -205,26 +225,29 @@ export const make = Effect.gen(function* () {
     const failure = (reason: string) => new LiveDictationError({ reason });
 
     session.connections += 1;
-    yield* writer.write(
-      encodeMessage({
-        type: "session.update",
-        session: {
-          type: "transcription",
-          audio: {
-            input: {
-              format: { type: "audio/pcm", rate: DICTATION_LIVE_SAMPLE_RATE },
-              transcription: {
-                model: LIVE_MODEL,
-                languages: LIVE_LANGUAGES,
-                delay: "low",
-                ...(keywords.length > 0 ? { keywords } : {}),
+    const configure = ({ prompt, keywords }: ReturnType<typeof transcriptionContext>) =>
+      writer.write(
+        encodeMessage({
+          type: "session.update",
+          session: {
+            type: "transcription",
+            audio: {
+              input: {
+                format: { type: "audio/pcm", rate: DICTATION_LIVE_SAMPLE_RATE },
+                transcription: {
+                  model: LIVE_MODEL,
+                  languages: LIVE_LANGUAGES,
+                  delay: "low",
+                  prompt,
+                  ...(keywords.length > 0 ? { keywords } : {}),
+                },
+                turn_detection: null,
               },
-              turn_detection: null,
             },
           },
-        },
-      }),
-    );
+        }),
+      );
+    yield* configure(context);
     yield* Effect.gen(function* () {
       while (true) {
         const event = yield* nextEvent;
@@ -271,6 +294,14 @@ export const make = Effect.gen(function* () {
       }
     });
     yield* Queue.offer(session.outgoing, undefined);
+    // A word added while recording helps from the next one on.
+    yield* settings.streamChanges.pipe(
+      Stream.map(({ dictation }) => dictation.vocabularyHints.join("\n")),
+      Stream.changes,
+      Stream.runForEach((lines) => configure(transcriptionContext(lines.split("\n")))),
+      Effect.ignore,
+      Effect.forkScoped,
+    );
     yield* Effect.raceFirst(sendAudio, readText);
   });
 
@@ -279,14 +310,12 @@ export const make = Effect.gen(function* () {
     if (read._tag === "Failure") return yield* settle(session, SETTINGS_UNREADABLE);
     const { openAiApiKey, vocabularyHints } = read.success.dictation;
     if (openAiApiKey.length === 0) return yield* settle(session, MISSING_KEY);
-    const keywords = vocabularyHints
-      .filter((hint) => !KEYWORD_FORBIDDEN.test(hint))
-      .slice(0, MAX_KEYWORDS);
+    const context = transcriptionContext(vocabularyHints);
     const { transcript } = session;
     let failures = 0;
     while (!transcript.isComplete) {
       const confirmedBefore = transcript.confirmedCount;
-      const result = yield* connection(session, openAiApiKey, keywords).pipe(
+      const result = yield* connection(session, openAiApiKey, context).pipe(
         Effect.scoped,
         Effect.result,
       );

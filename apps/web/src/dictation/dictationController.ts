@@ -381,6 +381,11 @@ export function registerDictationComposer(composer: DictationComposer): () => vo
   };
 }
 
+/** The server that dictation writes into, for what applies to it (its vocabulary). */
+export function currentDictationEnvironmentId(): EnvironmentId | null {
+  return recordingComposer()?.environmentId ?? null;
+}
+
 /** Where a recording stopped now would drop its marker, for the desktop widget. */
 export function currentDictationTarget(): Exclude<DictationTarget, null> | null {
   return recordingComposer()?.target ?? null;

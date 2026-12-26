@@ -732,6 +732,10 @@
       "types": "./src/composerControlCommand.ts",
       "import": "./src/composerControlCommand.ts"
     },
+    "./dictationVocabulary": {
+      "types": "./src/dictationVocabulary.ts",
+      "import": "./src/dictationVocabulary.ts"
+    },
     "./dictationSlots": {
       "types": "./src/dictationSlots.ts",
       "import": "./src/dictationSlots.ts"
