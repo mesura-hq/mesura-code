@@ -3,6 +3,7 @@ import * as Schema from "effect/Schema";
 import * as Tool from "effect/ai/Tool";
 
 import { advertisedJsonSchema } from "./advertisedJsonSchema.ts";
+import { NotifyToolkit } from "./toolkits/notify/tools.ts";
 import { OrchestratorToolkit } from "./toolkits/orchestrator/tools.ts";
 import { ProjectToolkit } from "./toolkits/project/tools.ts";
 import { ThreadToolkit } from "./toolkits/thread/tools.ts";
@@ -148,4 +149,27 @@ it("advertises null for the nested model selection ids t3_thread_import accepts 
     },
     required: ["model"],
   });
+});
+
+it("advertises length constraints on t3_notify title, body, and tag", () => {
+  const schema = advertisedJsonSchema(NotifyToolkit.tools.t3_notify) as {
+    properties: Record<string, unknown>;
+    required: ReadonlyArray<string>;
+  };
+  expect(schema.properties.title).toMatchObject({
+    type: "string",
+    minLength: 1,
+    maxLength: 120,
+  });
+  expect(schema.properties.body).toMatchObject({
+    type: "string",
+    minLength: 1,
+    maxLength: 300,
+  });
+  expect(schema.properties.tag).toMatchObject({
+    type: "string",
+    minLength: 1,
+    maxLength: 80,
+  });
+  expect(schema.required).toEqual(["body"]);
 });

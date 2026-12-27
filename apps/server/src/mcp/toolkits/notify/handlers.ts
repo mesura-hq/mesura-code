@@ -1,9 +1,10 @@
 import {
-  type PushNotificationPayload,
   PushNotificationError,
+  PushNotificationPayload,
 } from "@t3tools/contracts/pushNotifications";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as Schema from "effect/Schema";
 
 import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
@@ -15,6 +16,13 @@ import * as McpToolAccess from "../../McpToolAccess.ts";
 import { NOTIFY_TITLE_MAX_LENGTH, NotifyToolkit, type NotifyOutcome } from "./tools.ts";
 
 const DEFAULT_TITLE = "Mesura Code";
+/** Keep serialized JSON well below RFC 8291's 4096-byte ciphertext ceiling (104+ bytes overhead). */
+export const MAX_NOTIFY_PAYLOAD_BYTES = 3_800;
+const encodePayloadJson = Schema.encodeEffect(Schema.fromJsonString(PushNotificationPayload));
+
+function truncateCodePoints(text: string, maxCodePoints: number): string {
+  return Array.from(text).slice(0, maxCodePoints).join("");
+}
 
 function replaceControlChars(text: string, preserveNewline: boolean): string {
   let out = "";
@@ -76,10 +84,12 @@ const make = Effect.gen(function* () {
     }
 
     const environmentId = yield* environment.getEnvironmentId;
+    const encodedEnvironmentId = encodeURIComponent(environmentId);
+    const encodedThreadId = encodeURIComponent(threadId);
     const tag =
       input.tag === undefined
-        ? `agent-notify:${environmentId}:${threadId}`
-        : `agent-notify:${environmentId}:${threadId}:${input.tag}`;
+        ? `agent-notify:${encodedEnvironmentId}:${encodedThreadId}`
+        : `agent-notify:${encodedEnvironmentId}:${encodedThreadId}:${input.tag}`;
 
     const respectPresence = input.respectPresence ?? true;
     if (respectPresence && (yield* presence.isAnyClientActive())) {
@@ -101,9 +111,10 @@ const make = Effect.gen(function* () {
           .getShell(thread.projectId)
           .pipe(Effect.orElseSucceed(() => Option.none()));
         if (Option.isSome(project)) {
-          const projectTitle = normalizeSingleLine(project.value.title)
-            .slice(0, NOTIFY_TITLE_MAX_LENGTH)
-            .trim();
+          const projectTitle = truncateCodePoints(
+            normalizeSingleLine(project.value.title),
+            NOTIFY_TITLE_MAX_LENGTH,
+          ).trim();
           if (projectTitle.length > 0) resolvedTitle = projectTitle;
         }
       }
@@ -113,8 +124,21 @@ const make = Effect.gen(function* () {
       title: resolvedTitle ?? DEFAULT_TITLE,
       body: cleanBody,
       tag,
-      url: `/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`,
+      url: `/${encodedEnvironmentId}/${encodedThreadId}`,
     };
+
+    const encodedPayload = yield* encodePayloadJson(payload).pipe(
+      Effect.tapError((cause) => Effect.logError("NotifyToolkit: could not encode payload", cause)),
+      Effect.mapError(
+        () => new PushNotificationError({ detail: "Notification payload could not be encoded." }),
+      ),
+    );
+    const payloadBytes = new TextEncoder().encode(encodedPayload).byteLength;
+    if (payloadBytes > MAX_NOTIFY_PAYLOAD_BYTES) {
+      return yield* new PushNotificationError({
+        detail: "Notification payload exceeds the Web Push size limit.",
+      });
+    }
 
     const summary = yield* subscriptions.broadcastDirect(payload);
     const outcome: NotifyOutcome =

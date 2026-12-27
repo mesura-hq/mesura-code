@@ -12,6 +12,7 @@ import {
   IsoDateTime,
   MessageId,
   ProjectId,
+  RunId,
   ThreadId,
 } from "@t3tools/contracts/baseSchemas";
 import { PushNotificationPayload } from "@t3tools/contracts/pushNotifications";
@@ -51,18 +52,20 @@ const decodePayload = Schema.decodeUnknownSync(PushNotificationPayload);
 const decryptPayload = (phone: FakeBrowserSubscription, req: CapturedPush) =>
   decodePayload(JSON.parse(new TextDecoder().decode(phone.decrypt(req.body))));
 
-const threadScope: McpInvocationContext.McpInvocationScope = {
+const makeThreadScope = (id: ThreadId): McpInvocationContext.McpInvocationScope => ({
   environmentId,
-  requestNamespace: "notify-session",
+  requestNamespace: `notify-session:${id}`,
   thread: {
-    threadId,
-    providerSessionId: "notify-session",
+    threadId: id,
+    providerSessionId: `notify-session:${id}`,
     providerInstanceId: ProviderInstanceId.make("codex"),
   },
   client: undefined,
   issuedAt: 0,
   capabilities: new Set(["orchestration"]),
-};
+});
+
+const threadScope = makeThreadScope(threadId);
 
 const outsideClientScope: McpInvocationContext.McpInvocationScope = {
   environmentId,
@@ -95,6 +98,7 @@ const parseToolJson = (result: McpSchema.CallToolResult): unknown => {
 const makeTestLayer = (options: {
   readonly httpClient: Layer.Layer<import("effect/http/HttpClient").HttpClient>;
   readonly projectTitle?: string | null;
+  readonly threadIds?: ReadonlyArray<ThreadId>;
 }) => {
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
     prefix: "t3-mcp-notify-",
@@ -108,10 +112,7 @@ const makeTestLayer = (options: {
     },
   });
 
-  const liveShell = {
-    ...McpToolAccessTestkit.liveThreadShell(threadId),
-    projectId,
-  };
+  const seededThreadIds = options.threadIds ?? [threadId];
   const projectTitle = options.projectTitle === undefined ? "Vigilia" : options.projectTitle;
   const seedThread = Layer.effectDiscard(
     Effect.gen(function* () {
@@ -141,20 +142,27 @@ const makeTestLayer = (options: {
           },
         });
       }
-      const created = threadCreatedEvent(
-        "seed:notify:thread",
-        McpToolAccessTestkit.idleThreadProjection(liveShell).thread,
-      );
-      const run = makeRun(liveShell.id, liveShell.activeRunId!, liveShell.createdAt, {
-        providerInstanceId: liveShell.providerInstanceId,
-        modelSelection: liveShell.modelSelection,
-        userMessageId: MessageId.make("msg:notify:1"),
-        status: "running",
-        startedAt: null,
+      const events = seededThreadIds.flatMap((id, index) => {
+        const liveShell = {
+          ...McpToolAccessTestkit.liveThreadShell(id, {
+            activeRunId: RunId.make(`run:notify:${index}`),
+          }),
+          projectId,
+        };
+        const created = threadCreatedEvent(
+          `seed:notify:thread:${index}`,
+          McpToolAccessTestkit.idleThreadProjection(liveShell).thread,
+        );
+        const run = makeRun(liveShell.id, liveShell.activeRunId!, liveShell.createdAt, {
+          providerInstanceId: liveShell.providerInstanceId,
+          modelSelection: liveShell.modelSelection,
+          userMessageId: MessageId.make(`msg:notify:${index}`),
+          status: "running",
+          startedAt: null,
+        });
+        return [created, runEvent(`seed:notify:run:${index}`, "run.created", run)];
       });
-      yield* eventSink.write({
-        events: [created, runEvent("seed:notify:run", "run.created", run)],
-      });
+      yield* eventSink.write({ events });
     }),
   ).pipe(Layer.provideMerge(layerBase));
 
@@ -445,6 +453,117 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           for (const query of ["notify", "push", "notification", "alert"]) {
             expect(names[query]).toContain("t3_notify");
           }
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect("encodes thread identifiers in tags so distinct threads never collide", () =>
+      Effect.gen(function* () {
+        const push = yield* fakePushService();
+        const phone = makeBrowserSubscription(`${FCM}/notify-tag-collision`);
+        const firstThread = ThreadId.make("monitor");
+        const colonThread = ThreadId.make("monitor:daily");
+
+        yield* Effect.gen(function* () {
+          const subs = yield* PushSubscriptions.PushSubscriptions;
+          yield* subs.subscribe({
+            endpoint: phone.endpoint,
+            keys: phone.keys,
+            label: "Pixel",
+            preferences: { approval: true, input: true, failed: true, completed: false },
+          });
+          const resA = yield* callNotify(
+            { body: "From monitor with tag daily", tag: "daily" },
+            makeThreadScope(firstThread),
+          );
+          const resB = yield* callNotify(
+            { body: "From monitor:daily without tag" },
+            makeThreadScope(colonThread),
+          );
+          assert.isFalse(Boolean(resA.isError));
+          assert.isFalse(Boolean(resB.isError));
+        }).pipe(
+          Effect.provide(
+            makeTestLayer({
+              httpClient: push.httpClient,
+              threadIds: [firstThread, colonThread],
+            }),
+          ),
+        );
+
+        assert.strictEqual(push.requests.length, 2);
+        const tagA = decryptPayload(phone, push.requests[0]!).tag;
+        const tagB = decryptPayload(phone, push.requests[1]!).tag;
+        expect(tagA).toBe(`agent-notify:${environmentId}:monitor:daily`);
+        expect(tagB).toBe(`agent-notify:${environmentId}:monitor%3Adaily`);
+        expect(tagA).not.toBe(tagB);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "truncates long Unicode project titles on code point boundaries without lone surrogates",
+      () =>
+        Effect.gen(function* () {
+          const push = yield* fakePushService();
+          const phone = makeBrowserSubscription(`${FCM}/notify-unicode-title`);
+          const emojiTitle = `${"a".repeat(119)}🎉extra`;
+
+          yield* Effect.gen(function* () {
+            const subs = yield* PushSubscriptions.PushSubscriptions;
+            yield* subs.subscribe({
+              endpoint: phone.endpoint,
+              keys: phone.keys,
+              label: "Pixel",
+              preferences: { approval: true, input: true, failed: true, completed: false },
+            });
+            const res = yield* callNotify({ body: "Unicode project title test." });
+            assert.isFalse(Boolean(res.isError));
+          }).pipe(
+            Effect.provide(
+              makeTestLayer({ httpClient: push.httpClient, projectTitle: emojiTitle }),
+            ),
+          );
+
+          const deliveredTitle = decryptPayload(phone, push.requests[0]!).title;
+          expect(deliveredTitle).toBe(`${"a".repeat(119)}🎉`);
+          expect(deliveredTitle.isWellFormed()).toBe(true);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "rejects assembled payloads exceeding the Web Push size limit before broadcasting",
+      () =>
+        Effect.gen(function* () {
+          const push = yield* fakePushService();
+          const phone = makeBrowserSubscription(`${FCM}/notify-oversized`);
+          const hugeThreadId = ThreadId.make("🚨".repeat(190));
+
+          const res = yield* Effect.gen(function* () {
+            const subs = yield* PushSubscriptions.PushSubscriptions;
+            yield* subs.subscribe({
+              endpoint: phone.endpoint,
+              keys: phone.keys,
+              label: "Pixel",
+              preferences: { approval: true, input: true, failed: true, completed: false },
+            });
+            return yield* callNotify(
+              {
+                title: "🔥".repeat(60),
+                body: "⚠️".repeat(150),
+                tag: "a".repeat(80),
+              },
+              makeThreadScope(hugeThreadId),
+            );
+          }).pipe(
+            Effect.provide(
+              makeTestLayer({
+                httpClient: push.httpClient,
+                threadIds: [hugeThreadId],
+              }),
+            ),
+          );
+
+          assert.isTrue(Boolean(res.isError));
+          assert.strictEqual(push.requests.length, 0);
         }).pipe(Effect.scoped),
     );
   },

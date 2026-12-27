@@ -1,4 +1,3 @@
-import { TrimmedNonEmptyString } from "@t3tools/contracts/baseSchemas";
 import { OrchestratorMcpFailure } from "@t3tools/contracts/orchestratorMcp";
 import { PushNotificationError } from "@t3tools/contracts/pushNotifications";
 import * as Schema from "effect/Schema";
@@ -17,8 +16,16 @@ export const NOTIFY_TITLE_MAX_LENGTH = 120;
 export const NOTIFY_BODY_MAX_LENGTH = 300;
 export const NOTIFY_TAG_MAX_LENGTH = 80;
 
-const NotifyTitle = TrimmedNonEmptyString.check(Schema.isMaxLength(NOTIFY_TITLE_MAX_LENGTH));
-const NotifyBody = TrimmedNonEmptyString.check(Schema.isMaxLength(NOTIFY_BODY_MAX_LENGTH));
+const NotifyTitle = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMinLength(1),
+  Schema.isMaxLength(NOTIFY_TITLE_MAX_LENGTH),
+);
+const NotifyBody = Schema.String.check(
+  Schema.isPattern(/\S/),
+  Schema.isMinLength(1),
+  Schema.isMaxLength(NOTIFY_BODY_MAX_LENGTH),
+);
 const NotifyTag = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9:_-]+$/),
   Schema.isMinLength(1),

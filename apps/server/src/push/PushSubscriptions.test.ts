@@ -483,6 +483,54 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           assert.isNull(remaining.find((r) => r.endpoint === healthy.endpoint)?.last_failure);
         }).pipe(Effect.scoped),
     );
+
+    it.effect(
+      "never records untrusted push service response bodies or echoed endpoints in logs or last_failure",
+      () =>
+        Effect.gen(function* () {
+          const secretToken = "bearer-secret-endpoint-token-999";
+          const phone = makeBrowserSubscription(`${FCM}/${secretToken}`);
+          const echoingClient = Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  new Response(`invalid subscription ${phone.endpoint}`, { status: 400 }),
+                ),
+              ),
+            ),
+          );
+          const logs: Array<{ readonly level: string; readonly text: string }> = [];
+          const logger = Logger.make(({ logLevel, message }) => {
+            const parts = Array.isArray(message) ? message : [message];
+            logs.push({ level: logLevel, text: parts.map(describeLogPart).join(" ") });
+          });
+
+          yield* Effect.gen(function* () {
+            const service = yield* PushSubscriptions.PushSubscriptions;
+            yield* service.subscribe(subscriptionInput(phone));
+            const summary = yield* service
+              .broadcastDirect({
+                title: "Vigilia",
+                body: "Alerta",
+                tag: "alert-1",
+                url: "/env/thread",
+              })
+              .pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+            assert.deepStrictEqual(summary, { attempted: 1, delivered: 0, gone: 0, failed: 1 });
+            const stored = yield* rows;
+            assert.strictEqual(stored.length, 1);
+            assert.include(stored[0]!.last_failure ?? "", "answered 400");
+            assert.notInclude(stored[0]!.last_failure ?? "", secretToken);
+            assert.notInclude(stored[0]!.last_failure ?? "", phone.endpoint);
+            for (const entry of logs) {
+              assert.notInclude(entry.text, secretToken);
+              assert.notInclude(entry.text, phone.endpoint);
+            }
+          }).pipe(Effect.provide(makeLayer(echoingClient)));
+        }),
+    );
   },
 );
 
