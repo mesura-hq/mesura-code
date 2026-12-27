@@ -430,6 +430,59 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         assert.strictEqual(send?.attributes["push.service.host"], "fcm.googleapis.com");
       }).pipe(Effect.scoped),
     );
+
+    it.effect(
+      "broadcastDirect delivers to all subscribed devices regardless of preferences and reports outcomes",
+      () =>
+        Effect.gen(function* () {
+          const healthy = makeBrowserSubscription(`${FCM}/direct-ok`);
+          const expired = makeBrowserSubscription(`${FCM}/direct-gone`);
+          const failing = makeBrowserSubscription(`${FCM}/direct-500`);
+          const push = yield* fakePushService((path) =>
+            path.endsWith("/direct-gone") ? 410 : path.endsWith("/direct-500") ? 500 : 201,
+          );
+
+          const payload = {
+            title: "Vigilia",
+            body: "Conversa stopped answering",
+            tag: "agent-notify:env-1:thread-1:conversa",
+            url: "/env-1/thread-1",
+          };
+
+          const { emptySummary, summary, remaining } = yield* Effect.gen(function* () {
+            const service = yield* PushSubscriptions.PushSubscriptions;
+            const emptySummary = yield* service.broadcastDirect(payload);
+
+            // Even a device with all routine preferences off receives explicit direct notifications.
+            const quietPrefs = { approval: false, input: false, failed: false, completed: false };
+            yield* service.subscribe(subscriptionInput(healthy, "Healthy Phone", quietPrefs));
+            yield* service.subscribe(subscriptionInput(expired, "Expired Phone", quietPrefs));
+            yield* service.subscribe(subscriptionInput(failing, "Failing Phone", quietPrefs));
+
+            const summary = yield* service.broadcastDirect(payload);
+            const remaining = yield* rows;
+            return { emptySummary, summary, remaining };
+          }).pipe(Effect.provide(makeLayer(push.httpClient)));
+
+          assert.deepStrictEqual(emptySummary, { attempted: 0, delivered: 0, gone: 0, failed: 0 });
+          assert.deepStrictEqual(summary, { attempted: 3, delivered: 1, gone: 1, failed: 1 });
+
+          const received = push.requests.find((req) => req.path.endsWith("/direct-ok"));
+          assert.isDefined(received);
+          assert.deepStrictEqual(
+            decodePayload(JSON.parse(new TextDecoder().decode(healthy.decrypt(received!.body)))),
+            payload,
+          );
+
+          // 410 removes the expired device; 500 keeps the device and records last_failure.
+          assert.deepStrictEqual(
+            remaining.map((r) => r.endpoint),
+            [failing.endpoint, healthy.endpoint],
+          );
+          assert.isNotNull(remaining.find((r) => r.endpoint === failing.endpoint)?.last_failure);
+          assert.isNull(remaining.find((r) => r.endpoint === healthy.endpoint)?.last_failure);
+        }).pipe(Effect.scoped),
+    );
   },
 );
 

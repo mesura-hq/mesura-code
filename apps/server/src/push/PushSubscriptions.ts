@@ -61,6 +61,13 @@ const targetOf = (row: SubscriptionRow): PushTarget => ({
 const pushServiceHost = (endpoint: string) =>
   URL.canParse(endpoint) ? new URL(endpoint).host : "an unknown push service";
 
+export interface PushBroadcastSummary {
+  readonly attempted: number;
+  readonly delivered: number;
+  readonly gone: number;
+  readonly failed: number;
+}
+
 export class PushSubscriptions extends Context.Service<
   PushSubscriptions,
   {
@@ -81,6 +88,9 @@ export class PushSubscriptions extends Context.Service<
       kind: keyof PushPreferences,
       payload: PushNotificationPayload,
     ) => Effect.Effect<void, PushNotificationError>;
+    readonly broadcastDirect: (
+      payload: PushNotificationPayload,
+    ) => Effect.Effect<PushBroadcastSummary, PushNotificationError>;
   }
 >()("t3/push/PushSubscriptions") {}
 
@@ -214,6 +224,37 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const broadcastDirect = Effect.fn("PushSubscriptions.broadcastDirect")(function* (
+    payload: PushNotificationPayload,
+  ) {
+    const rows = yield* sql<SubscriptionRow>`
+      SELECT endpoint, p256dh, auth, label, preferences_json FROM mesura_push_subscriptions
+    `.pipe(Effect.catch(storageFailure("read the push subscriptions")));
+    const outcomes = yield* Effect.forEach(
+      rows,
+      (row) =>
+        deliver(row, payload).pipe(
+          Effect.map((result) => result.outcome),
+          Effect.orElseSucceed(() => "failed" as const),
+        ),
+      { concurrency: BROADCAST_CONCURRENCY },
+    );
+    let delivered = 0;
+    let gone = 0;
+    let failed = 0;
+    for (const outcome of outcomes) {
+      if (outcome === "delivered") delivered += 1;
+      else if (outcome === "gone") gone += 1;
+      else failed += 1;
+    }
+    return {
+      attempted: rows.length,
+      delivered,
+      gone,
+      failed,
+    } satisfies PushBroadcastSummary;
+  });
+
   return PushSubscriptions.of({
     publicKey: Effect.succeed({ publicKey: vapid.publicKey }),
     subscribe,
@@ -221,6 +262,7 @@ const make = Effect.gen(function* () {
     status,
     sendTest,
     broadcast,
+    broadcastDirect,
   });
 });
 

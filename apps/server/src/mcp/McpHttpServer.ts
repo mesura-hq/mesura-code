@@ -140,6 +140,8 @@ import {
 import * as HtmlHandlers from "./toolkits/html/handlers.ts";
 import { MessageToolkit } from "./toolkits/message/tools.ts";
 import * as MessageHandlers from "./toolkits/message/handlers.ts";
+import { NotifyToolkit } from "./toolkits/notify/tools.ts";
+import * as NotifyHandlers from "./toolkits/notify/handlers.ts";
 import { HtmlPreviewTool, HtmlPreviewToolkit, HtmlRenderToolkit } from "./toolkits/html/tools.ts";
 import { MCP_HTTP_PATH } from "../httpCors.ts";
 import { requestUrl } from "../requestUrl.ts";
@@ -1708,6 +1710,9 @@ export const layerProjectIconsToolkit = toolkitRegistration(
 
 export const layerFactoryToolkit = toolkitRegistration(FactoryToolkit, FactoryHandlers.layer);
 
+// Mesura: explicit agent-initiated phone Web Push notification tool.
+export const layerNotifyToolkit = toolkitRegistration(NotifyToolkit, NotifyHandlers.layer);
+
 // Mesura: failures the user's clients reported (`clientFailures/ClientFailureLog.ts`).
 export const layerClientFailuresToolkit = toolkitRegistration(
   ClientFailuresToolkit,
@@ -1813,6 +1818,7 @@ export const layerTools = Layer.mergeAll(
   layerDeviceToolkit,
   layerHtmlToolkit,
   layerMessageToolkit,
+  layerNotifyToolkit,
 );
 
 const enabledWhenFallbackClient = {
