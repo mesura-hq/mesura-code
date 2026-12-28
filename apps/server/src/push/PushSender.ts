@@ -43,6 +43,27 @@ const encodePayloadJson = Schema.encodeSync(Schema.fromJsonString(PushNotificati
 const PUSH_TTL_SECONDS = 60 * 60;
 const PUSH_REQUEST_TIMEOUT = Duration.seconds(30);
 
+/** Extract only a controlled system error code, never arbitrary text that may carry the endpoint URL. */
+function controlledTransportCode(error: {
+  readonly reason: { readonly _tag: string; readonly description?: string | undefined };
+  readonly cause?: unknown;
+}): string {
+  const fromCause = (cause: unknown): string | undefined => {
+    if (typeof cause === "object" && cause !== null) {
+      const code = (cause as { readonly code?: unknown }).code;
+      if (typeof code === "string" && /^[A-Z][A-Z0-9_]{1,31}$/.test(code)) return code;
+      if ("cause" in cause) return fromCause((cause as { readonly cause?: unknown }).cause);
+    }
+    return undefined;
+  };
+  const causeCode = fromCause(error.cause);
+  if (causeCode !== undefined) return causeCode;
+  const description = error.reason.description;
+  const errnoMatch = description === undefined ? null : /\b(E[A-Z0-9_]{2,24})\b/.exec(description);
+  if (errnoMatch !== null) return errnoMatch[1]!;
+  return error.reason._tag;
+}
+
 export class PushSender extends Context.Service<
   PushSender,
   {
@@ -129,18 +150,12 @@ const make = Effect.gen(function* () {
             Effect.fail(new PushSendError({ detail: "The push service did not answer in time." })),
         }),
         Effect.catchTags({
-          HttpClientError: (error) => {
-            const rawReason =
-              "description" in error.reason && error.reason.description !== undefined
-                ? error.reason.description
-                : error.reason._tag;
-            const safeReason = rawReason.replaceAll(target.endpoint, "[redacted]");
-            return Effect.fail(
+          HttpClientError: (error) =>
+            Effect.fail(
               new PushSendError({
-                detail: `The push service could not be reached: ${safeReason}`,
+                detail: `The push service could not be reached: ${controlledTransportCode(error)}`,
               }),
-            );
-          },
+            ),
         }),
       );
 

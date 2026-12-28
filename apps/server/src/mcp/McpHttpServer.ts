@@ -1711,7 +1711,7 @@ export const layerProjectIconsToolkit = toolkitRegistration(
 export const layerFactoryToolkit = toolkitRegistration(FactoryToolkit, FactoryHandlers.layer);
 
 // Mesura: explicit agent-initiated phone Web Push notification tool.
-export const layerNotifyToolkit = toolkitRegistration(NotifyToolkit, NotifyHandlers.layer);
+export const layerNotifyToolkit = servedToolkitRegistration(NotifyToolkit, NotifyHandlers.layer);
 
 // Mesura: failures the user's clients reported (`clientFailures/ClientFailureLog.ts`).
 export const layerClientFailuresToolkit = toolkitRegistration(

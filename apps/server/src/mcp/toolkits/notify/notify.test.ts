@@ -99,6 +99,9 @@ const makeTestLayer = (options: {
   readonly httpClient: Layer.Layer<import("effect/http/HttpClient").HttpClient>;
   readonly projectTitle?: string | null;
   readonly threadIds?: ReadonlyArray<ThreadId>;
+  readonly linkOriginByThread?: Readonly<
+    Record<string, import("@t3tools/contracts/orchestrationV2").OrchestrationV2LinkOrigin>
+  >;
 }) => {
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
     prefix: "t3-mcp-notify-",
@@ -143,11 +146,13 @@ const makeTestLayer = (options: {
         });
       }
       const events = seededThreadIds.flatMap((id, index) => {
+        const linkOrigin = options.linkOriginByThread?.[id];
         const liveShell = {
           ...McpToolAccessTestkit.liveThreadShell(id, {
             activeRunId: RunId.make(`run:notify:${index}`),
           }),
           projectId,
+          ...(linkOrigin === undefined ? {} : { linkOrigin }),
         };
         const created = threadCreatedEvent(
           `seed:notify:thread:${index}`,
@@ -564,6 +569,126 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
 
           assert.isTrue(Boolean(res.isError));
           assert.strictEqual(push.requests.length, 0);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect("denies fenced peer-linked threads with capability_denied and sends no push", () =>
+      Effect.gen(function* () {
+        const push = yield* fakePushService();
+        const phone = makeBrowserSubscription(`${FCM}/notify-fenced-peer`);
+        const linkedThread = ThreadId.make("thread-from-peer");
+
+        const res = yield* Effect.gen(function* () {
+          const subs = yield* PushSubscriptions.PushSubscriptions;
+          yield* subs.subscribe({
+            endpoint: phone.endpoint,
+            keys: phone.keys,
+            label: "Pixel",
+            preferences: { approval: true, input: true, failed: true, completed: false },
+          });
+          return yield* callNotify(
+            { body: "Should be denied", respectPresence: false },
+            makeThreadScope(linkedThread),
+          );
+        }).pipe(
+          Effect.provide(
+            makeTestLayer({
+              httpClient: push.httpClient,
+              threadIds: [linkedThread],
+              linkOriginByThread: {
+                [linkedThread]: {
+                  sessionId: "peer-session-1",
+                  label: "Remote Laptop",
+                  access: "auto",
+                },
+              },
+            }),
+          ),
+        );
+
+        assert.isTrue(Boolean(res.isError));
+        expect(parseToolJson(res)).toMatchObject({ code: "capability_denied" });
+        assert.strictEqual(push.requests.length, 0);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect("rejects dot-segment thread IDs that would resolve to the wrong route", () =>
+      Effect.gen(function* () {
+        const push = yield* fakePushService();
+        const phone = makeBrowserSubscription(`${FCM}/notify-dot-thread`);
+        const dotThread = ThreadId.make(".");
+        const dotDotThread = ThreadId.make("..");
+
+        const { resDot, resDotDot } = yield* Effect.gen(function* () {
+          const subs = yield* PushSubscriptions.PushSubscriptions;
+          yield* subs.subscribe({
+            endpoint: phone.endpoint,
+            keys: phone.keys,
+            label: "Pixel",
+            preferences: { approval: true, input: true, failed: true, completed: false },
+          });
+          const resDot = yield* callNotify({ body: "Dot" }, makeThreadScope(dotThread));
+          const resDotDot = yield* callNotify({ body: "DotDot" }, makeThreadScope(dotDotThread));
+          return { resDot, resDotDot };
+        }).pipe(
+          Effect.provide(
+            makeTestLayer({
+              httpClient: push.httpClient,
+              threadIds: [dotThread, dotDotThread],
+            }),
+          ),
+        );
+
+        assert.isTrue(Boolean(resDot.isError));
+        assert.isTrue(Boolean(resDotDot.isError));
+        assert.strictEqual(push.requests.length, 0);
+      }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "counts Unicode code points for explicit title/body limits and strips C0/C1 control characters",
+      () =>
+        Effect.gen(function* () {
+          const push = yield* fakePushService();
+          const phone = makeBrowserSubscription(`${FCM}/notify-codepoints`);
+          const title120 = "🔥".repeat(120);
+          const body300 = "⚠️".repeat(150);
+
+          const layer = makeTestLayer({ httpClient: push.httpClient });
+          const { okResult, tooLongTitle, tooLongBody } = yield* Effect.gen(function* () {
+            const subs = yield* PushSubscriptions.PushSubscriptions;
+            yield* subs.subscribe({
+              endpoint: phone.endpoint,
+              keys: phone.keys,
+              label: "Pixel",
+              preferences: { approval: true, input: true, failed: true, completed: false },
+            });
+            const okResult = yield* callNotify({ title: title120, body: body300 });
+            const stripResult = yield* callNotify({
+              title: "Alerta\t\u0085Vigilia",
+              body: "Linea 1\r\nLinea 2\u0007\u009bFin",
+            });
+            assert.isFalse(Boolean(stripResult.isError));
+            const tooLongTitle = yield* callNotify({
+              title: "🔥".repeat(121),
+              body: "Ok",
+            }).pipe(Effect.flip);
+            const tooLongBody = yield* callNotify({
+              body: "🔥".repeat(301),
+            }).pipe(Effect.flip);
+            return { okResult, tooLongTitle, tooLongBody };
+          }).pipe(Effect.provide(layer));
+
+          assert.isFalse(Boolean(okResult.isError));
+          expect(tooLongTitle).toMatchObject({ _tag: "InvalidParams" });
+          expect(tooLongBody).toMatchObject({ _tag: "InvalidParams" });
+          assert.strictEqual(push.requests.length, 2);
+          const first = decryptPayload(phone, push.requests[0]!);
+          expect(first.title).toBe(title120);
+          expect(first.body).toBe(body300);
+          const second = decryptPayload(phone, push.requests[1]!);
+          expect(second.title).toBe("Alerta Vigilia");
+          expect(second.body).toBe("Linea 1 Linea 2 Fin");
         }).pipe(Effect.scoped),
     );
   },

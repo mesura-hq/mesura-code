@@ -19,12 +19,12 @@ export const NOTIFY_TAG_MAX_LENGTH = 80;
 const NotifyTitle = Schema.String.check(
   Schema.isPattern(/\S/),
   Schema.isMinLength(1),
-  Schema.isMaxLength(NOTIFY_TITLE_MAX_LENGTH),
+  Schema.isMaxCodePoints(NOTIFY_TITLE_MAX_LENGTH),
 );
 const NotifyBody = Schema.String.check(
   Schema.isPattern(/\S/),
   Schema.isMinLength(1),
-  Schema.isMaxLength(NOTIFY_BODY_MAX_LENGTH),
+  Schema.isMaxCodePoints(NOTIFY_BODY_MAX_LENGTH),
 );
 const NotifyTag = Schema.String.check(
   Schema.isPattern(/^[A-Za-z0-9:_-]+$/),

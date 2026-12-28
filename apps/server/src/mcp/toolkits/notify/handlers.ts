@@ -10,6 +10,7 @@ import * as ServerEnvironment from "../../../environment/ServerEnvironment.ts";
 import * as ThreadManagementService from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ProjectService from "../../../project/ProjectService.ts";
 import { ClientPresence } from "../../../push/ClientPresence.ts";
+import { buildThreadNotificationUrl } from "../../../push/pushPayload.ts";
 import { PushSubscriptions } from "../../../push/PushSubscriptions.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
@@ -24,13 +25,11 @@ function truncateCodePoints(text: string, maxCodePoints: number): string {
   return Array.from(text).slice(0, maxCodePoints).join("");
 }
 
-function replaceControlChars(text: string, preserveNewline: boolean): string {
+function stripControlChars(text: string): string {
   let out = "";
   for (let i = 0; i < text.length; i += 1) {
     const code = text.charCodeAt(i);
-    if (preserveNewline && code === 0x0a) {
-      out += "\n";
-    } else if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
+    if (code <= 0x1f || (code >= 0x7f && code <= 0x9f)) {
       out += " ";
     } else {
       out += text[i]!;
@@ -39,13 +38,9 @@ function replaceControlChars(text: string, preserveNewline: boolean): string {
   return out;
 }
 
-/** Strip control characters so lock-screen rendering stays clean. */
-function normalizeSingleLine(text: string): string {
-  return replaceControlChars(text, false).replace(/\s+/g, " ").trim();
-}
-
-function normalizeBody(text: string): string {
-  return replaceControlChars(text.replace(/\r\n?/g, "\n"), true).trim();
+/** Strip C0 and C1 control characters (including CR/LF) so lock-screen rendering stays clean. */
+function normalizeNotificationText(text: string): string {
+  return stripControlChars(text).replace(/\s+/g, " ").trim();
 }
 
 const make = Effect.gen(function* () {
@@ -69,14 +64,15 @@ const make = Effect.gen(function* () {
       });
     }
 
-    const cleanBody = normalizeBody(input.body);
+    const cleanBody = normalizeNotificationText(input.body);
     if (cleanBody.length === 0) {
       return yield* new PushNotificationError({
         detail: "Notification body must contain visible text.",
       });
     }
 
-    const explicitTitle = input.title === undefined ? undefined : normalizeSingleLine(input.title);
+    const explicitTitle =
+      input.title === undefined ? undefined : normalizeNotificationText(input.title);
     if (input.title !== undefined && explicitTitle === "") {
       return yield* new PushNotificationError({
         detail: "Notification title must contain visible text.",
@@ -84,6 +80,12 @@ const make = Effect.gen(function* () {
     }
 
     const environmentId = yield* environment.getEnvironmentId;
+    const url = buildThreadNotificationUrl(environmentId, threadId);
+    if (url === null) {
+      return yield* new PushNotificationError({
+        detail: "Calling thread identifier cannot be represented as a notification route.",
+      });
+    }
     const encodedEnvironmentId = encodeURIComponent(environmentId);
     const encodedThreadId = encodeURIComponent(threadId);
     const tag =
@@ -112,7 +114,7 @@ const make = Effect.gen(function* () {
           .pipe(Effect.orElseSucceed(() => Option.none()));
         if (Option.isSome(project)) {
           const projectTitle = truncateCodePoints(
-            normalizeSingleLine(project.value.title),
+            normalizeNotificationText(project.value.title),
             NOTIFY_TITLE_MAX_LENGTH,
           ).trim();
           if (projectTitle.length > 0) resolvedTitle = projectTitle;
@@ -124,7 +126,7 @@ const make = Effect.gen(function* () {
       title: resolvedTitle ?? DEFAULT_TITLE,
       body: cleanBody,
       tag,
-      url: `/${encodedEnvironmentId}/${encodedThreadId}`,
+      url,
     };
 
     const encodedPayload = yield* encodePayloadJson(payload).pipe(
@@ -155,7 +157,9 @@ const make = Effect.gen(function* () {
   });
 
   return {
-    t3_notify: McpToolAccess.actsAsCaller(notify),
+    t3_notify: McpToolAccess.actsAsCaller(notify, {
+      linkedCallers: { refused: "notify this environment's subscribed devices" },
+    }),
   } satisfies McpToolAccess.Handlers<typeof NotifyToolkit.tools>;
 });
 

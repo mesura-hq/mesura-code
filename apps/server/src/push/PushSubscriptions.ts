@@ -158,7 +158,7 @@ const make = Effect.gen(function* () {
           yield* sql`
             UPDATE mesura_push_subscriptions
             SET last_failure = ${`${failedAt} ${error.detail}`}
-            WHERE endpoint = ${row.endpoint}
+            WHERE endpoint = ${row.endpoint} AND p256dh = ${row.p256dh} AND auth = ${row.auth}
           `.pipe(Effect.catch(storageFailure("record the push failure")));
           yield* Effect.logWarning(
             `Push to "${row.label}" via ${pushServiceHost(row.endpoint)} failed: ${error.detail}`,
@@ -169,9 +169,10 @@ const make = Effect.gen(function* () {
     );
 
     if (result._tag === "gone") {
-      yield* sql`DELETE FROM mesura_push_subscriptions WHERE endpoint = ${row.endpoint}`.pipe(
-        Effect.catch(storageFailure("remove the expired push subscription")),
-      );
+      yield* sql`
+        DELETE FROM mesura_push_subscriptions
+        WHERE endpoint = ${row.endpoint} AND p256dh = ${row.p256dh} AND auth = ${row.auth}
+      `.pipe(Effect.catch(storageFailure("remove the expired push subscription")));
       yield* Effect.logInfo(
         `Push subscription "${row.label}" expired at ${pushServiceHost(row.endpoint)}; removed it.`,
       );
@@ -182,7 +183,7 @@ const make = Effect.gen(function* () {
     yield* sql`
       UPDATE mesura_push_subscriptions
       SET last_success_at = ${deliveredAt}, last_failure = NULL
-      WHERE endpoint = ${row.endpoint}
+      WHERE endpoint = ${row.endpoint} AND p256dh = ${row.p256dh} AND auth = ${row.auth}
     `.pipe(Effect.catch(storageFailure("record the push delivery")));
     return { outcome: "delivered" } as const;
   });
