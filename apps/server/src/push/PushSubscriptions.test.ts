@@ -534,10 +534,10 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
     );
 
     it.effect(
-      "never leaks normalized endpoint URLs from transport error descriptions into logs or last_failure",
+      "never leaks normalized endpoint URLs or E-prefixed tokens from transport error descriptions into logs or last_failure",
       () =>
         Effect.gen(function* () {
-          const secretToken = "bearer-normalized-token-777";
+          const secretToken = "ESECRET123456";
           const phone = makeBrowserSubscription(`${FCM}/${secretToken}`);
           const normalizedEndpoint = `https://FCM.GOOGLEAPIS.COM:443/fcm/send/${secretToken}`;
           const leakingTransport = Layer.succeed(
@@ -593,6 +593,11 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           const newPhone = makeBrowserSubscription(endpoint);
           const sendStarted = yield* Deferred.make<void>();
           const releaseGone = yield* Deferred.make<void>();
+          const logs: Array<{ readonly level: string; readonly text: string }> = [];
+          const logger = Logger.make(({ logLevel, message }) => {
+            const parts = Array.isArray(message) ? message : [message];
+            logs.push({ level: logLevel, text: parts.map(describeLogPart).join(" ") });
+          });
 
           const gatedClient = Layer.succeed(
             HttpClient.HttpClient,
@@ -609,18 +614,19 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
             const service = yield* PushSubscriptions.PushSubscriptions;
             yield* service.subscribe(subscriptionInput(oldPhone, "Pixel Old"));
             const fiber = yield* Effect.forkChild(
-              service.broadcastDirect({
-                title: "Vigilia",
-                body: "Old send",
-                tag: "race-1",
-                url: "/env/thread",
-              }),
+              service
+                .sendTest(endpoint)
+                .pipe(
+                  Effect.flip,
+                  Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+                ),
             );
             yield* Deferred.await(sendStarted);
             yield* service.subscribe(subscriptionInput(newPhone, "Pixel New"));
             yield* Deferred.succeed(releaseGone, undefined);
-            const summary = yield* Fiber.join(fiber);
-            assert.deepStrictEqual(summary, { attempted: 1, delivered: 0, gone: 1, failed: 0 });
+            const error = yield* Fiber.join(fiber);
+            assert.strictEqual(error._tag, "PushNotificationError");
+            assert.isFalse(logs.some((entry) => entry.text.includes("removed it")));
             const stored = yield* rows;
             assert.strictEqual(stored.length, 1);
             assert.strictEqual(stored[0]!.endpoint, endpoint);

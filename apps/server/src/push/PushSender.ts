@@ -43,7 +43,24 @@ const encodePayloadJson = Schema.encodeSync(Schema.fromJsonString(PushNotificati
 const PUSH_TTL_SECONDS = 60 * 60;
 const PUSH_REQUEST_TIMEOUT = Duration.seconds(30);
 
-/** Extract only a controlled system error code, never arbitrary text that may carry the endpoint URL. */
+const KNOWN_TRANSPORT_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ECONNABORTED",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EAI_NONAME",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EPIPE",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "CERT_HAS_EXPIRED",
+]);
+
+/** Map transport failures strictly to a closed allowlist of network error codes or the Effect reason tag. */
 function controlledTransportCode(error: {
   readonly reason: { readonly _tag: string; readonly description?: string | undefined };
   readonly cause?: unknown;
@@ -51,7 +68,7 @@ function controlledTransportCode(error: {
   const fromCause = (cause: unknown): string | undefined => {
     if (typeof cause === "object" && cause !== null) {
       const code = (cause as { readonly code?: unknown }).code;
-      if (typeof code === "string" && /^[A-Z][A-Z0-9_]{1,31}$/.test(code)) return code;
+      if (typeof code === "string" && KNOWN_TRANSPORT_CODES.has(code)) return code;
       if ("cause" in cause) return fromCause((cause as { readonly cause?: unknown }).cause);
     }
     return undefined;
@@ -59,8 +76,12 @@ function controlledTransportCode(error: {
   const causeCode = fromCause(error.cause);
   if (causeCode !== undefined) return causeCode;
   const description = error.reason.description;
-  const errnoMatch = description === undefined ? null : /\b(E[A-Z0-9_]{2,24})\b/.exec(description);
-  if (errnoMatch !== null) return errnoMatch[1]!;
+  if (description !== undefined) {
+    const withoutUrls = description.replace(/https?:\/\/\S+/gi, "");
+    for (const token of withoutUrls.split(/[^A-Za-z0-9_]+/)) {
+      if (KNOWN_TRANSPORT_CODES.has(token)) return token;
+    }
+  }
   return error.reason._tag;
 }
 

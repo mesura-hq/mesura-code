@@ -641,6 +641,14 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
 
         assert.isTrue(Boolean(resDot.isError));
         assert.isTrue(Boolean(resDotDot.isError));
+        expect(parseToolJson(resDot)).toMatchObject({
+          _tag: "PushNotificationError",
+          detail: "Calling thread identifier cannot be represented as a notification route.",
+        });
+        expect(parseToolJson(resDotDot)).toMatchObject({
+          _tag: "PushNotificationError",
+          detail: "Calling thread identifier cannot be represented as a notification route.",
+        });
         assert.strictEqual(push.requests.length, 0);
       }).pipe(Effect.scoped),
     );
@@ -652,7 +660,7 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           const push = yield* fakePushService();
           const phone = makeBrowserSubscription(`${FCM}/notify-codepoints`);
           const title120 = "🔥".repeat(120);
-          const body300 = "⚠️".repeat(150);
+          const body300 = "🔥".repeat(300);
 
           const layer = makeTestLayer({ httpClient: push.httpClient });
           const { okResult, tooLongTitle, tooLongBody } = yield* Effect.gen(function* () {

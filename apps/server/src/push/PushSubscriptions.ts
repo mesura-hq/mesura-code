@@ -169,14 +169,17 @@ const make = Effect.gen(function* () {
     );
 
     if (result._tag === "gone") {
-      yield* sql`
+      const removed = yield* sql<{ readonly endpoint: string }>`
         DELETE FROM mesura_push_subscriptions
         WHERE endpoint = ${row.endpoint} AND p256dh = ${row.p256dh} AND auth = ${row.auth}
+        RETURNING endpoint
       `.pipe(Effect.catch(storageFailure("remove the expired push subscription")));
-      yield* Effect.logInfo(
-        `Push subscription "${row.label}" expired at ${pushServiceHost(row.endpoint)}; removed it.`,
-      );
-      return { outcome: "gone" } as const;
+      if (removed.length > 0) {
+        yield* Effect.logInfo(
+          `Push subscription "${row.label}" expired at ${pushServiceHost(row.endpoint)}; removed it.`,
+        );
+      }
+      return { outcome: "gone", removed: removed.length > 0 } as const;
     }
 
     const deliveredAt = yield* nowIso;
@@ -185,7 +188,7 @@ const make = Effect.gen(function* () {
       SET last_success_at = ${deliveredAt}, last_failure = NULL
       WHERE endpoint = ${row.endpoint} AND p256dh = ${row.p256dh} AND auth = ${row.auth}
     `.pipe(Effect.catch(storageFailure("record the push delivery")));
-    return { outcome: "delivered" } as const;
+    return { outcome: "delivered", removed: false } as const;
   });
 
   const sendTest = Effect.fn("PushSubscriptions.sendTest")(function* (endpoint: string) {
@@ -197,7 +200,13 @@ const make = Effect.gen(function* () {
         detail: "This device is not subscribed to push notifications.",
       });
     }
-    return yield* deliver(row, PUSH_TEST_PAYLOAD);
+    const result = yield* deliver(row, PUSH_TEST_PAYLOAD);
+    if (result.outcome === "gone" && !result.removed) {
+      return yield* new PushNotificationError({
+        detail: "This device replaced its push subscription while the test was in flight.",
+      });
+    }
+    return { outcome: result.outcome };
   });
 
   const broadcast = Effect.fn("PushSubscriptions.broadcast")(function* (
