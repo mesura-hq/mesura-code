@@ -636,6 +636,39 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
           }).pipe(Effect.provide(makeLayer(gatedClient)));
         }),
     );
+
+    it.effect(
+      "reports gone from sendTest when a concurrent removal already deleted the expired row",
+      () =>
+        Effect.gen(function* () {
+          const endpoint = `${FCM}/concurrently-removed`;
+          const phone = makeBrowserSubscription(endpoint);
+          const sendStarted = yield* Deferred.make<void>();
+          const releaseGone = yield* Deferred.make<void>();
+
+          const gatedClient = Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(sendStarted, undefined);
+                yield* Deferred.await(releaseGone);
+                return HttpClientResponse.fromWeb(request, new Response(null, { status: 410 }));
+              }),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const service = yield* PushSubscriptions.PushSubscriptions;
+            yield* service.subscribe(subscriptionInput(phone, "Pixel"));
+            const fiber = yield* Effect.forkChild(service.sendTest(endpoint));
+            yield* Deferred.await(sendStarted);
+            yield* service.unsubscribe(endpoint);
+            yield* Deferred.succeed(releaseGone, undefined);
+            assert.deepStrictEqual(yield* Fiber.join(fiber), { outcome: "gone" });
+            assert.deepStrictEqual(yield* rows, []);
+          }).pipe(Effect.provide(makeLayer(gatedClient)));
+        }),
+    );
   },
 );
 

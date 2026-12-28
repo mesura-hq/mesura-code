@@ -202,9 +202,14 @@ const make = Effect.gen(function* () {
     }
     const result = yield* deliver(row, PUSH_TEST_PAYLOAD);
     if (result.outcome === "gone" && !result.removed) {
-      return yield* new PushNotificationError({
-        detail: "This device replaced its push subscription while the test was in flight.",
-      });
+      const current = yield* findRow(endpoint).pipe(
+        Effect.catch(storageFailure("read the push subscription")),
+      );
+      if (current !== undefined) {
+        return yield* new PushNotificationError({
+          detail: "This device replaced its push subscription while the test was in flight.",
+        });
+      }
     }
     return { outcome: result.outcome };
   });
