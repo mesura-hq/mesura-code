@@ -219,6 +219,21 @@ describe("live words in a draft", () => {
     expect(d.text).toBe("El deploy queda para el jueves, Avisá.");
   });
 
+  it("take a spoken correction heard in parts, or answered without its punctuation", () => {
+    const said = "Nos juntamos el martes a las diez. Perdón, Quise decir el jueves, no el martes.";
+    for (const spoken of [
+      "Perdón, Quise decir el jueves no el martes",
+      "Quise decir el jueves, no el martes",
+    ]) {
+      const d = draft();
+      d.hear(said);
+      d.apply(applySpokenCorrection(d.state, "a", { wrong: "martes", right: "jueves", spoken }));
+      expect(d.text).toBe("Nos juntamos el jueves a las diez.");
+      d.hear(`${said} Llevá los contratos.`);
+      expect(d.text).toBe("Nos juntamos el jueves a las diez. Llevá los contratos.");
+    }
+  });
+
   it("find their place again in a rebuilt document", () => {
     const d = draft();
     d.hear("uno diploy tres");

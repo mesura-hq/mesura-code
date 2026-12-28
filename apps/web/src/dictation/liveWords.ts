@@ -554,6 +554,21 @@ export function dismissLiveDoubt(state: EditorState, doubt: LiveDoubt): Transact
   ).setMeta(SETTLED, doubt.word);
 }
 
+/** The last place `text` says `phrase`, whatever its capitals and punctuation. */
+function lastSaid(text: string, phrase: string): { from: number; to: number } | null {
+  const words = phrase.match(/[\p{L}\p{M}\p{N}]+/gu);
+  if (!words) return null;
+  const said = [
+    ...text.matchAll(
+      new RegExp(`(?<![\\p{L}\\p{N}])${words.join("[^\\p{L}\\p{N}]+")}(?![\\p{L}\\p{N}])`, "giu"),
+    ),
+  ].at(-1);
+  return said ? { from: said.index, to: said.index + said[0].length } : null;
+}
+
+/** An apology heard in an earlier group of words than the correction it opens. */
+const APOLOGY = /(?<!\p{L})(?:perd[oó]n|correcci[oó]n|mejor dicho|sorry)[\s,.;:]*$/iu;
+
 /**
  * Applies a correction the user said aloud as if they had typed it: the words become theirs, and
  * undo brings back what was heard. `null` when the words are no longer there.
@@ -566,23 +581,19 @@ export function applySpokenCorrection(
   const region = readLiveWords(state, id);
   if (!region) return null;
   const { text, positions } = shownWords(state, region);
-  const spokenAt = text.lastIndexOf(correction.spoken);
-  const wrongAt = spokenAt < 0 ? -1 : text.slice(0, spokenAt).lastIndexOf(correction.wrong);
-  if (wrongAt < 0) return null;
+  const spoken = lastSaid(text, correction.spoken);
+  if (!spoken) return null;
+  const from = APOLOGY.exec(text.slice(0, spoken.from))?.index ?? spoken.from;
+  const message = text.slice(0, from);
+  const wrong = lastSaid(message, correction.wrong);
+  if (!wrong) return null;
   const { tr } = state;
-  const lead = /[\s,]*$/.exec(text.slice(0, spokenAt))![0].length;
+  const lead = /[\s,]*$/.exec(message)![0].length;
   // "jueves. Perdón, quise decir X." leaves one full stop, not two.
-  const endsSentence = /[.?!]\s*$/.test(text.slice(0, spokenAt));
-  const punctuation = endsSentence
-    ? /^[.,;]*/.exec(text.slice(spokenAt + correction.spoken.length))![0].length
-    : 0;
-  const lastSpoken = spokenAt + correction.spoken.length + punctuation - 1;
-  tr.delete(positions[spokenAt - lead]!, positions[lastSpoken]! + 1);
-  tr.insertText(
-    correction.right,
-    positions[wrongAt]!,
-    positions[wrongAt + correction.wrong.length - 1]! + 1,
-  );
+  const endsSentence = /[.?!]\s*$/.test(message);
+  const punctuation = endsSentence ? /^[.,;]*/.exec(text.slice(spoken.to))![0].length : 0;
+  tr.delete(positions[from - lead]!, positions[spoken.to + punctuation - 1]! + 1);
+  tr.insertText(correction.right, positions[wrong.from]!, positions[wrong.to - 1]! + 1);
   return tr.setMeta(SPOKEN_CORRECTION, true);
 }
 
