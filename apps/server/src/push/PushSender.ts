@@ -8,7 +8,6 @@ import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as HttpClient from "effect/http/HttpClient";
@@ -27,9 +26,7 @@ export interface PushTarget {
 export type PushSendResult = { readonly _tag: "delivered" } | { readonly _tag: "gone" };
 
 /** What the push service said, before a rejection becomes a `PushSendError`. */
-type PushAnswer =
-  | PushSendResult
-  | { readonly _tag: "rejected"; readonly status: number; readonly body: string };
+type PushAnswer = PushSendResult | { readonly _tag: "rejected"; readonly status: number };
 
 export class PushSendError extends Schema.TaggedError<PushSendError>()("PushSendError", {
   /** Readable, and free of the endpoint URL, which works as a bearer token. */
@@ -45,8 +42,48 @@ const encodePayloadJson = Schema.encodeSync(Schema.fromJsonString(PushNotificati
 /** A push only matters while the developer can still act on it. */
 const PUSH_TTL_SECONDS = 60 * 60;
 const PUSH_REQUEST_TIMEOUT = Duration.seconds(30);
-/** A rejection's body is only diagnostic; the status already decided the outcome. */
-const PUSH_ERROR_BODY_TIMEOUT = Duration.seconds(5);
+
+const KNOWN_TRANSPORT_CODES = new Set([
+  "ECONNREFUSED",
+  "ECONNRESET",
+  "ECONNABORTED",
+  "ETIMEDOUT",
+  "ENOTFOUND",
+  "EAI_AGAIN",
+  "EAI_NONAME",
+  "EHOSTUNREACH",
+  "ENETUNREACH",
+  "EPIPE",
+  "ERR_TLS_CERT_ALTNAME_INVALID",
+  "DEPTH_ZERO_SELF_SIGNED_CERT",
+  "UNABLE_TO_VERIFY_LEAF_SIGNATURE",
+  "CERT_HAS_EXPIRED",
+]);
+
+/** Map transport failures strictly to a closed allowlist of network error codes or the Effect reason tag. */
+function controlledTransportCode(error: {
+  readonly reason: { readonly _tag: string; readonly description?: string | undefined };
+  readonly cause?: unknown;
+}): string {
+  const fromCause = (cause: unknown): string | undefined => {
+    if (typeof cause === "object" && cause !== null) {
+      const code = (cause as { readonly code?: unknown }).code;
+      if (typeof code === "string" && KNOWN_TRANSPORT_CODES.has(code)) return code;
+      if ("cause" in cause) return fromCause((cause as { readonly cause?: unknown }).cause);
+    }
+    return undefined;
+  };
+  const causeCode = fromCause(error.cause);
+  if (causeCode !== undefined) return causeCode;
+  const description = error.reason.description;
+  if (description !== undefined) {
+    const withoutUrls = description.replace(/https?:\/\/\S+/gi, "");
+    for (const token of withoutUrls.split(/[^A-Za-z0-9_]+/)) {
+      if (KNOWN_TRANSPORT_CODES.has(token)) return token;
+    }
+  }
+  return error.reason._tag;
+}
 
 export class PushSender extends Context.Service<
   PushSender,
@@ -121,12 +158,9 @@ const make = Effect.gen(function* () {
           if (response.status === 404 || response.status === 410) {
             return Effect.succeed({ _tag: "gone" } as const);
           }
-          return response.text.pipe(
-            Effect.timeoutOption(PUSH_ERROR_BODY_TIMEOUT),
-            Effect.map(Option.getOrElse(() => "")),
-            Effect.orElseSucceed(() => ""),
-            Effect.map((body) => ({ _tag: "rejected", status: response.status, body }) as const),
-          );
+          // Do not include untrusted push-service response bodies in diagnostics: they can echo
+          // the bearer endpoint URL into logs and `last_failure`.
+          return Effect.succeed({ _tag: "rejected", status: response.status } as const);
         }),
         Effect.scoped,
         Effect.provideService(FetchHttpClient.RequestInit, { redirect: "manual" }),
@@ -140,20 +174,15 @@ const make = Effect.gen(function* () {
           HttpClientError: (error) =>
             Effect.fail(
               new PushSendError({
-                detail: `The push service could not be reached: ${
-                  "description" in error.reason && error.reason.description !== undefined
-                    ? error.reason.description
-                    : error.reason._tag
-                }`,
+                detail: `The push service could not be reached: ${controlledTransportCode(error)}`,
               }),
             ),
         }),
       );
 
     if (answer._tag !== "rejected") return answer;
-    const excerpt = answer.body.slice(0, 200);
     return yield* new PushSendError({
-      detail: `The push service answered ${answer.status}${excerpt === "" ? "" : `: ${excerpt}`}`,
+      detail: `The push service answered ${answer.status}.`,
     });
   });
 

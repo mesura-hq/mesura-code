@@ -61,6 +61,13 @@ const targetOf = (row: SubscriptionRow): PushTarget => ({
 const pushServiceHost = (endpoint: string) =>
   URL.canParse(endpoint) ? new URL(endpoint).host : "an unknown push service";
 
+export interface PushBroadcastSummary {
+  readonly attempted: number;
+  readonly delivered: number;
+  readonly gone: number;
+  readonly failed: number;
+}
+
 export class PushSubscriptions extends Context.Service<
   PushSubscriptions,
   {
@@ -81,6 +88,9 @@ export class PushSubscriptions extends Context.Service<
       kind: keyof PushPreferences,
       payload: PushNotificationPayload,
     ) => Effect.Effect<void, PushNotificationError>;
+    readonly broadcastDirect: (
+      payload: PushNotificationPayload,
+    ) => Effect.Effect<PushBroadcastSummary, PushNotificationError>;
   }
 >()("t3/push/PushSubscriptions") {}
 
@@ -148,7 +158,7 @@ const make = Effect.gen(function* () {
           yield* sql`
             UPDATE mesura_push_subscriptions
             SET last_failure = ${`${failedAt} ${error.detail}`}
-            WHERE endpoint = ${row.endpoint}
+            WHERE endpoint = ${row.endpoint} AND p256dh = ${row.p256dh} AND auth = ${row.auth}
           `.pipe(Effect.catch(storageFailure("record the push failure")));
           yield* Effect.logWarning(
             `Push to "${row.label}" via ${pushServiceHost(row.endpoint)} failed: ${error.detail}`,
@@ -159,22 +169,26 @@ const make = Effect.gen(function* () {
     );
 
     if (result._tag === "gone") {
-      yield* sql`DELETE FROM mesura_push_subscriptions WHERE endpoint = ${row.endpoint}`.pipe(
-        Effect.catch(storageFailure("remove the expired push subscription")),
-      );
-      yield* Effect.logInfo(
-        `Push subscription "${row.label}" expired at ${pushServiceHost(row.endpoint)}; removed it.`,
-      );
-      return { outcome: "gone" } as const;
+      const removed = yield* sql<{ readonly endpoint: string }>`
+        DELETE FROM mesura_push_subscriptions
+        WHERE endpoint = ${row.endpoint} AND p256dh = ${row.p256dh} AND auth = ${row.auth}
+        RETURNING endpoint
+      `.pipe(Effect.catch(storageFailure("remove the expired push subscription")));
+      if (removed.length > 0) {
+        yield* Effect.logInfo(
+          `Push subscription "${row.label}" expired at ${pushServiceHost(row.endpoint)}; removed it.`,
+        );
+      }
+      return { outcome: "gone", removed: removed.length > 0 } as const;
     }
 
     const deliveredAt = yield* nowIso;
     yield* sql`
       UPDATE mesura_push_subscriptions
       SET last_success_at = ${deliveredAt}, last_failure = NULL
-      WHERE endpoint = ${row.endpoint}
+      WHERE endpoint = ${row.endpoint} AND p256dh = ${row.p256dh} AND auth = ${row.auth}
     `.pipe(Effect.catch(storageFailure("record the push delivery")));
-    return { outcome: "delivered" } as const;
+    return { outcome: "delivered", removed: false } as const;
   });
 
   const sendTest = Effect.fn("PushSubscriptions.sendTest")(function* (endpoint: string) {
@@ -186,7 +200,18 @@ const make = Effect.gen(function* () {
         detail: "This device is not subscribed to push notifications.",
       });
     }
-    return yield* deliver(row, PUSH_TEST_PAYLOAD);
+    const result = yield* deliver(row, PUSH_TEST_PAYLOAD);
+    if (result.outcome === "gone" && !result.removed) {
+      const current = yield* findRow(endpoint).pipe(
+        Effect.catch(storageFailure("read the push subscription")),
+      );
+      if (current !== undefined) {
+        return yield* new PushNotificationError({
+          detail: "This device replaced its push subscription while the test was in flight.",
+        });
+      }
+    }
+    return { outcome: result.outcome };
   });
 
   const broadcast = Effect.fn("PushSubscriptions.broadcast")(function* (
@@ -214,6 +239,37 @@ const make = Effect.gen(function* () {
     });
   });
 
+  const broadcastDirect = Effect.fn("PushSubscriptions.broadcastDirect")(function* (
+    payload: PushNotificationPayload,
+  ) {
+    const rows = yield* sql<SubscriptionRow>`
+      SELECT endpoint, p256dh, auth, label, preferences_json FROM mesura_push_subscriptions
+    `.pipe(Effect.catch(storageFailure("read the push subscriptions")));
+    const outcomes = yield* Effect.forEach(
+      rows,
+      (row) =>
+        deliver(row, payload).pipe(
+          Effect.map((result) => result.outcome),
+          Effect.orElseSucceed(() => "failed" as const),
+        ),
+      { concurrency: BROADCAST_CONCURRENCY },
+    );
+    let delivered = 0;
+    let gone = 0;
+    let failed = 0;
+    for (const outcome of outcomes) {
+      if (outcome === "delivered") delivered += 1;
+      else if (outcome === "gone") gone += 1;
+      else failed += 1;
+    }
+    return {
+      attempted: rows.length,
+      delivered,
+      gone,
+      failed,
+    } satisfies PushBroadcastSummary;
+  });
+
   return PushSubscriptions.of({
     publicKey: Effect.succeed({ publicKey: vapid.publicKey }),
     subscribe,
@@ -221,6 +277,7 @@ const make = Effect.gen(function* () {
     status,
     sendTest,
     broadcast,
+    broadcastDirect,
   });
 });
 

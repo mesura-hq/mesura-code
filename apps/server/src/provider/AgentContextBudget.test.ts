@@ -58,6 +58,10 @@ import * as PeerForwarding from "../peer/PeerForwarding.ts";
 import * as PeerLinkRequests from "../peer/PeerLinkRequests.ts";
 import * as PeerLinks from "../peer/PeerLinks.ts";
 import * as PeerMcpClient from "../peer/PeerMcpClient.ts";
+import * as ClientPresence from "../push/ClientPresence.ts";
+import * as PushSender from "../push/PushSender.ts";
+import * as PushSubscriptions from "../push/PushSubscriptions.ts";
+import * as VapidKeys from "../push/vapidKeys.ts";
 import * as RemoteDelegation from "../peer/RemoteDelegation.ts";
 import * as HandoffGit from "../peer/handoff/HandoffGit.ts";
 import * as HandoffImport from "../peer/handoff/HandoffImport.ts";
@@ -316,9 +320,16 @@ const layerPeersAndHandoff = Layer.mergeAll(
   FactoryRunTracker.layer,
 ).pipe(Layer.provideMerge(layerPeerForwarding));
 
+const layerPush = PushSubscriptions.layer.pipe(
+  Layer.provide(PushSender.layer),
+  Layer.provide(VapidKeys.layer),
+);
+
 const layerAdvertisedTools = McpHttpServer.layerTools.pipe(
   Layer.provideMerge(McpHttpServer.layerInProcessMcpServer),
   Layer.provide(PullRequestSyncReactor.layer),
+  Layer.provide(layerPush),
+  Layer.provide(ClientPresence.layer),
   Layer.provide(layerPeersAndHandoff),
 );
 
@@ -378,6 +389,7 @@ it.layer(layerAdvertisedTools)("AgentContextBudget", (it) => {
           "preview_request_takeover",
           "set_project_icon",
           "t3_client_failures",
+          "t3_notify",
           "t3_thread_compact_and_continue",
           "t3_thread_signal",
         ]),

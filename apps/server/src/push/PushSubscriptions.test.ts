@@ -9,6 +9,7 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { PushNotificationPayload } from "@t3tools/contracts/pushNotifications";
 import { assert, it } from "@effect/vitest";
 import * as Clock from "effect/Clock";
+import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";
 import * as Fiber from "effect/Fiber";
@@ -429,6 +430,244 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         const send = recorded.find((span) => span.name === "PushSender.send");
         assert.strictEqual(send?.attributes["push.service.host"], "fcm.googleapis.com");
       }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "broadcastDirect delivers to all subscribed devices regardless of preferences and reports outcomes",
+      () =>
+        Effect.gen(function* () {
+          const healthy = makeBrowserSubscription(`${FCM}/direct-ok`);
+          const expired = makeBrowserSubscription(`${FCM}/direct-gone`);
+          const failing = makeBrowserSubscription(`${FCM}/direct-500`);
+          const push = yield* fakePushService((path) =>
+            path.endsWith("/direct-gone") ? 410 : path.endsWith("/direct-500") ? 500 : 201,
+          );
+
+          const payload = {
+            title: "Vigilia",
+            body: "Conversa stopped answering",
+            tag: "agent-notify:env-1:thread-1:conversa",
+            url: "/env-1/thread-1",
+          };
+
+          const { emptySummary, summary, remaining } = yield* Effect.gen(function* () {
+            const service = yield* PushSubscriptions.PushSubscriptions;
+            const emptySummary = yield* service.broadcastDirect(payload);
+
+            // Even a device with all routine preferences off receives explicit direct notifications.
+            const quietPrefs = { approval: false, input: false, failed: false, completed: false };
+            yield* service.subscribe(subscriptionInput(healthy, "Healthy Phone", quietPrefs));
+            yield* service.subscribe(subscriptionInput(expired, "Expired Phone", quietPrefs));
+            yield* service.subscribe(subscriptionInput(failing, "Failing Phone", quietPrefs));
+
+            const summary = yield* service.broadcastDirect(payload);
+            const remaining = yield* rows;
+            return { emptySummary, summary, remaining };
+          }).pipe(Effect.provide(makeLayer(push.httpClient)));
+
+          assert.deepStrictEqual(emptySummary, { attempted: 0, delivered: 0, gone: 0, failed: 0 });
+          assert.deepStrictEqual(summary, { attempted: 3, delivered: 1, gone: 1, failed: 1 });
+
+          const received = push.requests.find((req) => req.path.endsWith("/direct-ok"));
+          assert.isDefined(received);
+          assert.deepStrictEqual(
+            decodePayload(JSON.parse(new TextDecoder().decode(healthy.decrypt(received!.body)))),
+            payload,
+          );
+
+          // 410 removes the expired device; 500 keeps the device and records last_failure.
+          assert.deepStrictEqual(
+            remaining.map((r) => r.endpoint),
+            [failing.endpoint, healthy.endpoint],
+          );
+          assert.isNotNull(remaining.find((r) => r.endpoint === failing.endpoint)?.last_failure);
+          assert.isNull(remaining.find((r) => r.endpoint === healthy.endpoint)?.last_failure);
+        }).pipe(Effect.scoped),
+    );
+
+    it.effect(
+      "never records untrusted push service response bodies or echoed endpoints in logs or last_failure",
+      () =>
+        Effect.gen(function* () {
+          const secretToken = "bearer-secret-endpoint-token-999";
+          const phone = makeBrowserSubscription(`${FCM}/${secretToken}`);
+          const echoingClient = Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.succeed(
+                HttpClientResponse.fromWeb(
+                  request,
+                  new Response(`invalid subscription ${phone.endpoint}`, { status: 400 }),
+                ),
+              ),
+            ),
+          );
+          const logs: Array<{ readonly level: string; readonly text: string }> = [];
+          const logger = Logger.make(({ logLevel, message }) => {
+            const parts = Array.isArray(message) ? message : [message];
+            logs.push({ level: logLevel, text: parts.map(describeLogPart).join(" ") });
+          });
+
+          yield* Effect.gen(function* () {
+            const service = yield* PushSubscriptions.PushSubscriptions;
+            yield* service.subscribe(subscriptionInput(phone));
+            const summary = yield* service
+              .broadcastDirect({
+                title: "Vigilia",
+                body: "Alerta",
+                tag: "alert-1",
+                url: "/env/thread",
+              })
+              .pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+            assert.deepStrictEqual(summary, { attempted: 1, delivered: 0, gone: 0, failed: 1 });
+            const stored = yield* rows;
+            assert.strictEqual(stored.length, 1);
+            assert.include(stored[0]!.last_failure ?? "", "answered 400");
+            assert.notInclude(stored[0]!.last_failure ?? "", secretToken);
+            assert.notInclude(stored[0]!.last_failure ?? "", phone.endpoint);
+            for (const entry of logs) {
+              assert.notInclude(entry.text, secretToken);
+              assert.notInclude(entry.text, phone.endpoint);
+            }
+          }).pipe(Effect.provide(makeLayer(echoingClient)));
+        }),
+    );
+
+    it.effect(
+      "never leaks normalized endpoint URLs or E-prefixed tokens from transport error descriptions into logs or last_failure",
+      () =>
+        Effect.gen(function* () {
+          const secretToken = "ESECRET123456";
+          const phone = makeBrowserSubscription(`${FCM}/${secretToken}`);
+          const normalizedEndpoint = `https://FCM.GOOGLEAPIS.COM:443/fcm/send/${secretToken}`;
+          const leakingTransport = Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.fail(
+                new HttpClientError.HttpClientError({
+                  reason: new HttpClientError.TransportError({
+                    request,
+                    description: `request to ${normalizedEndpoint} failed`,
+                  }),
+                }),
+              ),
+            ),
+          );
+          const logs: Array<{ readonly level: string; readonly text: string }> = [];
+          const logger = Logger.make(({ logLevel, message }) => {
+            const parts = Array.isArray(message) ? message : [message];
+            logs.push({ level: logLevel, text: parts.map(describeLogPart).join(" ") });
+          });
+
+          yield* Effect.gen(function* () {
+            const service = yield* PushSubscriptions.PushSubscriptions;
+            yield* service.subscribe(subscriptionInput(phone));
+            const summary = yield* service
+              .broadcastDirect({
+                title: "Vigilia",
+                body: "Alerta",
+                tag: "alert-transport",
+                url: "/env/thread",
+              })
+              .pipe(Effect.provide(Logger.layer([logger], { mergeWithExisting: false })));
+            assert.deepStrictEqual(summary, { attempted: 1, delivered: 0, gone: 0, failed: 1 });
+            const stored = yield* rows;
+            assert.strictEqual(stored.length, 1);
+            assert.include(stored[0]!.last_failure ?? "", "TransportError");
+            assert.notInclude(stored[0]!.last_failure ?? "", secretToken);
+            assert.notInclude(stored[0]!.last_failure ?? "", "fcm.googleapis.com");
+            for (const entry of logs) {
+              assert.notInclude(entry.text, secretToken);
+              assert.notInclude(entry.text, "FCM.GOOGLEAPIS.COM");
+            }
+          }).pipe(Effect.provide(makeLayer(leakingTransport)));
+        }),
+    );
+
+    it.effect(
+      "preserves a replacement subscription at the same endpoint when an in-flight send returns 410",
+      () =>
+        Effect.gen(function* () {
+          const endpoint = `${FCM}/replaced-endpoint`;
+          const oldPhone = makeBrowserSubscription(endpoint);
+          const newPhone = makeBrowserSubscription(endpoint);
+          const sendStarted = yield* Deferred.make<void>();
+          const releaseGone = yield* Deferred.make<void>();
+          const logs: Array<{ readonly level: string; readonly text: string }> = [];
+          const logger = Logger.make(({ logLevel, message }) => {
+            const parts = Array.isArray(message) ? message : [message];
+            logs.push({ level: logLevel, text: parts.map(describeLogPart).join(" ") });
+          });
+
+          const gatedClient = Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(sendStarted, undefined);
+                yield* Deferred.await(releaseGone);
+                return HttpClientResponse.fromWeb(request, new Response(null, { status: 410 }));
+              }),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const service = yield* PushSubscriptions.PushSubscriptions;
+            yield* service.subscribe(subscriptionInput(oldPhone, "Pixel Old"));
+            const fiber = yield* Effect.forkChild(
+              service
+                .sendTest(endpoint)
+                .pipe(
+                  Effect.flip,
+                  Effect.provide(Logger.layer([logger], { mergeWithExisting: false })),
+                ),
+            );
+            yield* Deferred.await(sendStarted);
+            yield* service.subscribe(subscriptionInput(newPhone, "Pixel New"));
+            yield* Deferred.succeed(releaseGone, undefined);
+            const error = yield* Fiber.join(fiber);
+            assert.strictEqual(error._tag, "PushNotificationError");
+            assert.isFalse(logs.some((entry) => entry.text.includes("removed it")));
+            const stored = yield* rows;
+            assert.strictEqual(stored.length, 1);
+            assert.strictEqual(stored[0]!.endpoint, endpoint);
+            assert.strictEqual(stored[0]!.p256dh, newPhone.keys.p256dh);
+            assert.strictEqual(stored[0]!.auth, newPhone.keys.auth);
+            assert.strictEqual(stored[0]!.label, "Pixel New");
+          }).pipe(Effect.provide(makeLayer(gatedClient)));
+        }),
+    );
+
+    it.effect(
+      "reports gone from sendTest when a concurrent removal already deleted the expired row",
+      () =>
+        Effect.gen(function* () {
+          const endpoint = `${FCM}/concurrently-removed`;
+          const phone = makeBrowserSubscription(endpoint);
+          const sendStarted = yield* Deferred.make<void>();
+          const releaseGone = yield* Deferred.make<void>();
+
+          const gatedClient = Layer.succeed(
+            HttpClient.HttpClient,
+            HttpClient.make((request) =>
+              Effect.gen(function* () {
+                yield* Deferred.succeed(sendStarted, undefined);
+                yield* Deferred.await(releaseGone);
+                return HttpClientResponse.fromWeb(request, new Response(null, { status: 410 }));
+              }),
+            ),
+          );
+
+          yield* Effect.gen(function* () {
+            const service = yield* PushSubscriptions.PushSubscriptions;
+            yield* service.subscribe(subscriptionInput(phone, "Pixel"));
+            const fiber = yield* Effect.forkChild(service.sendTest(endpoint));
+            yield* Deferred.await(sendStarted);
+            yield* service.unsubscribe(endpoint);
+            yield* Deferred.succeed(releaseGone, undefined);
+            assert.deepStrictEqual(yield* Fiber.join(fiber), { outcome: "gone" });
+            assert.deepStrictEqual(yield* rows, []);
+          }).pipe(Effect.provide(makeLayer(gatedClient)));
+        }),
     );
   },
 );

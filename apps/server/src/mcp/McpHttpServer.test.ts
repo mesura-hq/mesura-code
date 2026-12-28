@@ -60,6 +60,11 @@ import * as Sqlite from "../persistence/Sqlite.ts";
 import * as ManagedPolicy from "../policy/ManagedPolicy.ts";
 import * as PreviewManager from "../preview/Manager.ts";
 import * as DocumentText from "../provider/DocumentText.ts";
+import * as ClientPresence from "../push/ClientPresence.ts";
+import { fakePushService, makeBrowserSubscription } from "../push/fakePushService.testFixtures.ts";
+import * as PushSender from "../push/PushSender.ts";
+import * as PushSubscriptions from "../push/PushSubscriptions.ts";
+import * as VapidKeys from "../push/vapidKeys.ts";
 import * as PullRequestProviderRegistry from "../pullRequest/PullRequestProviderRegistry.ts";
 import * as PullRequestReadCache from "../pullRequest/PullRequestReadCache.ts";
 import * as PullRequestReviewGuideService from "../pullRequest/PullRequestReviewGuideService.ts";
@@ -2384,4 +2389,123 @@ it.effect("lists optional tools to a deferring client only after tool_search loa
       ]);
     }),
   ).pipe(Effect.provide(NodeHttpServer.layerTest)),
+);
+
+it.effect(
+  "defers t3_notify on tools/list, discovers it via production tool_search, and invokes it via tool_call",
+  () =>
+    Effect.scoped(
+      Effect.gen(function* () {
+        const push = yield* fakePushService();
+        const phone = makeBrowserSubscription("https://fcm.googleapis.com/fcm/send/mcp-http-ok");
+        const registryContext = yield* Layer.build(layerSessionRegistry);
+        const registry = Context.get(registryContext, McpSessionRegistry.McpSessionRegistry);
+        const token = (yield* registry.issue({
+          threadId: ThreadId.make("thread-notify-http"),
+          providerInstanceId: ProviderInstanceId.make("codex"),
+          capabilities: new Set(["orchestration"]),
+        })).config.authorizationHeader.slice("Bearer ".length);
+
+        const layerSupport = makeLayerMcpSupport("t3-mcp-notify-http-");
+        const layerPush = PushSubscriptions.layer.pipe(
+          Layer.provideMerge(PushSender.layer),
+          Layer.provideMerge(VapidKeys.layer),
+          Layer.provide(ServerSecretStore.layer),
+          Layer.provide(push.httpClient),
+          Layer.provideMerge(layerSupport),
+        );
+        const layerFull = Layer.mergeAll(
+          ClientPresence.layer,
+          layerLiveThreadShell,
+          Layer.succeedContext(registryContext),
+        ).pipe(Layer.provideMerge(layerPush));
+        const serverLayer = McpHttpServer.layerMcpTransport(
+          Layer.mergeAll(McpHttpServer.layerNotifyToolkit, McpHttpServer.layerToolSearch),
+        ).pipe(Layer.provideMerge(layerFull));
+
+        const built = yield* Layer.build(
+          HttpRouter.serve(serverLayer, { disableListenLog: true, disableLogger: true }).pipe(
+            Layer.provideMerge(layerFull),
+          ),
+        );
+        const subscriptions = Context.get(built, PushSubscriptions.PushSubscriptions);
+        yield* subscriptions.subscribe({
+          endpoint: phone.endpoint,
+          keys: phone.keys,
+          label: "Pixel",
+          preferences: { approval: false, input: false, failed: false, completed: false },
+        });
+
+        const httpClient = yield* HttpClient.HttpClient;
+        const headers = {
+          accept: "application/json, text/event-stream",
+          authorization: `Bearer ${token}`,
+          "t3-tool-exposure": "deferred-proxy",
+        };
+        const initialize = yield* httpClient.post("/mcp", {
+          headers,
+          body: HttpBody.text(
+            `{"jsonrpc":"2.0","id":1,"method":"initialize","params":{"protocolVersion":"2025-06-18","capabilities":{},"clientInfo":{"name":"probe","version":"1.0.0"}}}`,
+            "application/json",
+          ),
+        });
+        const rpc = (method: string, params: object) =>
+          httpClient
+            .post("/mcp", {
+              headers: {
+                ...headers,
+                "mcp-session-id": initialize.headers["mcp-session-id"]!,
+                "mcp-protocol-version": "2025-06-18",
+              },
+              body: HttpBody.text(
+                JSON.stringify({ jsonrpc: "2.0", id: 2, method, params }),
+                "application/json",
+              ),
+            })
+            .pipe(
+              Effect.flatMap((response) => response.text),
+              Effect.map((text): unknown =>
+                text
+                  .split("\n")
+                  .filter((line) => line.startsWith("data: ") || line.startsWith("{"))
+                  .map((line) => JSON.parse(line.replace(/^data: /u, "")) as { id?: number })
+                  .find((message) => message.id === 2),
+              ),
+            );
+
+        const listed = (
+          (yield* rpc("tools/list", {})) as {
+            result: { tools: ReadonlyArray<{ name: string }> };
+          }
+        ).result.tools.map((t) => t.name);
+        expect(listed).not.toContain("t3_notify");
+        expect(listed).toContain("tool_search");
+        expect(listed).toContain("tool_call");
+
+        const searched = (
+          (yield* rpc("tools/call", {
+            name: "tool_search",
+            arguments: { query: "push notify alert" },
+          })) as {
+            result: { structuredContent: { tools: ReadonlyArray<{ name: string }> } };
+          }
+        ).result.structuredContent.tools.map((t) => t.name);
+        expect(searched).toContain("t3_notify");
+
+        const invoked = (
+          (yield* rpc("tools/call", {
+            name: "tool_call",
+            arguments: { name: "t3_notify", arguments: { body: "Alerta Vigilia" } },
+          })) as {
+            result: { structuredContent: { outcome: string; delivered: number } };
+          }
+        ).result.structuredContent;
+        expect(invoked).toMatchObject({ outcome: "delivered", delivered: 1 });
+        expect(push.requests).toHaveLength(1);
+      }),
+    ).pipe(
+      Effect.provide(
+        Layer.mergeAll(NodeHttpServer.layerTest, NodeServices.layer, NodeCrypto.layer),
+      ),
+    ),
 );

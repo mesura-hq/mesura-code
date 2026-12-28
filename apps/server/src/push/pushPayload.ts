@@ -44,6 +44,18 @@ function reasonLine(phase: AgentAwarenessPhase): string {
   }
 }
 
+/** Build the web router's thread URL, or `null` when a dot-segment ID would resolve elsewhere. */
+export function buildThreadNotificationUrl(environmentId: string, threadId: string): string | null {
+  if (environmentId === "." || environmentId === ".." || threadId === "." || threadId === "..") {
+    return null;
+  }
+  const url = `/${encodeURIComponent(environmentId)}/${encodeURIComponent(threadId)}`;
+  if (new URL(url, "https://mesura.invalid").pathname !== url) {
+    return null;
+  }
+  return url;
+}
+
 export function buildPushPayload(state: AgentAwarenessState): PushNotificationPayload {
   return {
     title: state.projectTitle,
@@ -51,6 +63,6 @@ export function buildPushPayload(state: AgentAwarenessState): PushNotificationPa
     tag: `thread:${state.environmentId}:${state.threadId}`,
     // The web router's thread route. The awareness `deepLink` carries a
     // `/threads/` prefix the web router does not serve.
-    url: `/${encodeURIComponent(state.environmentId)}/${encodeURIComponent(state.threadId)}`,
+    url: buildThreadNotificationUrl(state.environmentId, state.threadId) ?? "/",
   };
 }
