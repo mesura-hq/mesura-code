@@ -242,7 +242,7 @@ Choose **Add word to dictation** in the command palette for a name or term that 
 Write it as it should be spelled and, if other words sound the same, say what it is. In the message,
 use the book button on a yellow word, or `zg` on any word with Vim keys. The full list is in
 **Settings → Dictation → Vocabulary hints**, one per line, such as `Hyprland` or
-`Kosmos: the agent that runs on the home server`. Dictation then writes the word your way every time,
+`Nimbus: the agent that runs on the home server`. Dictation then writes the word your way every time,
 capitals included.
 
 Dictation records from the first connected microphone in **Settings → Voice → Microphone**, then

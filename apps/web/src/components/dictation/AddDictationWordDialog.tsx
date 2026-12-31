@@ -121,7 +121,7 @@ function AddWordForm(props: {
               id={`${id}-term`}
               autoFocus
               autoComplete="off"
-              placeholder={gt`Kosmos`}
+              placeholder={gt`Nimbus`}
               value={term}
               onChange={(event) => setTerm(event.target.value)}
             />

@@ -122,7 +122,7 @@ export function DictationSettingsPanel({
               <Textarea
                 aria-label="Vocabulary hints"
                 placeholder={gt`Hyprland
-Kosmos: the agent that runs on the home server`}
+Nimbus: the agent that runs on the home server`}
                 value={hintsText}
                 onChange={(event) => setHintsDraft(event.target.value)}
               />

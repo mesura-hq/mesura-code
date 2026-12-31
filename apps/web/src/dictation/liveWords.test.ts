@@ -297,7 +297,7 @@ describe("doubted words", () => {
 
   it("mark a name everywhere, until the user says it is right", () => {
     const d = draft();
-    d.hear("", "Garzón y Kosmos y Garzón");
+    d.hear("", "Martínez y Nimbus y Martínez");
     const mark = () =>
       d.apply(
         markLiveDoubts(
@@ -305,15 +305,15 @@ describe("doubted words", () => {
           "a",
           0,
           9,
-          ["Garzón", "Kosmos"].map((word) => ({ word, likely: null })),
+          ["Martínez", "Nimbus"].map((word) => ({ word, likely: null })),
         ),
       );
     mark();
-    expect(words(d)).toEqual(["Garzón", "Kosmos", "Garzón"]);
+    expect(words(d)).toEqual(["Martínez", "Nimbus", "Martínez"]);
     d.apply(acceptLiveDoubt(d.state, readLiveDoubts(d.state)[0]!));
-    d.hear("", "Garzón y Kosmos y Garzón otra vez Garzón");
+    d.hear("", "Martínez y Nimbus y Martínez otra vez Martínez");
     mark();
-    expect(words(d)).toEqual(["Kosmos"]);
-    expect(d.text).toBe("Garzón y Kosmos y Garzón otra vez Garzón");
+    expect(words(d)).toEqual(["Nimbus"]);
+    expect(d.text).toBe("Martínez y Nimbus y Martínez otra vez Martínez");
   });
 });

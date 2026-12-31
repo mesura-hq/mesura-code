@@ -10,16 +10,16 @@ it("keeps every word when the server's settings arrive late, or not in time for 
   using _timers = { [Symbol.dispose]: () => void vi.useRealTimers() };
   vi.useFakeTimers();
 
-  const first = saveDictationWord(HOME, [], word("Kosmos"));
+  const first = saveDictationWord(HOME, [], word("Nimbus"));
   const second = saveDictationWord(HOME, [], word("Vigilia"));
-  const third = saveDictationWord(HOME, ["Kosmos"], word("Symmetria"));
-  expect(third.lines).toEqual(["Kosmos", "Vigilia", "Symmetria"]);
+  const third = saveDictationWord(HOME, ["Nimbus"], word("Symmetria"));
+  expect(third.lines).toEqual(["Nimbus", "Vigilia", "Symmetria"]);
 
   for (const save of [first, second, third]) save.onSaved();
   vi.runAllTimers();
   // "Vigilia" was removed in Settings since: a later word does not bring it back.
-  const later = saveDictationWord(HOME, ["Kosmos", "Symmetria"], word("Luna"));
-  expect(later.lines).toEqual(["Kosmos", "Symmetria", "Luna"]);
+  const later = saveDictationWord(HOME, ["Nimbus", "Symmetria"], word("Luna"));
+  expect(later.lines).toEqual(["Nimbus", "Symmetria", "Luna"]);
   later.onFailed();
-  expect(saveDictationWord(HOME, ["Kosmos"], word("Terra")).lines).toEqual(["Kosmos", "Terra"]);
+  expect(saveDictationWord(HOME, ["Nimbus"], word("Terra")).lines).toEqual(["Nimbus", "Terra"]);
 });
