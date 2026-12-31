@@ -818,9 +818,10 @@ export function teachWord(editor: Editor, range?: { from: number; to: number }):
   };
   editor.on("transaction", follow);
   // Asked for as the dialog closes: a key typed in it would cancel an earlier resume.
-  teachWordInDraft(editor, { draftKey, range }, () => {
+  const isOnScreen = () => undoDraftKey() === draftKey;
+  teachWordInDraft(editor, { draftKey, range, isOnScreen }, () => {
     editor.off("transaction", follow);
-    if (position === null || editor.isDestroyed || undoDraftKey() !== draftKey) return;
+    if (position === null || editor.isDestroyed || !isOnScreen()) return;
     const snapshot = snapshotComposerDoc(editor.state.doc);
     resumeComposerNormalOnFocus(
       collapsedCursorOf(snapshot, offsetAtPmPosition(snapshot, position)),

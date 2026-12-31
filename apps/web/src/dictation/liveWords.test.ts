@@ -13,7 +13,6 @@ import {
   markLiveDoubts,
   readLiveDoubts,
   readLiveWords,
-  recoverLiveWords,
   removeLiveWords,
   resumeLiveWords,
 } from "./liveWords";
@@ -269,6 +268,15 @@ describe("live words in a draft", () => {
     expect(d.text).toBe("Uno 2 tres.");
   });
 
+  it("know a deleted word again with other capitals and punctuation", () => {
+    const d = draft();
+    d.hear("", "uno eh");
+    d.replace(" eh", "");
+    d.hear("", "uno");
+    d.hear("Uno, Eh, dos.");
+    expect(d.text).toBe("Uno, dos.");
+  });
+
   it("write a new word heard where the user deleted another", () => {
     const d = draft();
     d.hear("", "uno eh");
@@ -296,14 +304,26 @@ describe("live words in a draft", () => {
     expect(d.text).toBe("uno dos tres cuatro cinco");
   });
 
-  it("are followed by their text after a reload", () => {
-    const before = draft("Uno: uno deploy de la agen y algo");
-    const doc = before.state.doc;
-    const end = doc.textContent.indexOf(" y algo") + 1;
-    const region = recoverLiveWords(doc, end, ["uno", "diploy", "la", "agen"]);
-    before.apply(resumeLiveWords(before.state, "a", { region, doc }));
-    before.hear("Uno, diploy la agenda completa.");
-    expect(before.text).toBe("Uno: Uno, deploy de la agenda completa. y algo");
+  it("stay on their empty line in a rebuilt document", () => {
+    const d = draft();
+    const lines = (...texts: string[]) =>
+      texts.map((text) => schema.node("paragraph", null, text ? [schema.text(text)] : []));
+    const rewrite = (...texts: string[]) =>
+      d.apply(d.state.tr.replaceWith(0, d.state.doc.content.size, lines(...texts)));
+    rewrite("antes", "", "después");
+    d.apply(beginLiveWords(d.state, "a", 8));
+    rewrite("Intro antes", "", "después");
+    d.hear("", "uno");
+    expect(d.state.doc.child(1).textContent.trim()).toBe("uno");
+  });
+
+  it("leave without what the user wrote between them", () => {
+    const d = draft("Notas:");
+    d.hear("", "uno diploy dos");
+    d.replace("diploy", "deploy");
+    d.replace("uno ", "uno mi nota ");
+    d.apply(removeLiveWords(d.state, "a"));
+    expect(d.text).toBe("Notas: mi nota");
   });
 
   it("refuse a spoken correction of what the user already changed", () => {
@@ -311,14 +331,16 @@ describe("live words in a draft", () => {
     d.hear("Nos vemos el martes o el martes. Perdón, quise decir el jueves.");
     d.apply(d.state.tr.insertText("lunes", 26, 32));
     const text = d.text;
-    d.apply(
-      applySpokenCorrection(d.state, "a", {
-        wrong: "martes",
-        right: "jueves",
-        spoken: "Perdón, quise decir el jueves",
-      }),
-    );
-    expect(d.text).toBe(text);
+    for (const wrong of ["martes", "lunes"]) {
+      d.apply(
+        applySpokenCorrection(d.state, "a", {
+          wrong,
+          right: "jueves",
+          spoken: "Perdón, quise decir el jueves",
+        }),
+      );
+      expect(d.text).toBe(text);
+    }
   });
 
   it("refuse a correction that would take part of the message with it", () => {
@@ -328,6 +350,10 @@ describe("live words in a draft", () => {
         "Perdón, quise decir el jueves. Luego llamá",
       ],
       ["El martes. El jueves.", "El jueves"],
+      [
+        "El martes. Perdón, quise decir el jueves. No te olvides del informe.",
+        "Perdón, quise decir el jueves. No te olvides del informe",
+      ],
     ] as const) {
       const d = draft();
       d.hear(said);
@@ -434,6 +460,15 @@ describe("doubted words", () => {
     expect(readLiveDoubts(d.state).map(({ from }) => from - 1)).toEqual([
       text.lastIndexOf("Nimbus"),
     ]);
+  });
+
+  it("are not guessed when one of two equal words is gone", () => {
+    const d = draft("Nimbus");
+    d.hear("", "Nimbus");
+    d.apply(markLiveDoubts(d.state, "a", 0, 1, [{ word: "Nimbus", likely: null }]));
+    const whole = schema.node("paragraph", null, [schema.text("Revisá Nimbus")]);
+    d.apply(d.state.tr.replaceWith(0, d.state.doc.content.size, whole));
+    expect(readLiveDoubts(d.state)).toEqual([]);
   });
 
   it("mark a name everywhere, until the user says it is right", () => {

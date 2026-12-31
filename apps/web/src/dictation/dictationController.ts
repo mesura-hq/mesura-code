@@ -1191,8 +1191,9 @@ async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Pro
     });
   };
   if (own.mode === "clipboard") {
+    // Another tab may have chosen it: the words this one put in its draft leave with the marker.
+    withdrawLiveDraft(job.id);
     host.remove(job.id);
-    forgetLiveDraft(job.id);
     forgetStoppedTranscript(job.id);
     if (!own.handled && (await copyTranscript(own.environmentId, job.text ?? ""))) {
       announceDelivered();

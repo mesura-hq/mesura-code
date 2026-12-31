@@ -489,26 +489,6 @@ describe("dictation mode changes after the recording stopped", () => {
 });
 
 describe("dictation across reloads and tabs", () => {
-  it("brings a draft that kept the live words to the final text, with the user's edits", async () => {
-    await using _browserFixture0 = await setupBrowserFixture0();
-    const jobId = DictationJobId.make("job-with-live-words");
-    useComposerDraftStore
-      .getState()
-      .setPrompt(draftTarget, `Notas: revisen la agenda ${formatDictationSlot(jobId)}`);
-    recordOwnDictationJob(jobId, {
-      environmentId,
-      target: { kind: "thread", environmentId, threadId },
-      mode: "inject",
-      createdAt: JOB_CREATED_AT,
-      wordsInDraft: "revisen la ajenda",
-    });
-    deliverDictationJobs(environmentId, [
-      completed(jobId, "inject", "Revisen la agenda, de mañana."),
-    ]);
-    await settle();
-    expect(prompt()).toBe("Notas: Revisen la agenda de mañana.");
-  });
-
   it("dictation phase 4 regression: two tabs recording at once keep both records", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 

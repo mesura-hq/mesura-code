@@ -83,7 +83,8 @@ draft does not send while another recording writes into it.
 One set of rules changes the draft, whether an editor shows it or not. Without an editor
 ([`storedDraft.ts`](../../apps/web/src/dictation/storedDraft.ts)) the stored text is read as a plain
 document, the words are found in it again, and the same transactions run on it. A reloaded page starts
-from the words the job's record noted (`wordsInDraft`) and the marker, which stands at their end. Do
+from the place the job's record noted (`wordsInDraft`), together with the text it describes: without
+that text nothing tells a word the user typed from the same word dictated. Do
 not add a second, text-only way to finish a draft: one that only appended the missing end lost every
 change inside the transcript.
 

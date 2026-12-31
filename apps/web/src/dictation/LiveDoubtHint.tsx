@@ -1,4 +1,5 @@
 import type { Editor } from "@tiptap/core";
+import { closeHistory } from "@tiptap/pm/history";
 import { useGT } from "gt-react";
 import { BookPlusIcon, CheckIcon, XIcon } from "lucide-react";
 import { useLayoutEffect, useState } from "react";
@@ -74,7 +75,7 @@ export function LiveDoubtHint({ editor }: { readonly editor: Editor }) {
           doubt.likely === null ? gt`This word is right` : gt`Replace with ${doubt.likely}`
         }
         className="inline-flex min-h-8 items-center gap-1.5 rounded-md px-2 hover:bg-muted pointer-coarse:min-h-11"
-        onClick={() => editor.view.dispatch(acceptLiveDoubt(editor.state, doubt))}
+        onClick={() => editor.view.dispatch(closeHistory(acceptLiveDoubt(editor.state, doubt)))}
       >
         <CheckIcon className="size-3.5 shrink-0 text-success" />
         <span className="max-w-28 truncate">{doubt.likely ?? gt`Right`}</span>

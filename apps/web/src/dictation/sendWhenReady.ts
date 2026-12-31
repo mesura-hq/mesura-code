@@ -242,7 +242,8 @@ async function sendArmedDraft(
       ? useOwnDictationJobsStore.getState().jobs[entry.lastJobId]?.draftModelSelection
       : undefined,
     submissionContext: submissionContextReaders.get(key)?.() ?? null,
-    stillWanted: () => useSendWhenReadyStore.getState().drafts[key]?.armed === true,
+    stillWanted: () =>
+      useSendWhenReadyStore.getState().drafts[key]?.armed === true && !isRecordingInto(key),
   });
   if (result.kind === "turn-dispatched") {
     forgetDraftSendState(key);

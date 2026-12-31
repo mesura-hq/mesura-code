@@ -157,6 +157,44 @@ describe("a stopped recording", () => {
     }
   });
 
+  it("leaves alone, after a reload, the user's own word that it also said", async () => {
+    await using d = await setup("Hola");
+    await d.hear("", "Hola equipo");
+    await act(async () =>
+      useComposerDraftStore.getState().setPrompt(d.draftId, d.prompt.replace("Hola Hola", "Hola")),
+    );
+    const jobId = await d.stop("Hola equipo");
+    await act(async () => forgetLiveDraft(jobId));
+    await deliver(jobId, "equipo.");
+    expect(d.prompt).toBe("Hola equipo.");
+  });
+
+  it("goes on from its final text when the page reloads before the marker is gone", async () => {
+    await using d = await setup();
+    const said = "uno tres. Perdón, quise decir el jueves.";
+    await d.hear("", said);
+    const jobId = await d.stop(said);
+    const final = "uno dos tres. Perdón, quise decir el jueves. cuatro";
+    await act(async () => void settleLiveDraft(jobId, final));
+    await act(async () => forgetLiveDraft(jobId));
+    await deliver(jobId, final);
+    expect(d.prompt).toBe(final);
+  });
+
+  it("gets the last words in a tab whose draft is older than the job's record", async () => {
+    await using d = await setup();
+    await d.hear("", "uno dos");
+    const jobId = await d.stop("uno dos");
+    const older = useComposerDraftStore.getState().getComposerDraft(d.draftId)!.prompt;
+    await act(async () => keepStoppedTranscript(jobId, words("uno dos tres")));
+    await act(async () => {
+      forgetLiveDraft(jobId);
+      useComposerDraftStore.getState().setPrompt(d.draftId, older);
+    });
+    await deliver(jobId, "uno dos tres.");
+    expect(d.prompt).toBe("uno dos tres.");
+  });
+
   it("notes the words its marker brought with it", async () => {
     await using d = await setup();
     const box = d.screen.getByRole("textbox");
@@ -165,7 +203,8 @@ describe("a stopped recording", () => {
     await userEvent.keyboard("{Control>}a{/Control}");
     await d.hear("", "uno dos tres");
     const jobId = await d.stop("uno dos tres");
-    expect(useOwnDictationJobsStore.getState().jobs[jobId]?.wordsInDraft).toBe("uno dos tres");
+    const noted = useOwnDictationJobsStore.getState().jobs[jobId]?.wordsInDraft;
+    expect(noted?.region.words.map(({ heard }) => heard)).toEqual(["uno", "dos", "tres"]);
     await act(async () => forgetLiveDraft(jobId));
     await deliver(jobId, "uno dos tres");
     expect(d.prompt).toBe("uno dos tres");
@@ -188,6 +227,18 @@ describe("a stopped recording", () => {
     await act(async () => useComposerDraftStore.getState().setPrompt(d.draftId, "uno dos"));
     await act(async () => keepStoppedTranscript(jobId, words("uno dos tres")));
     expect(d.prompt).toBe("uno dos");
+  });
+
+  it("writes nothing when its marker is deleted while it waits", async () => {
+    await using d = await setup();
+    await userEvent.click(d.screen.getByRole("textbox"));
+    await d.hear("", "uno dos");
+    const jobId = await d.stop("uno dos");
+    await userEvent.keyboard("{Control>}a{/Control}");
+    const settling = settleLiveDraft(jobId, "uno dos tres");
+    await userEvent.keyboard("uno");
+    await act(async () => await settling);
+    expect(d.prompt).toBe("uno");
   });
 
   it("waits for the user to finish selecting before its final text", async () => {
@@ -227,6 +278,30 @@ describe("a spoken correction", () => {
     await act(async () => await settling);
     await deliver(jobId, `${said}.`);
     expect(d.prompt).toBe("Nos vemos el jueves.");
+  });
+
+  it("is applied to a draft that left the screen after Stop", async () => {
+    await using d = await setup();
+    await d.hear(`${said}.`);
+    await vi.waitFor(() => expect(d.asked).toHaveLength(1));
+    const jobId = await d.stop(`${said}.`);
+    await d.show(false);
+    const settling = settleLiveDraft(jobId, `${said}.`);
+    d.asked[0]!.answer(correction("Perdón, quise decir el jueves"));
+    await act(async () => await settling);
+    await deliver(jobId, `${said}.`);
+    expect(d.prompt).toBe("Nos vemos el jueves.");
+  });
+
+  it("is asked about again when the next sentence goes on with it", async () => {
+    await using d = await setup();
+    await d.hear(`${said}.`);
+    await vi.waitFor(() => expect(d.asked).toHaveLength(1));
+    await d.hear(`${said}. No el martes. Llevá los contratos.`);
+    d.asked[0]!.answer(correction("Perdón, quise decir el jueves"));
+    await vi.waitFor(() => expect(d.asked).toHaveLength(2));
+    d.asked[1]!.answer(correction("Perdón, quise decir el jueves. No el martes"));
+    await vi.waitFor(() => expect(d.prompt).toBe("Nos vemos el jueves. Llevá los contratos."));
   });
 
   it("is asked about until it was heard whole", async () => {

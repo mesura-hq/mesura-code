@@ -36,10 +36,11 @@ export function addDictationWord(lines: ReadonlyArray<string>, word: DictationWo
     : lines.map((existing) => (existing === known ? line : existing));
 }
 
-/** The word as heard, without what spelling alone changes. */
-const soundKey = (text: string) =>
+/** The word as heard, without what spelling alone changes. "ñ" is a letter of its own. */
+export const soundKey = (text: string) =>
   text
     .normalize("NFD")
+    .replace(/(n)\u0303/giu, "ñ")
     .replace(/[^\p{L}\p{N}]/gu, "")
     .toLocaleLowerCase();
 
@@ -91,9 +92,9 @@ function isSaidInParts(said: string, term: string): boolean {
   return breaksOf(said, /[\s-]+/).every((letters) => parts.includes(letters));
 }
 
-/** Joined to more by a sign, as in "nimbus-api" or "nimbus.ts": part of another name. */
+/** Joined to more by a sign, as in "nimbus-api", "@nimbus" or "./nimbus": another name. */
 const isPartOfName = (text: string, start: number, end: number) =>
-  /[\p{L}\p{N}][-_./@\\]$/u.test(text.slice(0, start)) ||
+  /(?:[\p{L}\p{N}][-.]|[_/@#$~\\])$/u.test(text.slice(0, start)) ||
   /^[-_./@\\][\p{L}\p{N}]/u.test(text.slice(end));
 
 /** Writes the user's words their way where `text` has them with other capitals, accents or spaces. */

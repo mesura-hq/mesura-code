@@ -23,6 +23,7 @@ import {
   closeLiveWords,
   CORRECTION_CUE,
   endLiveWords,
+  followLiveWords,
   hearTranscript,
   isCorrectionWhole,
   liveWordsPlugin,
@@ -30,12 +31,10 @@ import {
   placeAfterLiveWords,
   type ParkedLiveWords,
   readLiveWords,
-  recoverLiveWords,
   removeLiveWords,
   resumeLiveWords,
 } from "./liveWords";
 import { draftTargetOfKey, findMarker, storedDraftDoc, storedDraftText } from "./storedDraft";
-import { splitWords } from "./wordChanges";
 
 /**
  * Keeps a recording's words in the draft it dictates into, as text the user can edit
@@ -49,12 +48,14 @@ interface LiveDraft {
   transcript: LiveTranscript;
   /** Its words while no editor shows the draft. */
   parked: ParkedLiveWords | null;
-  /** Its job's marker is in the draft: once the user deletes it, no more words come. */
-  isMarked: boolean;
+  /** The job whose marker is in the draft: once the user deletes it, no more words come. */
+  markedBy: string | null;
   /** `transcript` is the job's final text. */
   isFinal: boolean;
   /** How many of its words the model was already asked about. */
   reviewed: number;
+  /** Where words start whose marks found no editor to show them. */
+  unmarkedFrom: number | null;
   /** The question on its way, about the words from `first` on; the next one waits for it. */
   asking: { readonly first: number; readonly done: Promise<void> } | null;
   reviewTimer: ReturnType<typeof setTimeout> | null;
@@ -99,7 +100,7 @@ function stateOf(draft: LiveDraft): EditorState | null {
   return state.apply(resumeLiveWords(state, draft.id, draft.parked));
 }
 
-/** Changes the draft wherever it is. False when there was nothing to change. */
+/** Changes the draft wherever it is. False when its text stayed the same. */
 function change(draft: LiveDraft, write: (state: EditorState) => Transaction | null): boolean {
   const state = stateOf(draft);
   const tr = state && write(state);
@@ -107,7 +108,7 @@ function change(draft: LiveDraft, write: (state: EditorState) => Transaction | n
   const editor = editorOf(draft);
   if (editor) {
     editor.view.dispatch(tr);
-    return true;
+    return tr.docChanged;
   }
   const { doc } = tr;
   const region = readLiveWords(state.apply(tr), draft.id);
@@ -115,7 +116,7 @@ function change(draft: LiveDraft, write: (state: EditorState) => Transaction | n
     persistComposerDrafts();
   }
   if (region) draft.parked = { region, doc };
-  return true;
+  return tr.docChanged;
 }
 
 /**
@@ -137,19 +138,27 @@ async function whileAiming(draft: LiveDraft): Promise<void> {
   }
 }
 
+/** Whether the draft still takes the recording's words: the user has not deleted its marker. */
+function isWanted(draft: LiveDraft): boolean {
+  if (draft.isOver) return false;
+  const state = draft.markedBy === null ? null : stateOf(draft);
+  return state === null || findMarker(state.doc, draft.markedBy!) !== null;
+}
+
 function hear(draft: LiveDraft) {
   const editor = editorOf(draft);
-  if (!editor) return;
-  if (isAiming(editor)) {
+  // Off screen the words wait for the final text, or for the draft to be back.
+  if (!editor && !draft.isFinal) return;
+  if (editor && isAiming(editor)) {
     heldTimer ??= setTimeout(() => {
       heldTimer = null;
-      for (const waiting of allDrafts()) hear(waiting);
+      for (const waiting of allDrafts()) if (isWanted(waiting)) hear(waiting);
     }, HELD_RETRY_MS);
     return;
   }
-  const tr = hearTranscript(editor.state, draft.id, draft.transcript);
-  dispatch(editor, tr);
-  if (tr?.docChanged) scheduleReview(draft);
+  if (change(draft, (state) => hearTranscript(state, draft.id, draft.transcript))) {
+    scheduleReview(draft);
+  }
 }
 
 /** Words are reviewed at a pause, which also ends a spoken correction, or in groups without one. */
@@ -160,6 +169,7 @@ const UNSETTLED_WORDS = 2;
 const CONTEXT_WORDS = 40;
 /** How long the final text waits for a correction said right before Stop. */
 const LAST_REVIEW_MS = 3_000;
+const REVIEWER_AFTER_STOP_MS = 60_000;
 let openReviewer: (() => DictationReviewer) | null = null;
 
 /** The server that transcribes the next recording also reviews its words. */
@@ -170,11 +180,10 @@ export function prepareLiveDraft(
   openReviewer = environment ? () => open(environment) : null;
 }
 
-const heardWords = (draft: LiveDraft, editor: Editor): string[] =>
-  readLiveWords(editor.state, draft.id)?.words.map((word) => word.heard) ?? [];
-
-const wordCount = (draft: LiveDraft, editor: Editor) =>
-  readLiveWords(editor.state, draft.id)?.words.length ?? 0;
+const heardWords = (draft: LiveDraft): string[] => {
+  const state = stateOf(draft);
+  return (state && readLiveWords(state, draft.id)?.words.map((word) => word.heard)) ?? [];
+};
 
 const stopReviewTimer = (draft: LiveDraft) => {
   if (draft.reviewTimer !== null) clearTimeout(draft.reviewTimer);
@@ -182,23 +191,22 @@ const stopReviewTimer = (draft: LiveDraft) => {
 };
 
 /** Whether the words without an answer yet may correct others. */
-function maySayCorrection(draft: LiveDraft, editor: Editor): boolean {
+function maySayCorrection(draft: LiveDraft, heard: ReadonlyArray<string>): boolean {
   const first = Math.max(0, (draft.asking?.first ?? draft.reviewed) - UNSETTLED_WORDS);
-  return CORRECTION_CUE.test(heardWords(draft, editor).slice(first).join(" "));
+  return CORRECTION_CUE.test(heard.slice(first).join(" "));
 }
 
 function scheduleReview(draft: LiveDraft) {
   stopReviewTimer(draft);
-  const editor = editorOf(draft);
-  if (!editor || draft.reviewer === null || draft.asking || draft.isOver) return;
-  const count = wordCount(draft, editor);
-  const waiting = count - draft.reviewed;
+  if (draft.reviewer === null || draft.asking || draft.isOver) return;
+  const heard = heardWords(draft);
+  const waiting = heard.length - draft.reviewed;
   if (waiting <= 0) return;
-  if (waiting >= REVIEW_WORDS + UNSETTLED_WORDS && !maySayCorrection(draft, editor)) {
-    review(draft, count - UNSETTLED_WORDS);
+  if (waiting >= REVIEW_WORDS + UNSETTLED_WORDS && !maySayCorrection(draft, heard)) {
+    review(draft, heard.length - UNSETTLED_WORDS);
     return;
   }
-  draft.reviewTimer = setTimeout(() => review(draft, wordCount(draft, editor)), REVIEW_PAUSE_MS);
+  draft.reviewTimer = setTimeout(() => review(draft, heardWords(draft).length), REVIEW_PAUSE_MS);
 }
 
 /**
@@ -207,39 +215,42 @@ function scheduleReview(draft: LiveDraft) {
  */
 function review(draft: LiveDraft, last: number) {
   stopReviewTimer(draft);
-  const editor = editorOf(draft);
   const first = Math.min(draft.reviewed, last);
-  if (!editor || draft.reviewer === null || first === last) return;
-  const heard = heardWords(draft, editor);
+  if (draft.reviewer === null || first === last) return;
+  const heard = heardWords(draft);
   const before = heard.slice(Math.max(0, first - CONTEXT_WORDS), first).join(" ");
   const text = heard.slice(first, last).join(" ");
   draft.reviewed = last;
-  const askAgain = () => {
-    draft.reviewed = Math.min(draft.reviewed, first);
-  };
   const done = draft.reviewer
     .review(before, text)
     .then(async (answer) => {
       if (!answer) return;
       await whileAiming(draft);
-      if (draft.isOver) return;
-      // The draft left the screen meanwhile: its words are reviewed when it is back.
-      if (editorOf(draft) !== editor) return askAgain();
+      const state = isWanted(draft) ? stateOf(draft) : null;
+      if (!state) return;
       const { correction } = answer;
       if (correction) {
-        const now = heardWords(draft, editor);
+        const now = heardWords(draft);
         // Said on, maybe the rest of the phrase ("…, no el martes"), or heard otherwise since.
         const isLate =
           now.slice(first, last).join(" ") !== text ||
-          (now.length > last && !isCorrectionWhole(editor.state, draft.id, correction.spoken));
-        if (isLate) return askAgain();
-        dispatch(editor, applySpokenCorrection(editor.state, draft.id, correction));
+          (now.length > last && !isCorrectionWhole(state, draft.id, correction));
+        if (isLate) {
+          draft.reviewed = Math.min(draft.reviewed, first);
+          return;
+        }
+        change(draft, (current) => applySpokenCorrection(current, draft.id, correction));
+      }
+      const names = answer.names.map((word) => ({ word, likely: null }));
+      const found = [...answer.doubts, ...names];
+      const editor = editorOf(draft);
+      if (!editor) {
+        if (found.length > 0) draft.unmarkedFrom = Math.min(draft.unmarkedFrom ?? first, first);
+        return;
       }
       // A later transcript may have split or joined words before these ones.
       const from = Math.max(0, first - UNSETTLED_WORDS);
-      const to = Math.min(wordCount(draft, editor), last + UNSETTLED_WORDS);
-      const names = answer.names.map((word) => ({ word, likely: null }));
-      const found = [...answer.doubts, ...names];
+      const to = Math.min(heardWords(draft).length, last + UNSETTLED_WORDS);
       dispatch(editor, markLiveDoubts(editor.state, draft.id, from, to, found));
     })
     .finally(() => {
@@ -253,9 +264,9 @@ function review(draft: LiveDraft, last: number) {
 async function finishReview(draft: LiveDraft): Promise<void> {
   while (!draft.isOver) {
     if (draft.asking) await draft.asking.done;
-    const editor = editorOf(draft);
-    if (!editor || draft.reviewer === null || draft.reviewed >= wordCount(draft, editor)) break;
-    review(draft, wordCount(draft, editor));
+    const count = heardWords(draft).length;
+    if (draft.reviewer === null || draft.reviewed >= count) break;
+    review(draft, count);
   }
   stopReviewTimer(draft);
 }
@@ -277,6 +288,8 @@ export function attachLiveDraftEditor(
     if (draft.draftKey !== draftKey || !draft.parked) continue;
     dispatch(editor, resumeLiveWords(editor.state, draft.id, draft.parked));
     draft.parked = null;
+    draft.reviewed = Math.min(draft.reviewed, draft.unmarkedFrom ?? draft.reviewed);
+    draft.unmarkedFrom = null;
     hear(draft);
     scheduleReview(draft);
   }
@@ -308,7 +321,7 @@ useLiveTranscriptStore.subscribe((state, previous) => {
   for (const [jobId, draft] of stopped) {
     const latest = state.stopped[jobId];
     if (!latest || latest === draft.transcript || draft.isFinal) continue;
-    if (draft.isMarked && !holdsMarker(draft, jobId)) {
+    if (!isWanted(draft)) {
       forgetLiveDraft(jobId);
       continue;
     }
@@ -343,9 +356,10 @@ const newLiveDraft = (
   reviewer,
   transcript,
   parked: null,
-  isMarked: false,
+  markedBy: null,
   isFinal: false,
   reviewed: 0,
+  unmarkedFrom: null,
   asking: null,
   reviewTimer: null,
   isOver: false,
@@ -367,14 +381,10 @@ function abandon() {
 export function withdrawLiveDraft(jobId: string): void {
   const draft = stoppedDraft(jobId);
   stopped.delete(jobId);
-  if (draft) takeWordsOut(draft);
-  updateOwnDictationJob(jobId, { wordsInDraft: "" });
+  if (!draft) return;
+  takeWordsOut(draft);
+  updateOwnDictationJob(jobId, { wordsInDraft: undefined });
 }
-
-const holdsMarker = (draft: LiveDraft, jobId: string): boolean => {
-  const state = stateOf(draft);
-  return state !== null && findMarker(state.doc, jobId) !== null;
-};
 
 /**
  * A stopped recording still in its draft. After a reload its words are found again, from what the
@@ -384,29 +394,35 @@ function stoppedDraft(jobId: string): LiveDraft | null {
   const known = stopped.get(jobId);
   if (known) return known;
   const own = useOwnDictationJobsStore.getState().jobs[jobId];
-  const heard = splitWords(own?.wordsInDraft ?? "");
-  if (!own || own.question || heard.length === 0) return null;
+  const noted = own?.wordsInDraft;
+  if (!own || own.question || !noted) return null;
   const { target } = own;
   const draftKey = composerTargetKey(
     target.kind === "thread" ? target : DraftId.make(target.draftId),
   );
   const doc = storedDraftDoc(readStoredPrompt(draftKey));
-  const marker = findMarker(doc, jobId);
-  if (!marker) return null;
+  if (!findMarker(doc, jobId)) return null;
+  const region = followLiveWords({ region: noted.region, doc: storedDraftDoc(noted.prompt) }, doc);
+  // Another tab may hold an older draft: the last words, not in it yet, are not ones it deleted.
+  const inDraft = region.words.findLastIndex(
+    (word, index) => word.to > word.from || noted.region.words[index]!.owned,
+  );
+  const words = region.words.slice(0, inDraft + 1);
+  if (words.length === 0) return null;
   const transcript: LiveTranscript = {
-    confirmed: heard.join(" "),
+    confirmed: words.map((word) => word.heard).join(" "),
     provisional: "",
     phase: "finished",
     reason: null,
   };
   const draft = newLiveDraft(draftKey, transcript, null);
-  draft.parked = { region: recoverLiveWords(doc, marker.from, heard), doc };
+  draft.parked = { region: { ...region, words }, doc };
   const editor = editors.get(draftKey)?.editor;
   if (editor && !editor.isDestroyed) {
     dispatch(editor, resumeLiveWords(editor.state, draft.id, draft.parked));
     draft.parked = null;
   }
-  draft.isMarked = true;
+  draft.markedBy = jobId;
   stopped.set(jobId, draft);
   return draft;
 }
@@ -419,17 +435,29 @@ export function stopLiveDraft(jobId: DictationJobId, keepsWords: boolean): boole
     return false;
   }
   stopped.set(jobId, recording);
-  noteWordsInDraft(jobId, recording);
+  const { reviewer } = recording;
+  // A failed job may wait for a retry for hours; its reviewer is a process on the server.
+  if (reviewer) setTimeout(() => reviewer.close(), REVIEWER_AFTER_STOP_MS);
   recording = null;
   return true;
 }
 
-/** Kept with the job, so a reloaded page or another tab adds only the words that are missing. */
+/** Kept with the job, so a reloaded page goes on from what this one knew of the words. */
 function noteWordsInDraft(jobId: string, draft: LiveDraft) {
-  const editor = editorOf(draft);
-  const region = editor ? readLiveWords(editor.state, draft.id) : draft.parked?.region;
-  const wordsInDraft = region?.words.map((word) => word.heard).join(" ");
-  if (wordsInDraft) updateOwnDictationJob(jobId, { wordsInDraft });
+  const state = stateOf(draft);
+  const region = state && readLiveWords(state, draft.id);
+  if (!region) return;
+  // The record names the text it describes, so that text is stored first.
+  persistComposerDrafts();
+  const prompt = readStoredPrompt(draft.draftKey);
+  const noted = followLiveWords({ region, doc: state.doc }, storedDraftDoc(prompt));
+  updateOwnDictationJob(jobId, { wordsInDraft: { prompt, region: noted } });
+}
+
+if (typeof window !== "undefined") {
+  window.addEventListener("pagehide", () => {
+    for (const [jobId, draft] of stopped) if (draft.markedBy) noteWordsInDraft(jobId, draft);
+  });
 }
 
 /** Puts the job's marker right after its words, wherever the caret is. */
@@ -437,8 +465,7 @@ export function placeLiveDraftMarker(jobId: DictationJobId, marker: string): boo
   const draft = stopped.get(jobId);
   if (!draft) return false;
   change(draft, (state) => hearTranscript(state, draft.id, draft.transcript));
-  noteWordsInDraft(jobId, draft);
-  draft.isMarked = change(draft, (state) => {
+  const isMarked = change(draft, (state) => {
     const chip = state.schema.nodes["composer-context-reference"];
     const node = chip
       ? chip.create({
@@ -451,7 +478,10 @@ export function placeLiveDraftMarker(jobId: DictationJobId, marker: string): boo
       : state.schema.text(marker);
     return placeAfterLiveWords(state, draft.id, node);
   });
-  return draft.isMarked;
+  if (!isMarked) return false;
+  draft.markedBy = jobId;
+  noteWordsInDraft(jobId, draft);
+  return true;
 }
 
 /**
@@ -461,23 +491,23 @@ export function placeLiveDraftMarker(jobId: DictationJobId, marker: string): boo
  */
 export function settleLiveDraft(jobId: string, text: string): Promise<void> | null {
   const draft = stoppedDraft(jobId);
-  const editor = draft && editorOf(draft);
-  if (!editor) return null;
+  if (!draft || !stateOf(draft)) return null;
   draft.transcript = { ...draft.transcript, confirmed: text, provisional: "" };
   draft.isFinal = true;
-  const isFree = !isAiming(editor);
-  if (isFree) hear(draft);
-  return isFree && !hasCorrectionToApply(draft) ? null : settle(draft);
-}
-
-function hasCorrectionToApply(draft: LiveDraft): boolean {
   const editor = editorOf(draft);
-  return editor !== null && draft.reviewer !== null && maySayCorrection(draft, editor);
+  if (editor && isAiming(editor)) return settle(jobId, draft);
+  hear(draft);
+  return hasCorrectionToApply(draft) ? settle(jobId, draft) : null;
 }
 
-async function settle(draft: LiveDraft): Promise<void> {
+const hasCorrectionToApply = (draft: LiveDraft): boolean =>
+  draft.reviewer !== null && maySayCorrection(draft, heardWords(draft));
+
+async function settle(jobId: string, draft: LiveDraft): Promise<void> {
   await whileAiming(draft);
+  if (!isWanted(draft)) return;
   hear(draft);
+  noteWordsInDraft(jobId, draft);
   if (hasCorrectionToApply(draft)) {
     const tooLong = new Promise<void>((resolve) => setTimeout(resolve, LAST_REVIEW_MS));
     await Promise.race([finishReview(draft), tooLong]);
@@ -493,6 +523,7 @@ export function deliverLiveDraft(jobId: string, text: string): boolean {
   const draft = stoppedDraft(jobId);
   if (!draft || !stateOf(draft)) return false;
   stopped.delete(jobId);
+  draft.markedBy = null;
   change(draft, (state) => hearTranscript(state, draft.id, { confirmed: text, provisional: "" }));
   const takeMarkerOut = ({ doc, tr }: EditorState) => {
     const marker = findMarker(doc, jobId);

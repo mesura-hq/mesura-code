@@ -42,7 +42,11 @@ export const runLiveDictationSocket = Effect.fn("LiveDictation.runSocket")(funct
       Semaphore.takeIfAvailable(reviewerSlots, 1),
       (isTaken) => (isTaken ? Semaphore.release(reviewerSlots, 1) : Effect.void),
     );
-    if (!isFree) return yield* new DictationReviewError({ reason: "Too many recordings at once." });
+    if (!isFree) {
+      // A later question tries again, when another recording may be over.
+      reviewer = undefined;
+      return yield* new DictationReviewError({ reason: "Too many recordings at once." });
+    }
     return yield* openDictationReviewer();
   });
   let reviewer: typeof openReviewer | undefined;

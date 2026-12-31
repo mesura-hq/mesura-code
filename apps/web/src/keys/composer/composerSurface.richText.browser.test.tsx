@@ -7,7 +7,7 @@ import { act } from "../../../test/render";
 
 import { mountVimComposer } from "~/test/vimComposerFixture";
 
-import { beginLiveWords, hearTranscript } from "../../dictation/liveWords";
+import { beginLiveWords, hearTranscript, markLiveDoubts } from "../../dictation/liveWords";
 import { composerSurface } from "./composerSurface";
 import { snapshotComposerDoc } from "./composerDocument";
 
@@ -141,6 +141,21 @@ describe("composer Vim over rich text", () => {
     expect(vimText(fixture)).toBe("lpha beta");
     await fixture.keys("u");
     expect(vimText(fixture)).toBe("alpha beta");
+  });
+
+  it("u takes back an accepted mark without the command before it", async () => {
+    await using fixture = await mountVimComposer("");
+    const { state, view } = fixture.editor();
+    view.dispatch(beginLiveWords(state, "recording", null));
+    const heard = { confirmed: "one !two", provisional: "" };
+    view.dispatch(hearTranscript(fixture.editor().state, "recording", heard)!);
+    const doubts = [{ word: "two", likely: "too" }];
+    view.dispatch(markLiveDoubts(fixture.editor().state, "recording", 0, 2, doubts)!);
+    const start = vimText(fixture).indexOf("!");
+    await fixture.keys("<Esc>", "0", ...Array.from({ length: start }, () => "l"), "x", "<CR>");
+    expect(vimText(fixture).trim()).toBe("one too");
+    await fixture.keys("u");
+    expect(vimText(fixture).trim()).toBe("one two");
   });
 
   it("a task list reads as its tasks' text, without the checkbox labels", async () => {

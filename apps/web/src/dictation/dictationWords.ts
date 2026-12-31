@@ -87,8 +87,11 @@ export function teachWordInDraft(
   {
     draftKey,
     range,
+    isOnScreen,
   }: {
     readonly draftKey: string;
+    /** Whether `editor` still shows that draft; it may show another one by the time of the save. */
+    readonly isOnScreen: () => boolean;
     readonly range: { readonly from: number; readonly to: number } | undefined;
   },
   onClose: () => void,
@@ -108,7 +111,7 @@ export function teachWordInDraft(
     onClose,
     term: taught?.likely ?? taught?.word ?? "",
     onAdded: (term) => {
-      if (!taught || editor.isDestroyed) return;
+      if (!taught || editor.isDestroyed || !isOnScreen()) return;
       const current = readLiveDoubts(editor.state).filter(({ word }) => word === taught.word);
       for (const doubt of current.toReversed()) {
         editor.view.dispatch(
