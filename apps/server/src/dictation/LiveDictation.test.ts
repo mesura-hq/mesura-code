@@ -21,10 +21,10 @@ const standInFor = (options: Omit<LiveStandInOptions, "hear">) =>
     (standIn) => Effect.promise(standIn.close),
   );
 
-const serviceAt = (url: string, openAiApiKey = "sk-test") =>
+const servicesAt = (url: string, openAiApiKey = "sk-test") =>
   Layer.build(
     LiveDictation.layer.pipe(
-      Layer.provide(
+      Layer.provideMerge(
         ServerSettings.layerTest({ dictation: { openAiApiKey, vocabularyHints: ["Mesura"] } }),
       ),
       Layer.provide(
@@ -33,7 +33,12 @@ const serviceAt = (url: string, openAiApiKey = "sk-test") =>
         ),
       ),
     ),
-  ).pipe(Effect.map((context) => Context.get(context, LiveDictation.LiveDictation)));
+  );
+
+const serviceAt = (url: string, openAiApiKey?: string) =>
+  servicesAt(url, openAiApiKey).pipe(
+    Effect.map((context) => Context.get(context, LiveDictation.LiveDictation)),
+  );
 
 const OPEN = { sessionId: "session-1", owner: "phone" };
 
@@ -63,6 +68,34 @@ it.live("nine minutes across dropped connections come back whole, once and in or
     assert.strictEqual(outcome.kind, "complete");
     assert.deepStrictEqual(outcome.text.split(" "), spoken);
     assert.strictEqual(standIn.stats.connections, 4);
+  }).pipe(Effect.scoped),
+);
+
+it.live("a word taught in the middle of a sentence is spelled right and loses none of it", () =>
+  Effect.gen(function* () {
+    const standIn = yield* standInFor({});
+    const services = yield* servicesAt(standIn.url);
+    const live = Context.get(services, LiveDictation.LiveDictation);
+    const settings = Context.get(services, ServerSettings.ServerSettingsService);
+    const session = yield* live.open(OPEN);
+    const events = yield* Queue.unbounded<DictationLiveEvent>();
+    yield* session
+      .follow((event) => Queue.offer(events, event).pipe(Effect.asVoid))
+      .pipe(Effect.forkScoped);
+    const say = (word: number) => session.append(spokenFrame(word));
+    const hear = Effect.fnUntraced(function* (text: string) {
+      for (let event = yield* Queue.take(events); ; event = yield* Queue.take(events)) {
+        if (event.type === "update" && event.provisional === text) return;
+      }
+    });
+    yield* say(0);
+    yield* say(1);
+    yield* hear("w0 w1");
+    yield* settings.updateSettings({ dictation: { vocabularyHints: ["W1", "W2"] } });
+    yield* say(2);
+    yield* hear("w0 W1 W2");
+    const outcome = yield* live.take({ ...OPEN, samples: session.receivedSamples() });
+    assert.deepStrictEqual(outcome, { kind: "complete", text: "w0 W1 W2" });
   }).pipe(Effect.scoped),
 );
 

@@ -38,6 +38,8 @@ export async function startLiveStandIn(options: LiveStandInOptions) {
       const event = JSON.parse(raw.toString()) as { type: string; audio?: string };
       if (event.type === "session.update") {
         stats.sessionUpdates.push(event);
+        // As OpenAI does: the audio of the segment under way is dropped.
+        words = [];
         send({ type: "session.updated" });
       } else if (event.type === "input_audio_buffer.append") {
         const frame = Buffer.from(event.audio ?? "", "base64");

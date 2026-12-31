@@ -197,7 +197,7 @@ export const make = Effect.gen(function* () {
   const connection = Effect.fn("LiveDictation.connection")(function* (
     session: SessionState,
     apiKey: string,
-    context: ReturnType<typeof transcriptionContext>,
+    { prompt, keywords }: ReturnType<typeof transcriptionContext>,
   ) {
     const { transcript } = session;
     const socket = yield* Socket.makeWebSocket(realtimeUrl, {
@@ -230,31 +230,27 @@ export const make = Effect.gen(function* () {
     const failure = (reason: string) => new LiveDictationError({ reason });
 
     session.connections += 1;
-    const configure = ({ prompt, keywords, spell }: ReturnType<typeof transcriptionContext>) => {
-      transcript.spell = spell;
-      return writer.write(
-        encodeMessage({
-          type: "session.update",
-          session: {
-            type: "transcription",
-            audio: {
-              input: {
-                format: { type: "audio/pcm", rate: DICTATION_LIVE_SAMPLE_RATE },
-                transcription: {
-                  model: LIVE_MODEL,
-                  languages: LIVE_LANGUAGES,
-                  delay: "low",
-                  prompt,
-                  ...(keywords.length > 0 ? { keywords } : {}),
-                },
-                turn_detection: null,
+    yield* writer.write(
+      encodeMessage({
+        type: "session.update",
+        session: {
+          type: "transcription",
+          audio: {
+            input: {
+              format: { type: "audio/pcm", rate: DICTATION_LIVE_SAMPLE_RATE },
+              transcription: {
+                model: LIVE_MODEL,
+                languages: LIVE_LANGUAGES,
+                delay: "low",
+                prompt,
+                ...(keywords.length > 0 ? { keywords } : {}),
               },
+              turn_detection: null,
             },
           },
-        }),
-      );
-    };
-    yield* configure(context);
+        },
+      }),
+    );
     yield* Effect.gen(function* () {
       while (true) {
         const event = yield* nextEvent;
@@ -301,14 +297,6 @@ export const make = Effect.gen(function* () {
       }
     });
     yield* Queue.offer(session.outgoing, undefined);
-    // A word added while recording helps from the next one on.
-    yield* settings.streamChanges.pipe(
-      Stream.map(({ dictation }) => dictation.vocabularyHints.join("\n")),
-      Stream.changes,
-      Stream.runForEach((lines) => configure(transcriptionContext(lines.split("\n")))),
-      Effect.ignore,
-      Effect.forkScoped,
-    );
     yield* Effect.raceFirst(sendAudio, readText);
   });
 
@@ -317,8 +305,21 @@ export const make = Effect.gen(function* () {
     if (read._tag === "Failure") return yield* settle(session, SETTINGS_UNREADABLE);
     const { openAiApiKey, vocabularyHints } = read.success.dictation;
     if (openAiApiKey.length === 0) return yield* settle(session, MISSING_KEY);
-    const context = transcriptionContext(vocabularyHints);
+    let context = transcriptionContext(vocabularyHints);
     const { transcript } = session;
+    transcript.spell = context.spell;
+    // A word added while recording is spelled right at once, but an open connection keeps its
+    // context: OpenAI drops the audio of the segment under way when its session is updated.
+    yield* settings.streamChanges.pipe(
+      Stream.runForEach(({ dictation }) =>
+        Effect.sync(() => {
+          context = transcriptionContext(dictation.vocabularyHints);
+          transcript.spell = context.spell;
+        }),
+      ),
+      Effect.ignore,
+      Effect.forkIn(session.scope),
+    );
     let failures = 0;
     while (!transcript.isComplete) {
       const confirmedBefore = transcript.confirmedCount;
