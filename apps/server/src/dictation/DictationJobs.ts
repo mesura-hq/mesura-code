@@ -5,6 +5,7 @@ import type {
   DictationStartInput,
 } from "@t3tools/contracts/dictation";
 import { DictationError, DictationJobId } from "@t3tools/contracts/dictation";
+import { parseDictationWords, spellDictationWords } from "@t3tools/shared/dictationVocabulary";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -357,6 +358,9 @@ export const make = Effect.gen(function* () {
           vocabularyHints: plan.vocabularyHints,
         })
         .pipe(
+          Effect.map((text) =>
+            spellDictationWords(text, parseDictationWords(plan.vocabularyHints)),
+          ),
           // The cut may be what OpenAI could not use, so the next attempt sends everything.
           Effect.catchTags({
             OpenAiTranscriptionError: (error) =>

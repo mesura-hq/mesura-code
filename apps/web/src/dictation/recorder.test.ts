@@ -1,6 +1,7 @@
 import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
+import { toastManager } from "../components/ui/toast";
 import { __setClientSettingsForTests } from "../hooks/useSettings";
 import { createFakeMedia, FakeMediaRecorder } from "./dictationMedia.testFixtures";
 import { openDictationRecording, setDictationMediaBackend } from "./recorder";
@@ -27,6 +28,27 @@ describe("dictation recorder setup", () => {
 });
 
 describe("dictation recorder microphone", () => {
+  it("says it waits while the browser leaves the microphone question open", async () => {
+    using _timers = { [Symbol.dispose]: () => void vi.useRealTimers() };
+    vi.useFakeTimers();
+    using add = vi.spyOn(toastManager, "add").mockReturnValue("waiting");
+    using close = vi.spyOn(toastManager, "close").mockReturnValue(undefined);
+    const media = createFakeMedia();
+    setDictationMediaBackend(media.backend);
+    (await openDictationRecording()).discard();
+    vi.runAllTimers();
+    expect(add).not.toHaveBeenCalled();
+
+    media.holdMicrophone();
+    const recording = openDictationRecording();
+    await vi.runAllTimersAsync();
+    expect(add).toHaveBeenCalledOnce();
+    expect(close).not.toHaveBeenCalled();
+    media.releaseMicrophone();
+    (await recording).discard();
+    expect(close).toHaveBeenCalledExactlyOnceWith("waiting");
+  });
+
   type Device = { readonly deviceId: string; readonly label: string };
 
   function stubBrowserMicrophones(devices: ReadonlyArray<Device>, refuse: ReadonlySet<string>) {

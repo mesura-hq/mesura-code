@@ -8,6 +8,8 @@ import type {
 import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { create } from "zustand";
 
+import type { LiveWords } from "./liveWords";
+
 /**
  * Mesura's own dictation state. Kept free of heavy imports: `keybindings.ts` reads
  * `isDictationLive` on every shortcut that asks for `dictationActive`.
@@ -104,6 +106,8 @@ export interface OwnDictationJob {
    * stays, shown as failed, until Retry starts it from the audio this tab kept, or Discard.
    */
   readonly notStarted?: string | undefined;
+  /** Where the live words are in the draft's stored text, for a page that reloads. */
+  readonly wordsInDraft?: { readonly prompt: string; readonly region: LiveWords } | undefined;
   /** Set when the recording stopped in a question card: the marker is in that answer. */
   readonly question?: DictationQuestionAnswer;
   /** The server thread the marker belongs to, which a question card's draft target does not name. */
@@ -190,7 +194,9 @@ export function createOwnDictationJobs(storage: Storage | null, now: () => numbe
       write(jobId, { ...job, handled: false }),
     update: (
       jobId: string,
-      change: Partial<Pick<OwnDictationJob, "mode" | "handled" | "noticed" | "notStarted">>,
+      change: Partial<
+        Pick<OwnDictationJob, "mode" | "handled" | "noticed" | "notStarted" | "wordsInDraft">
+      >,
     ) => {
       const current = store.getState().jobs[jobId];
       return current ? write(jobId, { ...current, ...change }) : false;

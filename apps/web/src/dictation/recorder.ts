@@ -1,6 +1,7 @@
 import { listAudioInputs, updateMicrophoneOrder } from "../speech/browserMicrophones";
 import { rememberMicrophones } from "../speech/microphoneOrder";
 import { microphoneCandidates } from "./microphoneCandidates";
+import { explainMicrophoneWait } from "./microphoneWait";
 
 /**
  * Records dictation audio with one `MediaRecorder` per recording: opus in WebM where available
@@ -155,7 +156,7 @@ async function openPreferredMicrophone(backend: DictationMediaBackend): Promise<
 
 export async function openDictationRecording(): Promise<DictationRecording> {
   const backend = backendOverride ?? browserBackend;
-  const stream = await openPreferredMicrophone(backend);
+  const stream = await explainMicrophoneWait(openPreferredMicrophone(backend));
   const mimeType =
     PREFERRED_MIME_TYPES.find((candidate) => backend.isTypeSupported(candidate)) ?? "";
   const chunks: Blob[] = [];

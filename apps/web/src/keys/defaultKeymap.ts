@@ -19,6 +19,10 @@ export type EngineCommand =
   | "chat.nextUserMessage"
   | "composer.toggleExpanded"
   | "flash.jump"
+  | "flash.words"
+  | "dictation.addWord"
+  | "dictation.nextDoubt"
+  | "dictation.previousDoubt"
   | "pane.resizeMode";
 
 interface CommandEntry {
@@ -76,6 +80,34 @@ const NATIVE: ReadonlyArray<CommandEntry & { readonly command: EngineCommand }> 
     keys: "s",
     command: "flash.jump",
     title: "Flash",
+    mode: ["normal", "visual"],
+    scope: "composer",
+  },
+  {
+    keys: "zg",
+    command: "dictation.addWord",
+    title: msg("Add word to dictation"),
+    mode: ["normal", "visual"],
+    scope: "composer",
+  },
+  {
+    keys: "]d",
+    command: "dictation.nextDoubt",
+    title: msg("Next doubtful word"),
+    mode: "normal",
+    scope: "composer",
+  },
+  {
+    keys: "[d",
+    command: "dictation.previousDoubt",
+    title: msg("Previous doubtful word"),
+    mode: "normal",
+    scope: "composer",
+  },
+  {
+    keys: "S",
+    command: "flash.words",
+    title: msg("Pick words"),
     mode: ["normal", "visual"],
     scope: "composer",
   },

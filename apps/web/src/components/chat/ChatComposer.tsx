@@ -1,6 +1,6 @@
 import { isCommandPaletteOpen } from "../../commandPaletteBus";
 import { useMesuraComposerInput } from "./useMesuraComposerInput";
-import { reclaimDictationComposer } from "../../dictation/dictationController";
+import { reclaimDictationComposer, sendRecordingDraft } from "../../dictation/dictationController";
 import { useMesuraComposerFocus } from "./useMesuraComposerFocus";
 import { useCommandHandlers } from "../../commands/commandRegistry";
 import { countPendingDictationSlots } from "@t3tools/shared/dictationSlots";
@@ -3113,6 +3113,10 @@ export const ChatComposer = memo(function ChatComposer(props: ChatComposerProps)
       readonly staysInThread?: boolean;
     },
   ) => {
+    if (sendRecordingDraft(composerDraftTarget)) {
+      event?.preventDefault();
+      return false;
+    }
     if (countPendingDictationSlots(promptRef.current) > 0) {
       event?.preventDefault();
       armSendWhenReady(composerDraftTarget);

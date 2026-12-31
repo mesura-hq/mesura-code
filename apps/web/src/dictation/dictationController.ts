@@ -63,6 +63,17 @@ import {
   startLiveTranscription,
 } from "./liveTranscription";
 import {
+  closeStoppedReviewer,
+  deliverLiveDraft,
+  forgetLiveDraft,
+  isRecordingInto,
+  placeLiveDraftMarker,
+  prepareLiveDraft,
+  settleLiveDraft,
+  stopLiveDraft,
+  withdrawLiveDraft,
+} from "./liveDraft";
+import {
   forgetStoppedTranscript,
   useLiveDictationPreference,
   useLiveTranscriptStore,
@@ -274,9 +285,17 @@ function bindRecordingThread() {
   return thread;
 }
 
+/**
+ * The new-thread draft that holds the words of an unbound recording: once they are there, the
+ * recording ends there too, wherever the user goes.
+ */
+let composerWithWords: DictationComposer | null = null;
+/** What the last publication named, to know it once the user has left it. */
+let publishedComposer: DictationComposer | null = null;
+
 /** The composer a recording stopped now drops its marker into. */
 function recordingComposer(): DictationComposer | null {
-  if (!recordingThread) return selected;
+  if (!recordingThread) return composerWithWords ?? selected;
   const { composer, thread, environmentId } = recordingThread;
   return (
     composer ?? {
@@ -290,7 +309,12 @@ function recordingComposer(): DictationComposer | null {
 
 /** Tells the composers which of them shows the live words: the one the marker would go into. */
 function publishLiveTranscriptDraft() {
+  const held = composerWithWords ?? (recordingThread ? null : publishedComposer);
+  if (held && isRecordingInto(composerTargetKey(held.draftTarget))) {
+    composerWithWords = chatOfDraft(held.draftTarget) ?? leftTheScreen(held);
+  }
   const composer = recordingComposer();
+  publishedComposer = composer;
   const onScreen = composer?.insertSlot && !composer.question;
   const draftKey = onScreen ? composerTargetKey(composer.draftTarget) : null;
   if (useLiveTranscriptStore.getState().draftKey !== draftKey) {
@@ -368,6 +392,11 @@ export function registerDictationComposer(composer: DictationComposer): () => vo
     else unmountChat(composer);
     publishLiveTranscriptDraft();
   };
+}
+
+/** The server that dictation writes into, for what applies to it (its vocabulary). */
+export function currentDictationEnvironmentId(): EnvironmentId | null {
+  return recordingComposer()?.environmentId ?? null;
 }
 
 /** Where a recording stopped now would drop its marker, for the desktop widget. */
@@ -549,6 +578,7 @@ function installRecording({ recording, capture }: OpenedRecording) {
   activeRecording = recording;
   publishLiveTranscriptDraft();
   const environmentId = recordingComposer()?.environmentId;
+  prepareLiveDraft(environmentId);
   liveTranscription =
     // Read again: the setting may have changed while the microphone opened.
     environmentId && capture && useLiveDictationPreference.getState().enabled
@@ -643,6 +673,7 @@ function endRecording() {
   activeRecording = null;
   liveTranscription = null;
   recordingThread = null;
+  composerWithWords = null;
   publishLiveTranscriptDraft();
   useDictationSessionStore.setState({ session: null });
 }
@@ -755,6 +786,7 @@ function failToStart(jobId: DictationJobId, host: DictationSlotHost, cause: unkn
   const own = useOwnDictationJobsStore.getState().jobs[jobId];
   if (own) setDictationJobUnlisted(own.environmentId, jobId, false);
   if (own) announceFailed(jobId, own);
+  closeStoppedReviewer(jobId);
   reportError("Dictation could not be sent for transcription", cause);
   if (useOwnDictationJobsStore.getState().jobs[jobId]?.mode === "clipboard") {
     forgetOwnDictationJob(jobId);
@@ -844,6 +876,7 @@ export async function stopDictation(): Promise<void> {
     ...(composer.thread ? { thread: composer.thread } : {}),
   });
   setDictationJobUnlisted(environmentId, jobId, true);
+  stopLiveDraft(jobId, session.mode !== "clipboard" && !composer.question);
   listening?.keepFor(jobId);
   lastJobRestored = true;
   useDictationSessionStore.setState({ lastJob: { environmentId, jobId } });
@@ -866,6 +899,14 @@ export async function stopDictation(): Promise<void> {
   });
 }
 
+/** Send, pressed while this draft is being dictated: stops, and the last words go with it. */
+export function sendRecordingDraft(target: ComposerThreadTarget): boolean {
+  if (!isRecordingInto(composerTargetKey(target))) return false;
+  selectDictationMode("submit");
+  void stopDictation();
+  return true;
+}
+
 export async function toggleDictation(): Promise<void> {
   if (useDictationSessionStore.getState().session) await stopDictation();
   else await startDictation();
@@ -875,6 +916,7 @@ export async function toggleDictation(): Promise<void> {
 function placeDictationSlot(composer: DictationComposer, jobId: DictationJobId) {
   markersHeldInTab.add(jobId);
   const slot = formatDictationSlot(jobId);
+  if (placeLiveDraftMarker(jobId, slot)) return;
   if (!(composer.insertSlot?.(slot) ?? false)) slotHostFor(composer).append(slot);
 }
 
@@ -933,6 +975,7 @@ export function selectDictationMode(mode: DictationMode): void {
       lastJob.jobId,
     );
   } else if (mode === "clipboard") {
+    withdrawLiveDraft(lastJob.jobId);
     host.remove(lastJob.jobId);
   }
   if (mode === "submit") host.armSend();
@@ -980,6 +1023,7 @@ export function discardDictationJob(jobId: string): void {
   unstartedAudio.delete(jobId);
   slotHostFor(own).remove(jobId);
   forgetStoppedTranscript(jobId);
+  forgetLiveDraft(jobId);
   updateOwnDictationJob(jobId, { handled: true });
 }
 
@@ -1121,6 +1165,16 @@ function draftHoldsMarker(own: OwnDictationJob, jobId: string): boolean {
   return findDictationSlots(slotHostFor(own).read()).some((slot) => slot.jobId === jobId);
 }
 
+/** The words already in the draft are brought to the final text; without any, it fills the marker. */
+function fillJobText(jobId: string, text: string, own: OwnDictationJob) {
+  if (draftHoldsMarker(own, jobId)) {
+    noteDictationMarkerTakenOut(jobId);
+    if (deliverLiveDraft(jobId, text)) return persistComposerDrafts() ? "filled" : "unsaved";
+  }
+  forgetLiveDraft(jobId);
+  return slotHostFor(own).fill(jobId, text);
+}
+
 /** One completed job, in this tab. See `OwnDictationJob` for the cross-tab rule. */
 async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Promise<void> {
   const draftTarget = toComposerThreadTarget(own.target);
@@ -1139,6 +1193,8 @@ async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Pro
     });
   };
   if (own.mode === "clipboard") {
+    // Another tab may have chosen it: the words this one put in its draft leave with the marker.
+    withdrawLiveDraft(job.id);
     host.remove(job.id);
     forgetStoppedTranscript(job.id);
     if (!own.handled && (await copyTranscript(own.environmentId, job.text ?? ""))) {
@@ -1151,7 +1207,13 @@ async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Pro
     if (persistComposerDrafts()) settle();
     return;
   }
-  const outcome = host.fill(job.id, job.text ?? "");
+  // Without its marker the text goes nowhere: the user deleted it.
+  const settling = draftHoldsMarker(own, job.id) ? settleLiveDraft(job.id, job.text ?? "") : null;
+  if (settling) await settling;
+  // Another tab may have turned it to Save meanwhile.
+  const latest = useOwnDictationJobsStore.getState().jobs[job.id];
+  if (settling && latest?.mode === "clipboard") return await deliverCompletedJob(job, latest);
+  const outcome = fillJobText(job.id, job.text ?? "", own);
   forgetStoppedTranscript(job.id);
   // The text is in the draft from here on, written through or not.
   if (outcome !== "missing") {
@@ -1289,6 +1351,7 @@ export function deliverDictationJobs(
     // Transcribing again after a failure: a retry from here, another tab or the list.
     if (job.status === "transcribing") clearFailureNotice(job.id);
     if (job.status === "failed") {
+      closeStoppedReviewer(job.id);
       const attempt = job.completedAt ?? job.createdAt;
       const previous = seenFailedAttempts.get(job.id);
       const newAttempt = previous !== attempt;

@@ -1,3 +1,4 @@
+import { parseDictationWords } from "@t3tools/shared/dictationVocabulary";
 import * as Config from "effect/Config";
 import * as Schema from "effect/Schema";
 import * as Effect from "effect/Effect";
@@ -60,7 +61,7 @@ export interface OpenAiTranscription {
 /** Deduplicated, keeping only whole hints that fit in 400 characters once comma-joined. */
 function selectVocabularyHints(hints: ReadonlyArray<string>): ReadonlyArray<string> {
   const selected: string[] = [];
-  for (const hint of new Set(hints.map((entry) => entry.trim()).filter(Boolean))) {
+  for (const hint of new Set(parseDictationWords(hints).map(({ term }) => term))) {
     if ([...selected, hint].join(", ").length > VOCABULARY_HINTS_MAX_LENGTH) break;
     selected.push(hint);
   }

@@ -1,11 +1,15 @@
 import { type Editor, Extension } from "@tiptap/core";
-import { type EditorState, Plugin, Selection } from "@tiptap/pm/state";
+import { type EditorState, Plugin } from "@tiptap/pm/state";
 import { Decoration, DecorationSet } from "@tiptap/pm/view";
 import { useLayoutEffect, useState } from "react";
 import { createPortal } from "react-dom";
 
+import { cn } from "~/lib/utils";
+import { attachLiveDraftEditor, isRecordingLiveWords } from "./liveDraft";
 import { useLiveTranscriptInDraft } from "./liveTranscriptStore";
+import { LiveDoubtHint } from "./LiveDoubtHint";
 import { LiveTranscriptInline } from "./LiveTranscriptText";
+import { hasTouchedDraft, liveWordsKey, liveWordsPlugin } from "./liveWords";
 
 interface LiveTranscriptHost {
   readonly element: HTMLElement;
@@ -16,8 +20,8 @@ interface LiveTranscriptHost {
 const hosts = new WeakMap<Editor, LiveTranscriptHost>();
 
 /**
- * Draws the recording's words where the marker would go in now. They are a decoration, never
- * document text: nothing is saved, sent or undone until the job fills the marker.
+ * Greys the words that may still change and marks where the next one lands. The words themselves
+ * are draft text (`liveWords.ts`).
  */
 export const ComposerLiveTranscriptExtension = Extension.create({
   name: "mesura-live-transcript",
@@ -28,30 +32,56 @@ export const ComposerLiveTranscriptExtension = Extension.create({
         props: {
           decorations: (state) => {
             const host = hosts.get(editor);
-            return host ? liveTranscriptDecoration(state, host) : null;
+            return liveWordsDecorations(state, host);
           },
         },
       }),
+      liveWordsPlugin(),
     ];
   },
 });
 
-function liveTranscriptDecoration(state: EditorState, host: LiveTranscriptHost): DecorationSet {
-  const position = host.hasCaret() ? state.selection.from : Selection.atEnd(state.doc).from;
-  const $position = state.doc.resolve(position);
-  const before = $position.parent.textBetween(0, $position.parentOffset, undefined, "\uFFFC");
-  const after = $position.parent.textBetween(
-    $position.parentOffset,
-    $position.parent.content.size,
-    undefined,
-    "\uFFFC",
+function liveWordsDecorations(state: EditorState, host: LiveTranscriptHost | undefined) {
+  const live = liveWordsKey.getState(state);
+  const regions = Object.entries(live?.regions ?? {});
+  const doubts = live?.doubts ?? [];
+  if (regions.length === 0 && doubts.length === 0) return null;
+  const decorations = doubts.map((doubt) =>
+    Decoration.inline(doubt.from, doubt.to, {
+      class: cn(
+        "underline decoration-wavy decoration-from-font underline-offset-4",
+        doubt.likely === null ? "decoration-(--mesura-dictation-name)" : "decoration-destructive",
+      ),
+      "data-dictation-doubt": doubt.likely ?? "",
+    }),
   );
-  host.element.toggleAttribute("data-space-before", /\S$/.test(before));
-  host.element.toggleAttribute("data-space-after", /^\S/.test(after));
-  // A negative side leaves the caret after the words, as if they were typed.
-  return DecorationSet.create(state.doc, [
-    Decoration.widget(position, host.element, { key: "mesura-live-transcript", side: -1 }),
-  ]);
+  for (const [id, region] of regions) {
+    for (const word of region.words.slice(region.confirmedCount)) {
+      if (word.owned || word.to <= word.from) continue;
+      decorations.push(
+        Decoration.inline(word.from, word.to, {
+          class: "text-muted-foreground italic",
+          "data-dictation-provisional": "",
+        }),
+      );
+    }
+    if (!host || !isRecordingLiveWords(id)) continue;
+    if (region.end > region.start) {
+      decorations.push(
+        Decoration.inline(region.start, region.end, {
+          class: "bg-primary/10",
+          "data-dictation-place": "",
+        }),
+      );
+    }
+    const { parent, parentOffset } = state.doc.resolve(region.end);
+    const before = parent.textBetween(0, parentOffset, undefined, "\uFFFC");
+    host.element.toggleAttribute("data-space-before", /\S$/.test(before));
+    decorations.push(
+      Decoration.widget(region.end, host.element, { key: "mesura-live-transcript", side: -1 }),
+    );
+  }
+  return DecorationSet.create(state.doc, decorations);
 }
 
 export function ComposerLiveTranscript(props: {
@@ -60,9 +90,28 @@ export function ComposerLiveTranscript(props: {
   readonly hasCaret: () => boolean;
 }) {
   const shown = useLiveTranscriptInDraft(props.draftKey);
-  return shown && props.editor ? (
-    <PlacedLiveTranscript editor={props.editor} hasCaret={props.hasCaret} />
-  ) : null;
+  const { editor, draftKey, hasCaret } = props;
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: hands the draft's editor to the recording that writes into it, and takes it back
+  useLayoutEffect(() => {
+    if (!editor || draftKey === undefined) return;
+    let detach: (() => void) | null = null;
+    let left = false;
+    // The composer puts the draft into the editor in this same commit, after this effect.
+    queueMicrotask(() => {
+      if (!left && !editor.isDestroyed) detach = attachLiveDraftEditor(draftKey, editor, hasCaret);
+    });
+    return () => {
+      left = true;
+      detach?.();
+    };
+  }, [editor, draftKey, hasCaret]);
+  if (!editor) return null;
+  return (
+    <>
+      {shown ? <PlacedLiveTranscript editor={editor} hasCaret={hasCaret} /> : null}
+      <LiveDoubtHint editor={editor} />
+    </>
+  );
 }
 
 function PlacedLiveTranscript(props: {
@@ -72,8 +121,7 @@ function PlacedLiveTranscript(props: {
   const { editor, hasCaret } = props;
   const [element] = useState(() => {
     const created = document.createElement("span");
-    created.className =
-      "data-space-before:before:content-['_'] data-space-after:after:content-['_']";
+    created.className = "data-space-before:before:content-['_']";
     return created;
   });
 
@@ -84,7 +132,7 @@ function PlacedLiveTranscript(props: {
     };
     hosts.set(editor, { element, hasCaret });
     redraw();
-    const stopFollowing = keepNewestWordsInView(editor.view.dom, element);
+    const stopFollowing = keepNewestWordsInView(editor, element);
     return () => {
       stopFollowing();
       hosts.delete(editor);
@@ -96,7 +144,8 @@ function PlacedLiveTranscript(props: {
 }
 
 /** Scrolls the text box as words arrive, unless the user scrolled up to read. */
-function keepNewestWordsInView(scroller: HTMLElement, words: HTMLElement): () => void {
+function keepNewestWordsInView(editor: Editor, words: HTMLElement): () => void {
+  const scroller = editor.view.dom;
   /** How far below the visible text the newest word sits. */
   const hiddenHeight = () => {
     const bottom = [...words.getClientRects()].at(-1)?.bottom;
@@ -110,14 +159,19 @@ function keepNewestWordsInView(scroller: HTMLElement, words: HTMLElement): () =>
     following = hiddenHeight() <= 4;
   };
   const follow = () => {
-    const hidden = following ? hiddenHeight() : 0;
+    let hidden = following ? hiddenHeight() : 0;
+    if (hidden > 0 && editor.view.hasFocus() && hasTouchedDraft(editor.state)) {
+      // The user is writing further up: the newest words must not take the view from them.
+      const caret = editor.view.coordsAtPos(editor.state.selection.head);
+      hidden = Math.min(hidden, caret.top - scroller.getBoundingClientRect().top - 4);
+    }
     if (hidden > 0) scroller.scrollTop += Math.ceil(hidden);
   };
   // Returning to the recording's thread mounts the words already said.
   follow();
   const observer = new MutationObserver(follow);
   scroller.addEventListener("scroll", onScroll, { passive: true });
-  observer.observe(words, { childList: true, characterData: true, subtree: true });
+  observer.observe(scroller, { childList: true, characterData: true, subtree: true });
   return () => {
     scroller.removeEventListener("scroll", onScroll);
     observer.disconnect();

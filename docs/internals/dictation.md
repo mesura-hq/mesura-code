@@ -53,15 +53,70 @@ Two rules keep text from repeating or going missing across a dropped connection:
   outlives the socket by ten minutes. A client that never returns leaves the confirmed text in
   Transcriptions.
 
-Live capture and the recorder are two readers of one microphone. The client offers the live text to
-the job only when live capture is as long as the recording. Do not compare sample counts alone: both
-ends then agree on audio that starts late.
+Live capture and the recorder are two readers of one microphone, and on an Android phone live capture
+loses about 0.4% of the audio. The client offers the live text to the job when that loss is in crumbs,
+which cost no words in tests up to 2%, and refuses it when a whole stretch is missing
+([`liveCaptureGaps.ts`](../../apps/web/src/dictation/liveCaptureGaps.ts)). Do not go back to
+comparing lengths: a long phone recording then always waits for a second, paid transcription. Do not
+compare sample counts alone either: both ends then agree on audio that starts late. Each refusal is a
+`dictation` [client failure](client-failures.md) with the measured gaps.
 
-The words show in the composer where the marker would go in, as an editor decoration
-([`composerLiveTranscript.tsx`](../../apps/web/src/dictation/composerLiveTranscript.tsx)). They are
-not draft text until the job fills the marker, so drafts, undo and Send never see provisional words.
-The strip shows them only when no composer on screen would take the marker: another thread is open,
-or a question card has focus.
+### The words are draft text
+
+The words go into the draft as text while they arrive, in a place of their own
+([`liveWords.ts`](../../apps/web/src/dictation/liveWords.ts)), so the user can edit them, or write
+elsewhere, without stopping. Four rules hold it together:
+
+- **The user's edit wins.** Each word remembers what was heard. Later text, the job's final text
+  included, is compared word by word with what was heard before, and never rewrites a word the user
+  changed or deleted.
+- **The place is not the caret.** New words land at the place's end. One space on each side keeps
+  what the user types there outside it.
+- **Words wait while the user aims.** With a selection, jump labels or a half-typed Vim command on
+  screen, arriving words would move the target, so they are held and land together afterwards.
+- **Undo steps over them.** Their transactions stay out of the editor's history. Vim's `u` therefore
+  uses that history, not `composerUndo.ts`, in a draft that got dictated words.
+
+A provisional word is in the draft, so Send while recording stops the recording first, and an armed
+draft does not send while another recording writes into it.
+
+One set of rules changes the draft, whether an editor shows it or not. Without an editor
+([`storedDraft.ts`](../../apps/web/src/dictation/storedDraft.ts)) the stored text is read as a plain
+document, the words are found in it again, and the same transactions run on it. A reloaded page starts
+from the place the job's record noted (`wordsInDraft`), together with the text it describes: without
+that text nothing tells a word the user typed from the same word dictated. Do
+not add a second, text-only way to finish a draft: one that only appended the missing end lost every
+change inside the transcript.
+
+The strip shows the words only when no composer on screen would take them: another thread is open, or
+a question card has focus. An answer is not a composer draft, so question cards get the final text only.
+
+### Doubtful words and spoken corrections
+
+[`dictationReview.ts`](../../apps/server/src/dictation/dictationReview.ts) asks a small model about new
+words at each pause: which were probably misheard, which are names, and whether the user corrected
+something aloud ("perdón, quise decir…"). `gpt-live-transcribe` returns no confidence, so there is
+nothing cheaper to read it from. It runs through `codex app-server` on the ChatGPT subscription, one
+thread per recording: every request carries the user's global Codex instructions, which only an open
+thread reads from the cache. Without a Codex sign-in there are no marks, and dictation works as before.
+
+- The model gets only what was heard, never what the user typed among the words.
+- A mark never changes text by itself. A spoken correction does, and undo brings the words back.
+  Because it deletes text on a model's word, the client checks it first: the phrase must open with a
+  correction, hold no other sentence, be exactly as dictated and be finished, and the user must not
+  have changed the word by hand. Anything else leaves the text alone.
+- It runs only on a ChatGPT sign-in with OpenAI's own endpoint. An API key or another endpoint would be
+  charged for, or shown, what the user says.
+- The model's answer is matched by words, not characters: it drops commas often.
+
+### The user's own words
+
+`dictation.vocabularyHints` holds one word per line, or `word: what it is`
+([`dictationVocabulary.ts`](../../packages/shared/src/dictationVocabulary.ts)). The words go to the
+live transcription as keywords and the meanings as context; an uploaded recording gets only the words.
+The server then writes a taught word its way wherever only capitals, accents or spaces differ. Spaces
+count only where the word has parts ("Arch Linux" is "ArchLinux", "vi gilia" is not "Vigilia"), and
+words with signs ("C++", ".NET") are left out, because without the signs they are other words.
 
 OpenAI bills each segment rounded up to a whole second, so shorter segments cost more. To run it
 without a key, use the stand-in in
@@ -69,7 +124,8 @@ without a key, use the stand-in in
 
 ## The marker token
 
-When a recording stops, the client drops a marker into the draft at the caret. The marker is an
+When a recording stops, the client drops a marker into the draft: after the live words, or at the
+caret when the draft has none. The marker is an
 ordinary context link, `[Transcribing](t3-context://v1/dictation/<jobId>)`, defined in
 [`dictationSlots.ts`](../../packages/shared/src/dictationSlots.ts). It is text in the prompt, not an
 editor node, so a draft that is not mounted can still be filled: another thread, a reloaded tab, or

@@ -5123,7 +5123,7 @@ export function persistComposerDrafts(): boolean {
  * The store is touched only when the prompt changes: every `set` makes the persist middleware
  * save this tab's whole draft store, which would overwrite a draft another tab just saved.
  */
-function editComposerDraftPrompt(
+export function editComposerDraftPrompt(
   target: ComposerThreadTarget,
   edit: (prompt: string) => string | null,
 ): boolean {

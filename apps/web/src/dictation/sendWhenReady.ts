@@ -7,6 +7,8 @@ import { create } from "zustand";
 import { persist } from "zustand/middleware";
 
 import { useOwnDictationJobsStore } from "./dictationSessionStore";
+import { isRecordingInto } from "./liveDraft";
+import { useLiveTranscriptStore } from "./liveTranscriptStore";
 import { toastManager } from "~/components/ui/toast";
 import { type ComposerThreadTarget, useComposerDraftStore } from "~/composerDraftStore";
 import { randomUUID } from "~/lib/utils";
@@ -240,7 +242,8 @@ async function sendArmedDraft(
       ? useOwnDictationJobsStore.getState().jobs[entry.lastJobId]?.draftModelSelection
       : undefined,
     submissionContext: submissionContextReaders.get(key)?.() ?? null,
-    stillWanted: () => useSendWhenReadyStore.getState().drafts[key]?.armed === true,
+    stillWanted: () =>
+      useSendWhenReadyStore.getState().drafts[key]?.armed === true && !isRecordingInto(key),
   });
   if (result.kind === "turn-dispatched") {
     forgetDraftSendState(key);
@@ -306,6 +309,8 @@ function checkDraftsAfterChange() {
     }
     if (!sameMarkers(entry.markers, markers)) updateDraftSendState(entry.target, { markers });
     if (inFlight || decision !== "send") continue;
+    // Another recording is writing into it: the send waits for its last words, or its cancellation.
+    if (isRecordingInto(key)) continue;
     // The hold looks again once the thread's detail has loaded.
     if (availability === "loading") continue;
     sending.add(key);
@@ -332,6 +337,9 @@ function queueDraftCheck() {
   });
 }
 useComposerDraftStore.subscribe(queueDraftCheck);
+useLiveTranscriptStore.subscribe(({ transcript }, previous) => {
+  if (transcript === null && previous.transcript !== null) queueDraftCheck();
+});
 
 const armedThreads = createArmedThreadHold(queueDraftCheck, { need: "data", watchRequests: false });
 function holdArmedThreads({ drafts }: SendWhenReadyState) {

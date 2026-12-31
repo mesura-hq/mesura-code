@@ -404,6 +404,18 @@ it.layer(Layer.mergeAll(NodeServices.layer, NodeCrypto.layer))(
         }),
     );
 
+    it.effect("a finished job spells the user's own words their way", () =>
+      Effect.gen(function* () {
+        const harness = yield* startDictationJobs(withKey);
+        const received = yield* subscribeInto(harness.jobs);
+        yield* takeSnapshot(received);
+        yield* harness.jobs.start(startInput("job-own-words"));
+        yield* takeUpsert(received);
+        yield* (yield* Queue.take(harness.openAi.calls)).answer(200, "Abrí hyprland en mesura.");
+        assert.strictEqual((yield* takeUpsert(received)).text, "Abrí Hyprland en Mesura.");
+      }),
+    );
+
     it.effect(
       "dictation phase 1 AC5: retrying a failed job resends the stored audio under the same job id",
       () =>

@@ -17,6 +17,7 @@ export const CLIENT_FAILURE_KINDS = [
   "session",
   "connection",
   "query",
+  "dictation",
 ] as const;
 export const ClientFailureKind = Schema.Literals(CLIENT_FAILURE_KINDS);
 export type ClientFailureKind = typeof ClientFailureKind.Type;

@@ -1,6 +1,8 @@
 import { createInitialContext, processKeystroke, type VimContext } from "@vimee/core";
+import { msg } from "gt-react";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
+import { closeHistory, redo, undo, undoDepth } from "@tiptap/pm/history";
 import { TextSelection } from "@tiptap/pm/state";
 
 import { collapseExpandedComposerCursor, expandCollapsedComposerCursor } from "~/composer-logic";
@@ -13,6 +15,15 @@ import {
   serializeEditorDoc,
 } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 
+import { teachWordInDraft } from "~/dictation/dictationWords";
+import {
+  acceptLiveDoubt,
+  doubtAtCaret,
+  draftHasLiveWords,
+  liveWordsKey,
+  readLiveDoubts,
+} from "~/dictation/liveWords";
+
 import type { KeySurface } from "../keyEngine";
 import { updateKeyEngineSnapshot, type EngineModeLabel } from "../keyEngineStore";
 import { composerEditorElement, isComposerMenuOpen } from "../focusScope";
@@ -22,9 +33,12 @@ import { copyToClipboard } from "../clipboard";
 import { paintBlockCursor, paintEmptyLineCursor } from "../blockCursor";
 import {
   findOccurrences,
+  applyFlashLook,
   handleFlashKey,
   isFlashActive,
   startFlash,
+  startFlashPick,
+  type FlashPickTarget,
   type FlashProvider,
   type FlashTarget,
 } from "../flashSession";
@@ -73,7 +87,7 @@ export interface ComposerVimAdapter {
   insertAtEnd?(markdown: string): boolean;
 }
 
-const OWNED_BY_KEYMAP = new Set(["s", "[", "]"]);
+const OWNED_BY_KEYMAP = new Set(["s", "S", "z", "[", "]"]);
 const NORMAL_OWNED_BY_KEYMAP = new Set([":"]);
 /** Keys that, with no operator pending, delete whole lines in visual-line mode. */
 const LINE_DELETE_KEYS = new Set(["d", "x", "X", "D"]);
@@ -249,6 +263,8 @@ function enterInsert(): void {
     recordUndoState(prompt, cursor);
     insertStartOffset = cursor;
   }
+  const editor = activeEditor();
+  insertDepth = editor ? undoDepth(editor.state) : null;
   mode = "insert";
   session = null;
   pendingWrite = null;
@@ -279,6 +295,7 @@ function enterNormal(at?: number): void {
   context = contextAt(positionOf(snapshot.text, offset));
   recordUndoState(promptOf(snapshot), insertStartOffset ?? collapsedCursorOf(snapshot, offset));
   insertStartOffset = null;
+  noteInsertStep(editor);
   mode = "normal";
   markComposerVimMode("normal");
   paint();
@@ -324,10 +341,11 @@ function onEditorTransaction({ transaction }: { transaction: Transaction }): voi
   const editor = session.editor;
   const before = session.snapshot;
   const snapshot = snapshotComposerDoc(editor.state.doc);
-  let offset = offsetAtPmPosition(
-    snapshot,
-    transaction.mapping.map(pmPositionAt(before, currentOffset())),
-  );
+  // Dictated words say where the caret stays; a mapped cursor at their edge would go past them.
+  const position = transaction.getMeta(liveWordsKey)
+    ? editor.state.selection.from
+    : transaction.mapping.map(pmPositionAt(before, currentOffset()));
+  let offset = offsetAtPmPosition(snapshot, position);
   if (pendingWrite !== null && promptOf(snapshot) === pendingWrite.prompt) {
     offset = offsetOfCollapsedCursor(snapshot, pendingWrite.cursor);
     pendingWrite = null;
@@ -526,6 +544,9 @@ function handleNormalKey(token: string): boolean {
     stepUndoHistory(current, token === "u" ? undoComposerChange : redoComposerChange);
     return true;
   }
+  if (context.phase === "idle" && !isVisual() && token === "<CR>" && acceptDoubtAtCursor(current)) {
+    return true;
+  }
   const key = vimKey(token);
   if (key === null) return false;
 
@@ -534,6 +555,7 @@ function handleNormalKey(token: string): boolean {
   const beforeOffset = offsetOf(before, context.cursor.line, context.cursor.col);
   const selectionStart = visualSelectionStart(before);
   const linewise = deletesWholeLines(token);
+  const depthBefore = undoDepth(editor.state);
   forgetStaleRegisters();
   const result = processKeystroke(key.key, context, current.buffer, key.ctrl, false);
   context = result.newCtx;
@@ -543,8 +565,10 @@ function handleNormalKey(token: string): boolean {
   // (`ciw`, a visual `d`) as a `content-change`.
   const changed = text !== before;
   if (changed) {
+    forgetUndoneInserts(editor, depthBefore);
     const previousPrompt = promptOf(current.snapshot);
     recordUndoState(previousPrompt, collapsedCursorOf(current.snapshot, beforeOffset));
+    startHistoryStep(editor);
     applyingEdit = true;
     let snapshot: ComposerDocSnapshot;
     try {
@@ -581,10 +605,12 @@ function handleNormalKey(token: string): boolean {
 
   if (context.mode === "insert") {
     mode = "insert";
+    insertDepth = depthBefore;
     paintBlockCursor("mesura-composer-cursor", null, null);
     paintHighlight("mesura-composer-visual", []);
     markComposerVimMode(null);
     const snapshot = session!.snapshot;
+    if (!changed) startHistoryStep(editor);
     placeCaret(editor, pmPositionAt(snapshot, offset));
     if (!changed) insertStartOffset = collapsedCursorOf(snapshot, offset);
     session = null;
@@ -604,6 +630,58 @@ function visualSelectionStart(text: string): number | null {
   return context.mode === "visual-line" ? text.lastIndexOf("\n", start - 1) + 1 : start;
 }
 
+/** The editor's history as it was before `cw`, `o` or `i`, whose typing is one step with it. */
+let insertDepth: number | null = null;
+interface InsertSteps {
+  /** One editor shows many drafts, each with a history of its own. */
+  readonly draftKey: string;
+  readonly steps: ReadonlyArray<{ readonly from: number; readonly to: number }>;
+}
+const insertSteps = new WeakMap<Editor, InsertSteps>();
+
+function insertStepsOf(editor: Editor): InsertSteps["steps"] {
+  const known = insertSteps.get(editor);
+  return known?.draftKey === undoDraftKey() ? known.steps : [];
+}
+
+/** A new edit after an undo replaces the steps that were undone. */
+function forgetUndoneInserts(editor: Editor, depth: number): void {
+  const steps = insertStepsOf(editor).filter((step) => step.to <= depth);
+  insertSteps.set(editor, { draftKey: undoDraftKey(), steps });
+}
+
+/** What a command writes is not one step with an edit made right before it. */
+function startHistoryStep(editor: Editor): void {
+  if (draftHasLiveWords(editor.state)) editor.view.dispatch(closeHistory(editor.state.tr));
+}
+
+function noteInsertStep(editor: Editor): void {
+  const from = insertDepth;
+  insertDepth = null;
+  if (from === null || !draftHasLiveWords(editor.state)) return;
+  const to = undoDepth(editor.state);
+  if (to > from) forgetUndoneInserts(editor, from);
+  if (to - from > 1) {
+    const steps = [...insertStepsOf(editor), { from, to }];
+    insertSteps.set(editor, { draftKey: undoDraftKey(), steps });
+  }
+  // What follows starts a step of its own.
+  startHistoryStep(editor);
+}
+
+/** One Vim step through the editor's own history. False when there is none. */
+function stepEditorHistory(editor: Editor, isUndo: boolean): boolean {
+  const depth = undoDepth(editor.state);
+  const insert = insertStepsOf(editor).find((step) => (isUndo ? step.to : step.from) === depth);
+  const target = isUndo ? (insert?.from ?? depth - 1) : (insert?.to ?? depth + 1);
+  let hasMoved = false;
+  while (undoDepth(editor.state) !== target) {
+    if (!(isUndo ? undo : redo)(editor.state, editor.view.dispatch)) break;
+    hasMoved = true;
+  }
+  return hasMoved;
+}
+
 /**
  * `u` or `<C-r>`, `count` times, through the draft's history. The restored
  * prompt is written through the composer, as a restored draft is; the cursor
@@ -613,6 +691,19 @@ function stepUndoHistory(
   current: Session,
   step: (draftKey: string, prompt: string, cursor: number) => ComposerUndoStep | null,
 ): void {
+  if (draftHasLiveWords(current.editor.state)) {
+    // Dictated words arrive between the user's edits; the editor's history steps over them.
+    for (let repeat = Math.max(1, context.count); repeat > 0; repeat -= 1) {
+      if (!stepEditorHistory(current.editor, step === undoComposerChange)) break;
+    }
+    const { editor } = current;
+    const snapshot = snapshotComposerDoc(editor.state.doc);
+    session = { editor, snapshot, buffer: new ComposerTextBuffer(snapshot.text) };
+    const offset = offsetAtPmPosition(snapshot, editor.state.selection.from);
+    context = contextAt(positionOf(snapshot.text, clampToCharacter(snapshot, offset)));
+    paint();
+    return;
+  }
   let prompt = promptOf(current.snapshot);
   let cursor = collapsedCursorOf(current.snapshot, currentOffset());
   let moved = false;
@@ -681,6 +772,173 @@ const composerFlashProvider: FlashProvider = {
     paint();
   },
 };
+
+function placeCursorAt(current: Session, position: number): void {
+  const { snapshot } = current;
+  const offset = clampToCharacter(snapshot, offsetAtPmPosition(snapshot, position));
+  context = contextAt(positionOf(snapshot.text, offset));
+  paint();
+}
+
+/** To the next or previous word dictation doubts, around the draft's ends. */
+function moveToDoubt(direction: 1 | -1): void {
+  const current = currentSession();
+  if (!current) return;
+  const cursor = pmPositionAt(current.snapshot, currentOffset());
+  const doubts = readLiveDoubts(current.editor.state);
+  const target =
+    direction === 1
+      ? (doubts.find((doubt) => doubt.from > cursor) ?? doubts[0])
+      : (doubts.findLast((doubt) => doubt.to <= cursor) ?? doubts.at(-1));
+  if (target) placeCursorAt(current, target.from);
+  else updateKeyEngineSnapshot({ notice: msg("no doubtful words") });
+}
+
+/** Writes what was probably said, and goes on to the next doubt so Enter can be pressed again. */
+function acceptDoubtAtCursor(current: Session): boolean {
+  const { editor } = current;
+  const doubt = doubtAtCaret(editor.state);
+  if (!doubt) return false;
+  editor.view.dispatch(closeHistory(acceptLiveDoubt(editor.state, doubt)));
+  const next = currentSession();
+  if (!next) return true;
+  const following = readLiveDoubts(editor.state).find((other) => other.from > doubt.from);
+  placeCursorAt(next, following?.from ?? doubt.from);
+  return true;
+}
+
+/** Teaches dictation a word of the draft, and comes back from the dialog in the mode it left. */
+export function teachWord(editor: Editor, range?: { from: number; to: number }): void {
+  const draftKey = undoDraftKey();
+  const current = composerNormalOffset() === null ? null : session;
+  // Words may land before the cursor while the dialog is open.
+  let position = current ? pmPositionAt(current.snapshot, currentOffset()) : null;
+  const follow = ({ transaction }: { readonly transaction: Transaction }) => {
+    if (position !== null) position = transaction.mapping.map(position);
+  };
+  editor.on("transaction", follow);
+  // Asked for as the dialog closes: a key typed in it would cancel an earlier resume.
+  const isOnScreen = () => undoDraftKey() === draftKey;
+  teachWordInDraft(editor, { draftKey, range, isOnScreen }, () => {
+    editor.off("transaction", follow);
+    if (position === null || editor.isDestroyed || !isOnScreen()) return;
+    const snapshot = snapshotComposerDoc(editor.state.doc);
+    resumeComposerNormalOnFocus(
+      collapsedCursorOf(snapshot, offsetAtPmPosition(snapshot, position)),
+    );
+  });
+}
+
+/** The selected words, or the one under the cursor, as Vim's own `zg` takes them. */
+function teachWordAtCursor(): void {
+  const current = currentSession();
+  if (!current) return;
+  const { editor, snapshot } = current;
+  const offset = currentOffset();
+  let span = composerWords(snapshot.text).find(
+    ({ start, last }) => start <= offset && offset <= last,
+  );
+  if (isVisual() && context.visualAnchor) {
+    const anchor = offsetOf(snapshot.text, context.visualAnchor.line, context.visualAnchor.col);
+    span = { start: Math.min(anchor, offset), last: Math.max(anchor, offset) };
+  }
+  const marked = isVisual() ? null : doubtAtCaret(editor.state);
+  if (marked) teachWord(editor, marked);
+  else if (span) {
+    teachWord(editor, {
+      from: pmPositionAt(snapshot, span.start),
+      to: pmPositionAt(snapshot, span.last) + 1,
+    });
+  } else updateKeyEngineSnapshot({ notice: msg("no word here") });
+}
+
+interface ComposerWord {
+  readonly start: number;
+  /** The word's last character. */
+  readonly last: number;
+}
+
+/** The words of the shown text. Punctuation at either side is not part of one. */
+function composerWords(text: string): ComposerWord[] {
+  return [...text.matchAll(/[\p{L}\p{N}_](?:[^\s\uE000-\uF8FF\uFFFC]*[\p{L}\p{N}_])?/gu)].map(
+    (match) => ({ start: match.index, last: match.index + match[0].length - 1 }),
+  );
+}
+
+/** One label per offset on screen, nearest `from` first. */
+function wordTargets(
+  current: Session,
+  offsets: ReadonlyArray<number>,
+  from: number,
+): FlashPickTarget[] {
+  const bounds = current.editor.view.dom.getBoundingClientRect();
+  return offsets
+    .toSorted((left, right) => Math.abs(left - from) - Math.abs(right - from))
+    .flatMap((offset) => {
+      const position = pmPositionAt(current.snapshot, offset);
+      const range = domRange(current.editor, position, position + 1);
+      const rect = range?.getBoundingClientRect();
+      const isShown = rect && rect.top >= bounds.top - 1 && rect.bottom <= bounds.bottom + 1;
+      return range && isShown ? [{ id: String(offset), range }] : [];
+    });
+}
+
+/**
+ * Like the chat's cite, by word: a label on every word's first letter, then one after every word's
+ * end from there on. What lies between is selected, so the next key is the operator (`c`, `d`, `y`).
+ */
+function pickWordStart(): void {
+  const current = currentSession();
+  if (!current) return;
+  applyFlashLook("composer");
+  const words = composerWords(current.snapshot.text);
+  const started = startFlashPick({
+    scope: "composer",
+    hint: msg("words: where it starts"),
+    placement: "over",
+    backdrop: composerFlashProvider.backdrop(),
+    targets: wordTargets(
+      current,
+      words.map((word) => word.start),
+      currentOffset(),
+    ),
+    pick: (target) => pickWordEnd(Number(target.id)),
+  });
+  if (!started) updateKeyEngineSnapshot({ notice: msg("no words here") });
+}
+
+function pickWordEnd(start: number): void {
+  const current = currentSession();
+  if (!current) return;
+  applyFlashLook("composer");
+  const position = pmPositionAt(current.snapshot, start);
+  const startRange = domRange(current.editor, position, position + 1);
+  startFlashPick({
+    scope: "composer",
+    hint: msg("words: where it ends"),
+    placement: "after",
+    backdrop: composerFlashProvider.backdrop(),
+    // The word's own end is the nearest, so it always gets the first label.
+    targets: wordTargets(
+      current,
+      composerWords(current.snapshot.text).flatMap((word) =>
+        word.last >= start ? [word.last] : [],
+      ),
+      start,
+    ),
+    marked: startRange ? [startRange] : [],
+    pick: (target) => {
+      const { text } = current.snapshot;
+      context = {
+        ...contextAt(positionOf(text, Number(target.id))),
+        mode: "visual",
+        visualAnchor: positionOf(text, start),
+      };
+      markComposerVimMode("visual");
+      paint();
+    },
+  });
+}
 
 /**
  * Where each logical line starts on screen, for the expanded composer's
@@ -807,7 +1065,20 @@ export const composerSurface: KeySurface = {
     return handleNormalKey(token);
   },
   runCommand(command) {
-    if (command !== "flash.jump" || mode !== "normal") return false;
+    if (mode !== "normal") return false;
+    if (command === "dictation.nextDoubt" || command === "dictation.previousDoubt") {
+      moveToDoubt(command === "dictation.nextDoubt" ? 1 : -1);
+      return true;
+    }
+    if (command === "dictation.addWord") {
+      teachWordAtCursor();
+      return true;
+    }
+    if (command === "flash.words") {
+      pickWordStart();
+      return true;
+    }
+    if (command !== "flash.jump") return false;
     startFlash(composerFlashProvider);
     return true;
   },

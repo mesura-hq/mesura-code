@@ -115,12 +115,34 @@ export const DictationLiveCommand = Schema.Union([
     type: Schema.Literal("cancel"),
     sessionId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
   }),
+  /**
+   * Asks a small model about the words just heard. The first on a socket may be empty:
+   * it only gets the model ready.
+   */
+  Schema.Struct({
+    type: Schema.Literal("review"),
+    id: NonNegativeInt,
+    before: Schema.String.check(Schema.isMaxLength(2_000)),
+    text: Schema.String.check(Schema.isMaxLength(20_000)),
+  }),
 ]);
 export type DictationLiveCommand = typeof DictationLiveCommand.Type;
 
 /** `reconnecting`: the transcription service dropped; the server keeps the audio and resends it. */
 export const DictationLiveStatus = Schema.Literals(["connecting", "listening", "reconnecting"]);
 export type DictationLiveStatus = typeof DictationLiveStatus.Type;
+
+export const DictationReview = Schema.Struct({
+  /** Words of the text that were probably misheard, and what was probably said. */
+  doubts: Schema.Array(Schema.Struct({ word: Schema.String, likely: Schema.String })),
+  /** Names and terms of the user's own in the text, right or not: the likeliest to be misheard. */
+  names: Schema.Array(Schema.String),
+  /** What the user corrected aloud. `spoken` only gave the correction and leaves the text. */
+  correction: Schema.NullOr(
+    Schema.Struct({ wrong: Schema.String, right: Schema.String, spoken: Schema.String }),
+  ),
+});
+export type DictationReview = typeof DictationReview.Type;
 
 export const DictationLiveEvent = Schema.Union([
   /** First on every socket. `confirmed` is the whole confirmed text, so it replaces the client's. */
@@ -138,6 +160,12 @@ export const DictationLiveEvent = Schema.Union([
     status: DictationLiveStatus,
   }),
   Schema.Struct({ type: Schema.Literal("finished") }),
+  /** The answer to `review`; `null` when the model could not be asked. */
+  Schema.Struct({
+    type: Schema.Literal("review"),
+    id: NonNegativeInt,
+    review: Schema.NullOr(DictationReview),
+  }),
   /** Live text ended; the recording itself continues and is transcribed whole when it stops. */
   Schema.Struct({ type: Schema.Literal("unavailable"), reason: Schema.String }),
 ]);

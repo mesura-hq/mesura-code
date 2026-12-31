@@ -213,17 +213,37 @@ On web and desktop, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash t
 ## Voice dictation
 
 Mesura Code transcribes on its server with your OpenAI key. Set the key once in **Settings →
-Dictation**; every device connected to that server uses it. The same page takes vocabulary hints,
-one name or term per line, for words the transcription should spell correctly.
+Dictation**; every device connected to that server uses it.
 
 Press `mod+shift+d` to start or stop recording outside the terminal. You can also select the microphone beside Send. The strip above the composer shows the
 elapsed time, a live waveform, and pause, restart, cancel and stop. Stop and transcribe ends the
 recording; the composer stays editable the whole time.
 
-Your words appear in the message box as you speak, where the cursor is. Gray words may still change.
-You can correct dictated text once you stop. If the connection drops, the recording continues and
+Your words appear in the message box as you speak, where the cursor was when you started. Gray words
+may still change. You can correct any word, or write elsewhere in the message, while you keep
+talking: dictation never changes a word you edited. If the connection drops, the recording continues and
 the text catches up later. Live text costs about three times as much as transcribing after you stop.
 Turn **Live text** off in **Settings → Dictation** to transcribe only when you stop.
+
+While live text is on and Codex is signed in on the server, a small ChatGPT model on your
+subscription reads the words too:
+
+- A red underline marks a word that was probably misheard, and a yellow one marks a name to check.
+  Tap or click the word to replace it or to confirm it.
+- To correct yourself aloud, say for example "perdón, quise decir el jueves". The earlier word
+  changes and the phrase goes away. Undo brings both back.
+
+With Vim keys on, `]d` and `[d` go to the next and previous marked word and Enter accepts it. `S`
+puts a label on every word, to pick where a selection starts and ends.
+
+### Teach dictation your words
+
+Choose **Add word to dictation** in the command palette for a name or term that dictation gets wrong.
+Write it as it should be spelled and, if other words sound the same, say what it is. In the message,
+use the book button on a yellow word, or `zg` on any word with Vim keys. The full list is in
+**Settings → Dictation → Vocabulary hints**, one per line, such as `Hyprland` or
+`Nimbus: the agent that runs on the home server`. Dictation then writes the word your way every time,
+capitals included.
 
 Dictation records from the first connected microphone in **Settings → Voice → Microphone**, then
 the next one, then the system default. Before transcribing, the server cuts the silence out of the
@@ -234,8 +254,8 @@ speech fails as "No speech detected"; **Retry** sends the whole recording.
 A recording belongs to the chat you started it in. If you open another chat while you speak, the
 text still goes to the first chat, and Send mode sends it there. While it records, that chat's row in
 the sidebar shows a sound wave: select the wave to stop and deliver the recording in its current
-mode. The wave stays, in grey, until the text arrives. A recording started in a new thread goes to
-the chat where you stop it.
+mode. The wave stays, in grey, until the text arrives. A recording started in a new thread stays
+there once its words appear; without live text it goes to the chat where you stop it.
 
 The mode button cycles through three modes:
 

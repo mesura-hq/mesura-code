@@ -211,6 +211,7 @@
     "./renamedKeybindingCommands": "./src/renamedKeybindingCommands.ts",
     "./composerControlCommand": "./src/composerControlCommand.ts",
     "./dictationSlots": "./src/dictationSlots.ts",
+    "./dictationVocabulary": "./src/dictationVocabulary.ts",
     "./paymentDomains": "./src/paymentDomains.ts",
     "./timelineActivity": "./src/timelineActivity.ts",
     "./pinOrderKey": "./src/pinOrderKey.ts",

@@ -7,6 +7,8 @@ import {
   openProjectIconFileDialog,
   ProjectIconFileDialogHost,
 } from "./projects/ProjectIconFileDialog";
+import { isAddDictationWordOpen, openAddDictationWord } from "../dictation/dictationWords";
+import { AddDictationWordDialogHost } from "./dictation/AddDictationWordDialog";
 import { openTranscriptionsList, TranscriptionsListHost } from "./dictation/TranscriptionsList";
 import {
   keepFocusInFileManager,
@@ -35,6 +37,7 @@ import {
   GitCompareArrowsIcon,
   PenToolIcon,
   ImageIcon,
+  BookPlusIcon,
   MicIcon,
   MessagesSquareIcon,
   ServerIcon,
@@ -463,6 +466,7 @@ export function CommandPalette({ children }: { children: ReactNode }) {
         </CommandDialog>
       </ComposerHandleContext>
       <TranscriptionsListHost />
+      <AddDictationWordDialogHost />
       <ProjectIconFileDialogHost />
       <ProjectIconDiscoveryDialogHost />
     </>
@@ -530,6 +534,8 @@ function CommandPaletteDialog(props: {
           if (serveSidebarFocusRequest()) return;
           // Fork: an open scratchpad takes the keyboard back (src/scratchpad).
           if (handOffFocusToScratchpad()) return;
+          // Fork: the "Add word to dictation" dialog took the keyboard when its row opened it.
+          if (isAddDictationWordOpen()) return;
           if (returnFocus === false) return;
           // Fork: Vim mode returns to the chat, or to the composer's mode, it left.
           if (restorePaletteOrigin()) return;
@@ -2576,6 +2582,24 @@ function OpenCommandPaletteDialog(props: {
     icon: <MicIcon className={ITEM_ICON_CLASS} />,
     run: async () => {
       openTranscriptionsList(currentProjectEnvironmentId ?? primaryEnvironmentId);
+    },
+  });
+  actionItems.push({
+    value: "dictation.add-word",
+    kind: "action",
+    title: gt`Add word to dictation`,
+    searchTerms: [
+      "dictation",
+      "vocabulary",
+      "dictionary",
+      "name",
+      "palabra",
+      "vocabulario",
+      "dictado",
+    ],
+    icon: <BookPlusIcon className={ITEM_ICON_CLASS} />,
+    run: async () => {
+      openAddDictationWord({ environmentId: currentProjectEnvironmentId, term: "" });
     },
   });
   const rootGroups = buildRootGroups({ actionItems, recentThreadItems }, messages);

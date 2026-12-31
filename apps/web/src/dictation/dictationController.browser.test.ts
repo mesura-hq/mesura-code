@@ -13,7 +13,9 @@ import {
   type DictationMode,
 } from "@t3tools/contracts/dictation";
 import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { findDictationSlots } from "@t3tools/shared/dictationSlots";
+import { findDictationSlots, formatDictationSlot } from "@t3tools/shared/dictationSlots";
+import { Editor } from "@tiptap/core";
+import StarterKit from "@tiptap/starter-kit";
 import * as Atom from "effect/reactivity/Atom";
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
@@ -48,6 +50,8 @@ vi.mock("@t3tools/client-runtime/state/attachments", async (importOriginal) => {
   };
 });
 
+import { ComposerLiveTranscriptExtension } from "./composerLiveTranscript";
+import { attachLiveDraftEditor } from "./liveDraft";
 import { ToastProvider, toastManager } from "~/components/ui/toast";
 import {
   COMPOSER_DRAFT_STORAGE_KEY,
@@ -149,7 +153,7 @@ async function setupBrowserFixture0() {
   };
 }
 
-const promptOf = (target: typeof draftTarget) =>
+const promptOf = (target: typeof draftTarget | DraftId) =>
   useComposerDraftStore.getState().getComposerDraft(target)?.prompt ?? "";
 const prompt = () => promptOf(draftTarget);
 const markers = () => findDictationSlots(prompt()).map((slot) => slot.jobId);
@@ -1157,6 +1161,42 @@ describe("a recording stays on the thread it started in", () => {
     expect(findDictationSlots(promptOf(otherDraftTarget)).map((slot) => slot.jobId)).toEqual([
       lastJobId(),
     ]);
+    useComposerDraftStore.getState().clearComposerContent(newThreadDraft);
+  });
+
+  it("ends in the new-thread draft that holds its words", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const newThreadDraft = DraftId.make("dictation-controller-new-thread-words");
+    unregister();
+    const releaseDraft = registerDictationComposer({
+      environmentId,
+      target: { kind: "draft", draftId: newThreadDraft },
+      draftTarget: newThreadDraft,
+      insertSlot: () => true,
+    });
+    extraRegistrations.push(releaseDraft);
+    const editor = new Editor({ extensions: [StarterKit, ComposerLiveTranscriptExtension] });
+    const detach = attachLiveDraftEditor(newThreadDraft, editor, () => false);
+
+    await startDictation();
+    const live = { provisional: "", phase: "listening", reason: null } as const;
+    useLiveTranscriptStore.setState({ transcript: { ...live, confirmed: "uno dos" } });
+    expect(editor.getText().trim()).toBe("uno dos");
+    useComposerDraftStore.getState().setPrompt(newThreadDraft, editor.getText().trim());
+    detach();
+    releaseDraft();
+    showThreadComposer(otherThreadId);
+    await stopDictation();
+
+    const jobId = lastJobId();
+    expect(useOwnDictationJobsStore.getState().jobs[jobId]?.target).toEqual({
+      kind: "draft",
+      draftId: newThreadDraft,
+    });
+    expect(promptOf(otherDraftTarget)).toBe("");
+    expect(promptOf(newThreadDraft)).toBe(`uno dos ${formatDictationSlot(jobId)}`);
+    useLiveTranscriptStore.setState({ transcript: null, stopped: {} });
+    editor.destroy();
     useComposerDraftStore.getState().clearComposerContent(newThreadDraft);
   });
 });
