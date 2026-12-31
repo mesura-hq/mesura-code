@@ -9,6 +9,7 @@ import {
   type EnvironmentSessionPrincipalShape,
 } from "@t3tools/contracts/environmentHttp";
 import { VoiceConversationError } from "@t3tools/contracts/voiceConversation";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -90,6 +91,8 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
               ),
             ),
         ),
+      onCleanup: (attempt) =>
+        Effect.runPromiseWith(historyServices)(history.recordDiagnostics(attempt)),
       onSweep: () => Effect.runPromiseWith(historyServices)(history.retryPendingServerEnds),
     });
     yield* Effect.addFinalizer(() => Effect.promise(() => sessions.close()));
@@ -161,10 +164,12 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
             mode: payload.mode,
           }).pipe(Effect.mapError(() => safeError(null)));
           if (context === null) return yield* failEnvironmentNotFound("thread_not_found");
+          const beforeProvider = yield* Clock.currentTimeMillis;
           const created = yield* Effect.tryPromise({
             try: () => sessions.create({ ...payload, apiKey, ownerId, context }),
             catch: safeError,
           });
+          const beforeHistory = yield* Clock.currentTimeMillis;
           // A call nobody can find in the history is not left running.
           yield* history
             .start(call)
@@ -175,6 +180,18 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
                 ),
               ),
             );
+          yield* history.recordDiagnostics({
+            ...call,
+            setup: {
+              model: VOICE_SESSION_MODEL,
+              voice: payload.voice,
+              language: payload.language,
+              mode: payload.mode,
+              ...(payload.handsFree === undefined ? {} : { handsFree: payload.handsFree }),
+              providerMs: beforeHistory - beforeProvider,
+              historyMs: (yield* Clock.currentTimeMillis) - beforeHistory,
+            },
+          });
           return created;
         }),
       )
@@ -187,6 +204,13 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
             try: () => sessions.heartbeat(payload.sessionId, ownerId),
             catch: safeError,
           });
+          if (payload.diagnostics)
+            yield* history.recordDiagnostics({
+              callId: payload.sessionId,
+              ownerId,
+              snapshot: payload.diagnostics,
+              final: false,
+            });
           return { ok: true };
         }),
       )
@@ -214,6 +238,13 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
             ownerId,
             lastSequence: payload.lastSequence,
           });
+          if (payload.diagnostics)
+            yield* history.recordDiagnostics({
+              callId: payload.sessionId,
+              ownerId,
+              snapshot: payload.diagnostics,
+              final: true,
+            });
           if (Option.isSome(cleanupFailure)) return yield* cleanupFailure.value;
           return { ok: true };
         }),

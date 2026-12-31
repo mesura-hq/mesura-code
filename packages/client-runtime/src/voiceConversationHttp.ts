@@ -1,6 +1,7 @@
 import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import type {
   VoiceConversationCreateInput,
+  VoiceDiagnostics,
   VoiceTranscriptAppendInput,
 } from "@t3tools/contracts/voiceConversation";
 import * as Effect from "effect/Effect";
@@ -133,12 +134,20 @@ export const createVoiceConversation = (
     ({ client, headers }) => client.create({ headers, payload }),
   );
 
-export const heartbeatVoiceConversation = (prepared: PreparedConnection, sessionId: string) =>
+export const heartbeatVoiceConversation = (
+  prepared: PreparedConnection,
+  sessionId: string,
+  diagnostics?: VoiceDiagnostics,
+) =>
   request(
     prepared,
     (urls) => urls.heartbeat(),
     "POST",
-    ({ client, headers }) => client.heartbeat({ headers, payload: { sessionId } }),
+    ({ client, headers }) =>
+      client.heartbeat({
+        headers,
+        payload: { sessionId, ...(diagnostics ? { diagnostics } : {}) },
+      }),
   );
 
 /** Ends the call. `lastSequence` declares its final transcript boundary. */
@@ -147,6 +156,7 @@ export const endVoiceConversation = (
   sessionId: string,
   lastSequence?: number,
   owner?: VoiceHistoryOwnerGuard,
+  diagnostics?: VoiceDiagnostics,
 ) =>
   request(
     prepared,
@@ -155,7 +165,11 @@ export const endVoiceConversation = (
     ({ client, headers }) =>
       client.end({
         headers,
-        payload: lastSequence === undefined ? { sessionId } : { sessionId, lastSequence },
+        payload: {
+          sessionId,
+          ...(lastSequence === undefined ? {} : { lastSequence }),
+          ...(diagnostics ? { diagnostics } : {}),
+        },
       }),
     owner,
   );

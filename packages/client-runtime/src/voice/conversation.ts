@@ -1,5 +1,6 @@
 import type {
   VoiceAgentContext,
+  VoiceDiagnosticKind,
   VoiceConversationMode,
   VoiceConversationPreferences,
 } from "@t3tools/contracts/voiceConversation";
@@ -18,6 +19,7 @@ interface PendingRequest extends VoiceAgentRequest {
   readonly inputBytes: number;
   readonly transcriptOffset: number;
   observedTurnId: string | null;
+  outcomeRecorded?: boolean;
   /** Turns the thread showed before dispatch. A stale snapshot can report one as latest again. */
   precedingTurnIds: ReadonlySet<string>;
 }
@@ -34,6 +36,7 @@ export interface VoiceConversationOptions extends VoiceConversationPreferences {
   readonly mode: VoiceConversationMode;
   readonly send: (event: Record<string, unknown>) => void;
   readonly dispatch: (request: VoiceAgentRequest) => Promise<void>;
+  readonly record?: (kind: VoiceDiagnosticKind, id?: string, speechOffsetMs?: number) => void;
   readonly onStatus: (status: string) => void;
   readonly onError: (message: string) => void;
   readonly makeId: () => string;
@@ -211,7 +214,11 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
   };
 
   const clearPendingRequests = () => {
-    for (const delegation of awaitingTranscript) clearTranscriptTimer(delegation);
+    for (const request of queue) options.record?.("discarded", request.delegationId);
+    for (const delegation of awaitingTranscript) {
+      options.record?.("discarded", delegation.id);
+      clearTranscriptTimer(delegation);
+    }
     queue.length = 0;
     awaitingTranscript.length = 0;
     transcripts.length = 0;
@@ -223,6 +230,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     delegationId: string | null,
     message = "The voice request buffer is full. I removed the waiting follow-ups. The active task continues. End this call and start another before sending more requests.",
   ) => {
+    options.record?.("blocked", delegationId ?? undefined);
     requestsBlocked = true;
     clearPendingRequests();
     options.onError(message);
@@ -476,6 +484,12 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     );
   };
 
+  const recordOutcome = (request: PendingRequest, kind: "failed" | "completed" | "interrupted") => {
+    if (request.outcomeRecorded) return;
+    request.outcomeRecorded = true;
+    options.record?.(kind, request.delegationId);
+  };
+
   const pump = async () => {
     if (closed || requestsBlocked || dispatching || active || !snapshot) return;
     if (isInteractionBlocked()) {
@@ -494,7 +508,9 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     reportStatus("Asking the agent");
     append("thinking", "", next.delegationId);
     try {
+      options.record?.("dispatch", next.delegationId);
       await options.dispatch(next);
+      if (!closed) options.record?.("accepted", next.delegationId);
       if (!closed && active === next && !isInteractionBlocked()) {
         const progressAlreadySpoken =
           lastSpokenProgress !== null && lastSpokenProgress.turnId === requestTurnId();
@@ -509,6 +525,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       }
     } catch (error) {
       if (!closed && active === next) {
+        recordOutcome(next, "failed");
         active = null;
         const message =
           error instanceof Error ? error.message : "The request could not reach the agent.";
@@ -529,6 +546,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
   };
 
   const reportUnmatchedSpeech = (delegationId: string) => {
+    options.record?.("unmatched", delegationId);
     const message =
       "I could not match an earlier request to its full transcript. Please repeat it.";
     options.onError(message);
@@ -565,6 +583,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         awaitingTranscript.shift();
         // Live occasionally hands off again during its own answer, without
         // any new user speech. Do not speak over the next question.
+        options.record?.("unmatched", delegation.id);
         append("thinking", "No new user speech for this handoff.", delegation.id);
         continue;
       }
@@ -590,6 +609,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     awaitingTranscript.shift();
     // Consume empty speech too. Leaving it pending made collectRequests loop forever.
     if (!userText) {
+      options.record?.("unmatched", delegation.id);
       options.onError("The voice request was empty. Please repeat it.");
       return;
     }
@@ -637,6 +657,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     } else {
       voiceHistory[historyIndex] = entry;
     }
+    options.record?.("queued", delegation.id);
     queue.push(request);
     reportQueue();
     if (isInteractionBlocked()) {
@@ -660,6 +681,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         activityRequestId(activity.payload) === active!.messageId,
     );
     if (startFailure) {
+      recordOutcome(active, "failed");
       const failedRequest = active;
       active = null;
       const detail =
@@ -679,13 +701,22 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       void pump();
       return;
     }
+    const turn = snapshot.latestTurn;
+    const ownedTurnId = requestTurnId();
+    // The shell can still show an approval after detail reports a terminal turn.
+    // Wait for approval and final text before speaking, even when the outcome is known.
+    if (
+      turn &&
+      turn.state !== "running" &&
+      (ownedTurnId === null ? turn.userMessageId === active.messageId : turn.turnId === ownedTurnId)
+    ) {
+      recordOutcome(active, turn.state === "error" ? "failed" : turn.state);
+    }
     if (isInteractionBlocked()) {
       reportInteractionBlock();
       return;
     }
-    const turn = snapshot.latestTurn;
     if (!turn) return;
-    const ownedTurnId = requestTurnId();
     // latestTurn alone cannot prove a replacement: a late checkpoint can report an earlier turn
     // as latest while the session still runs this request. Checking only turns seen before
     // dispatch missed an earlier turn this call never saw. The session's activeTurnId is the
@@ -700,6 +731,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       return;
     if (ownedTurnId !== null && turn.turnId !== ownedTurnId) {
       const delegationId = active.delegationId;
+      recordOutcome(active, "interrupted");
       active = null;
       options.onError("A newer thread turn replaced this voice request before it completed.");
       append(
@@ -720,6 +752,8 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
           message.turnId === turn.turnId,
       );
     if (!ownsTurn) return;
+    if (active.observedTurnId === null && turn.state === "running")
+      options.record?.("running", active.delegationId);
     active.observedTurnId = turn.turnId;
     if (turn.state === "running") {
       reportProgress(turn, active.delegationId);
@@ -770,6 +804,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       if (closed) return;
       if (requestsBlocked) {
         if (event.type === "session.delegation.created" && event.delegation.target === "client") {
+          options.record?.("blocked", event.delegation.id, event.offset_ms);
           // Cancel the provider's automatic acknowledgement for work we will not dispatch.
           append("thinking", REQUEST_LIMIT_STATUS, event.delegation.id);
         }
@@ -824,9 +859,11 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         event.delegation.target === "client"
       ) {
         if (seenDelegations.has(event.delegation.id)) return;
+        options.record?.("delegated", event.delegation.id, event.offset_ms);
         // A quiet append cancels the automatic acknowledgement while transcript collection catches up.
         append("thinking", "", event.delegation.id);
         if (discardedThroughOffset !== null && event.offset_ms <= discardedThroughOffset) {
+          options.record?.("discarded", event.delegation.id);
           // A delayed delegation inside the canceled interval must not consume fresh speech.
           append(
             "thinking",

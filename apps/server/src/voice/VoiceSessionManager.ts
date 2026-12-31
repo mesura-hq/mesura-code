@@ -41,13 +41,20 @@ export interface VoiceSessionManagerOptions {
   readonly scheduleSweep?: (sweep: () => Promise<void>, intervalMs: number) => () => void;
   /** Records a call the server ended at the heartbeat lease or the 15-minute limit. */
   readonly onServerEnd?: (end: VoiceSessionServerEnd) => Promise<void>;
+  readonly onCleanup?: (input: {
+    readonly callId: string;
+    readonly ownerId: string;
+    readonly attempts: number;
+    readonly confirmed: boolean;
+    readonly durationMs: number;
+  }) => Promise<void>;
   /** Runs at the end of every sweep, with or without live sessions, e.g. to retry records. */
   readonly onSweep?: () => Promise<void>;
 }
 
 /** Manager overrides for the voice HTTP layer. Production uses the defaults. */
 export const VoiceSessionManagerConfig = Context.Reference<
-  Omit<VoiceSessionManagerOptions, "onServerEnd" | "onSweep">
+  Omit<VoiceSessionManagerOptions, "onServerEnd" | "onSweep" | "onCleanup">
 >("t3/voice/VoiceSessionManagerConfig", { defaultValue: () => ({}) });
 
 // oxlint-disable-next-line effecttsgo/extends-native-error -- Promise-based manager errors carry HTTP status into the Effect boundary.
@@ -221,9 +228,21 @@ export function createVoiceSessionManager(
       }
       throw cleanupError();
     })();
-    session.cleanupPromise = cleanupPromise;
-    return cleanupPromise.finally(() => {
-      if (session.cleanupPromise === cleanupPromise) delete session.cleanupPromise;
+    const onCleanup = options.onCleanup;
+    const observed = onCleanup
+      ? cleanupPromise.finally(() =>
+          onCleanup({
+            callId: session.sessionId,
+            ownerId: session.ownerId,
+            attempts: session.hangupAttempts,
+            confirmed: session.providerClosed,
+            durationMs: Math.max(0, now() - timestamp),
+          }).catch(() => undefined),
+        )
+      : cleanupPromise;
+    session.cleanupPromise = observed;
+    return observed.finally(() => {
+      if (session.cleanupPromise === observed) delete session.cleanupPromise;
     });
   };
 

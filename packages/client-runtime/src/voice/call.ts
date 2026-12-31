@@ -1,3 +1,8 @@
+import {
+  VOICE_DIAGNOSTIC_LIMIT,
+  type VoiceDiagnostics,
+  type VoiceDiagnosticKind,
+} from "@t3tools/contracts/voiceConversation";
 import type { LiveVoiceTransport } from "./browserTransport.ts";
 import {
   createVoiceConversation,
@@ -10,6 +15,32 @@ import {
   type VoiceHistorySyncState,
 } from "./history.ts";
 import type { LiveVoiceEvent } from "./protocol.ts";
+
+/** Each heartbeat can replace an older snapshot, including after a failed upload. */
+export function createVoiceDiagnostics(now = () => performance.now()) {
+  const start = now();
+  const events: Array<VoiceDiagnostics["events"][number]> = [];
+  const requests = new Map<string, number>();
+  let dropped = 0;
+  const record = (kind: VoiceDiagnosticKind, id?: string, speechOffsetMs?: number) => {
+    if (events.length >= VOICE_DIAGNOSTIC_LIMIT) {
+      dropped++;
+      return;
+    }
+    if (id !== undefined && !requests.has(id)) requests.set(id, requests.size + 1);
+    events.push({
+      kind,
+      atMs: Math.max(0, Math.round(now() - start)),
+      ...(id === undefined ? {} : { request: requests.get(id)! }),
+      ...(speechOffsetMs !== undefined &&
+      Number.isSafeInteger(speechOffsetMs) &&
+      speechOffsetMs >= 0
+        ? { speechOffsetMs }
+        : {}),
+    });
+  };
+  return { record, snapshot: (): VoiceDiagnostics => ({ events: events.slice(), dropped }) };
+}
 
 /** The callbacks a host's transport reports to. Hanging up during connection aborts `signal`. */
 export interface VoiceCallTransportHandlers {
@@ -34,8 +65,12 @@ export interface VoiceCallState {
 
 export interface VoiceCallOptions {
   readonly callId: string;
+  readonly record?: ReturnType<typeof createVoiceDiagnostics>["record"];
   readonly conversation: Omit<VoiceConversationOptions, "send">;
-  readonly history: Omit<VoiceHistoryRecorderOptions, "callId" | "onFailure" | "onStateChange">;
+  readonly history: Omit<
+    VoiceHistoryRecorderOptions,
+    "callId" | "onFailure" | "onStateChange" | "onRetry"
+  >;
   /** Runs before the microphone is requested, for example to open history storage. */
   readonly prepare?: () => Promise<void>;
   readonly connect: (handlers: VoiceCallTransportHandlers) => Promise<LiveVoiceTransport>;
@@ -88,12 +123,21 @@ export function createVoiceCall(options: VoiceCallOptions) {
     else outgoing.push(event);
   };
 
-  const conversation = createVoiceConversation({ ...options.conversation, send });
+  const conversation = createVoiceConversation({
+    ...options.conversation,
+    ...(options.record ? { record: options.record } : {}),
+    send,
+  });
   const history = createVoiceHistoryRecorder({
     ...options.history,
     callId: options.callId,
     onFailure: (message) => void hangup(message),
-    onStateChange: (next) => setState({ history: next }),
+    onRetry: () => options.record?.("history-retry"),
+    onStateChange: (next) => {
+      if (next === "pending") options.record?.("history-pending");
+      if (next === "failed") options.record?.("history-failed");
+      setState({ history: next });
+    },
   });
 
   const onEvent = (event: LiveVoiceEvent) => {
@@ -103,12 +147,16 @@ export function createVoiceCall(options: VoiceCallOptions) {
     // a failed-call alert. Only this code during an owner-requested close is expected.
     if (stopping && event.type === "error" && event.error.code === "context_injection_incomplete")
       return;
+    if (event.type === "error") options.record?.("provider-error");
     options.onEvent?.(event);
     // A closed controller ignores events; final captions still reach history and the host.
     if (!stopping) conversation.event(event);
   };
 
-  const onDisconnect = (message: string) => void hangup(message);
+  const onDisconnect = (message: string) => {
+    options.record?.("connection-lost");
+    void hangup(message);
+  };
 
   const onSessionCreated = async () => {
     if (!stopping) return;
@@ -133,6 +181,7 @@ export function createVoiceCall(options: VoiceCallOptions) {
       transport = connected;
       if (stopping) return;
       for (const event of outgoing.splice(0)) connected.send(event);
+      options.record?.("connected");
       setState({ phase: "active", audio: "live", provider: "live" });
     } catch (cause) {
       if (stopping) return;
@@ -165,6 +214,7 @@ export function createVoiceCall(options: VoiceCallOptions) {
     if (stopping) return Promise.resolve();
     if (state.phase === "ended") return Promise.resolve();
     stopping = true;
+    options.record?.(error ? "ending-error" : "ending");
     conversation.close();
     outgoing.length = 0;
     setState({
@@ -247,8 +297,14 @@ export function createVoiceCall(options: VoiceCallOptions) {
     get acceptsRequests() {
       return !stopping && (state.phase === "connecting" || state.phase === "active");
     },
+    playbackStarted() {
+      if (!stopping) options.record?.("playing");
+    },
     setMuted(muted: boolean) {
-      if (!stopping) transport?.setMuted(muted);
+      if (!stopping && transport) {
+        options.record?.(muted ? "muted" : "unmuted");
+        transport.setMuted(muted);
+      }
     },
     discardQueuedRequests() {
       conversation.discardQueuedRequests();

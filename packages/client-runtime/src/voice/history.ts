@@ -1,5 +1,6 @@
 import type {
   VoiceCallSummary,
+  VoiceDiagnostics,
   VoiceTranscriptAppendInput,
   VoiceTranscriptFragment,
   VoiceTranscriptSpeaker,
@@ -49,6 +50,7 @@ export interface VoiceHistoryClient {
     readonly callId: string;
   }) => Promise<VoiceCallSummary | null>;
   readonly end: (input: {
+    readonly diagnostics?: VoiceDiagnostics;
     readonly callId: string;
     readonly lastSequence: number;
   }) => Promise<void>;
@@ -70,6 +72,7 @@ export interface VoiceHistoryRecorderOptions {
   readonly makeId: () => string;
   /** Recording stopped. The host ends the call and shows the message. */
   readonly onFailure: (message: string) => void;
+  readonly onRetry?: () => void;
   readonly onStateChange?: (state: VoiceHistorySyncState) => void;
   readonly setTimeout?: typeof globalThis.setTimeout;
   readonly clearTimeout?: typeof globalThis.clearTimeout;
@@ -110,6 +113,7 @@ interface QueuedBatch {
   readonly bytes: number;
   /** Resolves false when storage rejected the batch. */
   readonly stored: Promise<boolean>;
+  retry?: boolean;
 }
 
 /**
@@ -210,12 +214,14 @@ export function createVoiceHistoryRecorder(options: VoiceHistoryRecorderOptions)
       const head = queue[0]!;
       if (!(await head.stored)) return;
       try {
+        if (head.retry) options.onRetry?.();
         await options.historyClient.append({
           sessionId: head.batch.callId,
           batchId: head.batch.batchId,
           fragments: head.batch.fragments,
         });
       } catch {
+        head.retry = true;
         setState("pending");
         return;
       }

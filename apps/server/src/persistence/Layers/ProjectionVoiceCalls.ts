@@ -161,6 +161,10 @@ const makeProjectionVoiceCallRepository = Effect.gen(function* () {
   )(
     function* ({ threadId }) {
       yield* sql`
+        DELETE FROM mesura_voice_diagnostics
+        WHERE call_id IN (SELECT call_id FROM projection_voice_calls WHERE thread_id = ${threadId})
+      `;
+      yield* sql`
         DELETE FROM projection_voice_fragments
         WHERE call_id IN (SELECT call_id FROM projection_voice_calls WHERE thread_id = ${threadId})
       `;

@@ -10,6 +10,8 @@ import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   VOICE_HISTORY_DEFAULT_PAGE_SIZE,
   type VoiceCallEndReason,
+  VoiceDiagnosticSetup,
+  VoiceDiagnostics,
   type VoiceCallPage,
   type VoiceCallSummary,
   VoiceConversationError,
@@ -22,6 +24,8 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
+import * as SqlClient from "effect/sql/SqlClient";
+import packageJson from "../../package.json" with { type: "json" };
 import * as Semaphore from "effect/Semaphore";
 
 import { ProjectionVoiceCallRepositoryLive } from "../persistence/Layers/ProjectionVoiceCalls.ts";
@@ -34,7 +38,17 @@ import {
 } from "../persistence/Services/ProjectionVoiceCalls.ts";
 import { VoiceHistoryEvents, VoiceHistoryEventsLive } from "./VoiceHistoryEvents.ts";
 
+type DiagnosticUpdate = {
+  readonly callId: string;
+  readonly ownerId: string;
+} & (
+  | { readonly setup: Omit<typeof VoiceDiagnosticSetup.Type, "serverVersion"> }
+  | { readonly snapshot: VoiceDiagnostics; readonly final: boolean }
+  | { readonly attempts: number; readonly confirmed: boolean; readonly durationMs: number }
+);
+
 export interface VoiceHistoryShape {
+  readonly recordDiagnostics: (input: DiagnosticUpdate) => Effect.Effect<void>;
   /** Reject a call ID already used by another client, thread, or an ended call. */
   readonly assertCanStart: (input: {
     readonly threadId: ThreadId;
@@ -148,6 +162,43 @@ const toSummary = (call: ProjectionVoiceCall, requesterOwnerId: string): VoiceCa
 const makeVoiceHistory = Effect.gen(function* () {
   const calls = yield* ProjectionVoiceCallRepository;
   const events = yield* VoiceHistoryEvents;
+  const sql = yield* SqlClient.SqlClient;
+  const encodeSetup = Schema.encodeEffect(Schema.fromJsonString(VoiceDiagnosticSetup));
+  const encodeSnapshot = Schema.encodeEffect(Schema.fromJsonString(VoiceDiagnostics));
+  const recordDiagnostics = Effect.fn("VoiceHistory.recordDiagnostics")(
+    function* (input: DiagnosticUpdate) {
+      const owner = voiceOwnerKeyOf(input.ownerId);
+      if ("setup" in input) {
+        const setup = yield* encodeSetup({ ...input.setup, serverVersion: packageJson.version });
+        yield* sql`
+          INSERT OR IGNORE INTO mesura_voice_diagnostics (call_id, setup_json)
+          SELECT call_id, ${setup} FROM projection_voice_calls
+          WHERE call_id = ${input.callId} AND owner_key = ${owner}
+        `;
+        return;
+      }
+      const owned = sql`EXISTS (SELECT 1 FROM projection_voice_calls WHERE call_id = ${input.callId} AND owner_key = ${owner})`;
+      if ("attempts" in input) {
+        yield* sql`
+          UPDATE mesura_voice_diagnostics SET cleanup_ms = ${input.durationMs},
+            cleanup_attempts = ${input.attempts}, cleanup_confirmed = ${input.confirmed ? 1 : 0}
+          WHERE call_id = ${input.callId} AND ${owned}
+            AND COALESCE(cleanup_attempts, 0) < ${input.attempts}
+        `;
+        return;
+      }
+      const snapshot = yield* encodeSnapshot(input.snapshot);
+      // Overlapping heartbeats can arrive out of order, even after the buffer fills.
+      const count = input.snapshot.events.length + input.snapshot.dropped;
+      yield* sql`
+        UPDATE mesura_voice_diagnostics SET
+          snapshot_json = ${snapshot}, event_count = ${count}, finalized = ${input.final ? 1 : 0}
+        WHERE call_id = ${input.callId} AND finalized = 0 AND ${owned}
+          AND (${count} > event_count OR (${input.final ? 1 : 0} = 1 AND ${count} = event_count))
+      `;
+    },
+    Effect.catch(() => Effect.logWarning("Could not save voice diagnostics")),
+  );
   // Validation and the write of one operation must not interleave with another.
   const writes = yield* Semaphore.make(1);
 
@@ -541,6 +592,7 @@ const makeVoiceHistory = Effect.gen(function* () {
   );
 
   return {
+    recordDiagnostics,
     assertCanStart,
     start,
     append,

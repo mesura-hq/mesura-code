@@ -120,6 +120,7 @@ type ThreadState = "missing" | "deleted" | "live";
 // Accepts every call start and end, so ownership here is the live session manager's. A test
 // overrides one operation to exercise a history failure.
 const acceptingVoiceHistory: VoiceHistoryShape = {
+  recordDiagnostics: () => Effect.void,
   assertCanStart: () => Effect.void,
   start: () => Effect.void,
   end: () => Effect.void,
