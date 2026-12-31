@@ -1,3 +1,4 @@
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { createRef, useState } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
@@ -8,7 +9,24 @@ import {
   type ComposerPromptEditorHandle,
 } from "~/components/ComposerPromptEditorTiptap";
 import { act, render } from "../../test/render";
+import { prepareLiveDraft } from "./liveDraft";
+import type { DictationReviewer } from "./liveTranscription";
 import { type LiveTranscript, useLiveTranscriptStore } from "./liveTranscriptStore";
+
+type Review = Awaited<ReturnType<DictationReviewer["review"]>>;
+
+/** A model that answers when the test says so. */
+function heldReviewer() {
+  const asked: { readonly text: string; readonly answer: (review: Review) => void }[] = [];
+  const open = (): DictationReviewer => ({
+    review: (_before, text) =>
+      new Promise<Review>((resolve) => {
+        asked.push({ text, answer: resolve });
+      }),
+    close: () => {},
+  });
+  return { asked, open };
+}
 
 const DRAFT_KEY = "draft-with-dictation";
 
@@ -21,6 +39,7 @@ function hear(change: Partial<LiveTranscript>, draftKey: string | null = DRAFT_K
 
 function setup() {
   useLiveTranscriptStore.setState({ transcript: null, stopped: {}, draftKey: null });
+  prepareLiveDraft(undefined);
   const drafts: string[] = [];
   const editorRef = createRef<ComposerPromptEditorHandle>();
   function Composer({ initial }: { readonly initial: string }) {
@@ -109,5 +128,30 @@ describe("live words in the composer", () => {
     await scrolled;
     await act(async () => hear({ provisional: words(620) }));
     expect(box.scrollTop).toBe(0);
+  });
+
+  it("waits for the rest of a spoken correction that was still being said", async () => {
+    const { Composer } = setup();
+    const reviewer = heldReviewer();
+    prepareLiveDraft(EnvironmentId.make("home"), reviewer.open);
+    await using screen = await render(<Composer initial="" />);
+    const shown = () => screen.getByRole("textbox").element().textContent.trim();
+    const correction = (spoken: string) => ({
+      doubts: [],
+      names: [],
+      correction: { wrong: "martes", right: "jueves", spoken },
+    });
+    const started = "Nos vemos el martes. Perdón, quise decir el jueves";
+    await act(async () => hear({ provisional: started }));
+    await vi.waitFor(() => expect(reviewer.asked).toHaveLength(1));
+    await act(async () => hear({ confirmed: `${started}, no el martes.` }));
+    await act(async () => reviewer.asked[0]!.answer(correction("Perdón, quise decir el jueves")));
+    await vi.waitFor(() => expect(reviewer.asked).toHaveLength(2));
+    expect(shown()).toBe(`${started}, no el martes.`);
+
+    await act(async () =>
+      reviewer.asked[1]!.answer(correction("Perdón, quise decir el jueves, no el martes")),
+    );
+    await vi.waitFor(() => expect(shown()).toBe("Nos vemos el jueves."));
   });
 });

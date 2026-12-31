@@ -39,6 +39,8 @@ interface LiveDraft {
   parked: ParkedLiveWords | null;
   /** How many of its words the model was already asked about. */
   reviewed: number;
+  /** Where the words asked about a second time start: a correction gets one more question. */
+  askedAgainFrom: number | null;
   /** The question on its way; the next one waits for it. */
   asking: Promise<void> | null;
   reviewTimer: ReturnType<typeof setTimeout> | null;
@@ -104,11 +106,14 @@ const UNSETTLED_WORDS = 2;
 const CONTEXT_WORDS = 40;
 /** How long the final text waits for a correction said right before Stop. */
 const LAST_REVIEW_MS = 3_000;
-let environmentId: EnvironmentId | null = null;
+let openReviewer: (() => DictationReviewer) | null = null;
 
 /** The server that transcribes the next recording also reviews its words. */
-export function prepareLiveDraft(environment: EnvironmentId | undefined): void {
-  environmentId = environment ?? null;
+export function prepareLiveDraft(
+  environment: EnvironmentId | undefined,
+  open: typeof openDictationReviewer = openDictationReviewer,
+): void {
+  openReviewer = environment ? () => open(environment) : null;
 }
 
 const wordCount = (draft: LiveDraft, editor: Editor) =>
@@ -155,6 +160,12 @@ function review(draft: LiveDraft, last: number) {
       if (!answer) return;
       while (isAiming(editor)) await new Promise((resolve) => setTimeout(resolve, HELD_RETRY_MS));
       if (editorOf(draft) !== editor) return;
+      if (answer.correction && draft.askedAgainFrom !== first && wordCount(draft, editor) > last) {
+        // More was said meanwhile, maybe the rest of the phrase ("…, no el martes"): ask about all.
+        draft.askedAgainFrom = first;
+        draft.reviewed = first;
+        return;
+      }
       if (answer.correction && CORRECTION_CUE.test(`${before} ${text}`)) {
         dispatch(editor, applySpokenCorrection(editor.state, draft.id, answer.correction));
       }
@@ -240,10 +251,11 @@ useLiveTranscriptStore.subscribe((state, previous) => {
     recording = {
       id: randomUUID(),
       draftKey,
-      reviewer: environmentId === null ? null : openDictationReviewer(environmentId),
+      reviewer: openReviewer?.() ?? null,
       transcript,
       parked: null,
       reviewed: 0,
+      askedAgainFrom: null,
       asking: null,
       reviewTimer: null,
     };
