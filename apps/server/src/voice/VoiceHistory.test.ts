@@ -597,7 +597,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestService
           yield* expectStatus(
             voice(server).append("owner", sessionId, "overlap-1", [
               { ...fragment(1, "one"), startOffsetMs: 0, endOffsetMs: 1000 },
-              { ...fragment(2, "two"), startOffsetMs: 200, endOffsetMs: 250 },
+              { ...fragment(2, "two"), startOffsetMs: 200, endOffsetMs: 800 },
             ]),
             200,
           );
@@ -609,6 +609,15 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestService
             200,
           );
           expect(speech()?.userOverlaps).toBe(0);
+          yield* expectStatus(
+            voice(server).append("owner", sessionId, "overlap-3", [
+              { ...fragment(4, "four"), startOffsetMs: 1200, endOffsetMs: 2200 },
+              { ...fragment(5, "five"), startOffsetMs: 1300, endOffsetMs: 1500 },
+              { ...fragment(6, "six"), speaker: "user", startOffsetMs: 1700, endOffsetMs: 1900 },
+            ]),
+            200,
+          );
+          expect(speech()).toMatchObject({ userOverlaps: 2, endsWithUserSpeech: false });
         }),
     );
     it.effect("an unsupported diagnostic event cannot prevent hangup", () =>

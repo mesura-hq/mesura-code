@@ -701,13 +701,22 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       void pump();
       return;
     }
+    const turn = snapshot.latestTurn;
+    const ownedTurnId = requestTurnId();
+    // The shell can still show an approval after detail reports a terminal turn.
+    // Wait for approval and final text before speaking, even when the outcome is known.
+    if (
+      turn &&
+      turn.state !== "running" &&
+      (ownedTurnId === null ? turn.userMessageId === active.messageId : turn.turnId === ownedTurnId)
+    ) {
+      recordOutcome(active, turn.state === "error" ? "failed" : turn.state);
+    }
     if (isInteractionBlocked()) {
       reportInteractionBlock();
       return;
     }
-    const turn = snapshot.latestTurn;
     if (!turn) return;
-    const ownedTurnId = requestTurnId();
     // latestTurn alone cannot prove a replacement: a late checkpoint can report an earlier turn
     // as latest while the session still runs this request. Checking only turns seen before
     // dispatch missed an earlier turn this call never saw. The session's activeTurnId is the
@@ -750,8 +759,6 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       reportProgress(turn, active.delegationId);
       return;
     }
-    // A hangup during final message delivery must not erase a known outcome.
-    recordOutcome(active, turn.state === "error" ? "failed" : turn.state);
     if (turn.turnId === processedTurn) return;
     const finalAssistantMessage = turn.assistantMessageId
       ? snapshot.messages.find(

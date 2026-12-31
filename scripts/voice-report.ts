@@ -57,7 +57,11 @@ function speechMetrics(fragments: Fragment[]) {
     if (last) silenceMs += Math.max(0, gap);
     if (last === "user" && fragment.speaker === "assistant")
       gaps.push(Math.max(0, fragment.startMs - ends.user));
-    if (last === "assistant" && fragment.speaker === "user" && fragment.startMs < ends.assistant)
+    if (
+      fragment.speaker === "user" &&
+      fragment.startMs > ends.user &&
+      fragment.startMs < ends.assistant
+    )
       userOverlaps++;
     ends[fragment.speaker] = Math.max(ends[fragment.speaker], fragment.endMs);
     last = fragment.speaker;

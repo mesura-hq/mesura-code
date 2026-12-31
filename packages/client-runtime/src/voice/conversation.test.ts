@@ -1504,6 +1504,36 @@ describe("thread voice conversation", () => {
     expect(harness.statuses.at(-1)).toBe("Listening");
   });
 
+  it("records a known outcome while approval blocks spoken delivery", async () => {
+    const { conversation, requests, diagnostics, sent } = makeHarness();
+    conversation.update(makeSnapshot());
+    conversation.event(transcript("Review the results.", 0, 500));
+    conversation.event(delegation("pending-approval", 500));
+    await settleTranscriptAndDispatch();
+    const completed = makeSnapshot({
+      turnId: "owned",
+      userMessageId: requests[0]!.messageId,
+      state: "completed",
+      hasPendingApprovals: true,
+      messages: [
+        {
+          id: "result",
+          role: "assistant",
+          text: "Final result.",
+          turnId: "owned",
+          streaming: false,
+        },
+      ],
+    });
+    conversation.update(completed);
+    conversation.update(completed);
+    conversation.close();
+    expect(sent.some((event) => event.content === "Final result.")).toBe(false);
+    expect(
+      diagnostics.snapshot().events.filter((event) => event.kind === "completed"),
+    ).toHaveLength(1);
+  });
+
   it("waits for the completed turn's assistant message when detail state arrives first", async () => {
     const harness = makeHarness();
     harness.conversation.update(makeSnapshot());
