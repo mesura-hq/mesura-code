@@ -28,6 +28,8 @@ export interface LiveWord {
   readonly owned: boolean;
   /** What a correction the user said aloud wrote here, while it reads so. */
   readonly corrected?: string | undefined;
+  /** The user's last edit emptied it: what they write there next replaces it. */
+  readonly isEmptied?: boolean;
 }
 
 export interface LiveWords {
@@ -261,9 +263,18 @@ function carryThroughEdit(
       }
       if (word.owned) {
         const isStillCorrected = word.corrected === undefined || word.corrected === textOf(word);
-        return isStillCorrected ? word : { ...word, corrected: undefined };
+        const next = {
+          ...word,
+          isEmptied: false,
+          ...(isStillCorrected ? {} : { corrected: undefined }),
+        };
+        if (!before.isEmptied) return next;
+        const typed = { from: mapping.map(before.from, -1), to: mapping.map(before.from, 1) };
+        // Right after a word of the user's, it goes on with that one.
+        return isInk(characterAt(doc, typed.from - 1)) ? next : { ...next, ...typed };
       }
-      return isAsHeard(doc, word) ? word : { ...word, owned: true };
+      if (isAsHeard(doc, word)) return word;
+      return { ...word, owned: true, isEmptied: word.to <= word.from };
     }),
   };
 }
@@ -554,7 +565,7 @@ export function removeLiveWords(state: EditorState, id: string): Transaction | n
   if (!region) return null;
   const { tr } = state;
   const isSpace = (position: number) => characterAt(tr.doc, position) === " ";
-  const heard = [...region.words, ...region.omitted];
+  const heard = [...region.words, ...region.omitted].filter((word) => word.from < word.to);
   const shown = wordsOf(tr.doc)
     .map(({ from, text }) => ({ from, to: from + text.length }))
     .filter(({ from, to }) => from < region.end && to > region.start);

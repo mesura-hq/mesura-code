@@ -327,6 +327,31 @@ describe("live words in a draft", () => {
     expect(d.text).toBe("Notas: mi nota");
   });
 
+  it("leave with what the user wrote in place of one, by Vim's c or by hand", () => {
+    const d = draft("Notas:");
+    d.hear("", "uno diploy dos");
+    d.replace("diploy", "");
+    d.moveTo(d.raw.indexOf("uno") + 4);
+    for (const letter of "deploy") d.type(letter);
+    expect(d.text).toBe("Notas: uno deploy dos");
+    d.hear("Uno diploi dos.");
+    expect(d.text).toBe("Notas: Uno deploy dos.");
+    d.apply(removeLiveWords(d.state, "a"));
+    expect(d.text).toBe("Notas:");
+  });
+
+  it("leave the end of a word the user goes on with after deleting the next", () => {
+    const d = draft();
+    d.hear("", "uno dos");
+    d.moveTo(d.raw.indexOf("dos"));
+    d.type("mi nota ");
+    d.replace(" dos", "");
+    d.moveTo(d.raw.indexOf("nota") + 4);
+    d.type("s");
+    d.apply(removeLiveWords(d.state, "a"));
+    expect(d.text).toBe("mi notas");
+  });
+
   it("leave a word of the user's beside one they deleted", () => {
     const d = draft();
     d.hear("", "uno dos");
