@@ -1,5 +1,6 @@
 import type {
   VoiceAgentContext,
+  VoiceDiagnosticKind,
   VoiceConversationMode,
   VoiceConversationPreferences,
 } from "@t3tools/contracts/voiceConversation";
@@ -34,6 +35,7 @@ export interface VoiceConversationOptions extends VoiceConversationPreferences {
   readonly mode: VoiceConversationMode;
   readonly send: (event: Record<string, unknown>) => void;
   readonly dispatch: (request: VoiceAgentRequest) => Promise<void>;
+  readonly record?: (kind: VoiceDiagnosticKind, id?: string, speechOffsetMs?: number) => void;
   readonly onStatus: (status: string) => void;
   readonly onError: (message: string) => void;
   readonly makeId: () => string;
@@ -211,7 +213,11 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
   };
 
   const clearPendingRequests = () => {
-    for (const delegation of awaitingTranscript) clearTranscriptTimer(delegation);
+    for (const request of queue) options.record?.("discarded", request.delegationId);
+    for (const delegation of awaitingTranscript) {
+      options.record?.("discarded", delegation.id);
+      clearTranscriptTimer(delegation);
+    }
     queue.length = 0;
     awaitingTranscript.length = 0;
     transcripts.length = 0;
@@ -223,6 +229,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     delegationId: string | null,
     message = "The voice request buffer is full. I removed the waiting follow-ups. The active task continues. End this call and start another before sending more requests.",
   ) => {
+    options.record?.("blocked", delegationId ?? undefined);
     requestsBlocked = true;
     clearPendingRequests();
     options.onError(message);
@@ -494,7 +501,9 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     reportStatus("Asking the agent");
     append("thinking", "", next.delegationId);
     try {
+      options.record?.("dispatch", next.delegationId);
       await options.dispatch(next);
+      if (!closed) options.record?.("accepted", next.delegationId);
       if (!closed && active === next && !isInteractionBlocked()) {
         const progressAlreadySpoken =
           lastSpokenProgress !== null && lastSpokenProgress.turnId === requestTurnId();
@@ -509,6 +518,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       }
     } catch (error) {
       if (!closed && active === next) {
+        options.record?.("failed", next.delegationId);
         active = null;
         const message =
           error instanceof Error ? error.message : "The request could not reach the agent.";
@@ -529,6 +539,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
   };
 
   const reportUnmatchedSpeech = (delegationId: string) => {
+    options.record?.("unmatched", delegationId);
     const message =
       "I could not match an earlier request to its full transcript. Please repeat it.";
     options.onError(message);
@@ -565,6 +576,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         awaitingTranscript.shift();
         // Live occasionally hands off again during its own answer, without
         // any new user speech. Do not speak over the next question.
+        options.record?.("unmatched", delegation.id);
         append("thinking", "No new user speech for this handoff.", delegation.id);
         continue;
       }
@@ -590,6 +602,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     awaitingTranscript.shift();
     // Consume empty speech too. Leaving it pending made collectRequests loop forever.
     if (!userText) {
+      options.record?.("unmatched", delegation.id);
       options.onError("The voice request was empty. Please repeat it.");
       return;
     }
@@ -637,6 +650,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     } else {
       voiceHistory[historyIndex] = entry;
     }
+    options.record?.("queued", delegation.id);
     queue.push(request);
     reportQueue();
     if (isInteractionBlocked()) {
@@ -660,6 +674,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         activityRequestId(activity.payload) === active!.messageId,
     );
     if (startFailure) {
+      options.record?.("failed", active.delegationId);
       const failedRequest = active;
       active = null;
       const detail =
@@ -701,6 +716,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     if (ownedTurnId !== null && turn.turnId !== ownedTurnId) {
       const delegationId = active.delegationId;
       active = null;
+      options.record?.("interrupted", delegationId);
       options.onError("A newer thread turn replaced this voice request before it completed.");
       append(
         "commentary",
@@ -720,6 +736,8 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
           message.turnId === turn.turnId,
       );
     if (!ownsTurn) return;
+    if (active.observedTurnId === null && turn.state === "running")
+      options.record?.("running", active.delegationId);
     active.observedTurnId = turn.turnId;
     if (turn.state === "running") {
       reportProgress(turn, active.delegationId);
@@ -733,6 +751,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       : undefined;
     if (turn.assistantMessageId && (!finalAssistantMessage || finalAssistantMessage.streaming))
       return;
+    options.record?.(turn.state === "error" ? "failed" : turn.state, active.delegationId);
     processedTurn = turn.turnId;
     reportedBackgroundResults.add(turn.turnId);
     const delegationId = active.delegationId;
@@ -770,6 +789,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       if (closed) return;
       if (requestsBlocked) {
         if (event.type === "session.delegation.created" && event.delegation.target === "client") {
+          options.record?.("blocked", event.delegation.id, event.offset_ms);
           // Cancel the provider's automatic acknowledgement for work we will not dispatch.
           append("thinking", REQUEST_LIMIT_STATUS, event.delegation.id);
         }
@@ -824,9 +844,11 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         event.delegation.target === "client"
       ) {
         if (seenDelegations.has(event.delegation.id)) return;
+        options.record?.("delegated", event.delegation.id, event.offset_ms);
         // A quiet append cancels the automatic acknowledgement while transcript collection catches up.
         append("thinking", "", event.delegation.id);
         if (discardedThroughOffset !== null && event.offset_ms <= discardedThroughOffset) {
+          options.record?.("discarded", event.delegation.id);
           // A delayed delegation inside the canceled interval must not consume fresh speech.
           append(
             "thinking",

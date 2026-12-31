@@ -130,9 +130,9 @@ export const voiceHistoryEnvironment: VoiceHistoryEnvironment = {
     return {
       append: (payload) => runtime.runPromise(appendVoiceTranscript(prepared, payload, guard)),
       readCall: (input) => runtime.runPromise(readVoiceCall(prepared, input, guard)),
-      end: ({ callId, lastSequence }) =>
+      end: ({ callId, lastSequence, diagnostics }) =>
         runtime
-          .runPromise(endVoiceConversation(prepared, callId, lastSequence, guard))
+          .runPromise(endVoiceConversation(prepared, callId, lastSequence, guard, diagnostics))
           .then(() => undefined),
     };
   },

@@ -29,6 +29,7 @@ import * as SqlClient from "effect/sql/SqlClient";
 import { expect, it } from "@effect/vitest";
 import { vi } from "vite-plus/test";
 
+import { readVoiceReport } from "../../../../scripts/voice-report.ts";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
 import { ServerConfig } from "../config.ts";
 import * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";
@@ -554,6 +555,111 @@ const headSequence = (server: RunningServer) =>
 it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestServices: true })(
   "persisted voice history phase 2 fence",
   (it) => {
+    it.effect("an unsupported diagnostic event cannot prevent hangup", () =>
+      Effect.gen(function* () {
+        const { server } = yield* bootWithThread;
+        const sessionId = "voice-diagnostics-new-client";
+        yield* expectStatus(voice(server).start("owner", sessionId), 200);
+        yield* expectStatus(
+          server.request(
+            jsonRequest("POST", "/api/voice/sessions/end", "owner", {
+              sessionId,
+              diagnostics: { events: [{ kind: "future-event", atMs: 1 }], dropped: 0 },
+            }),
+          ),
+          200,
+        );
+        expect(
+          (yield* expectJson<CallPage>(voice(server).listCalls("owner"))).calls[0]?.endReason,
+        ).toBe("hangup");
+      }),
+    );
+    it.effect(
+      "keeps only the owner's latest bounded diagnostics and removes them with the thread",
+      () =>
+        Effect.gen(function* () {
+          const { harness, server } = yield* bootWithThread;
+          const sessionId = "voice-diagnostics-0001";
+          const send = (token: string, action: string, events: unknown[]) =>
+            server.request(
+              jsonRequest("POST", "/api/voice/sessions/" + action, token, {
+                sessionId,
+                diagnostics: { events, dropped: 0, secret: "never saved" },
+              }),
+            );
+          const read = (instance: RunningServer) =>
+            instance.run(
+              Effect.gen(function* () {
+                const sql = yield* SqlClient.SqlClient;
+                return yield* sql<{
+                  setup_json: string;
+                  snapshot_json: string;
+                  finalized: number;
+                }>`SELECT * FROM mesura_voice_diagnostics`;
+              }),
+            );
+          yield* expectStatus(voice(server).start("owner", sessionId), 200);
+          const connected = { kind: "connected", atMs: 20, text: "private" };
+          yield* expectStatus(send("intruder", "heartbeat", [connected]), 404);
+          expect((yield* read(server))[0]?.snapshot_json).toBeNull();
+          yield* expectStatus(send("owner", "heartbeat", [connected]), 200);
+          yield* expectStatus(send("owner", "heartbeat", []), 200);
+          const first = (yield* read(server))[0]!;
+          expect(JSON.parse(first.setup_json)).toMatchObject({
+            voice: "cedar",
+            language: "es",
+            mode: "discuss",
+          });
+          expect(JSON.parse(first.snapshot_json)).toEqual({
+            events: [{ kind: "connected", atMs: 20 }],
+            dropped: 0,
+          });
+          yield* expectStatus(
+            voice(server).append("owner", sessionId, "test-batch", [
+              fragment(1, "Private input"),
+              fragment(2, "Private response"),
+            ]),
+            200,
+          );
+          yield* expectStatus(
+            send("owner", "end", [
+              connected,
+              { kind: "delegated", atMs: 25, request: 1 },
+              { kind: "completed", atMs: 45, request: 1 },
+              { kind: "ending", atMs: 50 },
+            ]),
+            200,
+          );
+          yield* expectStatus(send("owner", "end", []), 200);
+          const restarted = yield* harness.restart(server);
+          const last = (yield* read(restarted))[0]!;
+          expect(last.finalized).toBe(1);
+          expect(JSON.parse(last.snapshot_json).events).toHaveLength(4);
+          using database = new NodeSqlite.DatabaseSync(harness.databasePath, { readOnly: true });
+          const report = readVoiceReport(database, { limit: 1 });
+          expect(report).toMatchObject([
+            {
+              callId: sessionId,
+              missingFragments: 0,
+              speech: { medianReplyGapMs: 200, replySamples: 1 },
+              client: {
+                connectionMs: 20,
+                medianDelegationToCompletionMs: 20,
+                unresolvedAtLastObservation: 0,
+              },
+            },
+          ]);
+          expect(JSON.stringify(report)).not.toContain("Private");
+          expect(
+            readVoiceReport(database, { call: sessionId, limit: 1, transcript: true })[0],
+          ).toMatchObject({
+            transcript: [{ text: "Private input" }, { text: "Private response" }],
+            events: expect.arrayContaining([{ kind: "ending", atMs: 50 }]),
+          });
+          yield* deleteThread(restarted, THREAD_ID);
+          expect(yield* read(yield* harness.restart(restarted))).toEqual([]);
+        }),
+    );
     it.effect(
       "VH-H1 AC1 returns the original spoken fragments in order after a server restart",
       () =>

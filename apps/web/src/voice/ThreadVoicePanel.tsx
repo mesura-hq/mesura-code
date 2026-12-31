@@ -23,6 +23,7 @@ import { readPreparedConnection, usePreparedConnection } from "~/state/session";
 import { connectLiveVoice } from "@t3tools/client-runtime/voice-conversation/browser";
 import {
   createVoiceCall,
+  createVoiceDiagnostics,
   type VoiceCall,
   type VoiceCallState,
 } from "@t3tools/client-runtime/voice-conversation/call";
@@ -315,6 +316,7 @@ export function ThreadVoicePanel({
     }
     // The microphone is claimed before any asynchronous check, so dictation cannot start in
     // between. It is released when this start fails or is cancelled, or when the call has ended.
+    const diagnostics = createVoiceDiagnostics();
     const releaseMicrophone = claimMicrophone("call");
     if (!releaseMicrophone) {
       reportVoiceError(microphoneBlocked ?? "The microphone is in use.");
@@ -395,6 +397,7 @@ export function ThreadVoicePanel({
     const releaseHistory = claimVoiceHistoryCall(sessionId);
     const isCurrentCall = () => mountedRef.current && callRef.current === call;
     const call: VoiceCall = createVoiceCall({
+      record: diagnostics.record,
       callId: sessionId,
       conversation: {
         mode: preferences.mode,
@@ -436,6 +439,7 @@ export function ThreadVoicePanel({
           signal: handlers.signal,
           createSession: async (sdp) => {
             if (handlers.signal.aborted) throw new DOMException("Cancelled", "AbortError");
+            diagnostics.record("creating");
             const result = await runtime.runPromise(
               createVoiceConversation(sessionPrepared, {
                 sessionId,
@@ -448,13 +452,22 @@ export function ThreadVoicePanel({
                 learningSpace: preferences.learningSpace,
               }),
             );
+            diagnostics.record("created");
             await handlers.onSessionCreated();
             if (handlers.signal.aborted) throw new DOMException("Cancelled", "AbortError");
             // The server's lease runs from the session's creation, not from audio readiness.
             heartbeat = startCallHeartbeat({
               beat: () =>
-                runtime.runPromise(heartbeatVoiceConversation(sessionPrepared, sessionId)),
+                runtime
+                  .runPromise(
+                    heartbeatVoiceConversation(sessionPrepared, sessionId, diagnostics.snapshot()),
+                  )
+                  .catch((error: unknown) => {
+                    diagnostics.record("heartbeat-failed");
+                    throw error;
+                  }),
               onLost: (cause) => {
+                diagnostics.record("heartbeat-lost");
                 endStatus = "The voice connection ended.";
                 void call.hangup(
                   cause === null
@@ -468,16 +481,24 @@ export function ThreadVoicePanel({
           onSession: () => {},
           onEvent: handlers.onEvent,
           onDisconnect: handlers.onDisconnect,
+          onMicrophoneReady: () => diagnostics.record("microphone"),
           onPlaybackBlocked: () => {
+            diagnostics.record("playback-blocked");
             if (isCurrentCall()) setPlaybackBlocked(true);
           },
           onConnectionInterrupted: (interrupted) => {
+            diagnostics.record(interrupted ? "disconnected" : "reconnected");
             if (isCurrentCall()) setReconnecting(interrupted);
           },
         }),
       // The end declares the final transcript boundary, so it is a history request: it is sent
       // only while the environment still confirms the owner the call recorded under.
-      endSession: (lastSequence) => history.historyClient.end({ callId: sessionId, lastSequence }),
+      endSession: (lastSequence) =>
+        history.historyClient.end({
+          callId: sessionId,
+          lastSequence,
+          diagnostics: diagnostics.snapshot(),
+        }),
       onEvent: (event) => {
         // Final captions keep arriving while the call drains; the controller already stopped.
         if (!mountedRef.current || callRef.current !== call) return;
@@ -549,6 +570,7 @@ export function ThreadVoicePanel({
     screenGuard = guardRecordingScreen({
       isCapturing: () => callRef.current === call,
       onMicrophoneMayHaveStopped: () => {
+        diagnostics.record("microphone-risk");
         if (!isCurrentCall()) return;
         // The guard sees a hidden page, which a locked screen and another app both produce.
         setNotice(messages(msg("While you were away, Android may have muted the microphone.")));
@@ -557,6 +579,7 @@ export function ThreadVoicePanel({
       },
     });
     deadline = setTimeout(() => {
+      diagnostics.record("duration-limit");
       endStatus = "The 15-minute call ended. You can start another call in this thread.";
       void call.hangup();
     }, history.settings.maxDurationSeconds * 1000);
@@ -587,7 +610,12 @@ export function ThreadVoicePanel({
           : "Start voice call");
   return (
     <>
-      <audio ref={audioRef} autoPlay className="hidden" />
+      <audio
+        ref={audioRef}
+        autoPlay
+        className="hidden"
+        onPlaying={() => callRef.current?.playbackStarted()}
+      />
       {transcriptHost &&
         createPortal(
           <VoiceCallTranscript

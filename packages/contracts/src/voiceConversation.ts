@@ -126,11 +126,77 @@ export const VoiceConversationCreateResult = Schema.Struct({
   sessionId: VoiceConversationSessionId,
   sdp: Schema.String,
 });
+// Diagnostics cross the same owner boundary as a heartbeat. Only enum values, local
+// request numbers and monotonic offsets may leave the browser.
+export const VOICE_DIAGNOSTIC_LIMIT = 256;
+const VoiceDiagnosticKind = Schema.Literals([
+  "microphone",
+  "creating",
+  "created",
+  "connected",
+  "playing",
+  "playback-blocked",
+  "muted",
+  "unmuted",
+  "microphone-risk",
+  "disconnected",
+  "reconnected",
+  "connection-lost",
+  "heartbeat-failed",
+  "heartbeat-lost",
+  "provider-error",
+  "history-retry",
+  "history-pending",
+  "history-failed",
+  "ending",
+  "ending-error",
+  "duration-limit",
+  "delegated",
+  "queued",
+  "dispatch",
+  "accepted",
+  "running",
+  "completed",
+  "interrupted",
+  "failed",
+  "discarded",
+  "unmatched",
+  "blocked",
+]);
+export type VoiceDiagnosticKind = typeof VoiceDiagnosticKind.Type;
+export const VoiceDiagnostics = Schema.Struct({
+  events: Schema.Array(
+    Schema.Struct({
+      kind: VoiceDiagnosticKind,
+      atMs: NonNegativeInt,
+      request: Schema.optionalKey(PositiveInt),
+      speechOffsetMs: Schema.optionalKey(NonNegativeInt),
+    }),
+  ).check(Schema.isMaxLength(VOICE_DIAGNOSTIC_LIMIT)),
+  dropped: NonNegativeInt,
+});
+export type VoiceDiagnostics = typeof VoiceDiagnostics.Type;
+
+export const VoiceDiagnosticSetup = Schema.Struct({
+  serverVersion: Schema.String,
+  model: Schema.String,
+  voice: VoiceConversationVoice,
+  language: VoiceConversationLanguage,
+  mode: VoiceConversationMode,
+  handsFree: VoiceConversationPreferences.fields.handsFree,
+  providerMs: Schema.Number,
+  historyMs: Schema.Number,
+});
+
 export const VoiceConversationSessionInput = Schema.Struct({
+  // A newer client's unknown event must never prevent lease renewal or hangup.
+  diagnostics: Schema.optionalKey(
+    VoiceDiagnostics.pipe(Schema.catchDecoding(() => Effect.succeedNone)),
+  ),
   sessionId: VoiceConversationSessionId,
 });
 export const VoiceConversationEndInput = Schema.Struct({
-  sessionId: VoiceConversationSessionId,
+  ...VoiceConversationSessionInput.fields,
   // The owner's final transcript sequence. Fragments up to it stay accepted after the hangup.
   lastSequence: Schema.optionalKey(NonNegativeInt),
 });

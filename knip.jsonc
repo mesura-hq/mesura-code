@@ -51,6 +51,7 @@
         "remove-native-mobile.ts",
         "mesura-channel/channel.ts",
         "mesura-checks.ts",
+        "voice-report.ts",
         "mesura-browser.ts",
         "mesura-setup-worktree.ts",
         "linux-after-pack.ts",

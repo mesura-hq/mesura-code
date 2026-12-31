@@ -9,6 +9,7 @@ import {
   type EnvironmentSessionPrincipalShape,
 } from "@t3tools/contracts/environmentHttp";
 import { VoiceConversationError } from "@t3tools/contracts/voiceConversation";
+import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as HttpApiBuilder from "effect/http-api/HttpApiBuilder";
@@ -161,10 +162,12 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
             mode: payload.mode,
           }).pipe(Effect.mapError(() => safeError(null)));
           if (context === null) return yield* failEnvironmentNotFound("thread_not_found");
+          const beforeProvider = yield* Clock.currentTimeMillis;
           const created = yield* Effect.tryPromise({
             try: () => sessions.create({ ...payload, apiKey, ownerId, context }),
             catch: safeError,
           });
+          const beforeHistory = yield* Clock.currentTimeMillis;
           // A call nobody can find in the history is not left running.
           yield* history
             .start(call)
@@ -175,6 +178,18 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
                 ),
               ),
             );
+          yield* history.recordDiagnostics({
+            ...call,
+            setup: {
+              model: VOICE_SESSION_MODEL,
+              voice: payload.voice,
+              language: payload.language,
+              mode: payload.mode,
+              ...(payload.handsFree === undefined ? {} : { handsFree: payload.handsFree }),
+              providerMs: beforeHistory - beforeProvider,
+              historyMs: (yield* Clock.currentTimeMillis) - beforeHistory,
+            },
+          });
           return created;
         }),
       )
@@ -187,6 +202,12 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
             try: () => sessions.heartbeat(payload.sessionId, ownerId),
             catch: safeError,
           });
+          if (payload.diagnostics)
+            yield* history.recordDiagnostics({
+              callId: payload.sessionId,
+              ownerId,
+              snapshot: payload.diagnostics,
+            });
           return { ok: true };
         }),
       )
@@ -199,6 +220,7 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
           // before any hangup or history write. The owner's audio closes even when the history
           // then rejects the final boundary or cannot be written; that history error is the
           // response, and a failed cleanup is reported only when the history succeeded.
+          const beforeCleanup = yield* Clock.currentTimeMillis;
           const cleanupFailure = yield* Effect.tryPromise({
             try: () => sessions.end(payload.sessionId, ownerId),
             catch: safeError,
@@ -209,10 +231,17 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
               (error) => Effect.succeedSome(error),
             ),
           );
+          const cleanupMs = (yield* Clock.currentTimeMillis) - beforeCleanup;
           yield* history.end({
             callId: payload.sessionId,
             ownerId,
             lastSequence: payload.lastSequence,
+          });
+          yield* history.recordDiagnostics({
+            callId: payload.sessionId,
+            ownerId,
+            snapshot: payload.diagnostics,
+            cleanupMs,
           });
           if (Option.isSome(cleanupFailure)) return yield* cleanupFailure.value;
           return { ok: true };

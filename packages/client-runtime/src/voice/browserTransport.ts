@@ -12,6 +12,7 @@ export interface LiveVoiceTransportInput {
   readonly onSession: (sessionId: string) => void;
   readonly onEvent: (event: LiveVoiceEvent) => void;
   readonly onDisconnect: (message: string) => void;
+  readonly onMicrophoneReady?: () => void;
   readonly onPlaybackBlocked: () => void;
   /** The audio path dropped (true) and may still recover, or it recovered (false). */
   readonly onConnectionInterrupted?: (interrupted: boolean) => void;
@@ -339,6 +340,7 @@ export function connectLiveVoiceWithPlatform(
     try {
       media = await getMediaOrAbort();
       if (signal.aborted || closed) throw cancellationError();
+      input.onMicrophoneReady?.();
       media.getTracks().forEach((track) => peer.addTrack(track, media!));
 
       const offer = await peer.createOffer();

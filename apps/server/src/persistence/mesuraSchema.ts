@@ -113,6 +113,15 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
     ON projection_voice_calls(thread_id, started_at DESC, call_id DESC)`,
   `CREATE INDEX IF NOT EXISTS idx_projection_voice_calls_open
     ON projection_voice_calls(ended_at) WHERE ended_at IS NULL`,
+  // Keep client observations across a rebuild of the transcript projection.
+  `CREATE TABLE IF NOT EXISTS mesura_voice_diagnostics (
+    call_id TEXT PRIMARY KEY,
+    setup_json TEXT NOT NULL,
+    snapshot_json TEXT,
+    event_count INTEGER NOT NULL DEFAULT 0,
+    finalized INTEGER NOT NULL DEFAULT 0,
+    cleanup_ms INTEGER
+  )`,
   // `batch_id` is the batch that first stored each fragment.
   `CREATE TABLE IF NOT EXISTS projection_voice_fragments (
     call_id TEXT NOT NULL,

@@ -5,7 +5,11 @@ import type {
   VoiceTranscriptFragment,
 } from "@t3tools/contracts/voiceConversation";
 import type { LiveVoiceTransport } from "./browserTransport.ts";
-import { createVoiceCall, type VoiceCallTransportHandlers } from "./call.ts";
+import {
+  createVoiceCall,
+  createVoiceDiagnostics,
+  type VoiceCallTransportHandlers,
+} from "./call.ts";
 import type { VoiceAgentRequest, VoiceConversationSnapshot } from "./conversation.ts";
 import type {
   VoiceHistoryOwner,
@@ -126,7 +130,9 @@ const makeHost = (options: HostOptions) => {
       }),
   );
   const endSession = vi.fn(options.endSession ?? (async (_lastSequence: number) => undefined));
+  const diagnostics = createVoiceDiagnostics();
   const call = createVoiceCall({
+    record: diagnostics.record,
     callId: options.callId,
     conversation: {
       mode: "discuss",
@@ -152,6 +158,7 @@ const makeHost = (options: HostOptions) => {
   });
   return {
     call,
+    diagnostics,
     fake,
     memory,
     server,
@@ -219,6 +226,30 @@ describe("voice call lifecycle", () => {
     ]);
     expect(mesura!.lastSequence).toBe(2);
     expect(learning!.state).toMatchObject({ phase: "ended", history: "saved" });
+  });
+
+  it("keeps the call timeline bounded and preserves a pending upload across retries", async () => {
+    const host = makeHost({ idPrefix: "h", owner: ownerA, callId: callIdA });
+    await host.call.start();
+    host.call.playbackStarted();
+    host.server.setFailing(true);
+    host.emit(spoken("private", 0, 400));
+    await settle();
+    const pending = host.diagnostics.snapshot();
+    host.server.setFailing(false);
+    host.emit(answer("private"));
+    await settle();
+    expect(pending.events.map((event) => event.kind)).toEqual([
+      "connected",
+      "playing",
+      "history-pending",
+    ]);
+    expect(host.diagnostics.snapshot().events.at(-1)?.kind).toBe("history-retry");
+    for (let index = 0; index < 1000; index++) host.call.setMuted(index % 2 === 0);
+    const { events, dropped } = host.diagnostics.snapshot();
+    expect(events.length + dropped).toBe(1004);
+    expect(dropped).toBeGreaterThan(0);
+    expect(host.server.stored()).toHaveLength(2);
   });
 
   it("voice call hangup blocks new delegation and releases capture before the provider confirms", async () => {

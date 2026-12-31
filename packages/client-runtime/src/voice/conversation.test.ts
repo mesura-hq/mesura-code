@@ -1,6 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { voiceAgentPrompt } from "@t3tools/shared/voice-conversation-prompts";
+import { createVoiceDiagnostics } from "./call.ts";
 import type { LiveVoiceEvent } from "./protocol.ts";
 import {
   createVoiceConversation,
@@ -108,7 +109,9 @@ const makeHarness = (
     return dispatch(request);
   });
   let id = 0;
+  const diagnostics = createVoiceDiagnostics();
   const conversation = createVoiceConversation({
+    record: diagnostics.record,
     mode: "discuss",
     send: (event) => sent.push(event),
     dispatch: dispatchSpy,
@@ -118,12 +121,50 @@ const makeHarness = (
     onProgress: (summary) => progress.push(summary),
     onQueueChange: (requests) => queueChanges.push(requests),
   });
-  return { conversation, dispatchSpy, errors, requests, sent, statuses, progress, queueChanges };
+  return {
+    conversation,
+    diagnostics,
+    dispatchSpy,
+    errors,
+    requests,
+    sent,
+    statuses,
+    progress,
+    queueChanges,
+  };
 };
 
 describe("thread voice conversation", () => {
   beforeEach(() => vi.useFakeTimers());
   afterEach(() => vi.useRealTimers());
+
+  it("correlates the observed agent turn and discarded follow-up without leaking provider IDs or text", async () => {
+    const { conversation, requests, diagnostics } = makeHarness();
+    conversation.update(makeSnapshot());
+    conversation.event(transcript("secret speech", 0, 200));
+    conversation.event(delegation("provider-id", 120));
+    await settleTranscriptAndDispatch();
+    const turn = { turnId: "turn", userMessageId: requests[0]!.messageId };
+    conversation.update(makeSnapshot(turn));
+    conversation.update(makeSnapshot(turn));
+    conversation.event(transcript("more speech", 300, 500));
+    conversation.event(delegation("provider-id-2", 420));
+    conversation.discardQueuedRequests();
+    conversation.update(makeSnapshot({ ...turn, state: "completed" }));
+    const snapshot = diagnostics.snapshot();
+    expect(JSON.stringify(snapshot)).not.toMatch(/speech"|provider-id/);
+    expect(snapshot.events.map(({ kind, request }) => [kind, request])).toEqual([
+      ["delegated", 1],
+      ["queued", 1],
+      ["dispatch", 1],
+      ["accepted", 1],
+      ["running", 1],
+      ["delegated", 2],
+      ["queued", 2],
+      ["discarded", 2],
+      ["completed", 1],
+    ]);
+  });
 
   it("waits for a late exact-boundary fragment without leaking it into the next request", async () => {
     const harness = makeHarness();
