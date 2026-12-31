@@ -1,4 +1,4 @@
-import { ClientTimeZoneError, IanaTimeZone } from "@t3tools/contracts";
+import { ClientTimeZoneError, IanaTimeZone } from "@t3tools/contracts/timeZone";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

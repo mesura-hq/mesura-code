@@ -4,7 +4,7 @@ import {
   type FileManagerEvent,
   type FileManagerPushChannel,
   toFileManagerWireValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fileManager";
 
 /**
  * The file manager's `IpcSurface` over the WebSocket. The `SenderHandle` is a session, opened

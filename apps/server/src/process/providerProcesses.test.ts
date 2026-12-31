@@ -8,8 +8,9 @@ import * as NodePath from "node:path";
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, describe, expect, it } from "@effect/vitest";
-import { ProviderInstanceId, ProviderSessionId, ThreadId } from "@t3tools/contracts";
-import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { ProviderSessionId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import * as PosixProcessTree from "@t3tools/provider-acp/server/posixProcessTree";
 import { ProviderEventLoggers } from "@t3tools/provider-core/server/ProviderEventLoggers";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Context from "effect/Context";
@@ -22,8 +23,8 @@ import * as ChildProcess from "effect/process/ChildProcess";
 import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import * as ServerConfig from "../config.ts";
-import * as ClaudeAdapterV2 from "../orchestration-v2/Adapters/ClaudeAdapterV2.ts";
-import * as CodexAdapterV2 from "../orchestration-v2/Adapters/CodexAdapterV2.ts";
+import * as ClaudeAdapterSupport from "../orchestration-v2/Adapters/ClaudeAdapterSupport.ts";
+import * as CodexAdapterSupport from "../orchestration-v2/Adapters/CodexAdapterSupport.ts";
 import * as PortScanner from "../preview/PortScanner.ts";
 import * as ProcessLauncher from "./ProcessLauncher.ts";
 import * as ProviderProcesses from "./providerProcesses.ts";
@@ -50,7 +51,7 @@ const ownedProcess = Effect.gen(function* () {
   yield* Deferred.await(ready);
   const pid = child.pid;
   assert(pid !== undefined);
-  const controller = AcpSessionRuntime.makePosixProcessTreeController("linux");
+  const controller = PosixProcessTree.makePosixProcessTreeController("linux");
   const identity = controller.identity(pid);
   assert(identity !== undefined);
   const boot = NodeFS.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
@@ -60,7 +61,7 @@ const ownedProcess = Effect.gen(function* () {
     pgid: 0,
     running: () => {
       const observed = controller.identity(pid);
-      return observed !== undefined && !AcpSessionRuntime.posixProcessIsZombie(observed);
+      return observed !== undefined && !PosixProcessTree.posixProcessIsZombie(observed);
     },
     stop: Effect.sync(() => child.kill("SIGKILL")).pipe(Effect.andThen(Deferred.await(exited))),
   };
@@ -75,8 +76,9 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ProviderProcess
       type Identity = { readonly pid: number; readonly startTime: string };
       const record = (owner: Identity, processes: ReadonlyArray<Identity>) => {
         const instanceId = NodeCrypto.randomUUID();
+        const recordPath = NodePath.join(directory, `${instanceId}.json`);
         NodeFS.writeFileSync(
-          NodePath.join(directory, `${instanceId}.json`),
+          recordPath,
           JSON.stringify({
             version: 1,
             instanceId,
@@ -86,7 +88,28 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ProviderProcess
             processes: processes.map(({ pid, startTime }) => ({ pid, startTime, pgid: 0 })),
           }),
         );
+        return recordPath;
       };
+      const pid1 = PosixProcessTree.makePosixProcessTreeController("linux").identity(1);
+      assert(pid1 !== undefined);
+      const boot = NodeFS.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
+      const deadPid1 = { pid: 1, startTime: `${boot}:never` };
+      const livePid1Path = record({ pid: 1, startTime: `${boot}:${pid1.startTime}` }, []);
+      const deadPid1Path = record(deadPid1, []);
+      const rejectedPid1Path = record(deadPid1, [deadPid1]);
+      const pid1Only = yield* Effect.scoped(Layer.build(ProviderProcesses.layer));
+      expect({
+        hasOtherLiveOwner: Context.get(pid1Only, ProviderProcesses.ProviderProcesses)
+          .hasOtherLiveOwner,
+        livePid1Exists: NodeFS.existsSync(livePid1Path),
+        deadPid1Exists: NodeFS.existsSync(deadPid1Path),
+        rejectedPid1Exists: NodeFS.existsSync(rejectedPid1Path),
+      }).toEqual({
+        hasOtherLiveOwner: true,
+        livePid1Exists: true,
+        deadPid1Exists: false,
+        rejectedPid1Exists: true,
+      });
       const reused = (identity: Identity) => ({
         ...identity,
         startTime: identity.startTime.replace(/:\d+$/, ":1"),
@@ -165,7 +188,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ProviderProcess
       );
       const launcherPid = yield* (yield* ProcessLauncher.ProcessLauncher).currentPid;
       expect(
-        AcpSessionRuntime.makePosixProcessTreeController("linux").identity(hosted.pid)?.ppid,
+        PosixProcessTree.makePosixProcessTreeController("linux").identity(hosted.pid)?.ppid,
       ).toBe(launcherPid);
 
       const forget = register(hosted.pid);
@@ -192,7 +215,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ProviderProcess
       const fakeCodexPath = NodePath.join(config.stateDir, "fake-codex-app-server");
       NodeFS.writeFileSync(fakeCodexPath, "#!/bin/sh\nexec cat >/dev/null\n", { mode: 0o755 });
       const processes = yield* ProviderProcesses.ProviderProcesses;
-      const factory = yield* CodexAdapterV2.CodexAppServerClientFactory;
+      const factory = yield* CodexAdapterSupport.CodexAppServerClientFactory;
       const sessionId = ProviderSessionId.make("session:codex-linux-ownership");
       const recordedPids = () =>
         NodeFS.readdirSync(directory)
@@ -243,7 +266,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ProviderProcess
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provide(
         Layer.mergeAll(
-          CodexAdapterV2.layerAppServerClientFactory.pipe(
+          CodexAdapterSupport.layerAppServerClientFactory.pipe(
             Layer.provide(PortScanner.layerTest),
             Layer.provide(
               Layer.succeed(ProviderEventLoggers, { native: undefined, canonical: undefined }),
@@ -301,7 +324,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ProviderProcess
       yield* Effect.addFinalizer(() => Effect.sync(() => alive.destroy()));
 
       const processes = yield* ProviderProcesses.ProviderProcesses;
-      const runner = yield* ClaudeAdapterV2.ClaudeAgentSdkQueryRunner;
+      const runner = yield* ClaudeAdapterSupport.ClaudeAgentSdkQueryRunner;
       const sessionId = ProviderSessionId.make("session:claude-linux-ownership");
       const recordedPids = () =>
         NodeFS.readdirSync(directory)
@@ -353,7 +376,7 @@ describe.runIf(HostProcess.Platform.defaultValue() === "linux")("ProviderProcess
       Effect.provideService(HostProcess.Platform, "linux"),
       Effect.provide(
         Layer.mergeAll(
-          ClaudeAdapterV2.layerQueryRunner.pipe(
+          ClaudeAdapterSupport.layerQueryRunner.pipe(
             Layer.provide(PortScanner.layerTest),
             Layer.provide(
               Layer.succeed(ProviderEventLoggers, { native: undefined, canonical: undefined }),

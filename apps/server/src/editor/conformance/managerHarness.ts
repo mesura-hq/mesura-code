@@ -6,7 +6,7 @@
  * @module managerHarness
  */
 import * as NodeOS from "node:os";
-import type { EditorSessionEvent } from "@t3tools/contracts";
+import type { EditorSessionEvent } from "@t3tools/contracts/editorSession";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

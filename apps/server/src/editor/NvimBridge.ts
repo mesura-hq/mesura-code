@@ -6,7 +6,7 @@ import type * as PlatformError from "effect/PlatformError";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
 
-import type { EditorHighlightDefinition } from "@t3tools/contracts";
+import type { EditorHighlightDefinition } from "@t3tools/contracts/editorSession";
 
 import { GridModel, type GridOverlay, type HighlightRun } from "./GridModel.ts";
 import { HOST_PLUGIN_LUA, HOST_PLUGIN_RELATIVE_PATH } from "./hostPlugin.ts";

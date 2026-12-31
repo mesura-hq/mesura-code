@@ -2,18 +2,18 @@
  * Every environment is a disposable fake behind the real `EnvironmentRegistry` and RPC `request`
  * path; the configured model is a scripted `reasonThreadSearch` handler on the model environment.
  */
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { TextGenerationError } from "@t3tools/contracts/git";
+import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
 import {
-  EnvironmentId,
-  OrchestrationSearchThreadsError,
   OrchestrationThreadSearchReasoningInput,
   THREAD_SEARCH_WS_METHODS,
   THREAD_SEARCH_REASONING_MAX_INPUT_BYTES,
-  TextGenerationError,
   type OrchestrationThreadSearchEvidenceInput,
   type OrchestrationThreadSearchReasoningEvidence,
   type OrchestrationThreadSearchReasoningInput as ReasoningInput,
   type OrchestrationThreadSearchStep,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchEvidence";
 import { describe, expect, it } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Deferred from "effect/Deferred";

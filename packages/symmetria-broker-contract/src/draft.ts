@@ -3,7 +3,7 @@
  * no store, so nothing enforces the rule at runtime. "Draft" means only the unsent composer
  * message (today client-side in `apps/web/src/composerDraftStore.ts`), never a pull-request draft.
  */
-import { IsoDateTime, ThreadId } from "@t3tools/contracts";
+import { IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 
 import { SymmetriaDraftSetCommand } from "./command.ts";

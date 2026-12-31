@@ -6,14 +6,9 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
  * `connection` stands for the socket closing; `ClientPresence.layer` is one server-scope map.
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  AuthOrchestrationReadScope,
-  ExecutionEnvironmentDescriptor,
-  AuthSettingsWriteScope,
-  WS_METHODS,
-  WsRpcGroup,
-  WsRpcGroupMesura,
-} from "@t3tools/contracts";
+import { AuthOrchestrationReadScope, AuthSettingsWriteScope } from "@t3tools/contracts/auth";
+import { ExecutionEnvironmentDescriptor } from "@t3tools/contracts/environment";
+import { WS_METHODS, WsRpcGroup, WsRpcGroupMesura } from "@t3tools/contracts/rpc";
 import { assert, describe, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Deferred from "effect/Deferred";
@@ -34,7 +29,7 @@ import * as ServerConfig from "../config.ts";
 import * as ServerSettings from "../serverSettings.ts";
 import * as ServerEnvironment from "../environment/ServerEnvironment.ts";
 import { requiredScopeForRpcMethod } from "../auth/RpcAuthorization.ts";
-import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
+import { makeRpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
 import { layerWsRpcMesura } from "../wsMesura.ts";
 import { makeMesuraServerScope, type MesuraServerScope } from "../wsMesura.testkit.ts";
 import * as ClientPresence from "./ClientPresence.ts";
@@ -64,7 +59,7 @@ const connectAsWs = (
         Layer.mergeAll(
           layerWsRpcMesura.pipe(Layer.provide(Layer.succeedContext(serverScope.context))),
           RpcAuthorization.layer(scopes),
-          rpcInstrumentationLayer,
+          makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
         ),
       ),
       Scope.provide(connection),

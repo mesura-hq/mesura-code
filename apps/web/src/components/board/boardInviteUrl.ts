@@ -1,4 +1,4 @@
-import { BOARD_GUEST_PARAM, BOARD_PAGE_PATH } from "@t3tools/contracts";
+import { BOARD_GUEST_PARAM, BOARD_PAGE_PATH } from "@t3tools/contracts/board";
 
 import { isLoopbackHostname } from "~/environments/primary/target";
 

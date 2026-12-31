@@ -23,7 +23,7 @@ function doubtInUse(editor: Editor): ShownDoubt | null {
   return { doubt, left, top };
 }
 
-/** PROTOTYPE. What was probably said, above a doubted word: one press writes it. */
+/** What was probably said, above a doubted word: one press writes it. */
 export function LiveDoubtHint({ editor }: { readonly editor: Editor }) {
   const gt = useGT();
   const [shown, setShown] = useState<ShownDoubt | null>(null);

@@ -1,3 +1,5 @@
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
+
 import { relativeToCwd } from "../mesuraTree/overviewModelFromEntries";
 
 export type OpenFromFileManager =
@@ -13,5 +15,5 @@ export function decideOpenFromFileManager(cwd: string, absolutePath: string): Op
   const relativePath = relativeToCwd(cwd, absolutePath);
   return relativePath === null || relativePath === ""
     ? { kind: "host" }
-    : { kind: "editor", relativePath };
+    : { kind: "editor", relativePath: projectPanelPath(relativePath) };
 }

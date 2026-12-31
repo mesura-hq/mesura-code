@@ -1,5 +1,5 @@
 import type { FileDiffMetadata, SelectedLineRange } from "@pierre/diffs";
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ReactNode } from "react";
 import { expect, it, vi } from "vite-plus/test";
 

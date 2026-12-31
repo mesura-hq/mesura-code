@@ -31,6 +31,8 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
 
   change(contents: string): void {
     if (this.disposed) return;
+    this.flushing = false;
+    this.retryFailedWrite = false;
     this.latestContents = contents;
     this.latestRevision += 1;
     this.lastChangeAt = Date.now();
@@ -53,6 +55,13 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
     this.retryFailedWrite = this.saving;
     if (!this.saving) await this.persistLatest();
     while (this.persisting !== null) await this.persisting;
+  }
+
+  /** Forgets the draft, so no later flush writes it. */
+  discard(): void {
+    this.clearTimer();
+    this.confirmedRevision = this.latestRevision;
+    this.options.onPendingChange(false);
   }
 
   dispose(): void {
@@ -96,9 +105,12 @@ export class FileSaveCoordinator<A = unknown, E = unknown> {
 
   private async runPersist(): Promise<void> {
     const contents = this.latestContents;
-    const revision = this.latestRevision;
+    const sentRevision = this.latestRevision;
     const result = await this.options.persist(contents);
     const succeeded = result._tag === "Success";
+    // An undo back to the text that was just saved leaves nothing to send.
+    const revision =
+      succeeded && contents === this.latestContents ? this.latestRevision : sentRevision;
     let confirmed = false;
     if (succeeded) {
       this.confirmedRevision = revision;

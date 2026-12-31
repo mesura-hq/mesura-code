@@ -2,7 +2,7 @@ import type {
   VoiceCallSummary,
   VoiceHistoryStreamItem,
   VoiceTranscriptFragment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voiceConversation";
 
 /**
  * Accumulated notices of one subscription. The subscription atom keeps only its latest value, so

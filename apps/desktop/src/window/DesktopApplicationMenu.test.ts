@@ -6,7 +6,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 
-import type { DesktopUpdateCheckResult, DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopUpdateCheckResult, DesktopUpdateState } from "@t3tools/contracts/ipc";
 import * as Electron from "electron";
 import { vi } from "vite-plus/test";
 
@@ -42,11 +42,10 @@ const environmentInput = {
 
 const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
   metadata: Effect.die("unexpected metadata read"),
-  name: Effect.succeed("Mesura Code"),
   systemLocale: Effect.succeed("en-US"),
   preferredSystemLanguages: Effect.succeed(["en-US"]),
   whenReady: Effect.void,
-  requestSingleInstanceLock: Effect.succeed(true),
+  requestSingleInstanceLock: () => Effect.succeed(true),
   quit: Effect.void,
   exit: () => Effect.void,
   relaunch: () => Effect.void,
@@ -55,8 +54,6 @@ const layerElectronApp = Layer.succeed(ElectronApp.ElectronApp, {
   setAboutPanelOptions: () => Effect.void,
   setAppUserModelId: () => Effect.void,
   getAppMetrics: Effect.succeed([]),
-  setAsDefaultProtocolClient: () => Effect.succeed(true),
-  setDesktopName: () => Effect.void,
   setDockIcon: () => Effect.void,
   appendCommandLineSwitch: () => Effect.void,
   onBeforeQuitForUpdate: () => Effect.void,
@@ -113,6 +110,7 @@ const layerDesktopWindow = (selectedAction: Deferred.Deferred<string>) =>
     dispatchSnapShotEvent: () => Effect.void,
     allowThreadPopout: () => Effect.void,
     revealThreadPopout: () => Effect.void,
+    threadPopout: () => Effect.succeedNone,
     zoomMain: (direction) =>
       Deferred.succeed(selectedAction, `zoom-${direction}`).pipe(Effect.asVoid),
     runMainContentsCommand: (command) =>
@@ -548,8 +546,8 @@ describe("DesktopApplicationMenu", () => {
         throw new Error("Expected Window menu submenu to be an array.");
       }
       assert.deepEqual(
-        windowMenu.submenu.map((item) => item.role),
-        ["minimize", "zoom"],
+        windowMenu.submenu.map((item) => item.label),
+        ["Minimize"],
       );
       assert.isUndefined(windowMenu.submenu.find((item) => item.role === "close"));
       assert.isUndefined(
@@ -580,6 +578,37 @@ describe("DesktopApplicationMenu", () => {
       assert.isDefined(quit);
       assert.isUndefined(quit.accelerator);
       assert.notEqual(quit.role, "quit");
+    }),
+  );
+
+  it.effect("never binds Ctrl+M to minimizing the window off macOS", () =>
+    Effect.gen(function* () {
+      for (const platform of ["linux", "win32"] as const) {
+        const applicationMenuTemplate =
+          yield* Deferred.make<readonly Electron.MenuItemConstructorOptions[]>();
+        yield* configureMenu(yield* Deferred.make<string>(), applicationMenuTemplate, {
+          platform,
+        });
+
+        const items: Electron.MenuItemConstructorOptions[] = [];
+        const collect = (template: readonly Electron.MenuItemConstructorOptions[]) => {
+          for (const item of template) {
+            items.push(item);
+            if (Array.isArray(item.submenu)) collect(item.submenu);
+          }
+        };
+        collect(yield* Deferred.await(applicationMenuTemplate));
+
+        // Electron's minimize role registers CmdOrCtrl+M unless told not to.
+        assert.isUndefined(
+          items.find((item) => item.role === "minimize" && item.registerAccelerator !== false),
+          platform,
+        );
+        assert.isUndefined(
+          items.find((item) => item.accelerator?.toLowerCase().endsWith("+m")),
+          platform,
+        );
+      }
     }),
   );
 

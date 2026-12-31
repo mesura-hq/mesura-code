@@ -1,5 +1,6 @@
 import type { DictationJobsCursor } from "@t3tools/client-runtime/dictation";
-import { DictationJobId, type DictationJob, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DictationJobId, type DictationJob } from "@t3tools/contracts/dictation";
 import { insertDictationSlotAt } from "@t3tools/shared/dictationSlots";
 import { create } from "zustand";
 

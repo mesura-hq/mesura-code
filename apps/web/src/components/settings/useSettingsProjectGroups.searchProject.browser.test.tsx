@@ -3,7 +3,7 @@
  * `useSettingsProjectGroups`, which every settings project list reads; only the projects atom,
  * the environment and the client settings reads are replaced.
  */
-import { THREAD_SEARCH_PROJECT_ID } from "@t3tools/contracts";
+import { THREAD_SEARCH_PROJECT_ID } from "@t3tools/contracts/threadSearchTools";
 import { expect, it, vi } from "vite-plus/test";
 
 import { render } from "../../../test/render";

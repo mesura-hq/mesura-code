@@ -6,12 +6,11 @@ import { createMemoryHistory } from "@tanstack/react-router";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
 import {
   AssetWorkspaceAssetNotFoundError,
-  AuthFilesystemReadScope,
-  AuthStandardClientScopes,
-  WS_METHODS,
   type AssetCreateUrlInput,
-  type ClientFailuresReportInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/assets";
+import { AuthFilesystemReadScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import type { ClientFailuresReportInput } from "@t3tools/contracts/clientFailures";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import * as Effect from "effect/Effect";
 import { expect, vi } from "vite-plus/test";

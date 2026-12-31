@@ -7,7 +7,7 @@ import {
   type HostStatsSampleMessage,
   type HostStatsSnapshotMessage,
   toHostStatsBucketColumns,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostStats";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 

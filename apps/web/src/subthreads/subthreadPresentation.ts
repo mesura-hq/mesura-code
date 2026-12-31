@@ -1,7 +1,7 @@
 import { isThreadSettled } from "@t3tools/client-runtime/state/thread-list";
 import { terminalRunStatus } from "@t3tools/client-runtime/state/models";
 import { resolveThreadActivityTimestamp } from "@t3tools/client-runtime/state/thread-sort";
-import type { OrchestrationV2ThreadShell } from "@t3tools/contracts";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 
 export type SubthreadResolutionShell = Pick<OrchestrationV2ThreadShell, "settledOverride">;

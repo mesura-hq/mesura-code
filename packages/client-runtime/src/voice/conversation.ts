@@ -2,7 +2,7 @@ import type {
   VoiceAgentContext,
   VoiceConversationMode,
   VoiceConversationPreferences,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voiceConversation";
 import type { LiveVoiceEvent } from "./protocol.ts";
 
 export interface VoiceAgentRequest {

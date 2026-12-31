@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { addDictationWord, type DictationWord } from "@t3tools/shared/dictationVocabulary";
 import type { Editor } from "@tiptap/core";
 import { create } from "zustand";
@@ -11,7 +11,7 @@ import {
   readLiveDoubts,
 } from "./liveWords";
 
-/** PROTOTYPE. The open "Add word to dictation" dialog, asked for from the palette or a draft. */
+/** The open "Add word to dictation" dialog, asked for from the palette or a draft. */
 export interface AddWordRequest {
   /** `null`: the server that dictation writes into, else the first one. */
   readonly environmentId: EnvironmentId | null;

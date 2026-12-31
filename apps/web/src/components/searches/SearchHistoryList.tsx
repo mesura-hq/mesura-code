@@ -1,11 +1,13 @@
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import { THREAD_SEARCH_DEFAULT_TITLE, type ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import { THREAD_SEARCH_DEFAULT_TITLE } from "@t3tools/contracts/threadSearchTools";
 import { Trash2Icon } from "lucide-react";
 
 import { cn } from "~/lib/utils";
 import { useQuietThreadShells } from "~/state/entities";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { useMessages } from "gt-react";
 import { Button } from "../ui/button";
 import { sameSearch, selectSearchHistory } from "./agentSearchPopup.logic";
 
@@ -19,6 +21,7 @@ export function SearchHistoryList(props: {
   readonly onSelect: (search: ScopedThreadRef) => void;
   readonly onDelete: (search: ScopedThreadRef) => void;
 }) {
+  const messages = useMessages();
   const threads = useQuietThreadShells();
   const searches = selectSearchHistory(threads).filter(
     (thread) => isStarted(thread) || sameSearch(props.activeSearch, refOf(thread)),
@@ -50,7 +53,7 @@ export function SearchHistoryList(props: {
                 >
                   <span className="line-clamp-2 text-sm font-medium">{thread.title}</span>
                   <time dateTime={timestamp} className="text-xs text-muted-foreground">
-                    {formatRelativeTimeLabel(timestamp)}
+                    {formatRelativeTimeLabel(timestamp, messages)}
                   </time>
                 </button>
                 <Button

@@ -11,7 +11,9 @@ import * as NodeHttp from "node:http";
 
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { FetchHttpClient, HttpClient, HttpClientRequest } from "effect/http";
+import * as FetchHttpClient from "effect/http/FetchHttpClient";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientRequest from "effect/http/HttpClientRequest";
 
 const base64url = (bytes: Uint8Array) => Buffer.from(bytes).toString("base64url");
 const fromBase64url = (text: string) => new Uint8Array(Buffer.from(text, "base64url"));

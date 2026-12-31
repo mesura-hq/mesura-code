@@ -1,4 +1,5 @@
-import type { ThreadId, VoiceConversationMode } from "@t3tools/contracts";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { VoiceConversationMode } from "@t3tools/contracts/voiceConversation";
 import * as Effect from "effect/Effect";
 
 import type * as ThreadManagementService from "../orchestration-v2/ThreadManagementService.ts";

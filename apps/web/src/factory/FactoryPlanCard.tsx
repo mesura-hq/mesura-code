@@ -1,8 +1,6 @@
-import type {
-  EnvironmentId,
-  FactoryPlanActivityPayload,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { FactoryPlanActivityPayload } from "@t3tools/contracts/factory";
 import { msg, T, useGT } from "gt-react";
 import { ChevronRightIcon, ChevronUpIcon, EllipsisIcon, Maximize2Icon } from "lucide-react";
 import { memo, type ReactNode } from "react";

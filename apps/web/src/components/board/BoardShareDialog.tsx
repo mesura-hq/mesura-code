@@ -1,15 +1,16 @@
 import { useAtomValue } from "@effect/atom-react";
+import { selectPairingEndpoint } from "@t3tools/client-runtime/environment-access";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   BoardAccess,
   BoardParticipant,
   BoardShareInput,
   BoardView,
-  EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import { msg, T, useGT, useMessages } from "gt-react";
 import { CheckIcon, CopyIcon } from "lucide-react";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -18,7 +19,6 @@ import { boardsOf } from "~/state/boardRpc";
 import { desktopNetworkAccessStateAtom } from "~/state/desktopNetworkAccess";
 import { usePreparedConnection } from "~/state/session";
 
-import { selectPairingEndpoint } from "../settings/ConnectionsSettings.logic";
 import { Button } from "../ui/button";
 import {
   Dialog,

@@ -6,12 +6,9 @@ import {
   pruneResolvedUserInputDrafts,
   userInputDraftKey,
 } from "@t3tools/client-runtime/state/thread-requests";
-import type {
-  EnvironmentId,
-  ThreadContextRecord,
-  ThreadId,
-  UserInputQuestion,
-} from "@t3tools/contracts";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadContextRecord } from "@t3tools/contracts/composerContext";
+import type { UserInputQuestion } from "@t3tools/contracts/providerRuntime";
 import {
   setPendingUserInputCustomAnswer,
   togglePendingUserInputOptionSelection,

@@ -1,11 +1,11 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   DictationJobId,
   DictationMode,
   DictationTarget,
   DictationThreadTarget,
-  EnvironmentId,
-  ModelSelection,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import { create } from "zustand";
 
 /**
@@ -104,6 +104,8 @@ export interface OwnDictationJob {
    * stays, shown as failed, until Retry starts it from the audio this tab kept, or Discard.
    */
   readonly notStarted?: string | undefined;
+  /** The live words already in the draft before the marker: the final text adds only the rest. */
+  readonly wordsInDraft?: string;
   /** Set when the recording stopped in a question card: the marker is in that answer. */
   readonly question?: DictationQuestionAnswer;
   /** The server thread the marker belongs to, which a question card's draft target does not name. */
@@ -190,7 +192,9 @@ export function createOwnDictationJobs(storage: Storage | null, now: () => numbe
       write(jobId, { ...job, handled: false }),
     update: (
       jobId: string,
-      change: Partial<Pick<OwnDictationJob, "mode" | "handled" | "noticed" | "notStarted">>,
+      change: Partial<
+        Pick<OwnDictationJob, "mode" | "handled" | "noticed" | "notStarted" | "wordsInDraft">
+      >,
     ) => {
       const current = store.getState().jobs[jobId];
       return current ? write(jobId, { ...current, ...change }) : false;

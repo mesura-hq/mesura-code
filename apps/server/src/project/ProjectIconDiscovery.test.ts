@@ -13,14 +13,11 @@ import * as NodePath from "node:path";
 
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import {
-  CommandId,
-  ProjectId,
-  ProviderInstanceId,
-  DEFAULT_TEXT_GENERATION_MODEL,
-  type ServerProvider,
-  type OrchestrationProjectShell,
-} from "@t3tools/contracts";
+import { CommandId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_TEXT_GENERATION_MODEL } from "@t3tools/contracts/model";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import type { ProviderInstance } from "@t3tools/provider-core/server/driver";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

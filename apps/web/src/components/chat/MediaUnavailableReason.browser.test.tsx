@@ -4,7 +4,8 @@ import {
   CLIENT_FAILURE_SEND_INTERVAL_MS,
 } from "@t3tools/client-runtime/clientFailures/reporter";
 import { environmentConnectionAtom } from "@t3tools/client-runtime/state/runtime";
-import { WS_METHODS, type AssetCreateUrlInput } from "@t3tools/contracts";
+import type { AssetCreateUrlInput } from "@t3tools/contracts/assets";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import { expect, it, vi } from "vite-plus/test";

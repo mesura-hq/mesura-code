@@ -1,6 +1,7 @@
 // Agent thread search, phase 2: the shared prompt and model output schema that
 // every provider adapter's generateThreadSearchStep sends. Entry point:
 // buildThreadSearchStepPrompt in ./ThreadSearchPrompt.ts.
+import { TextGenerationError } from "@t3tools/contracts/git";
 import {
   THREAD_SEARCH_DESCRIPTION_MAX_LENGTH,
   OrchestrationThreadSearchReasoningInput,
@@ -9,8 +10,7 @@ import {
   THREAD_SEARCH_REASONING_MAX_INPUT_BYTES,
   THREAD_SEARCH_REASONING_MAX_PROMPT_BYTES,
   THREAD_SEARCH_TITLE_MAX_LENGTH,
-  TextGenerationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchEvidence";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";
 import * as Exit from "effect/Exit";

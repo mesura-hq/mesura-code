@@ -1,4 +1,4 @@
-import { DictationJobId, type DictationJob } from "@t3tools/contracts";
+import { DictationJobId, type DictationJob } from "@t3tools/contracts/dictation";
 import { vi } from "vite-plus/test";
 
 import { resetMicrophoneClaimForTest } from "../voice/microphoneClaim";

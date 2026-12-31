@@ -1,10 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { isAtomCommandInterrupted } from "@t3tools/client-runtime/state/runtime";
-import type {
-  EnvironmentId,
-  GitWorkingTreeChangesResult,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { GitWorkingTreeChangesResult } from "@t3tools/contracts/gitChanges";
+import { useMessages } from "gt-react";
 import { useCallback, useMemo, useState } from "react";
 
 import { useRightPanelStore } from "../../rightPanelStore";
@@ -108,6 +107,7 @@ export function useWorkingTreeChanges(input: {
   const [refreshOutcome, setRefreshOutcome] = useState<RefreshOutcome | null>(null);
   const [isRefreshing, setIsRefreshing] = useState(false);
   const streamData = stream.data;
+  const messages = useMessages();
   const refresh = useCallback(() => {
     if (environmentId === null || streamCwd === null) return;
     setIsRefreshing(true);
@@ -119,11 +119,11 @@ export function useWorkingTreeChanges(input: {
         setRefreshOutcome({
           streamDataAtRefresh: streamData,
           data: null,
-          error: formatEnvironmentQueryError(result.cause),
+          error: formatEnvironmentQueryError(result.cause, messages),
         });
       }
     });
-  }, [environmentId, runOneShot, streamCwd, streamData]);
+  }, [environmentId, messages, runOneShot, streamCwd, streamData]);
 
   // A newer stream value supersedes the refresh, whether it succeeded or failed.
   const currentRefresh =

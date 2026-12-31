@@ -57,6 +57,13 @@ function appPath(url) {
   return typeof url === "string" && url.startsWith("/") && !url.startsWith("//") ? url : "/";
 }
 
+/** Marks a new window's URL as a tap, so the app opens a side chat inside its parent. */
+function tappedPath(path) {
+  const url = new URL(path, self.location.origin);
+  if (!url.searchParams.has("open")) url.searchParams.set("open", "notification");
+  return `${url.pathname}${url.search}${url.hash}`;
+}
+
 self.addEventListener("notificationclick", (event) => {
   event.notification.close();
   const url = appPath(event.notification.data?.url);
@@ -65,7 +72,7 @@ self.addEventListener("notificationclick", (event) => {
       const windows = await self.clients.matchAll({ type: "window", includeUncontrolled: true });
       const target = windows[0];
       if (!target) {
-        await self.clients.openWindow(url);
+        await self.clients.openWindow(tappedPath(url));
         return;
       }
       await target.focus();

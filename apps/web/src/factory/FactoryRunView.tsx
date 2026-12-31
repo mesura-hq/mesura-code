@@ -1,4 +1,5 @@
-import type { FactoryRunState, FactoryRunStreamItem, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { FactoryRunState, FactoryRunStreamItem } from "@t3tools/contracts/factory";
 import { occurrenceKeys } from "@t3tools/client-runtime/factory/occurrence-keys";
 import { deriveFactoryRunTrace } from "@t3tools/shared/factoryRunTrace";
 import { memo, useEffect, useState, type ReactNode } from "react";

@@ -1,4 +1,3 @@
-import { assetEnvironment } from "../../state/assets";
 import { SettingsScopeNotice } from "./SettingsScopeNotice";
 import { RegistryContext } from "@effect/atom-react";
 import type {
@@ -8,13 +7,12 @@ import type {
 import {
   AuthOrchestrationOperateScope,
   AuthSettingsWriteScope,
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
   type AuthEnvironmentScope,
   type AuthSessionState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import {
@@ -25,7 +23,8 @@ import {
   RouterProvider,
 } from "@tanstack/react-router";
 import * as Cause from "effect/Cause";
-import { AsyncResult, Atom } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -55,6 +54,7 @@ const state = vi.hoisted(() => ({
   releaseUploads: vi.fn(),
   clearDraft: vi.fn(),
   toast: vi.fn(),
+  refreshFavicon: vi.fn(),
 }));
 
 // Session grants come from the server; each test drives them through these atoms.
@@ -70,6 +70,10 @@ vi.mock(import("@t3tools/client-runtime/state/session"), async (original) => {
     })) as typeof actual.createEnvironmentSessionAtoms,
   };
 });
+vi.mock(import("../../state/assets"), async (original) => ({
+  ...(await original()),
+  refreshProjectFaviconUrl: state.refreshFavicon,
+}));
 vi.mock(import("~/state/environments"), async (original) => ({
   ...(await original()),
   useEnvironments: (() => ({ environments })) as never,
@@ -80,10 +84,19 @@ vi.mock(import("~/state/environments"), async (original) => ({
 vi.mock(import("~/state/entities"), async (original) => ({
   ...(await original()),
   useProjects: (() => state.projects) as never,
-  useThreadShells: () => [],
+  readThreadShells: () => [],
   useServerConfigs: (() =>
     new Map(
       environments.map((environment) => [environment.environmentId, environment.serverConfig]),
+    )) as never,
+  useProjectOrganizationEnvironmentIds: (() =>
+    new Set(
+      environments
+        .filter(
+          (environment) =>
+            environment.serverConfig?.environment.capabilities.projectOrganization === true,
+        )
+        .map((environment) => environment.environmentId),
     )) as never,
   waitForProjectRemoval: async () => true,
 }));
@@ -614,31 +627,19 @@ describe("project identity reset", () => {
   it("refreshes a saved checkout's icon when a later checkout update fails", async () => {
     setup();
     state.projects = state.projects.map((project) => ({ ...project, faviconPath: "logo.png" }));
-    let iconExists = false;
-    const iconUrl = Atom.make(() =>
-      AsyncResult.success({
-        expiresAt: 4_000_000_000_000,
-        relativeUrl: iconExists ? "/restored-icon.svg" : "/project-favicon-missing",
-      }),
-    );
-    using _mount = { [Symbol.dispose]: appAtomRegistry.mount(iconUrl) };
-    const createUrl = assetEnvironment.createUrl;
-    using _createUrl = vi
-      .spyOn(assetEnvironment, "createUrl")
-      .mockImplementation((target) =>
-        target.environmentId === primaryId ? iconUrl : createUrl(target),
-      );
     state.update
       .mockResolvedValueOnce(AsyncResult.success(undefined))
       .mockResolvedValueOnce(AsyncResult.failure(Cause.fail(new Error("Save failed"))));
     await using screen = await mountPanel();
-    expect(appAtomRegistry.get(iconUrl).value.relativeUrl).toBe("/project-favicon-missing");
 
-    iconExists = true;
     await userEvent.click(resetButton(screen, "project icon")!);
 
     await vi.waitFor(() =>
-      expect(appAtomRegistry.get(iconUrl).value.relativeUrl).toBe("/restored-icon.svg"),
+      expect(state.refreshFavicon).toHaveBeenCalledWith({
+        environmentId: primaryId,
+        cwd: state.projects[0]!.workspaceRoot,
+        faviconPath: null,
+      }),
     );
     expect(state.toast).toHaveBeenCalledWith(
       expect.objectContaining({ title: "Failed to update project icon on remote" }),

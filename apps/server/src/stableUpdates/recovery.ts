@@ -1,12 +1,14 @@
 import {
   CommandId,
   MessageId,
-  isDeliveredProviderTurn,
-  type OrchestrationV2Run,
   type ProviderSessionId,
   type RunId,
   type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import {
+  isDeliveredProviderTurn,
+  type OrchestrationV2Run,
+} from "@t3tools/contracts/orchestrationV2";
 import type * as IdAllocator from "@t3tools/provider-core/server/IdAllocator";
 import { resolveProjectSettings } from "@t3tools/shared/projectSettings";
 import * as Cause from "effect/Cause";
@@ -1696,7 +1698,7 @@ export const makeStableUpdateController = Effect.fn("StableUpdates.makeControlle
           );
 
         yield* wakeDeferredQueues(key);
-        yield* outbox.notifyAvailable(Math.max(1, storedTurns.length));
+        yield* outbox.notifyAvailable(undefined, Math.max(1, storedTurns.length));
         return summary;
       }),
     );
@@ -1875,7 +1877,7 @@ export const makeStableUpdateController = Effect.fn("StableUpdates.makeControlle
                 }),
             ),
           );
-          yield* outbox.notifyAvailable(delayed.length);
+          yield* outbox.notifyAvailable(undefined, delayed.length);
         }
         return;
       }
@@ -1941,7 +1943,7 @@ export const makeStableUpdateController = Effect.fn("StableUpdates.makeControlle
                   }),
               ),
             );
-            yield* outbox.notifyAvailable(1);
+            yield* outbox.notifyAvailable(undefined, 1);
           }
           return;
         }
@@ -1966,7 +1968,7 @@ export const makeStableUpdateController = Effect.fn("StableUpdates.makeControlle
                 }),
             ),
           );
-          yield* outbox.notifyAvailable(1);
+          yield* outbox.notifyAvailable(undefined, 1);
           return;
         }
         // Succeeded previously: check whether its deterministic continuation message was already written.
@@ -2148,7 +2150,7 @@ export const makeStableUpdateController = Effect.fn("StableUpdates.makeControlle
         });
         yield* Inventory.upsertStoredTurns(sql, key, persistedTurns, nowIso);
         yield* wakeDeferredQueues(key);
-        yield* outbox.notifyAvailable(Math.max(1, pendingUnstarted.length));
+        yield* outbox.notifyAvailable(undefined, Math.max(1, pendingUnstarted.length));
         return summary;
       }
     }

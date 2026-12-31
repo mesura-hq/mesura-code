@@ -6,7 +6,7 @@ import {
   type BoardRedeemRequest,
   BoardVersionScene,
   BoardView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import * as Schema from "effect/Schema";
 
 import { type BoardClient, BoardClientError, isBoardFailure } from "./boardClient";

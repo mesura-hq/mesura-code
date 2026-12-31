@@ -1,4 +1,4 @@
-import type { EditorSessionEndReason } from "@t3tools/contracts";
+import type { EditorSessionEndReason } from "@t3tools/contracts/editorSession";
 
 import type { NvimFallback } from "./nvimFallback.ts";
 

@@ -1,6 +1,7 @@
 // Entry point: AppRoot on /$environmentId/$threadId with a media embed in an agent message.
 // Its own file: the session must still be unanswered on first load, which only a fresh page has.
-import { WS_METHODS, type AssetCreateUrlInput } from "@t3tools/contracts";
+import type { AssetCreateUrlInput } from "@t3tools/contracts/assets";
+import { WS_METHODS } from "@t3tools/contracts/rpc";
 import type * as Context from "effect/Context";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";

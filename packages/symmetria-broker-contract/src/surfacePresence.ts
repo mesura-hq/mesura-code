@@ -6,11 +6,10 @@
  */
 import {
   ClientActivityClientId,
-  IsoDateTime,
-  ThreadId,
   type ClientActivityLease,
   type ClientKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/background";
+import { IsoDateTime, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import * as Schema from "effect/Schema";
 import * as SchemaTransformation from "effect/SchemaTransformation";

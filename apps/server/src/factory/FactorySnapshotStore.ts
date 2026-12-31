@@ -1,4 +1,4 @@
-import { FactoryReadSnapshotError, isFactorySnapshotDigest } from "@t3tools/contracts";
+import { FactoryReadSnapshotError, isFactorySnapshotDigest } from "@t3tools/contracts/factory";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Digest from "effect/crypto/Digest";

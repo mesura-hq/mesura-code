@@ -4,7 +4,7 @@
  * Codex-only cost.
  */
 /// <reference types="vite-plus/client" />
-import type { FactoryRoleProgress, FactoryRunState } from "@t3tools/contracts";
+import type { FactoryRoleProgress, FactoryRunState } from "@t3tools/contracts/factory";
 import { describe, expect, it } from "vite-plus/test";
 
 import eventsJsonl from "../../../shared/src/fixtures/factory-events.v1.jsonl?raw";

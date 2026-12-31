@@ -4,7 +4,7 @@
  * PID) and its registry entries, then runs one discovery over that tree.
  */
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import type { HostStatsMesuraServers } from "@t3tools/contracts";
+import type { HostStatsMesuraServers } from "@t3tools/contracts/hostStats";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { assert, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import type { DictationLiveEvent } from "@t3tools/contracts";
+import type { DictationLiveEvent } from "@t3tools/contracts/dictation";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

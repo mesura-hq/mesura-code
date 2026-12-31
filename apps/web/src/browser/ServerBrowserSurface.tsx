@@ -19,11 +19,8 @@ import {
   type PreviewStreamViewport,
   previewStreamHostSetupMessage,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
-import type {
-  EnvironmentId,
-  PreviewStreamHostSetup,
-  PreviewViewportSetting,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { PreviewStreamHostSetup, PreviewViewportSetting } from "@t3tools/contracts/preview";
 import {
   type ClipboardEvent,
   type FormEvent,
@@ -38,7 +35,7 @@ import {
   useState,
   useSyncExternalStore,
 } from "react";
-import { msg, T, useGT, useMessages } from "gt-react";
+import { type M, getMessages, msg, T, useGT, useMessages } from "gt-react";
 
 import { AgentCursorMark } from "~/components/preview/AgentBrowserCursor";
 import { CommandBlock } from "~/components/CommandBlock";
@@ -49,7 +46,6 @@ import { toastManager } from "~/components/ui/toast";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { writeTextToClipboard } from "~/hooks/useCopyToClipboard";
 import { useStableCallback } from "~/hooks/useStableCallback";
-import { m } from "~/i18n/messages";
 import { cn } from "~/lib/utils";
 import { refreshPreviewStreamAccess, usePreviewStreamAccess } from "~/state/previewStream";
 import { observeResize } from "~/lib/observeResize";
@@ -108,6 +104,7 @@ interface TouchGesture {
   readonly startY: number;
   lastX: number;
   lastY: number;
+  readonly startedInPage: boolean;
   panning: boolean;
 }
 
@@ -164,6 +161,7 @@ const historyDeltaOf = (button: number): -1 | 1 | null =>
 
 /** Browsers may refuse a write that arrives after the key press; a toast button is a fresh gesture. */
 async function copyPageText(text: string) {
+  const m = await getMessages();
   try {
     await writeTextToClipboard(text);
   } catch {
@@ -181,7 +179,7 @@ async function copyPageText(text: string) {
   }
 }
 
-function offerDownload(download: PreviewStreamDownload) {
+function offerDownload(download: PreviewStreamDownload, m: M) {
   const id = toastManager.add({
     type: "info",
     title: m(msg`Downloaded ${{ fileName: download.fileName }}`),
@@ -267,7 +265,7 @@ export function ServerBrowserSurface(props: {
           toastManager.add({
             type: "error",
             title: gt`Could not send the files to the page`,
-            description: thrownErrorMessage(cause, m) ?? undefined,
+            description: thrownErrorMessage(cause, resolve) ?? undefined,
           }),
       )
       .finally(() => setUploadingChooser((current) => (current === chooser ? null : current)));
@@ -301,6 +299,9 @@ export function ServerBrowserSurface(props: {
   const touchRef = useRef<TouchGesture | null>(null);
   const probeRef = useRef<TouchProbe | null>(null);
   const lastProbeRef = useRef<{ x: number; y: number; editable: boolean; at: number } | null>(null);
+  const downloadReady = useEffectEvent((download: PreviewStreamDownload) =>
+    offerDownload(download, resolve),
+  );
   const firstFrame = useEffectEvent(() => onFirstFrame?.());
   const [framesStalled, setFramesStalled] = useState(false);
   const syncNoFrameTimer = useEffectEvent((paused: boolean) => {
@@ -574,7 +575,7 @@ export function ServerBrowserSurface(props: {
           if (placed) setAgentCursor(placed);
         },
         onClipboard: (text) => void copyPageText(text),
-        onDownload: offerDownload,
+        onDownload: (download) => downloadReady(download),
         onPopup: popupOpened,
         onFileChooser: setFileChooser,
         onSelectMenu: setSelectMenu,
@@ -736,6 +737,7 @@ export function ServerBrowserSurface(props: {
           startY: clientY,
           lastX: clientX,
           lastY: clientY,
+          startedInPage: point !== null,
           panning: false,
         };
         const last = lastProbeRef.current;
@@ -757,12 +759,9 @@ export function ServerBrowserSurface(props: {
         return;
       }
       if (!touch || touch.pointerId !== pointerId) return;
+      const moved = Math.hypot(clientX - touch.startX, clientY - touch.startY) >= TAP_SLOP_PX;
       if (type === "pointermove") {
-        if (
-          !touch.panning &&
-          Math.hypot(clientX - touch.startX, clientY - touch.startY) < TAP_SLOP_PX
-        )
-          return;
+        if (!touch.panning && !moved) return;
         touch.panning = true;
         if (point)
           queueWheel(
@@ -777,7 +776,8 @@ export function ServerBrowserSurface(props: {
       }
       touchRef.current = null;
       const probe = probeRef.current;
-      if (touch.panning) {
+      // A release can land past the slop with no pointermove before it.
+      if (touch.panning || moved || !touch.startedInPage) {
         probeRef.current = null;
         return;
       }

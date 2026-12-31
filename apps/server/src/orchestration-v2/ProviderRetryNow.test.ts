@@ -1,5 +1,10 @@
 import { assert, it } from "@effect/vitest";
-import { ProviderSessionId, ProviderThreadId, ProviderTurnId, ThreadId } from "@t3tools/contracts";
+import {
+  ProviderSessionId,
+  ProviderThreadId,
+  ProviderTurnId,
+  ThreadId,
+} from "@t3tools/contracts/baseSchemas";
 import type * as ProviderAdapter from "@t3tools/provider-core/server/ProviderAdapter";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
@@ -17,7 +22,7 @@ const input = { threadId, providerThreadId, providerTurnId };
 
 const retryWith = (options: {
   readonly sessionId: ProviderSessionId | null;
-  readonly session: Option.Option<Partial<ProviderAdapter.ProviderAdapterV2SessionRuntime>>;
+  readonly session: Option.Option<Partial<ProviderAdapter.ProviderAdapterSessionRuntime>>;
 }) =>
   Effect.gen(function* () {
     const service = yield* ProviderRetryNow.ProviderRetryNow;
@@ -38,7 +43,7 @@ const retryWith = (options: {
               get: (id) => {
                 assert.equal(id, providerSessionId);
                 return Effect.succeed(
-                  options.session as Option.Option<ProviderAdapter.ProviderAdapterV2SessionRuntime>,
+                  options.session as Option.Option<ProviderAdapter.ProviderAdapterSessionRuntime>,
                 );
               },
             }),

@@ -4,7 +4,7 @@
  * cycle, when an armed draft sends, the one-prefix rule, and the
  * stop → marker → upload → start order.
  */
-import { DictationJobId, type DictationMode } from "@t3tools/contracts";
+import { DictationJobId, type DictationMode } from "@t3tools/contracts/dictation";
 import { describe, expect, it } from "@effect/vitest";
 
 import {

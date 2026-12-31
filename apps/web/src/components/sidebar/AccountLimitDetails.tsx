@@ -1,4 +1,4 @@
-import type { UsageProviderKind } from "@t3tools/contracts";
+import type { UsageProviderKind } from "@t3tools/contracts/usage";
 import { T } from "gt-react";
 import { lazy, Suspense, useState } from "react";
 

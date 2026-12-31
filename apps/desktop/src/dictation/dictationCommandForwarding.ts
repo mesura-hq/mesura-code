@@ -5,6 +5,10 @@ import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { DICTATION_COMMAND_LINE_CHANNEL } from "../ipc/channels.ts";
 import { parseDictationCommandLine } from "./dictationCommandLine.ts";
 
+/** Whether `argv` carries a dictation command, for a caller that must not act on one. */
+export const carriesDictationCommand = (argv: ReadonlyArray<string>): boolean =>
+  parseDictationCommandLine(argv) !== null;
+
 /**
  * Sends the dictation command in `argv` to the main window's renderer, without showing the
  * window, and tells whether `argv` carried one. The `second-instance` handler and the session

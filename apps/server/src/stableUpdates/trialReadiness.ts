@@ -3,11 +3,7 @@ import * as Effect from "effect/Effect";
 import * as Schema from "effect/Schema";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import {
-  hasPendingMigrations,
-  migrationManifest,
-  skippedV2Migrations,
-} from "../persistence/Migrations.ts";
+import { hasPendingMigrations, migrationManifest } from "../persistence/Migrations.ts";
 
 const REQUIRED_MIGRATION_HEAD = Math.max(...migrationManifest.map(([id]) => id));
 
@@ -34,6 +30,7 @@ export const verifyStableTrialMigrations = Effect.fn(
   const { dbPath } = input;
   const check = Effect.gen(function* () {
     const sql = yield* SqlClient.SqlClient;
+    // Fails when the ledger skipped a required migration or holds one this build does not know.
     const pending = yield* hasPendingMigrations();
     const tables = yield* sql`
       SELECT name FROM sqlite_master WHERE type = 'table' AND name = 'effect_sql_migrations'
@@ -61,15 +58,6 @@ export const verifyStableTrialMigrations = Effect.fn(
       return yield* new StableTrialMigrationsIncompleteError({
         dbPath,
         detail,
-      });
-    }
-    const skipped = skippedV2Migrations(
-      recorded.map((row) => ({ id: row.migration_id, name: row.name })),
-    );
-    if (skipped.length > 0) {
-      return yield* new StableTrialMigrationsIncompleteError({
-        dbPath,
-        detail: `required V2 migrations were skipped: ${skipped.join(", ")}.`,
       });
     }
   });

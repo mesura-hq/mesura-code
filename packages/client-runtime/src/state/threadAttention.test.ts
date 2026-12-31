@@ -1,13 +1,8 @@
 // Entry point: `presentThreadShell` (models.ts), the function every client runs on a
 // thread shell before any surface reads it. The runtime status it derives is what the
 // sidebar resolver turns into Waiting (`idle`) or Done (`completed`).
-import {
-  EnvironmentId,
-  RunId,
-  RuntimeRequestId,
-  ThreadId,
-  type OrchestrationV2ThreadShell,
-} from "@t3tools/contracts";
+import { EnvironmentId, RunId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";
 

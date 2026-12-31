@@ -1,8 +1,9 @@
 import { useAtomValue } from "@effect/atom-react";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { createEnvironmentRpcCommand } from "@t3tools/client-runtime/state/runtime";
-import { type EnvironmentId, THREAD_SEARCH_WS_METHODS, type ThreadId } from "@t3tools/contracts";
-import { Atom } from "effect/reactivity";
+import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { THREAD_SEARCH_WS_METHODS } from "@t3tools/contracts/threadSearchEvidence";
+import * as Atom from "effect/reactivity/Atom";
 
 import { connectionAtomRuntime } from "~/connection/runtime";
 import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";

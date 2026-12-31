@@ -17,6 +17,7 @@ import { PeerLinkLinkPairingInput } from "./peerLink.ts";
 import { ORCHESTRATION_V2_WS_METHODS } from "./orchestrationV2.ts";
 import { WS_METHODS } from "./rpc.ts";
 import { OPEN_KOSMOS_THREAD } from "./kosmosThread.ts";
+import { SPOKEN_OVERVIEW_WS_METHODS } from "./spokenOverview.ts";
 import { STABLE_UPDATES_WS_METHODS } from "./stableUpdates.ts";
 import { THREAD_SEARCH_WS_METHODS } from "./threadSearchEvidence.ts";
 
@@ -38,7 +39,10 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.serverCheckOtlpEndpoint]: AuthSettingsWriteScope,
   [WS_METHODS.previewOpenLinkTarget]: AuthPreviewOperateScope,
   [WS_METHODS.previewImportCookies]: AuthPreviewOperateScope,
+  [WS_METHODS.serverSetTelemetryTier]: AuthSettingsWriteScope,
   [WS_METHODS.serverCheckSecretSource]: AuthSettingsWriteScope,
+  // The agent's commands can read the stored key, as they can read what a sent message names.
+  [WS_METHODS.secretsStorePasted]: AuthOrchestrationOperateScope,
   // Listing models spends the stored API key, so only those who can choose a model may.
   [WS_METHODS.serverListTextGeneratorModels]: AuthSettingsWriteScope,
   [WS_METHODS.serverRefreshProviders]: AuthOrchestrationReadScope,
@@ -92,6 +96,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.scheduledTasksUpsert]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksSetEnabled]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksDelete]: AuthOrchestrationOperateScope,
+  [WS_METHODS.homeWidgetsDelete]: AuthOrchestrationOperateScope,
+  [WS_METHODS.homeWidgetsApplyEdits]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRunNow]: AuthOrchestrationOperateScope,
   [WS_METHODS.scheduledTasksRotateWebhookToken]: AuthOrchestrationOperateScope,
   [ORCHESTRATION_V2_WS_METHODS.stopWorkflow]: AuthOrchestrationOperateScope,
@@ -107,6 +113,7 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   [WS_METHODS.boardsAct]: AuthOrchestrationOperateScope,
   [WS_METHODS.boardsManage]: AuthOrchestrationOperateScope,
   [WS_METHODS.boardsShare]: AuthAccessWriteScope,
+  [WS_METHODS.usageAllocationSave]: AuthOrchestrationOperateScope,
   // A guest link hands thread access to someone outside, like a pairing link.
   [WS_METHODS.guestShareCreate]: AuthAccessWriteScope,
 
@@ -120,6 +127,8 @@ export const CLIENT_GUARDED_RPC_SCOPES = {
   // Mesura: starting an agent search creates a thread that runs a model (ADR-010).
   [OPEN_KOSMOS_THREAD]: AuthOrchestrationOperateScope,
   [THREAD_SEARCH_WS_METHODS.startThreadSearchChat]: AuthOrchestrationOperateScope,
+  // Mesura: writing an overview spends the environment's OpenAI key.
+  [SPOKEN_OVERVIEW_WS_METHODS.write]: AuthOrchestrationOperateScope,
   // Mesura: Web Push. Subscribing is a device setting, so it takes the bar the
   // notification settings already write with.
   [WS_METHODS.pushPublicKey]: AuthSettingsWriteScope,

@@ -1,9 +1,9 @@
 // oxlint-disable effecttsgo/node-builtin-import, effecttsgo/global-date -- A plain CLI over git and the repository toolchain; no Effect runtime.
 /**
- * AGENTS.md `Deterministic Checks`, one check per run: `<fmt|lint|typecheck|knip> [<base> | --all]`.
- * `<base>` defaults to the merge base with `origin/main`; untracked files count as changed.
- * It resolves `vp` and Node itself, and type-checks one package at a time under a host-wide lock with
- * a hard kill, because parallel TypeScript 7 `tsc` runs exhausted host memory and TS 7 can ignore SIGTERM.
+ * AGENTS.md `Deterministic Checks`, one per run. `<base>` defaults to the merge base with `origin/main`;
+ * untracked files count as changed. Finds `vp` and Node itself. Type-checks one package at a time under
+ * a host-wide lock with a hard kill: parallel TypeScript 7 `tsc` runs exhausted host memory, and it can
+ * ignore SIGTERM.
  */
 import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
@@ -12,13 +12,16 @@ import * as NodePath from "node:path";
 import {
   type LintDiagnostic,
   type WorkspacePackage,
+  packagesOwningChanges,
   packagesToTypecheck,
   parseChangedLineRanges,
   readWorkspacePackages,
   selectReportableDiagnostics,
   withoutTypecheckSuggestions,
 } from "./lib/mesura-checks.ts";
+import { openGitRepository, ToolingFailure } from "./lib/mesura-git.ts";
 import { MissingToolchainError, toolchainEnvironment } from "./lib/mesura-toolchain.ts";
+import { findUndoneMerges } from "./lib/mesura-undone-merges.ts";
 
 const EXIT_CLEAN = 0;
 const EXIT_FINDINGS = 1;
@@ -35,20 +38,7 @@ const VITE_PLUS_BUILTIN_NOTE = /as a Vite\+ built-in command/u;
 
 const repositoryRoot = NodePath.resolve(import.meta.dirname, "..");
 
-// oxlint-disable-next-line effecttsgo/extends-native-error -- This synchronous CLI catches ToolingFailure at main; it never enters an Effect failure channel.
-class ToolingFailure extends Error {}
-
-function git(args: ReadonlyArray<string>): string {
-  const result = NodeChildProcess.spawnSync("git", args, {
-    cwd: repositoryRoot,
-    encoding: "utf8",
-    maxBuffer: 256 * 1024 * 1024,
-  });
-  if (result.status !== 0) {
-    throw new ToolingFailure(`git ${args.join(" ")} failed: ${result.stderr.trim()}`);
-  }
-  return result.stdout;
-}
+const { git, gitPaths } = openGitRepository(repositoryRoot);
 
 interface RunResult {
   /** `null` when a signal ended the process. */
@@ -99,12 +89,9 @@ function hasCommand(command: string): boolean {
   return NodeChildProcess.spawnSync("sh", ["-c", `command -v ${command}`]).status === 0;
 }
 
+/** Fails without `origin/main`: comparing with `HEAD` instead would pass over every commit. */
 function defaultBase(): string {
-  const result = NodeChildProcess.spawnSync("git", ["merge-base", "HEAD", "origin/main"], {
-    cwd: repositoryRoot,
-    encoding: "utf8",
-  });
-  return result.status === 0 ? result.stdout.trim() : "HEAD";
+  return git(["merge-base", "HEAD", "origin/main"]).trim();
 }
 
 function isChecked(repositoryPath: string): boolean {
@@ -121,19 +108,8 @@ interface ChangeSet {
   readonly newFiles: Set<string>;
 }
 
-/**
- * NUL-separated, so a path with spaces, quotes or non-ASCII survives unquoted.
- * `-z` goes right after the subcommand: after `--` Git reads it as a pathspec,
- * matches nothing, and the whole gate passes on an empty change set.
- */
-function gitPaths([subcommand, ...args]: ReadonlyArray<string>): string[] {
-  return git([subcommand!, "-z", ...args])
-    .split("\0")
-    .filter((file) => file.length > 0);
-}
-
 function readChangeSet(base: string): ChangeSet {
-  git(["rev-parse", "--verify", "--quiet", `${base}^{commit}`]);
+  git(["rev-parse", "--verify", `${base}^{commit}`]);
   // --no-renames reports a rename as a deletion plus an addition, so the old
   // path's package is selected too.
   const changed = gitPaths(["diff", "--name-only", "--no-renames", base, "--"]);
@@ -279,7 +255,11 @@ function checkLint(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEnv)
   return reportable.length === 0 ? EXIT_CLEAN : EXIT_FINDINGS;
 }
 
-function checkTypes(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEnv): number {
+function checkTypes(
+  changeSet: ChangeSet | "all",
+  includeDependents: boolean,
+  environment: NodeJS.ProcessEnv,
+): number {
   let packages: WorkspacePackage[];
   try {
     packages = readWorkspacePackages(repositoryRoot).filter((candidate) =>
@@ -291,11 +271,18 @@ function checkTypes(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEnv
   const selected =
     changeSet === "all"
       ? packages.filter((candidate) => candidate.typecheckScript !== undefined)
-      : packagesToTypecheck(
-          packages,
-          changeSet.changedPaths,
-          filesNamingChangedSources(changeSet.changedPaths),
-        );
+      : includeDependents
+        ? packagesToTypecheck(
+            packages,
+            changeSet.changedPaths,
+            filesNamingChangedSources(changeSet.changedPaths),
+          )
+        : packagesOwningChanges(packages, changeSet.changedPaths);
+  if (changeSet !== "all" && !includeDependents) {
+    process.stdout.write(
+      "typecheck: packages that own a changed file; CI's Lint job type-checks the whole workspace\n",
+    );
+  }
   if (selected.length === 0) {
     process.stdout.write("typecheck: no workspace package owns a changed file\n");
     return EXIT_CLEAN;
@@ -345,6 +332,30 @@ function checkTypes(changeSet: ChangeSet | "all", environment: NodeJS.ProcessEnv
   return worst;
 }
 
+/**
+ * Fails when the change puts most of a recent merge's files back to their earlier version, unless
+ * one of its commits declares that revert. Nothing else notices: the resulting tree is one that
+ * `main` really had, so it compiles, lints and passes its own tests.
+ */
+function checkReverts(base: string): number {
+  const { undone, searchedCount } = findUndoneMerges(repositoryRoot, base);
+  for (const { commit, subject, undonePaths, touchedCount } of undone) {
+    process.stdout.write(
+      [
+        `reverts: this change undoes ${commit.slice(0, 11)} "${subject}"`,
+        `  ${undonePaths.length} of its ${touchedCount} files are back to their version from before it:`,
+        ...undonePaths.slice(0, 5).map((path) => `    ${path}`),
+        "  By accident, as after `git fetch` and `git reset --soft origin/main`: reset to the branch's",
+        "  old base from `git reflog` instead, commit, then rebase.",
+        "  On purpose: use `git revert`, whose message this check accepts.",
+        "",
+      ].join("\n"),
+    );
+  }
+  process.stdout.write(`reverts: ${undone.length} of the last ${searchedCount} merges undone\n`);
+  return undone.length === 0 ? EXIT_CLEAN : EXIT_FINDINGS;
+}
+
 function checkUnusedCode(environment: NodeJS.ProcessEnv): number {
   // knip's file and dependency checks are repository-wide by nature; CI runs this first.
   const result = run("vp", ["run", "knip:check"], environment);
@@ -353,11 +364,17 @@ function checkUnusedCode(environment: NodeJS.ProcessEnv): number {
 }
 
 function main(argv: ReadonlyArray<string>): number {
-  const [check, target] = argv;
-  const usage = "usage: node scripts/mesura-checks.ts <fmt|lint|typecheck|knip> [<base> | --all]\n";
+  const includeDependents = argv.includes("--dependents");
+  const [check, target] = argv.filter((argument) => argument !== "--dependents");
+  const usage =
+    "usage: node scripts/mesura-checks.ts <fmt|lint|typecheck|reverts|knip> [<base> | --all] [--dependents]\n";
   if (check === undefined || check === "--help" || check === "-h") {
     process.stdout.write(usage);
     return check === undefined ? EXIT_TOOLING_FAILURE : EXIT_CLEAN;
+  }
+  // Only git: CI runs it before the toolchain is installed.
+  if (check === "reverts" && target !== "--all") {
+    return checkReverts(target ?? defaultBase());
   }
   const environment = toolchainEnvironment(repositoryRoot);
   if (check === "knip") return checkUnusedCode(environment);
@@ -368,7 +385,7 @@ function main(argv: ReadonlyArray<string>): number {
     case "lint":
       return checkLint(changeSet, environment);
     case "typecheck":
-      return checkTypes(changeSet, environment);
+      return checkTypes(changeSet, includeDependents, environment);
     default:
       process.stderr.write(usage);
       return EXIT_TOOLING_FAILURE;

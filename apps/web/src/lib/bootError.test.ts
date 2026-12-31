@@ -1,4 +1,4 @@
-import type { DesktopBridge, DesktopCliCommandState } from "@t3tools/contracts";
+import type { DesktopBridge, DesktopCliCommandState } from "@t3tools/contracts/ipc";
 import { describe, expect, it } from "vite-plus/test";
 
 import { type BootErrorEnvironment, buildErrorReport, resolveTriageCommand } from "./bootError";
@@ -14,12 +14,33 @@ const notOnPath = (launcherPath: string | null): DesktopCliCommandState => ({
 });
 
 describe("resolveTriageCommand", () => {
-  it("prefers t3 on PATH, then the desktop launcher", async () => {
-    const onPath = { ...notOnPath("/home/me/.t3/bin/t3"), onPath: true };
-    await expect(resolveTriageCommand(desktopWith(async () => onPath))).resolves.toBe("t3 triage");
-    await expect(
-      resolveTriageCommand(desktopWith(async () => notOnPath("/home/me/.t3/bin/t3"))),
-    ).resolves.toBe("/home/me/.t3/bin/t3 triage");
+  // A bare `t3` can be T3 Code's own CLI, whatever the desktop shell's PATH says.
+  it("names the desktop launcher by its path, on PATH or not", async () => {
+    const launcher = "/home/me/.t3/bin/t3";
+    for (const onPath of [true, false]) {
+      const state = { ...notOnPath(launcher), onPath };
+      await expect(resolveTriageCommand(desktopWith(async () => state))).resolves.toBe(
+        `${launcher} triage`,
+      );
+    }
+  });
+
+  // `npx t3` would run T3 Code's own CLI against that app's data.
+  it("offers no command without a launcher", async () => {
+    await expect(resolveTriageCommand(undefined)).resolves.toBeNull();
+    await expect(resolveTriageCommand(desktopWith(async () => notOnPath(null)))).resolves.toBe(
+      null,
+    );
+  });
+
+  it("in WSL-only mode runs the Windows launcher whatever the distro's PATH says", async () => {
+    const launcher = "C:\\Users\\me\\.t3\\bin\\t3.cmd";
+    for (const onPath of [false, true]) {
+      const state = { ...notOnPath(launcher), onPath, wslDistro: "Ubuntu" };
+      await expect(resolveTriageCommand(desktopWith(async () => state))).resolves.toBe(
+        `${launcher} triage`,
+      );
+    }
   });
 });
 

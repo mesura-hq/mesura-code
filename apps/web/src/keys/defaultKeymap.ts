@@ -1,10 +1,9 @@
-import { m } from "../i18n/messages";
 import { msg } from "gt-react";
-import type { KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import type { KeyBinding, KeyGroup, KeymapConfig } from "@mesura/keys/keymap";
 
 /**
- * The default modal keymap; each binding's title is what which-key shows.
+ * The default modal keymap; each binding's title is what which-key shows, through `useMessages()`.
  *
  * Leader sequences reach every existing keybinding command by its id, so the
  * which-key menu doubles as a map of what the app can do. Commands outside
@@ -50,9 +49,9 @@ const BRIDGED: ReadonlyArray<CommandEntry & { readonly command: KeybindingComman
   { keys: "<leader>ty", command: "thread.copyReference", title: "Copy reference" },
   { keys: "<leader>tq", command: "thread.steerQueuedMessage", title: "Steer queued message" },
   { keys: "<leader>tw", command: "sidebar.toggleWorking", title: "Working section" },
-  { keys: "<leader>zz", command: "thread.snooze", title: m(msg("Snooze…")) },
-  { keys: "<leader>zs", command: "sidebar.toggleSnoozed", title: m(msg("Snoozed section")) },
-  { keys: "<leader>zu", command: "thread.unsnooze", title: m(msg("Wake thread")) },
+  { keys: "<leader>zz", command: "thread.snooze", title: msg("Snooze…") },
+  { keys: "<leader>zs", command: "sidebar.toggleSnoozed", title: msg("Snoozed section") },
+  { keys: "<leader>zu", command: "thread.unsnooze", title: msg("Wake thread") },
   { keys: "]t", command: "thread.next", title: "Next thread" },
   { keys: "[t", command: "thread.previous", title: "Previous thread" },
   // The panel's launcher: surfaces and panel actions by letter (`lib/panelLauncher.ts`).
@@ -87,28 +86,28 @@ const NATIVE: ReadonlyArray<CommandEntry & { readonly command: EngineCommand }> 
   {
     keys: "zg",
     command: "dictation.addWord",
-    title: "Add word to dictation",
+    title: msg("Add word to dictation"),
     mode: ["normal", "visual"],
     scope: "composer",
   },
   {
     keys: "]d",
     command: "dictation.nextDoubt",
-    title: "Next doubtful word",
+    title: msg("Next doubtful word"),
     mode: "normal",
     scope: "composer",
   },
   {
     keys: "[d",
     command: "dictation.previousDoubt",
-    title: "Previous doubtful word",
+    title: msg("Previous doubtful word"),
     mode: "normal",
     scope: "composer",
   },
   {
     keys: "S",
     command: "flash.words",
-    title: "Pick words",
+    title: msg("Pick words"),
     mode: ["normal", "visual"],
     scope: "composer",
   },

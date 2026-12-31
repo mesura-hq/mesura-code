@@ -21,7 +21,7 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 
-import type { GitWorkingTreeChangesResult } from "@t3tools/contracts";
+import type { GitWorkingTreeChangesResult } from "@t3tools/contracts/gitChanges";
 
 import * as ServerConfig from "../config.ts";
 import * as ProjectStore from "../orchestration-v2/ProjectStore.ts";

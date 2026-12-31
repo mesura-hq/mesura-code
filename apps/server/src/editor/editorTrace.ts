@@ -2,7 +2,7 @@
 // oxlint-disable effecttsgo/global-date -- a wall-clock stamp on a line a person reads, not domain time.
 import * as NodeFS from "node:fs";
 
-import type { EditorSessionEvent } from "@t3tools/contracts";
+import type { EditorSessionEvent } from "@t3tools/contracts/editorSession";
 
 /**
  * An append-only JSONL trace of editor session calls (`waitedMs` on the thread's lock, `tookMs`

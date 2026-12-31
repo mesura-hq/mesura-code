@@ -118,6 +118,7 @@ function installWorkspace(
     activeElement: body as unknown as Element,
     body: body as unknown as HTMLElement,
     querySelector: (selector: string) => roots[selector] ?? entries[selector] ?? null,
+    getElementById: () => null,
   };
 
   globalThis.HTMLElement = FakeElement as unknown as typeof HTMLElement;

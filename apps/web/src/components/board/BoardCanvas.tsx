@@ -3,7 +3,7 @@ import "@excalidraw/excalidraw/index.css";
 import "./board.css";
 
 import { Excalidraw, hashElementsVersion, MainMenu, restoreElements } from "@excalidraw/excalidraw";
-import type { BoardElement } from "@t3tools/contracts";
+import type { BoardElement } from "@t3tools/contracts/board";
 import { boardElementId } from "@t3tools/shared/boardScene";
 import { useRef, type ComponentProps } from "react";
 import { useLocale } from "gt-react";

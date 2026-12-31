@@ -135,6 +135,7 @@ function useMainPanelElement(enabled: boolean): HTMLElement | null {
 const TOUCH_HIDDEN = "[@media(hover:none)]:hidden";
 
 function ModeIndicator() {
+  const resolve = useMessages();
   const snapshot = useKeyEngineSnapshot();
   return (
     <div
@@ -165,7 +166,7 @@ function ModeIndicator() {
           {snapshot.pending.map((token) => displayToken(token)).join("")}
         </span>
       ) : null}
-      {snapshot.notice ? <span className="text-foreground">{snapshot.notice}</span> : null}
+      {snapshot.notice ? <span className="text-foreground">{resolve(snapshot.notice)}</span> : null}
     </div>
   );
 }
@@ -207,6 +208,7 @@ function WhichKeyPopup() {
 }
 
 function FlashLabels() {
+  const resolve = useMessages();
   const flash = useFlashSnapshot();
   if (!flash.active) return null;
   return (
@@ -226,7 +228,7 @@ function FlashLabels() {
           TOUCH_HIDDEN,
         )}
       >
-        {flash.hint ?? `flash: ${flash.pattern || "…"}`}
+        {flash.hint ? resolve(flash.hint) : `flash: ${flash.pattern || "…"}`}
       </div>
     </>
   );

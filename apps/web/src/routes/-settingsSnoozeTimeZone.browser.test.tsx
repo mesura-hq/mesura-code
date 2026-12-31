@@ -3,7 +3,7 @@ import "../index.css";
 import "../mesura.css";
 
 import { DEFAULT_UNIFIED_SETTINGS, type UnifiedSettings } from "@t3tools/contracts/settings";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   createMemoryHistory,
   createRootRoute,

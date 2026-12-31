@@ -1,16 +1,17 @@
 // Entry points: the public useOpenLink button and mounted production PreviewView.
 // Actual atoms, registry, Surface and stream client run in Chromium. IPC,
 // sockets, resize delivery and unrelated chrome are controlled boundaries.
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   BUILT_IN_BROWSER_PROFILES,
   DEFAULT_BROWSER_PROFILE_ID,
+} from "@t3tools/contracts/browserProfile";
+import type { DesktopPreviewTabState } from "@t3tools/contracts/ipc";
+import {
   DEFAULT_PREVIEW_APPEARANCE,
   DEFAULT_PREVIEW_ZOOM_FACTOR,
-  EnvironmentId,
   FILL_PREVIEW_VIEWPORT,
-  ThreadId,
-  type DesktopPreviewTabState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/preview";
 import { StrictMode, type ReactNode } from "react";
 import { act, render, fakeTimers, type Screen } from "../../../test/render";
 import { expect, it, vi } from "vite-plus/test";
@@ -39,7 +40,7 @@ vi.mock("~/localApi", () => ({
   readLocalApi: () => ({ shell: { openExternal: boundary.external } }),
 }));
 vi.mock("~/hooks/useSettings", async () => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   return {
     ensureClientSettingsHydrated: async () => {},
@@ -52,10 +53,11 @@ vi.mock("~/hooks/useSettings", async () => {
       select ? select(DEFAULT_CLIENT_SETTINGS) : DEFAULT_CLIENT_SETTINGS,
   };
 });
-vi.mock("~/state/server", async () => {
+vi.mock("~/state/server", async (importOriginal) => {
   const { Atom } = await import("effect/reactivity");
   const { compileResolvedKeybindingsConfig } = await import("@t3tools/shared/keybindings");
   return {
+    ...(await importOriginal<typeof import("~/state/server")>()),
     environmentServerConfigsAtom: (await import("~/test/threadLinkFixture")).threadLinkFixture
       .configs,
     primaryServerKeybindingsAtom: Atom.make(compileResolvedKeybindingsConfig([])),
@@ -65,12 +67,14 @@ vi.mock("~/connection/catalog", async () => {
   const f = (await import("~/test/threadLinkFixture")).threadLinkFixture;
   return { environmentCatalog: { catalogValueAtom: f.catalog, stateAtom: f.connection } };
 });
-vi.mock("~/state/session", async () => {
+vi.mock("~/state/session", async (importOriginal) => {
+  const actual = await importOriginal<typeof import("~/state/session")>();
   const f = (await import("~/test/threadLinkFixture")).threadLinkFixture;
   const { appAtomRegistry } = await import("~/rpc/atomRegistry");
   const Option = await import("effect/Option");
   return {
-    environmentSession: { preparedConnectionValueAtom: f.prepared },
+    ...actual,
+    environmentSession: { ...actual.environmentSession, preparedConnectionValueAtom: f.prepared },
     readPreparedConnection: (id: EnvironmentId) =>
       Option.getOrNull(appAtomRegistry.get(f.prepared(id))),
     usePreparedConnection: (id: EnvironmentId | null) =>
@@ -81,7 +85,8 @@ vi.mock("~/state/session", async () => {
 });
 vi.mock("~/state/entities", () => ({ useEnvironmentSupportsServerBrowser: () => true }));
 vi.mock("./PreviewAnnotationSpeech", () => ({ PreviewAnnotationSpeech: () => null }));
-vi.mock("~/state/environments", () => ({
+vi.mock("~/state/environments", async (importOriginal) => ({
+  ...(await importOriginal<typeof import("~/state/environments")>()),
   useEnvironment: () => ({ label: "Fixture", connection: { phase: "disconnected" } }),
   useEnvironmentHttpBaseUrl: () => "https://fixture.invalid",
   usePrimaryEnvironmentId: () => EnvironmentId.make("view-lease-env"),
@@ -159,7 +164,7 @@ vi.mock("./previewBridge", () => ({
   },
 }));
 
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useOpenLink } from "~/browser/useOpenLink";
 import { selectThreadRightPanelState, useRightPanelStore } from "~/rightPanelStore";
 import { AppAtomRegistryProvider } from "~/rpc/atomRegistry";

@@ -1,8 +1,9 @@
 // Entry point: McpServer.callTool on McpHttpServer.layerThreadToolkit with the real handler.
 import { expect, it } from "@effect/vitest";
+import { INDEFINITE_SNOOZE_UNTIL } from "@t3tools/contracts/settings";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
-import { McpServer } from "effect/ai";
+import * as McpServer from "effect/ai/McpServer";
 import * as TestClock from "effect/testing/TestClock";
 
 import { makeOrganizeServer, TARGET } from "./organize.testkit.ts";
@@ -70,8 +71,22 @@ it.effect(
     }),
 );
 
+it.effect("MCP snoozes a thread for good when the call names no wake time", () =>
+  Effect.gen(function* () {
+    const harness = yield* makeOrganizeServer(McpServer);
+    const result = yield* harness.call({ action: "snooze", threadId: TARGET });
+    expect(result.isError).not.toBe(true);
+    expect(harness.commands).toEqual([
+      expect.objectContaining({
+        type: "thread.snooze",
+        threadId: TARGET,
+        snoozedUntil: INDEFINITE_SNOOZE_UNTIL,
+      }),
+    ]);
+  }),
+);
+
 const refusals = [
-  { title: "no wake input", args: {}, message: /exactly one|one of/i },
   {
     title: "absolute and relative inputs",
     args: { snoozedUntil: "2026-03-08T13:00:00.000Z", snoozeForMinutes: 10 },

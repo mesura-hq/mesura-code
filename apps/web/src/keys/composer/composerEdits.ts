@@ -1,7 +1,7 @@
 import type { Editor } from "@tiptap/core";
 import { TextSelection } from "@tiptap/pm/state";
 
-import { splitOrLiftListItem } from "~/composer-rich-text-doc";
+import { splitOrLiftListItem } from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 
 import {
   inlineNodesFor,

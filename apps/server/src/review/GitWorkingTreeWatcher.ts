@@ -7,7 +7,8 @@
  */
 import * as NodeFS from "node:fs";
 
-import { type GitCommandError, GitWorkingTreeChangesResult } from "@t3tools/contracts";
+import type { GitCommandError } from "@t3tools/contracts/git";
+import { GitWorkingTreeChangesResult } from "@t3tools/contracts/gitChanges";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";

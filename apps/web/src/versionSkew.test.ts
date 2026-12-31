@@ -1,5 +1,5 @@
 import { appendVersionMismatchHint, supportsDesktopAppUpdate } from "./versionSkew";
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 const branding = vi.hoisted(() => ({ APP_VERSION: "0.0.34" }));

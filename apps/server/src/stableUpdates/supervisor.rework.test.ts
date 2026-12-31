@@ -10,17 +10,14 @@ import * as NodePath from "node:path";
 
 import * as NodeCryptoLayer from "@effect/platform-node/NodeCrypto";
 import { assert, it } from "@effect/vitest";
+import { EnvironmentId, RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  makeStableUpdateAuditThreadId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  RunId,
-  type ServerProvider,
   type ServerSettings as ServerSettingsValue,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/settings";
+import { makeStableUpdateAuditThreadId } from "@t3tools/contracts/stableUpdates";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { STABLE_UPDATE_ROLE_ENV, stableUpdatePaths } from "@t3tools/shared/stableUpdateInstaller";
 import * as Clock from "effect/Clock";
@@ -50,8 +47,8 @@ import {
   nodeLayer,
   projectId,
   updateLifecycle,
-} from "../orchestration-v2/story/StableUpdate.testkit.ts";
-import { Thread } from "../orchestration-v2/story/ThreadCommands.ts";
+} from "../../testkit/story/StableUpdate.testkit.ts";
+import { Thread } from "../../testkit/story/ThreadCommands.ts";
 import * as ProjectService from "../project/ProjectService.ts";
 import * as AntigravityInstallation from "../provider/AntigravityInstallation.ts";
 import * as ProviderRegistry from "../provider/ProviderRegistry.ts";
@@ -224,6 +221,7 @@ const buildProdTestLayer = Effect.fn("SupervisorRework.buildProdTestLayer")(func
     updateSettings: () => Ref.get(settingsRef),
     updateProviderInstance: () => Ref.get(settingsRef),
     updateProjectMcpServer: () => Ref.get(settingsRef),
+    updateProjectSettingsOverrides: () => Ref.get(settingsRef),
     withSettingsSnapshot: (use) => Ref.get(settingsRef).pipe(Effect.flatMap(use)),
     streamChanges: Stream.fromPubSub(settingsPubSub),
     subscribeChanges: PubSub.subscribe(settingsPubSub).pipe(

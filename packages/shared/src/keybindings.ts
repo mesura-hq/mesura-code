@@ -1,5 +1,5 @@
+import { canonicalJsonDigest } from "@t3tools/contracts/canonicalDigest";
 import {
-  canonicalJsonDigest,
   type KeybindingRule,
   type KeybindingShortcut,
   type KeybindingWhenNode,
@@ -9,10 +9,11 @@ import {
   type ResolvedKeybindingRule,
   type ResolvedKeybindingsConfig,
   THREAD_JUMP_KEYBINDING_COMMANDS,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/keybindings";
 
 export {
   createKeybindingShortcutMatcher,
+  ctrlShiftPunctuationKey,
   duplicateSymbolLetterKey,
   EVENT_CODE_SHORTCUT_KEYS,
   isMacPlatform,
@@ -191,7 +192,7 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   // Fork addition: the sidebar's Working section. alt+z is free in the app and in the developer's
   // Hyprland (checked 2026-10-26), so per-command backfill installs it.
   { key: "alt+z", command: "sidebar.toggleWorking", when: "!terminalFocus" },
-  // Fork: upstream ships thread.stop unbound. Escape alone stays the composer's and vim's; alt+esc is free
+  // Fork: upstream binds thread.stop to Escape. Escape alone stays the composer's and vim's; alt+esc is free
   // in the app and in the developer's Hyprland (checked 2026-11-03). Spelled `esc`, as Settings writes it:
   // its edit and remove match the stored key text, so `alt+escape` could be neither replaced nor removed.
   { key: "alt+esc", command: "thread.stop", when: "!terminalFocus" },
@@ -211,6 +212,16 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   // Fork: upstream's `mod+shift+e` for composer.effort is withdrawn; the chord
   // is fileTree.miller's, and alt+e (traitsPicker.toggle) opens the same
   // picker. The command stays, unbound, for anyone who wants it back.
+  {
+    key: "ctrl+shift+,",
+    command: "composer.decreaseEffort",
+    when: "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)",
+  },
+  {
+    key: "ctrl+shift+.",
+    command: "composer.increaseEffort",
+    when: "!terminalFocus && !previewFocus && (!editableFocus || composerFocus)",
+  },
   { key: "mod+shift+a", command: "composer.mode", when: "!terminalFocus" },
   { key: "mod+shift+x", command: "composer.workspace", when: "!terminalFocus" },
   { key: "mod+shift+g", command: "composer.branch", when: "!terminalFocus" },
@@ -267,7 +278,8 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "mod+u", command: "thread.previousPage", when: "sidebarFocus" },
   // Browsers never deliver ctrl+tab to a page, so this pair reaches the desktop app only. Listed first so
   // the label resolver (last winning binding) reports the bracket pair that every surface receives. Gated
-  // on terminal focus because Ghostty encodes ctrl+tab and the key would also reach the shell.
+  // on terminal focus because Ghostty encodes ctrl+tab and the key would also reach the shell; upstream's
+  // `isDesktop` pair is left out for that reason.
   { key: "ctrl+shift+tab", command: "thread.previous", when: "!terminalFocus" },
   { key: "ctrl+tab", command: "thread.next", when: "!terminalFocus" },
   { key: "mod+shift+[", command: "thread.previous" },
@@ -311,8 +323,11 @@ export const DEFAULT_KEYBINDINGS: ReadonlyArray<KeybindingRule> = [
   { key: "t", command: "usage.tokens", when: "usagePageOpen" },
   { key: "mod+shift+1", command: "usage.period.day", when: "usagePageOpen" },
   { key: "mod+shift+2", command: "usage.period.week", when: "usagePageOpen" },
-  { key: "mod+shift+3", command: "usage.period.month", when: "usagePageOpen" },
-  { key: "mod+shift+4", command: "usage.period.quarter", when: "usagePageOpen" },
+  // macOS reserves Cmd+Shift+3 and Cmd+Shift+4 for screenshots, so the app never sees them there.
+  { key: "mod+shift+3", command: "usage.period.month", when: "usagePageOpen && !isMac" },
+  { key: "mod+shift+4", command: "usage.period.quarter", when: "usagePageOpen && !isMac" },
+  { key: "mod+alt+3", command: "usage.period.month", when: "usagePageOpen && isMac" },
+  { key: "mod+alt+4", command: "usage.period.quarter", when: "usagePageOpen && isMac" },
 ];
 
 /**

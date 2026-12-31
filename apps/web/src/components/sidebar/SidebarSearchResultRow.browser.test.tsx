@@ -23,6 +23,7 @@ it("keeps search focus on click and accepts each dropped file only once", async 
           scrollIntoView={false}
           isRouteActive={false}
           resultId="result-0"
+          resultIndex={0}
           searchMatch={null}
           searchQuery="invoice"
           onHighlight={() => {}}

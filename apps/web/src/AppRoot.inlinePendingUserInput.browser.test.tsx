@@ -1,4 +1,4 @@
-import { draftReviewQuestions } from "@t3tools/contracts";
+import { draftReviewQuestions } from "@t3tools/contracts/draftReview";
 import { act, fakeTimers, render as renderBrowser, type Screen } from "../test/render";
 /**
  * Entry point: AppRoot with its memory router, real ChatView, MessagesTimeline,
@@ -16,14 +16,14 @@ import {
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import {
-  DictationJobId,
   EnvironmentId,
   ThreadId,
   ProjectId,
   RuntimeRequestId,
-  type OrchestrationV2ThreadProjection,
   ApprovalRequestId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/baseSchemas";
+import { DictationJobId } from "@t3tools/contracts/dictation";
+import type { OrchestrationV2ThreadProjection } from "@t3tools/contracts/orchestrationV2";
 import { formatDictationSlot } from "@t3tools/shared/dictationSlots";
 import type { Editor } from "@tiptap/core";
 import {
@@ -127,7 +127,8 @@ vi.mock("@legendapp/list/react", () => ({
       () => fixture.pendingRowsVisible,
     );
     return (
-      <div>
+      // Scrolls under the composer, as the real list does; the footer holds the composer's inset.
+      <div style={{ height: "100%", overflowY: "auto" }}>
         {ListHeaderComponent}
         {data
           .filter((item) => pendingRowsVisible || !item.id.startsWith("pending-user-input:"))
@@ -147,7 +148,7 @@ import {
   usePendingUserInputDraftStore,
 } from "./pendingUserInputDraftStore";
 
-import { threadEnvironment } from "./state/threads";
+import { startComposerTurn, threadEnvironment } from "./state/threads";
 import { useComposerDraftStore } from "./composerDraftStore";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { questionAttachmentDraftId, useQuestionAttachmentPreparation } from "./questionAttachments";
@@ -177,7 +178,7 @@ async function setupBrowserFixture0() {
   fixture.dismiss.mockResolvedValue({ _tag: "Success", value: undefined });
   fixture.commands.set(threadEnvironment.dismissUserInput, fixture.dismiss);
   fixture.commands.set(threadEnvironment.respondToUserInput, fixture.respond);
-  fixture.commands.set(threadEnvironment.startTurn, fixture.startTurn);
+  fixture.commands.set(startComposerTurn, fixture.startTurn);
   installFenceFontEvents();
   Object.assign(appRootFence.environments[0]!.serverConfig.environment.capabilities, {
     questionAttachments: true,

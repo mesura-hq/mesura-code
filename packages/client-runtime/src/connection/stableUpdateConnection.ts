@@ -1,9 +1,11 @@
 import {
   ORCHESTRATION_PROTOCOL_VERSION,
   type ExecutionEnvironmentDescriptor,
-  type StableUpdateClientWorkReportInput,
-  type StableUpdateConnectionKind,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environment";
+import type {
+  StableUpdateClientWorkReportInput,
+  StableUpdateConnectionKind,
+} from "@t3tools/contracts/stableUpdates";
 
 import type { NetworkStatus } from "./model.ts";
 

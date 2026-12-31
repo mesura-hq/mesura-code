@@ -3,7 +3,8 @@ import {
   createPreviewStreamClient,
   type PreviewStreamControl,
 } from "@t3tools/client-runtime/preview/server-browser-stream";
-import { EnvironmentId, ThreadId, type DesktopPreviewTabState } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { DesktopPreviewTabState } from "@t3tools/contracts/ipc";
 import { afterEach, beforeEach, expect, it, vi } from "vite-plus/test";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import {

@@ -1,12 +1,12 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type {
   EditorCmdline,
   EditorHighlightDefinition,
   EditorSessionEvent,
   EditorVisual,
   EditorTextEdit,
-  EnvironmentId,
-  ScopedThreadRef,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/editorSession";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as monaco from "monaco-editor";
 import {
   useCallback,

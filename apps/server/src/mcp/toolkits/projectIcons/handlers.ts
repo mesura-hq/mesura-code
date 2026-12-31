@@ -1,10 +1,10 @@
+import { CommandId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationProjectShell } from "@t3tools/contracts/orchestrationProject";
+import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import {
-  CommandId,
   describeProjectIconChange,
-  type OrchestrationProjectShell,
-  type OrchestrationV2ThreadShell,
   type ProjectIconEffectiveSource,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/projectIcons";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

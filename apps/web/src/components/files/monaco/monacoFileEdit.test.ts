@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { minimalTextEdit } from "./monacoFileEdit";
+import { minimalTextEdit, replacedFileText } from "./monacoFileEdit";
 
 /** Applies an edit the way Monaco would, so the tests assert the round trip. */
 function apply(before: string, edit: ReturnType<typeof minimalTextEdit>): string {
@@ -109,5 +109,17 @@ describe("minimalTextEdit", () => {
         }
       }
     }
+  });
+});
+
+describe("replacedFileText", () => {
+  it("names the loaded text when the model differs only by what Monaco normalizes", () => {
+    const mixed = "\uFEFFa\r\nb\nc\r\n";
+    expect(replacedFileText("a\r\nb\r\nc\r\n", mixed)).toBe(mixed);
+    expect(replacedFileText("a\n", "a\n")).toBe("a\n");
+  });
+
+  it("names the model's text when the loaded text moved on under it", () => {
+    expect(replacedFileText("a\n", "a\nwritten by an agent\n")).toBe("a\n");
   });
 });

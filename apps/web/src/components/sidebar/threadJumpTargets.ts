@@ -1,4 +1,7 @@
-import type { ResolvedKeybindingsConfig, ThreadJumpKeybindingCommand } from "@t3tools/contracts";
+import type {
+  ResolvedKeybindingsConfig,
+  ThreadJumpKeybindingCommand,
+} from "@t3tools/contracts/keybindings";
 import { useLayoutEffect, useRef, useState } from "react";
 
 import {

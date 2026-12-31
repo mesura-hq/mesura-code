@@ -2,12 +2,12 @@
  * Mesura: a failed compaction holds the thread's queue. Kept apart from `CompactAndContinue.ts` so
  * the orchestrator can import it without an import cycle through `ThreadManagementService`.
  */
+import type { RunId } from "@t3tools/contracts/baseSchemas";
 import {
   isCompactionCommandMessage,
   type OrchestrationV2ConversationMessage,
   type OrchestrationV2Run,
-  type RunId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 
 /**
  * Whether the run that just failed was a compaction, which holds the queue whatever its failure

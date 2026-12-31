@@ -1,4 +1,4 @@
-import type { HostStatsMesuraServers } from "@t3tools/contracts";
+import type { HostStatsMesuraServers } from "@t3tools/contracts/hostStats";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import { DEFAULT_STATE_HOME_DIR_NAME } from "@t3tools/shared/stateHome";
 import * as Context from "effect/Context";

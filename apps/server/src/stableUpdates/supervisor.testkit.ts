@@ -5,7 +5,7 @@ import {
   STABLE_UPDATE_REPAIR_TURN_TOOL,
   type StableUpdateSupervisorInvestigationRequest,
   type StableUpdateSupervisorRepairTarget,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import { readStableUpdateAttemptState } from "@t3tools/shared/stableUpdateInstaller";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
@@ -15,14 +15,14 @@ import {
   previousRevision,
 } from "../../../../scripts/mesura-channel/stable/activation.fixture.ts";
 import { installation } from "../../../../scripts/mesura-channel/stable/activation.testkit.ts";
-import { ProviderEvents } from "../orchestration-v2/story/ProviderEvents.ts";
+import { ProviderEvents } from "../../testkit/story/ProviderEvents.ts";
 import {
   makeRuntime,
   packageId,
   projectId,
   updateLifecycle,
-} from "../orchestration-v2/story/StableUpdate.testkit.ts";
-import { Thread } from "../orchestration-v2/story/ThreadCommands.ts";
+} from "../../testkit/story/StableUpdate.testkit.ts";
+import { Thread } from "../../testkit/story/ThreadCommands.ts";
 import {
   startStableUpdateSupervisor,
   type StableUpdateSupervisor,

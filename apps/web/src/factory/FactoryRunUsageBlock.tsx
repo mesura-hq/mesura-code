@@ -1,5 +1,6 @@
 import { useAtomRefresh, useAtomValue } from "@effect/atom-react";
-import type { FactoryRunState, FactoryRunUsage, ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { FactoryRunState, FactoryRunUsage } from "@t3tools/contracts/factory";
 import {
   readFactoryRunUsageState,
   type FactoryRunUsageState,

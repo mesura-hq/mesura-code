@@ -3,29 +3,28 @@
  * server. The evidence fake mirrors the server: newest message first, a fixed scan window, case
  * insensitive contiguous match, empty pages with a `nextCursor`, cursors bound to one query.
  */
+import { EnvironmentId, MessageId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { TextGenerationError } from "@t3tools/contracts/git";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import type { ServerConfig } from "@t3tools/contracts/server";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import {
-  DEFAULT_SERVER_SETTINGS,
-  EnvironmentId,
-  MessageId,
-  ORCHESTRATION_V2_WS_METHODS,
-  THREAD_SEARCH_WS_METHODS,
   OrchestrationSearchThreadsError,
-  ProjectId,
-  THREAD_SEARCH_EVIDENCE_EXCERPT_MAX_LENGTH,
-  ThreadId,
   type OrchestrationSearchThreadsInput,
   type OrchestrationSearchThreadsResult,
+  type OrchestrationThreadSearchSource,
+} from "@t3tools/contracts/threadSearch";
+import {
+  THREAD_SEARCH_WS_METHODS,
+  THREAD_SEARCH_EVIDENCE_EXCERPT_MAX_LENGTH,
   type OrchestrationThreadSearchCatalogInput,
   type OrchestrationThreadSearchCatalogPage,
   type OrchestrationThreadSearchEvidence,
   type OrchestrationThreadSearchEvidenceInput,
   type OrchestrationThreadSearchEvidencePage,
   type OrchestrationThreadSearchReasoningInput,
-  type OrchestrationThreadSearchSource,
   type OrchestrationThreadSearchStep,
-  type ServerConfig,
-  type TextGenerationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchEvidence";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";

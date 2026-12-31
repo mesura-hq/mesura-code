@@ -1,4 +1,4 @@
-import type { EditorId } from "@t3tools/contracts";
+import type { EditorId } from "@t3tools/contracts/editor";
 
 /**
  * Mesura: settings open host files outside any project (keybindings.json, the logs folder) with

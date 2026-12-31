@@ -3,14 +3,14 @@
  * unchanged. The model environment's `reasonThreadSearch` handler stands in for the server and
  * answers Jev steps (`engine: "jev"`) and configured text model steps (no engine) separately.
  */
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { TextGenerationError } from "@t3tools/contracts/git";
 import {
-  EnvironmentId,
-  jevUnavailableError,
-  TextGenerationError,
   THREAD_SEARCH_WS_METHODS,
   type OrchestrationThreadSearchReasoningInput,
   type OrchestrationThreadSearchStep,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchEvidence";
+import { jevUnavailableError } from "@t3tools/contracts/threadSearchTools";
 import { parseThreadLinkHref } from "@t3tools/shared/threadLinks";
 import { describe, expect, it } from "@effect/vitest";
 import * as Effect from "effect/Effect";

@@ -61,11 +61,49 @@ comparing lengths: a long phone recording then always waits for a second, paid t
 compare sample counts alone either: both ends then agree on audio that starts late. Each refusal is a
 `dictation` [client failure](client-failures.md) with the measured gaps.
 
-The words show in the composer where the marker would go in, as an editor decoration
-([`composerLiveTranscript.tsx`](../../apps/web/src/dictation/composerLiveTranscript.tsx)). They are
-not draft text until the job fills the marker, so drafts, undo and Send never see provisional words.
-The strip shows them only when no composer on screen would take the marker: another thread is open,
-or a question card has focus.
+### The words are draft text
+
+The words go into the draft as text while they arrive, in a place of their own
+([`liveWords.ts`](../../apps/web/src/dictation/liveWords.ts)), so the user can edit them, or write
+elsewhere, without stopping. Four rules hold it together:
+
+- **The user's edit wins.** Each word remembers what was heard. Later text, the job's final text
+  included, is compared word by word with what was heard before, and never rewrites a word the user
+  changed or deleted.
+- **The place is not the caret.** New words land at the place's end. One space on each side keeps
+  what the user types there outside it.
+- **Words wait while the user aims.** With a selection, jump labels or a half-typed Vim command on
+  screen, arriving words would move the target, so they are held and land together afterwards.
+- **Undo steps over them.** Their transactions stay out of the editor's history. Vim's `u` therefore
+  uses that history, not `composerUndo.ts`, in a draft that got dictated words.
+
+A provisional word is in the draft, so Send while recording stops the recording first. A job's record
+carries the words its draft already has (`wordsInDraft`): a reloaded page, or another tab, holds the
+draft without the word tracking, and then adds only the missing words instead of repeating all.
+
+The strip shows the words only when no composer on screen would take them: another thread is open, or
+a question card has focus. An answer is not a composer draft, so question cards get the final text only.
+
+### Doubtful words and spoken corrections
+
+[`dictationReview.ts`](../../apps/server/src/dictation/dictationReview.ts) asks a small model about new
+words at each pause: which were probably misheard, which are names, and whether the user corrected
+something aloud ("perdón, quise decir…"). `gpt-live-transcribe` returns no confidence, so there is
+nothing cheaper to read it from. It runs through `codex app-server` on the ChatGPT subscription, one
+thread per recording: every request carries the user's global Codex instructions, which only an open
+thread reads from the cache. Without a Codex sign-in there are no marks, and dictation works as before.
+
+- A mark never changes text by itself. A spoken correction does, only after a phrase that opens one,
+  and undo brings the words back.
+- The model's answer is matched by words, not characters: it drops commas often.
+
+### The user's own words
+
+`dictation.vocabularyHints` holds one word per line, or `word: what it is`
+([`dictationVocabulary.ts`](../../packages/shared/src/dictationVocabulary.ts)). The words go to the
+transcription as keywords and the meanings as context. The server then writes a taught word its way
+wherever only capitals, accents or spaces differ; words with signs ("C++", ".NET") are left out of
+that, because without the signs they are other words.
 
 OpenAI bills each segment rounded up to a whole second, so shorter segments cost more. To run it
 without a key, use the stand-in in

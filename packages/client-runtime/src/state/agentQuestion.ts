@@ -1,4 +1,4 @@
-import { factoryRunQuestionOpen } from "@t3tools/contracts";
+import { factoryRunQuestionOpen } from "@t3tools/contracts/factory";
 
 import type { EnvironmentThreadShell } from "./models.ts";
 

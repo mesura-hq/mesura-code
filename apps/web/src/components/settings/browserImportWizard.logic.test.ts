@@ -1,10 +1,7 @@
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { BrowserImportSource } from "@t3tools/contracts";
-import {
-  authScopeRequiredResponse,
-  EnvironmentAuthorizationError,
-  PREVIEW_IMPORT_COOKIES_MAX_COUNT,
-} from "@t3tools/contracts";
+import type { BrowserImportSource } from "@t3tools/contracts/browserImport";
+import { authScopeRequiredResponse, EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { PREVIEW_IMPORT_COOKIES_MAX_COUNT } from "@t3tools/contracts/preview";
 
 import {
   formatImportResult,

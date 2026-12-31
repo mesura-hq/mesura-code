@@ -9,7 +9,7 @@ import type {
   FactoryRunState,
   FactoryRunUsageProvider,
   FactoryRunUsageWindow,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/factory";
 import * as DateTime from "effect/DateTime";
 
 const isoOf = (ms: number) => DateTime.formatIso(DateTime.makeUnsafe(ms));

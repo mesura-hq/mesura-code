@@ -1,6 +1,7 @@
 // Entry point: RightPanelTabs, including its retained empty state and both launcher key handlers.
 
 import { type ComponentProps, type ReactNode } from "react";
+import { createPortal } from "react-dom";
 import { act, render, fakeTimers, type Screen } from "../../test/render";
 import { describe, expect, it, vi } from "vite-plus/test";
 import {
@@ -8,6 +9,7 @@ import {
   DEFAULT_RESOLVED_KEYBINDINGS,
 } from "@t3tools/shared/keybindings";
 
+import { OwnerWindowContext } from "~/lib/ownerWindow";
 import { ACTIVE_TAB_TITLE_SELECTOR } from "~/lib/panelSurfaceFocus";
 import { closePanelLauncher, usePanelLauncherOpen } from "~/lib/panelLauncher";
 
@@ -159,6 +161,47 @@ describe("right panel new-tab shortcut", () => {
       expect(document.querySelector('[aria-label="Open a surface"]')).toBeNull();
     },
   );
+
+  it("ignores a dialog of the main window in a thread pop-out, and obeys the pop-out's own", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    using _frame = { [Symbol.dispose]: () => frame.remove() };
+    const popout = frame.contentDocument!;
+    const pressInPopout = async (key: string, init: KeyboardEventInit = {}) => {
+      const event = new KeyboardEvent("keydown", {
+        key,
+        bubbles: true,
+        cancelable: true,
+        ...init,
+      });
+      await act(() => (popout.activeElement ?? popout.body).dispatchEvent(event));
+      await act(() => vi.advanceTimersByTimeAsync(0));
+      await act(() => vi.advanceTimersToNextFrame());
+    };
+    const dialog = document.createElement("div");
+    dialog.dataset.slot = "alert-dialog-popup";
+    await renderPanels(
+      createPortal(
+        <OwnerWindowContext value={frame.contentWindow}>{panelElement()}</OwnerWindowContext>,
+        popout.body,
+      ),
+    );
+    const launcher = () => popout.querySelector('[aria-label="Open a surface"]');
+
+    popout.body.append(dialog);
+    await pressInPopout("t", { metaKey: true });
+    expect(launcher()).toBeNull();
+
+    document.body.append(dialog);
+    using _dialog = { [Symbol.dispose]: () => dialog.remove() };
+    await pressInPopout("t", { metaKey: true });
+    expect(launcher()).not.toBeNull();
+    expect(launcher()!.contains(popout.activeElement)).toBe(true);
+    await pressInPopout("f");
+    expect(addFiles).toHaveBeenCalledOnce();
+    expect(launcher()).toBeNull();
+  });
 
   it("right panel launcher regression: unmount after opening releases the new-tab shortcut", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();

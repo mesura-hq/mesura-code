@@ -1,5 +1,5 @@
 import * as Option from "effect/Option";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 /**
  * Mesura: for views that need shell state eventually, not on every streamed update that would

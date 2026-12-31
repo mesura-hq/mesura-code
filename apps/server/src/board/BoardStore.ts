@@ -4,6 +4,7 @@
  * `BoardCaller`; every author, name and permission is read from the participant that resolves to.
  * The design is in `docs/mesura/adr-012-boards.md`.
  */
+import type { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   BOARD_INVITE_TTL_MS,
   BOARD_MAX_ANNOTATIONS,
@@ -33,8 +34,7 @@ import {
   BoardVersionId,
   type BoardVersionScene,
   type BoardView,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import {
   boardElementId,
   boardElementText,

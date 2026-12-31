@@ -116,7 +116,7 @@ export const DictationLiveCommand = Schema.Union([
     sessionId: TrimmedNonEmptyString.check(Schema.isMaxLength(64)),
   }),
   /**
-   * PROTOTYPE. Asks a small model about the words just heard. The first on a socket may be empty:
+   * Asks a small model about the words just heard. The first on a socket may be empty:
    * it only gets the model ready.
    */
   Schema.Struct({
@@ -160,7 +160,7 @@ export const DictationLiveEvent = Schema.Union([
     status: DictationLiveStatus,
   }),
   Schema.Struct({ type: Schema.Literal("finished") }),
-  /** PROTOTYPE. The answer to `review`; `null` when the model could not be asked. */
+  /** The answer to `review`; `null` when the model could not be asked. */
   Schema.Struct({
     type: Schema.Literal("review"),
     id: NonNegativeInt,

@@ -3,7 +3,7 @@
  * GitHub API services replaced its `gh` wrapper and carry no issue reads.
  * @module GitHubIssueCli
  */
-import { type VcsError, type VcsProcessExitFailureKind } from "@t3tools/contracts";
+import type { VcsError, VcsProcessExitFailureKind } from "@t3tools/contracts/vcs";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";

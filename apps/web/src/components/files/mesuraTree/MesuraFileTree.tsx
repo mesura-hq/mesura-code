@@ -6,7 +6,7 @@ import {
   type TreeRecord,
   useFlashPort,
 } from "@symmetria/fm-ui/tree";
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useCallback, useEffect, useMemo, useRef } from "react";
 import type { KeyboardEvent as ReactKeyboardEvent, MouseEvent as ReactMouseEvent } from "react";
 
@@ -15,7 +15,7 @@ import { registerFocusTarget } from "~/lib/focusTargets";
 import { setPaneEntryFocus } from "~/lib/panelSurfaceFocus";
 
 import { showFileTreeContextMenu } from "./fileTreeContextMenu";
-import { useFileManagerStore } from "../mesuraFileManager/fileManagerStore";
+import { useOpenFileManager } from "../mesuraFileManager/useOpenFileManager";
 import { useFileTreeStore } from "./fileTreeStore";
 import { relativeToCwd } from "./overviewModelFromEntries";
 import { routeKey } from "./keyInput";
@@ -76,9 +76,6 @@ function deferTreeReveal(record: TreeRecord, absolute: string): void {
   record.pendingReveal = absolute;
 }
 
-/** The toolbar's Miller button: the file manager over the window, at this project. */
-const openFileManager = () => useFileManagerStore.getState().setOpen(true);
-
 /**
  * The Symmetria file tree over the server's file list; it never reads a filesystem.
  * This host owns every chord (`treeKeymap`, through the command port), and an activated
@@ -102,6 +99,8 @@ export function MesuraFileTree({
   );
   const record = useMemo(() => recordFor(environmentId, cwd), [environmentId, cwd]);
   const composerRef = useComposerHandleContext();
+  // The toolbar's Miller button: the file manager over the main window, at this thread's project.
+  const openFileManager = useOpenFileManager();
   const wrapper = useRef<HTMLDivElement | null>(null);
 
   // The viewport is the element that owns the tree's keys; focusing the

@@ -3,6 +3,7 @@ import { useEffect, useLayoutEffect, useRef, type RefObject } from "react";
 
 import { resolveShortcutCommand } from "../keybindings";
 import { primaryServerKeybindingsAtom } from "../state/server";
+import { useOwnerWindow } from "./ownerWindow";
 import { isPanelLauncherKeyboardAvailable, openPanelLauncher } from "./panelLauncher";
 import { isTerminalFocused } from "./terminalFocus";
 
@@ -17,6 +18,7 @@ export function useRightPanelTabCycling<const Surface extends { readonly id: str
   readonly onActivate: (surface: Surface) => void;
 }): void {
   const keybindings = useAtomValue(primaryServerKeybindingsAtom);
+  const view = useOwnerWindow();
   const latest = useRef(input);
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- latest-ref: the window listener reads the newest surfaces and callbacks without resubscribing
   useLayoutEffect(() => {
@@ -27,16 +29,25 @@ export function useRightPanelTabCycling<const Surface extends { readonly id: str
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.isComposing) return;
+      const panel = latest.current.tabBarRef.current?.closest("[data-preview-panel-mode]");
+      const panelFocus = panel?.contains(view.document.activeElement) === true;
       const command = resolveShortcutCommand(event, keybindings, {
-        context: { terminalFocus: isTerminalFocused() },
+        context: {
+          terminalFocus: isTerminalFocused(view.document),
+          // Pane focus is read from the main window; a pop-out's panel answers for itself.
+          ...(view === window ? {} : { panelFocus }),
+        },
       });
       if (command === "rightPanel.newTab") {
-        const panel = latest.current.tabBarRef.current?.closest("[data-preview-panel-mode]");
         // A closed panel keeps its surfaces mounted and can still contain focus.
         if (
           event.defaultPrevented ||
-          !isPanelLauncherKeyboardAvailable(latest.current.panelOpen !== false) ||
-          !panel?.contains(document.activeElement)
+          !isPanelLauncherKeyboardAvailable(
+            latest.current.panelOpen !== false,
+            null,
+            view.document,
+          ) ||
+          !panelFocus
         )
           return;
         event.preventDefault();
@@ -46,9 +57,8 @@ export function useRightPanelTabCycling<const Surface extends { readonly id: str
       }
       if (command !== "rightPanel.nextTab" && command !== "rightPanel.previousTab") return;
       if (event.defaultPrevented) return;
-      const { tabBarRef, surfaces, activeSurfaceId, onActivate } = latest.current;
-      const panel = tabBarRef.current?.closest("[data-preview-panel-mode]");
-      if (!panel?.contains(document.activeElement)) return;
+      const { surfaces, activeSurfaceId, onActivate } = latest.current;
+      if (!panelFocus) return;
       if (surfaces.length === 0) return;
       event.preventDefault();
       event.stopPropagation();
@@ -59,7 +69,7 @@ export function useRightPanelTabCycling<const Surface extends { readonly id: str
       onActivate(next);
     };
     // Capture: a tree or the editor in the panel would take the chord first.
-    window.addEventListener("keydown", onKeyDown, true);
-    return () => window.removeEventListener("keydown", onKeyDown, true);
-  }, [keybindings]);
+    view.addEventListener("keydown", onKeyDown, true);
+    return () => view.removeEventListener("keydown", onKeyDown, true);
+  }, [keybindings, view]);
 }

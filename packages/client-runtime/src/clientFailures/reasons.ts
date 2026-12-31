@@ -3,7 +3,7 @@
  * error's `_tag`, so the server log groups failures the same way the client branches on them.
  */
 import * as Cause from "effect/Cause";
-import { mFallback, msg, type M } from "gt-i18n";
+import { mSource, msg, type M } from "gt-i18n";
 
 import { errorDisplayMessage } from "../errors/translatable.ts";
 
@@ -15,7 +15,7 @@ export interface ClientFailureReason {
 }
 
 /** The text a failed environment request shows: the error's own, or a generic sentence. */
-export function failureDisplayMessage(error: unknown, resolve: M = mFallback): string {
+export function failureDisplayMessage(error: unknown, resolve: M = mSource): string {
   return (
     (error instanceof Error ? errorDisplayMessage(error, resolve) : null) ??
     resolve(msg("The environment request failed."))
@@ -34,14 +34,14 @@ function errorTag(error: unknown): string | null {
 
 export function clientFailureReasonFromError(
   error: unknown,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ClientFailureReason {
   return { code: errorTag(error) ?? "defect", message: failureDisplayMessage(error, resolve) };
 }
 
 export function clientFailureReasonFromCause(
   cause: Cause.Cause<unknown>,
-  resolve: M = mFallback,
+  resolve: M = mSource,
 ): ClientFailureReason {
   if (Cause.hasInterruptsOnly(cause)) {
     return { code: "interrupted", message: resolve(msg("The request was interrupted.")) };

@@ -9,15 +9,13 @@
  */
 import * as NodeCrypto from "node:crypto";
 
+import { IsoDateTime, NonNegativeInt, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  IsoDateTime,
-  NonNegativeInt,
-  ThreadId,
   VoiceCallEndReason,
   VoiceCallId,
   VoiceHistoryItemId,
   VoiceTranscriptFragment,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voiceConversation";
 import * as Context from "effect/Context";
 import type * as Effect from "effect/Effect";
 import type * as Option from "effect/Option";

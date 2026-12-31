@@ -4,13 +4,13 @@
  * (docs/mesura/adr-010-search-chats.md). The server does not reach other
  * environments itself: their credentials belong to the client.
  */
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   ThreadSearchToolError,
   type ThreadSearchToolEvent,
   type ThreadSearchToolResponse,
   type ThreadSearchToolResult,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/threadSearchTools";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Deferred from "effect/Deferred";

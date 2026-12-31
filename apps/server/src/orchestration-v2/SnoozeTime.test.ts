@@ -2,7 +2,7 @@ import { expect, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 
-import { MAX_SNOOZE_PRESET_MINUTES } from "@t3tools/contracts";
+import { MAX_SNOOZE_PRESET_MINUTES } from "@t3tools/contracts/settings";
 import { resolveSnoozeTime, SnoozeTimeError } from "./SnoozeTime.ts";
 
 const context = {

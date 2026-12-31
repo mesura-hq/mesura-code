@@ -10,7 +10,8 @@ export interface DeferredStorage<TValue> {
   getItem: (name: string) => string | null | Promise<string | null>;
   setItem: (name: string, value: TValue) => void;
   removeItem: (name: string) => void;
-  flush: () => void;
+  /** Returns false when `serialize` deferred the pending write. */
+  flush: () => boolean;
 }
 
 export function createMemoryStorage(): StateStorage {
@@ -79,20 +80,27 @@ export function resolveStorage(storage: Partial<StateStorage> | null | undefined
 
 export function createDeferredStorage<TValue>(
   baseStorage: Partial<StateStorage> | null | undefined,
-  serialize: (value: TValue) => string,
+  serialize: (value: TValue) => string | null,
   debounceMs: number = 300,
 ): DeferredStorage<TValue> {
   // A forced draft save must report a quota failure even if the debounce already fired.
   // The general storage fallback would turn that failure into a memory-only success.
   const resolvedStorage = isStateStorage(baseStorage) ? baseStorage : createMemoryStorage();
-  let failedWrite: { name: string; value: TValue; cause: unknown } | undefined;
+  let pending: { name: string; value: TValue } | undefined;
+  const writePending = () => {
+    if (!pending) return true;
+    const text = serialize(pending.value);
+    if (text === null) return false;
+    resolvedStorage.setItem(pending.name, text);
+    pending = undefined;
+    return true;
+  };
   const debouncedSetItem = new Debouncer(
-    (name: string, value: TValue) => {
+    () => {
       try {
-        resolvedStorage.setItem(name, serialize(value));
-        failedWrite = undefined;
-      } catch (cause) {
-        failedWrite = { name, value, cause };
+        writePending();
+      } catch {
+        // The value stays pending, so the next flush retries it and throws the cause.
       }
     },
     { wait: debounceMs },
@@ -101,22 +109,17 @@ export function createDeferredStorage<TValue>(
   return {
     getItem: (name) => resolvedStorage.getItem(name),
     setItem: (name, value) => {
-      debouncedSetItem.maybeExecute(name, value);
+      pending = { name, value };
+      debouncedSetItem.maybeExecute();
     },
     removeItem: (name) => {
       debouncedSetItem.cancel();
-      // cancel() leaves the captured value in Pacer's lastArgs.
-      debouncedSetItem.reset();
-      failedWrite = undefined;
+      pending = undefined;
       resolvedStorage.removeItem(name);
     },
     flush: () => {
-      // Pacer discards its arguments after an attempt. Retry only if no edit superseded it.
-      if (failedWrite && !debouncedSetItem.store.state.isPending) {
-        debouncedSetItem.maybeExecute(failedWrite.name, failedWrite.value);
-      }
-      debouncedSetItem.flush();
-      if (failedWrite) throw failedWrite.cause;
+      debouncedSetItem.cancel();
+      return writePending();
     },
   };
 }

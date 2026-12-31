@@ -3,7 +3,7 @@
  * components stay dumb. The pane never drops a section — it knows the few it
  * draws specially and renders every other one as plain markdown, in order.
  */
-import type { FactoryPlanActivityPayload } from "@t3tools/contracts";
+import type { FactoryPlanActivityPayload } from "@t3tools/contracts/factory";
 import {
   FACTORY_PHASES_HEADING,
   readFactoryPhases,

@@ -1,5 +1,5 @@
 import type { IpcReply } from "@symmetria/fm-core/contract";
-import type { FileManagerEvent } from "@t3tools/contracts";
+import type { FileManagerEvent } from "@t3tools/contracts/fileManager";
 import { describe, expect, it } from "@effect/vitest";
 
 import { createWsIpcSurface } from "./wsIpcSurface.ts";

@@ -8,6 +8,7 @@ import {
   type ReactNode,
   type RefObject,
 } from "react";
+import { useStore } from "zustand";
 
 import { useResponsiveSearchInput } from "./useResponsiveSearchInput";
 
@@ -15,8 +16,12 @@ import { cn } from "~/lib/utils";
 import { Button } from "../ui/button";
 import { SidebarInput, SidebarMenuButton } from "../ui/sidebar";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
-import { Menu, MenuTrigger, MenuPopup, MenuItem, MenuItemLabel, MenuSeparator } from "../ui/menu";
-import { useSearchQueryHistoryStore } from "../../searchQueryHistoryStore";
+import { textDirection } from "~/textDirection";
+import {
+  activeSearchResultIndex,
+  searchResultElementId,
+  type SearchHighlight,
+} from "./SidebarSearchResults";
 
 export interface SidebarThreadHeaderProps {
   hasProjects: boolean;
@@ -30,9 +35,13 @@ export interface SidebarThreadHeaderProps {
   searchQuery: string;
   onSearchQueryChange: (value: string) => void;
   onSearchKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>, clearSearch: () => void) => void;
+  /** Mesura: a button opens the recent searches, which upstream opens when the field takes focus. */
+  hasRecentSearches: boolean;
+  recentSearchesOpen: boolean;
+  onToggleRecentSearches: () => void;
   isSearching: boolean;
-  searchResultCount: number;
-  activeSearchResultIndex: number;
+  searchResultKeys: ReadonlyArray<string>;
+  searchHighlight: SearchHighlight;
   onClearSearch: () => void;
   /** Mesura: sits at the right inside the Search field, before the clear X. */
   renderSearchFieldAccessory?: (query: string) => ReactNode;
@@ -50,28 +59,26 @@ export function SidebarThreadHeader({
   searchQuery,
   onSearchQueryChange,
   onSearchKeyDown,
+  hasRecentSearches,
+  recentSearchesOpen,
+  onToggleRecentSearches,
   isSearching,
-  searchResultCount,
-  activeSearchResultIndex,
+  searchResultKeys,
+  searchHighlight,
   onClearSearch,
   renderSearchFieldAccessory,
 }: SidebarThreadHeaderProps) {
   const input = useResponsiveSearchInput(searchQuery, onSearchQueryChange);
   const gt = useGT();
-  const history = useSearchQueryHistoryStore();
-  const resultsVisible = isSearching && searchResultCount > 0;
-  // Shrinking results can remove the active option; never leave aria-activedescendant pointing at it.
-  const activeResultExists =
-    !input.isPending && resultsVisible && activeSearchResultIndex < searchResultCount;
   const newThreadLabel = newThreadShortcutLabel
     ? gt`New thread (${{ shortcut: newThreadShortcutLabel }})`
     : gt`New thread`;
 
   return (
+    // Mesura: the shortcuts wrap before the history, agent and clear buttons squeeze the input to zero.
     <div className="isolate flex flex-wrap items-center justify-end gap-1">
-      {/* Mesura: upstream's focus state without its `redesign:` gate. `threadSearch.toggle`
-          lands here from anywhere, and an unmarked field made the command look dead. */}
-      {/* Let the shortcuts wrap before the history, agent and clear buttons squeeze the input to zero. */}
+      {/* The focus state is no decoration: `threadSearch.toggle` lands here from anywhere, and an
+          unmarked field made the command look dead. */}
       <div className="flex h-8 flex-1 items-center gap-1.5 rounded-md px-2 py-1.5 text-sm font-medium text-sidebar-muted-foreground hover:bg-sidebar-row-hover hover:text-sidebar-foreground focus-within:bg-sidebar-row-hover focus-within:text-sidebar-foreground focus-within:ring-1 focus-within:ring-inset focus-within:ring-ring/70">
         <span className="relative size-4 shrink-0 text-(--sidebar-icon-color)">
           <SearchIcon
@@ -88,56 +95,34 @@ export function SidebarThreadHeader({
             )}
           />
         </span>
-        <SidebarInput
-          ref={searchInputRef}
-          nativeInput
-          type="search"
-          value={input.value}
-          onChange={(event) => input.onChange(event.currentTarget.value)}
-          aria-busy={input.isPending}
+        <SidebarSearchInput
+          inputRef={searchInputRef}
+          query={input.value}
+          isPending={input.isPending}
+          onQueryChange={input.onChange}
           onKeyDown={(event) => onSearchKeyDown(event, () => input.onChange("", onClearSearch))}
-          placeholder={gt({ context: "search field placeholder" })`Search`}
-          aria-label={gt`Search threads`}
-          // Mesura: Down from the empty field enters the thread list (sidebarThreadViewport.ts).
-          data-mesura-thread-search=""
-          role="combobox"
-          aria-autocomplete="list"
-          aria-expanded={resultsVisible}
-          aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
-          aria-activedescendant={
-            activeResultExists
-              ? `sidebar-thread-search-result-${activeSearchResultIndex}`
-              : undefined
-          }
-          className="w-0 min-w-12 flex-1"
+          isSearching={isSearching}
+          resultKeys={searchResultKeys}
+          highlight={searchHighlight}
         />
         {renderSearchFieldAccessory?.(input.value)}
-        {history.queries.length > 0 ? (
-          <Menu>
-            <MenuTrigger
-              render={
-                <Button size="icon-micro" variant="ghost-muted" aria-label={gt`Recent searches`} />
-              }
-            >
-              <HistoryIcon className="size-3" />
-            </MenuTrigger>
-            <MenuPopup align="end" finalFocus={searchInputRef}>
-              {history.queries.map((query) => (
-                <MenuItem key={query} onClick={() => input.onChange(query)}>
-                  <MenuItemLabel>{query}</MenuItemLabel>
-                </MenuItem>
-              ))}
-              <MenuSeparator />
-              <MenuItem
-                onClick={() => {
-                  input.onChange("", onClearSearch);
-                  history.clear();
-                }}
-              >
-                <MenuItemLabel>{gt`Clear search history`}</MenuItemLabel>
-              </MenuItem>
-            </MenuPopup>
-          </Menu>
+        {hasRecentSearches && input.value.length === 0 ? (
+          <Button
+            type="button"
+            size="icon-micro"
+            variant="ghost-muted"
+            className="shrink-0"
+            aria-label={gt`Recent searches`}
+            aria-expanded={recentSearchesOpen}
+            // The field keeps focus, so its arrows and Enter pick from the open list.
+            onPointerDown={(event) => event.preventDefault()}
+            onClick={() => {
+              onToggleRecentSearches();
+              searchInputRef.current?.focus();
+            }}
+          >
+            <HistoryIcon className="size-3" />
+          </Button>
         ) : null}
         {input.value.trim().length > 0 ? (
           <Button
@@ -181,6 +166,54 @@ export function SidebarThreadHeader({
         </SidebarHeaderIconButton>
       </div>
     </div>
+  );
+}
+
+/** The part of the header that follows the highlighted result. */
+function SidebarSearchInput({
+  inputRef,
+  ...props
+}: {
+  inputRef: RefObject<HTMLInputElement | null>;
+  query: string;
+  /** The results still show an earlier query, so none of them is the active one. */
+  isPending: boolean;
+  onQueryChange: (value: string) => void;
+  onKeyDown: (event: ReactKeyboardEvent<HTMLInputElement>) => void;
+  isSearching: boolean;
+  resultKeys: ReadonlyArray<string>;
+  highlight: SearchHighlight;
+}) {
+  const gt = useGT();
+  const activeIndex = useStore(props.highlight, ({ key }) =>
+    activeSearchResultIndex(props.resultKeys, key, !props.isSearching),
+  );
+  const resultsVisible = props.resultKeys.length > 0;
+  return (
+    <SidebarInput
+      ref={inputRef}
+      nativeInput
+      type="search"
+      dir={textDirection(props.query) ?? "auto"}
+      value={props.query}
+      onChange={(event) => props.onQueryChange(event.currentTarget.value)}
+      aria-busy={props.isPending}
+      onKeyDown={props.onKeyDown}
+      placeholder={gt({ context: "search field placeholder" })`Search`}
+      aria-label={gt`Search threads`}
+      // Mesura: Down from the empty field enters the thread list (sidebarThreadViewport.ts).
+      data-mesura-thread-search=""
+      role="combobox"
+      aria-autocomplete="list"
+      aria-expanded={resultsVisible}
+      aria-controls={resultsVisible ? "sidebar-thread-search-results" : undefined}
+      aria-activedescendant={
+        !props.isPending && resultsVisible && activeIndex >= 0
+          ? searchResultElementId(activeIndex)
+          : undefined
+      }
+      className="w-0 min-w-12 flex-1"
+    />
   );
 }
 

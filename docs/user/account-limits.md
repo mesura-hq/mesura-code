@@ -5,6 +5,7 @@ Antigravity and the OpenCode Go plan, in that order.
 
 The Antigravity row needs a Google sign-in in Mesura Code's own Antigravity provider, Antigravity
 1.5.22 or newer, and [usage access](./usage.md) allowed, on each environment that should read it.
+On Linux, a provider without its own sign-in uses the personal Google sign-in of the `agy` command.
 It shows the Gemini and the Claude and GPT allowances that `agy usage` reports. The Gemini app's own
 usage page at gemini.google.com meters a different quota, so its numbers do not match this row.
 

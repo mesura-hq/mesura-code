@@ -1,4 +1,4 @@
-import type { GitWorkingTreeChange } from "@t3tools/contracts";
+import type { GitWorkingTreeChange } from "@t3tools/contracts/gitChanges";
 import { describe, expect, it } from "vite-plus/test";
 
 import {
@@ -125,6 +125,12 @@ describe("gitChangeRows", () => {
     const [row] = gitChangeRows([change("src/a.ts", ".", "M")], "/repo", "/repo/");
 
     expect(row).toMatchObject({ path: "src/a.ts", workspacePath: "src/a.ts" });
+  });
+
+  it("opens a Tree diff row in a folder named ~ inside the workspace", () => {
+    const [row] = gitChangeRows([change("~/a.ts", ".", "M")], "/repo", "/repo");
+
+    expect(row).toMatchObject({ path: "~/a.ts", workspacePath: "./~/a.ts" });
   });
 
   it("keeps a Tree diff row's repository path when the server sent no root", () => {

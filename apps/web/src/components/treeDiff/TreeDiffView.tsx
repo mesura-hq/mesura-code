@@ -4,7 +4,8 @@
  * summary over a tree of changed files, each opening in its own tab. The IDE's diff beside the
  * tree is left out for now.
  */
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { GitBranchIcon } from "lucide-react";
 import type { ReactNode } from "react";
 

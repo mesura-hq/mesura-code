@@ -8,8 +8,8 @@ import {
   EMPTY_ENVIRONMENT_THREAD_STATE,
   type EnvironmentThreadState,
 } from "@t3tools/client-runtime/state/threads";
-import type { AuthSessionState } from "@t3tools/contracts";
-import { AsyncResult } from "effect/reactivity";
+import type { AuthSessionState } from "@t3tools/contracts/auth";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { describe, expect, it } from "vite-plus/test";
 
 import { availabilityOf } from "./armedThreadAvailability";

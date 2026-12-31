@@ -1,5 +1,5 @@
 import { CheckIcon } from "lucide-react";
-import { mFallback } from "gt-react";
+import { mSource } from "gt-react";
 import { useEffect, useState } from "react";
 
 import { cn } from "~/lib/utils";
@@ -28,9 +28,7 @@ function WidgetTranscript({ transcript }: { readonly transcript: LiveTranscript 
           <span className="text-dictation-muted italic">{provisional}</span>
         </p>
       ) : null}
-      {notice ? (
-        <p className="shrink-0 truncate text-dictation-muted">{mFallback(notice)}</p>
-      ) : null}
+      {notice ? <p className="shrink-0 truncate text-dictation-muted">{mSource(notice)}</p> : null}
     </div>
   );
 }

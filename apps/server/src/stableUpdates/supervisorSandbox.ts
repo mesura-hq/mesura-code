@@ -7,7 +7,8 @@ import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSession
 import { LIVE_STATE_HOME_DIR_NAMES } from "@t3tools/shared/stateHome";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 const SYSTEM_TOP_LEVEL_LINKS: ReadonlyArray<string> = ["/bin", "/sbin", "/lib", "/lib64"];
 

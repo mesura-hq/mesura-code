@@ -9,7 +9,7 @@ import {
   markdownToFlat,
   pmToFlat,
   serializeEditorDoc,
-} from "~/composer-rich-text-doc";
+} from "@t3tools/client-runtime/composer-editor/rich-text-doc";
 import {
   composerSurface,
   registerComposerVimAdapter,

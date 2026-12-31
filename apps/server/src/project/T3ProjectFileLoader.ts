@@ -17,7 +17,7 @@ import {
   MESURA_PROJECT_FILE_NAME,
   T3_PROJECT_FILE_NAME,
   type T3ProjectFile,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/t3ProjectFile";
 import {
   MesuraProjectFileFromJson,
   type RepositoryDefaults,

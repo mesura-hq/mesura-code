@@ -1,4 +1,6 @@
-import type { DictationJobId, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DICTATION_CONTEXT_KIND } from "@t3tools/contracts/composerContext";
+import type { DictationJobId } from "@t3tools/contracts/dictation";
 import type { Editor } from "@tiptap/core";
 import type { Transaction } from "@tiptap/pm/state";
 import { closeHistory } from "@tiptap/pm/history";
@@ -6,7 +8,7 @@ import { closeHistory } from "@tiptap/pm/history";
 import { composerSurface } from "~/keys/composer/composerSurface";
 import { randomUUID } from "~/lib/utils";
 import { type DictationReviewer, openDictationReviewer } from "./liveTranscription";
-import { literalLineContent } from "./literalDictationContent";
+import { updateOwnDictationJob, useOwnDictationJobsStore } from "./dictationSessionStore";
 import { type LiveTranscript, useLiveTranscriptStore } from "./liveTranscriptStore";
 import {
   applySpokenCorrection,
@@ -25,7 +27,7 @@ import {
 import { splitWords, wordChanges } from "./wordChanges";
 
 /**
- * PROTOTYPE. Keeps a recording's words in the draft it dictates into, as text the user can edit
+ * Keeps a recording's words in the draft it dictates into, as text the user can edit
  * while more arrives, from the recording's start until its job delivers the final text.
  */
 
@@ -226,6 +228,7 @@ useLiveTranscriptStore.subscribe((state, previous) => {
     if (!latest || latest === draft.transcript) continue;
     draft.transcript = latest;
     hear(draft);
+    noteWordsInDraft(jobId, draft);
   }
   if (transcript === null) {
     if (previous.transcript !== null && recording) abandon();
@@ -270,8 +273,17 @@ export function stopLiveDraft(jobId: DictationJobId, keepsWords: boolean): boole
     return false;
   }
   stopped.set(jobId, recording);
+  noteWordsInDraft(jobId, recording);
   recording = null;
   return true;
+}
+
+/** Kept with the job, so a reloaded page or another tab adds only the words that are missing. */
+function noteWordsInDraft(jobId: string, draft: LiveDraft) {
+  const editor = editorOf(draft);
+  const region = editor ? readLiveWords(editor.state, draft.id) : draft.parked?.region;
+  const wordsInDraft = region?.words.map((word) => word.heard).join(" ");
+  if (wordsInDraft) updateOwnDictationJob(jobId, { wordsInDraft });
 }
 
 /** Puts the job's marker right after its words, wherever the caret is. */
@@ -280,8 +292,16 @@ export function placeLiveDraftMarker(jobId: DictationJobId, marker: string): boo
   const editor = draft && editorOf(draft);
   if (!editor) return false;
   dispatch(editor, hearTranscript(editor.state, draft.id, draft.transcript));
-  const [content] = literalLineContent(marker);
-  const node = editor.schema.nodeFromJSON(content);
+  const node = editor.schema.nodeFromJSON({
+    type: "composer-context-reference",
+    attrs: {
+      kind: DICTATION_CONTEXT_KIND,
+      contextId: jobId,
+      // oxlint-disable-next-line t3code/no-untranslated-copy -- part of the stored marker, never shown
+      label: "Transcribing",
+      source: marker,
+    },
+  });
   const tr = placeAfterLiveWords(editor.state, draft.id, node);
   dispatch(editor, tr);
   return tr !== null;
@@ -290,8 +310,10 @@ export function placeLiveDraftMarker(jobId: DictationJobId, marker: string): boo
 /** How a finished job reaches a draft no editor shows: only the words it does not have yet. */
 export function missingLiveWords(jobId: string, text: string): string | null {
   const draft = stopped.get(jobId);
-  if (!draft?.parked) return null;
-  const heard = draft.parked.region.words.map((word) => word.heard);
+  const heard = draft
+    ? draft.parked?.region.words.map((word) => word.heard)
+    : splitWords(useOwnDictationJobsStore.getState().jobs[jobId]?.wordsInDraft ?? "");
+  if (!heard?.length) return null;
   const last = wordChanges(heard, splitWords(text)).at(-1);
   if (!last || last.oldTo < heard.length) return "";
   return splitWords(text)

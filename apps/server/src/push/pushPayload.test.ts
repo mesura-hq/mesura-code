@@ -4,7 +4,7 @@
  * `threadRoutePath` writes and `parseNotificationTargetPath` reads; not the awareness `deepLink`,
  * whose `/threads/` prefix the web router does not serve.
  */
-import { EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { AgentAwarenessPhase, AgentAwarenessState } from "@t3tools/shared/agentAwareness";
 import { assert, describe, it } from "@effect/vitest";
 

@@ -4,7 +4,7 @@
  * barrier, so while a client is active a spec clears the barrier's questions, commits one
  * event, waits for a presence question or a send, drains, then reads the recorded sends.
  */
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { assert, it } from "@effect/vitest";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

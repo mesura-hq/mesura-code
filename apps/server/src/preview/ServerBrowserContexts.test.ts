@@ -1,21 +1,18 @@
 // oxlint-disable effecttsgo/global-timers -- Hands a real file on disk to a real desktop browser; a fake timer holds a profile removal open.
 import * as NodeEvents from "node:events";
 
-import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts";
-import { chromium, type Browser, type BrowserContext, type BrowserType } from "playwright-core";
+import { INCOGNITO_BROWSER_PROFILE_ID } from "@t3tools/contracts/browserProfile";
+import type { Browser, BrowserContext, BrowserType } from "playwright-core";
 import { beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { ServerBrowserContexts } from "./ServerBrowserContexts.ts";
 
-const launches = vi.hoisted(() => ({
+const launches = {
   launch: vi.fn<BrowserType["launch"]>(),
   persistent: vi.fn<BrowserType["launchPersistentContext"]>(),
   mkdir: vi.fn().mockResolvedValue(undefined),
   rm: vi.fn().mockResolvedValue(undefined),
-}));
-vi.spyOn(chromium, "launch").mockImplementation(launches.launch);
-vi.spyOn(chromium, "launchPersistentContext").mockImplementation(launches.persistent);
-vi.mock("node:fs/promises", () => ({ mkdir: launches.mkdir, rm: launches.rm }));
+};
 
 const makeContext = () => {
   const events = new NodeEvents.EventEmitter();
@@ -58,6 +55,14 @@ const options = () => ({
   executable: vi.fn(async () => "/test/chromium"),
   env: {},
   chrome: { version: "157.0.8103.78", platform: "linux" as NodeJS.Platform },
+  browserType: {
+    launch: launches.launch,
+    launchPersistentContext: launches.persistent,
+  },
+  fs: {
+    mkdir: launches.mkdir,
+    rm: launches.rm,
+  },
 });
 
 const withLauncher = () => {
@@ -601,12 +606,17 @@ describe("ServerBrowserContexts.importCookies", () => {
   it("does not close a profile whose tab is still opening when an import finishes", async () => {
     const opened = openCookieContexts();
     const pool = new ServerBrowserContexts(options());
+    await pool.contextFor("work/team");
+    const context = opened[0]!;
+    const newPage = context.newPage.getMockImplementation()!;
     const preparing = Promise.withResolvers<void>();
     const prepared = Promise.withResolvers<void>();
-    const opening = pool.openPage("work/team", undefined, async () => {
+    context.newPage.mockImplementationOnce(async () => {
       preparing.resolve();
       await prepared.promise;
+      return newPage();
     });
+    const opening = pool.openPage("work/team", undefined);
     await preparing.promise;
     await pool.importCookies("work/team", [importedCookie({ name: "during-open" })], []);
     prepared.resolve();
@@ -645,13 +655,13 @@ describe("ServerBrowserContexts.importCookies", () => {
   it("keeps a tab opened through openPage working after an import into its profile", async () => {
     const opened = openCookieContexts();
     const pool = new ServerBrowserContexts(options());
-    const tab = await pool.openPage("work/team", undefined, async () => {});
+    const tab = await pool.openPage("work/team", undefined);
     await pool.importCookies("work/team", [importedCookie({ name: "for-tab" })], []);
     expect(opened).toHaveLength(1);
     expect(opened[0]!.close).not.toHaveBeenCalled();
     expect(opened[0]!.openPages).toEqual([tab]);
     expect((await opened[0]!.cookies()).map((cookie) => cookie.name)).toEqual(["for-tab"]);
-    await pool.openPage("work/team", undefined, async () => {});
+    await pool.openPage("work/team", undefined);
     expect(opened).toHaveLength(1);
     expect(opened[0]!.openPages).toHaveLength(2);
     await pool.close();

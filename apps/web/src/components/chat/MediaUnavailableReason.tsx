@@ -5,7 +5,8 @@
  */
 import type { ClientFailureReason } from "@t3tools/client-runtime/clientFailures/reasons";
 import { executeAtomQuery } from "@t3tools/client-runtime/state/runtime";
-import type { AssetResource, EnvironmentId } from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import type { TimestampFormat } from "@t3tools/contracts/settings";
 import { useGT } from "gt-react";
 import { RotateCwIcon } from "lucide-react";

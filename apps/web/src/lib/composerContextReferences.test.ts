@@ -13,7 +13,7 @@ import {
   inlineContextReferenceReplacement,
   removeInlineContextReference,
   stripInlineContextReferences,
-} from "./composerContextReferences";
+} from "@t3tools/client-runtime/composer-editor/inline-context-references";
 
 const review = { kind: "review-comment", contextId: "rc-1", label: "a.ts L4" };
 const preview = { kind: "preview-annotation", contextId: "pa-1", label: "Checkout" };

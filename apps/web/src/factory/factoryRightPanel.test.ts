@@ -1,11 +1,11 @@
-import { RunId } from "@t3tools/contracts";
+import { RunId } from "@t3tools/contracts/baseSchemas";
 /**
  * Open shows the plan in the right panel's Factory surface, maximized, through
  * `openFactoryPlanInRightPanel` on the real `useRightPanelStore`; the surface never opens by
  * itself. The maximized pane's layout and the Restore control are left to a real browser.
  */
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
-import { type EnvironmentId, ThreadId } from "@t3tools/contracts";
+import { type EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import { beforeEach, describe, expect, it } from "vite-plus/test";
 
 import { deriveTimelineEntriesFromVisibleTurnItems } from "../session-logic";

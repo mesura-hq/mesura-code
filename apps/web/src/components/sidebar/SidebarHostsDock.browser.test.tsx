@@ -119,7 +119,7 @@ async function mountSidebar(options: { path?: string; sidebarOpen?: boolean } = 
   const rootRoute = createRootRoute({
     component: () => (
       <SidebarProvider defaultOpen={options.sidebarOpen ?? true}>
-        <SidebarChromeFooter />
+        <SidebarChromeFooter isElectron={false} />
         <Outlet />
       </SidebarProvider>
     ),

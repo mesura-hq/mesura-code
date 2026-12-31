@@ -1,11 +1,13 @@
 // The composer's Vim layer over the real rich-text editor: lists, tasks, code and chips are
 // structure, so Vim moves over and edits only the text the editor shows.
+import { closeHistory } from "@tiptap/pm/history";
 import { describe, expect, it } from "vite-plus/test";
 
 import { act } from "../../../test/render";
 
 import { mountVimComposer } from "~/test/vimComposerFixture";
 
+import { beginLiveWords, hearTranscript } from "../../dictation/liveWords";
 import { composerSurface } from "./composerSurface";
 import { snapshotComposerDoc } from "./composerDocument";
 
@@ -100,6 +102,33 @@ describe("composer Vim over rich text", () => {
     await fixture.keys("<Esc>", "0", "c", "w");
     await fixture.type("NEW");
     expect(fixture.prompt()).toBe("NEW alpha beta.");
+  });
+
+  it("u and <C-r> take a change and its typing as one step beside dictated words", async () => {
+    await using fixture = await mountVimComposer("alpha beta");
+    const { state, view } = fixture.editor();
+    view.dispatch(beginLiveWords(state, "recording", null));
+    view.dispatch(
+      hearTranscript(fixture.editor().state, "recording", {
+        confirmed: "uno dos",
+        provisional: "",
+      })!,
+    );
+    const heard = vimText(fixture);
+    await fixture.keys("<Esc>", "g", "g", "0", "c", "w");
+    // A slow typist: the editor's own history would start a second step here.
+    view.dispatch(closeHistory(fixture.editor().state.tr));
+    await fixture.type("NEW");
+    await fixture.keys("<Esc>", "0", "x");
+    const changed = heard.replace("alpha", "NEW");
+    expect(vimText(fixture)).toBe(changed.slice(1));
+
+    await fixture.keys("u");
+    expect(vimText(fixture)).toBe(changed);
+    await fixture.keys("u");
+    expect(vimText(fixture)).toBe(heard);
+    await fixture.keys("<C-r>");
+    expect(vimText(fixture)).toBe(changed);
   });
 
   it("a task list reads as its tasks' text, without the checkbox labels", async () => {

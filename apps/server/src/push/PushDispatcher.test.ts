@@ -4,7 +4,8 @@
  * `ServerEnvironment` are fakes. No sleeps: `flushSends` commits an approval on a barrier
  * thread, waits for its device, then drains; commit order puts every earlier send first.
  */
-import { DEFAULT_PUSH_PREFERENCES, ThreadId, TurnItemId } from "@t3tools/contracts";
+import { ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_PUSH_PREFERENCES } from "@t3tools/contracts/pushNotifications";
 import { assert, it } from "@effect/vitest";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

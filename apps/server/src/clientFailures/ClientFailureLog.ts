@@ -3,8 +3,8 @@
  * rotate within hours and never see a failure the client decided alone, so clients report here.
  * The reporting client's identity comes from its authenticated session, never from the report.
  */
+import { AuthSessionId, EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
-  AuthSessionId,
   type ClientFailureKind,
   type ClientFailureRecord,
   type ClientFailureReport,
@@ -12,10 +12,8 @@ import {
   CLIENT_FAILURE_LIMITS,
   ClientFailureLogError,
   ClientFailureReportInvalidError,
-  EnvironmentId,
   findClientFailureReportViolation,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/clientFailures";
 import * as Context from "effect/Context";
 import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";

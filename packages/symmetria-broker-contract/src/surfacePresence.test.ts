@@ -1,4 +1,4 @@
-import { ClientActivityLease, ClientKind } from "@t3tools/contracts";
+import { ClientActivityLease, ClientKind } from "@t3tools/contracts/background";
 import * as DateTime from "effect/DateTime";
 import * as Result from "effect/Result";
 import * as Schema from "effect/Schema";

@@ -7,7 +7,7 @@ import { act, render as renderBrowser, type Screen } from "../../test/render";
  * entry navigates to the standalone `/issues` page, and only when a server can read issues.
  * The fixture replaces boundaries only; the route, panel store and launcher are real.
  */
-import { EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   createMemoryHistory,
   createRootRoute,

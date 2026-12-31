@@ -1,8 +1,7 @@
 import { runAtomCommand } from "@t3tools/client-runtime/state/runtime";
 import { derivePendingThreadRequests } from "@t3tools/client-runtime/state/thread-requests";
-import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts";
-import { msg } from "gt-react";
-import { m } from "~/i18n/messages";
+import type { EnvironmentId, RuntimeRequestId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { getMessages, msg } from "gt-react";
 import { useEffect } from "react";
 
 import { toastManager } from "~/components/ui/toast";
@@ -142,12 +141,17 @@ async function submitArmedQuestion(
       : null;
   if (result?._tag !== "Success") {
     usePendingUserInputDraftStore.getState().setError(key, { kind: "respond", message: NOT_SENT });
-    toastManager.add({
-      type: "error",
-      title: m(msg("The dictated answer was not sent")),
-      description: NOT_SENT,
-    });
+    void announceNotSent(NOT_SENT);
   }
+}
+
+async function announceNotSent(description: string): Promise<void> {
+  const m = await getMessages();
+  toastManager.add({
+    type: "error",
+    title: m(msg("The dictated answer was not sent")),
+    description,
+  });
 }
 
 function findOpenRequest(ids: NonNullable<ReturnType<typeof parseRequestKey>>) {
@@ -188,11 +192,7 @@ function checkArmedQuestions() {
       usePendingUserInputDraftStore
         .getState()
         .setError(key, { kind: "respond", message: ARMED_THREAD_UNREADABLE });
-      toastManager.add({
-        type: "error",
-        title: m(msg("The dictated answer was not sent")),
-        description: ARMED_THREAD_UNREADABLE,
-      });
+      void announceNotSent(ARMED_THREAD_UNREADABLE);
       continue;
     }
     const request = ids ? findOpenRequest(ids) : null;

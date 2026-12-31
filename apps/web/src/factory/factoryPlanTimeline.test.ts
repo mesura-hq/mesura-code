@@ -3,7 +3,8 @@
  * deriveTimelineEntriesFromVisibleTurnItemsWithState to MessagesTimeline rows.
  * Factory cards stay outside run folds. Pending plans move after the chronological rows.
  */
-import { type FactoryThreadCard, type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { FactoryThreadCard } from "@t3tools/contracts/factory";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { deriveFactoryTimelineItemsFromTurnItems } from "@t3tools/client-runtime/factory/plan-activities";
 import {
   FACTORY_REVISED_PLAN_DIGEST,

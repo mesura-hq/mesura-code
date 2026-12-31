@@ -1,9 +1,9 @@
-import type { ScopedProjectRef } from "@t3tools/contracts";
+import type { ScopedProjectRef } from "@t3tools/contracts/environment";
 import {
   parseProjectRefCollectionKey,
   projectRefCollectionKey,
 } from "@t3tools/client-runtime/state/entities";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 
 import { SHELL_VIEW_INTERVAL_MS, throttledAtom } from "./throttledAtom";
 import { environmentThreadShells } from "./threads";

@@ -1,4 +1,4 @@
-import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts";
+import { type ClientSettings, DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { afterEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { toastManager } from "../components/ui/toast";
@@ -41,7 +41,7 @@ describe("dictation recorder microphone", () => {
 
     media.holdMicrophone();
     const recording = openDictationRecording();
-    vi.runAllTimers();
+    await vi.runAllTimersAsync();
     expect(add).toHaveBeenCalledOnce();
     expect(close).not.toHaveBeenCalled();
     media.releaseMicrophone();

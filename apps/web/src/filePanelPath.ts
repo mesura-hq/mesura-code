@@ -1,3 +1,4 @@
+import { projectPanelPath } from "@t3tools/client-runtime/project-entry-path";
 import {
   parseFileUrlHref,
   resolvePathLinkTarget,
@@ -11,7 +12,8 @@ import { resolveWorkspaceFilePath, workspaceRelativeFilePath } from "@t3tools/sh
  * its relative path; any other file opens as a host file.
  */
 function filePanelPath(absolutePath: string, workspaceRoot: string): string {
-  return workspaceRelativeFilePath(absolutePath, workspaceRoot) ?? absolutePath;
+  const relativePath = workspaceRelativeFilePath(absolutePath, workspaceRoot);
+  return relativePath === null ? absolutePath : projectPanelPath(relativePath);
 }
 
 /** Where a terminal runs, and the root its thread's file panel opens paths relative to. */

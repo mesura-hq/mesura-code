@@ -1,5 +1,5 @@
 import { assert, it } from "@effect/vitest";
-import type { RepositoryIdentity } from "@t3tools/contracts";
+import type { RepositoryIdentity } from "@t3tools/contracts/environment";
 import * as Deferred from "effect/Deferred";
 import * as Duration from "effect/Duration";
 import * as Effect from "effect/Effect";
@@ -10,7 +10,10 @@ import * as TestClock from "effect/testing/TestClock";
 
 import * as ProjectEnrichment from "./ProjectEnrichmentService.ts";
 import * as ProjectFaviconResolver from "./ProjectFaviconResolver.ts";
-import { projectFaviconResolverForPath } from "./testkit/projectFaviconResolver.ts";
+import {
+  layerNoProjectFavicons,
+  projectFaviconResolverForPath,
+} from "./testkit/projectFaviconResolver.ts";
 import * as RepositoryIdentityResolver from "./RepositoryIdentityResolver.ts";
 import * as Fiber from "effect/Fiber";
 
@@ -266,6 +269,44 @@ it.effect("deduplicates requests, bounds pending work, and reloads invalidated r
   }),
 );
 
+it.effect("keeps the last repository identity when Git times out on a later lookup", () =>
+  Effect.gen(function* () {
+    const resolveCalls = yield* Ref.make(0);
+    const layerMetadata = Layer.merge(
+      Layer.succeed(RepositoryIdentityResolver.RepositoryIdentityResolver, {
+        resolve: (workspaceRoot) =>
+          Ref.updateAndGet(resolveCalls, (count) => count + 1).pipe(
+            Effect.flatMap((count) =>
+              count === 1
+                ? Effect.succeed(identity(workspaceRoot))
+                : Effect.fail(
+                    new RepositoryIdentityResolver.RepositoryIdentityUnavailableError({
+                      cwd: workspaceRoot,
+                    }),
+                  ),
+            ),
+          ),
+      }),
+      layerNoProjectFavicons,
+    );
+
+    yield* Effect.gen(function* () {
+      const service = yield* ProjectEnrichment.ProjectEnrichmentService;
+      const changes = yield* service.subscribeChanges;
+      yield* service.request("/widgets");
+      assert.isTrue((yield* PubSub.take(changes)).repositoryIdentityResolved);
+
+      yield* TestClock.adjust(Duration.seconds(61));
+      yield* service.request("/widgets");
+      const timedOut = yield* PubSub.take(changes);
+      assert.isFalse(timedOut.repositoryIdentityResolved);
+
+      const available = yield* service.peek("/widgets");
+      assert.equal(available.repositoryIdentity?.canonicalKey, "example.test/v1/widgets");
+    }).pipe(Effect.provide(layer(layerMetadata)));
+  }),
+);
+
 it.effect(
   "keeps the last resolved repository identity after it expires and while it refreshes",
   () =>
@@ -284,11 +325,7 @@ it.effect(
               return identity(workspaceRoot);
             }),
         }),
-        Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-          invalidate: () => Effect.void,
-          resolveEffectiveImage: () => Effect.succeed(null),
-          resolvePath: () => Effect.succeed(null),
-        }),
+        layerNoProjectFavicons,
       );
 
       yield* Effect.gen(function* () {
@@ -338,11 +375,7 @@ it.effect("does not let a lookup invalidated mid-flight replace a newer last ide
             return identity(workspaceRoot, call);
           }),
       }),
-      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-        invalidate: () => Effect.void,
-        resolveEffectiveImage: () => Effect.succeed(null),
-        resolvePath: () => Effect.succeed(null),
-      }),
+      layerNoProjectFavicons,
     );
 
     yield* Effect.gen(function* () {
@@ -375,11 +408,7 @@ it.effect("keeps a lookup's identity when another root is invalidated mid-flight
             Effect.as(identity(workspaceRoot)),
           ),
       }),
-      Layer.succeed(ProjectFaviconResolver.ProjectFaviconResolver, {
-        invalidate: () => Effect.void,
-        resolveEffectiveImage: () => Effect.succeed(null),
-        resolvePath: () => Effect.succeed(null),
-      }),
+      layerNoProjectFavicons,
     );
 
     yield* Effect.gen(function* () {

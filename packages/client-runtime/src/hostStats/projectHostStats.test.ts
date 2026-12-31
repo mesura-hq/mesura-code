@@ -2,19 +2,19 @@
  * Every history here comes from applying real messages through `applyHostStatsMessage` and
  * `accumulateHostStatsMessages`, never built by hand.
  */
+import { EnvironmentAuthorizationError } from "@t3tools/contracts/auth";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
-  EnvironmentAuthorizationError,
-  EnvironmentId,
   HOST_STATS_CONTRACT_VERSION,
   type HostStatsBucket,
   type HostStatsMessage,
   type HostStatsSample,
   type HostStatsSampleMessage,
   type HostStatsSnapshotMessage,
-  type ServerConfig,
   fromHostStatsBucketColumns,
   toHostStatsBucketColumns,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostStats";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import { it as effectIt } from "@effect/vitest";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
@@ -24,7 +24,7 @@ import * as Fiber from "effect/Fiber";
 import * as Option from "effect/Option";
 import * as Stream from "effect/Stream";
 import * as TestClock from "effect/testing/TestClock";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { afterEach, describe, expect, it } from "vite-plus/test";
 
 import type { ConnectionCatalogEntry } from "../connection/catalog.ts";

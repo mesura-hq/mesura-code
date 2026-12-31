@@ -1,5 +1,6 @@
 import type { ThreadPendingApproval } from "@t3tools/client-runtime/state/thread-requests";
-import type { ProviderRequestKind, RuntimeRequestId } from "@t3tools/contracts";
+import type { RuntimeRequestId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderRequestKind } from "@t3tools/contracts/providerPolicy";
 
 /**
  * Mesura: what the pinned action dock above the composer shows, in which order, which items

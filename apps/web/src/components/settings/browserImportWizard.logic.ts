@@ -1,15 +1,16 @@
-import { msg, plural, part } from "gt-react";
+import { mSource, msg, plural, part } from "gt-react";
 
-import { m, type MessageResolver } from "../../i18n/messages";
+import type { MessageResolver } from "../../i18n/messages";
 import type {
   BrowserCookieReadResult,
   BrowserImportResult,
   BrowserImportSource,
   BrowserImportSourceId,
-  BrowserProfile,
   ImportedCookie,
-} from "@t3tools/contracts";
-import { BrowserImportFailureReason, PREVIEW_IMPORT_COOKIES_MAX_COUNT } from "@t3tools/contracts";
+} from "@t3tools/contracts/browserImport";
+import type { BrowserProfile } from "@t3tools/contracts/browserProfile";
+import { BrowserImportFailureReason } from "@t3tools/contracts/browserImport";
+import { PREVIEW_IMPORT_COOKIES_MAX_COUNT } from "@t3tools/contracts/preview";
 
 export interface WizardTargetProfile {
   readonly id: string;
@@ -171,7 +172,7 @@ export function isRetryableReason(reason: BrowserImportFailureReason): boolean {
 
 export function formatSkippedDomains(
   domains: ReadonlyArray<string>,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): string {
   if (domains.length === 0) return "";
   if (domains.length === 1) return domains[0]!;
@@ -292,11 +293,12 @@ const serverImportFailureReason = (cause: unknown): BrowserImportFailureReason =
 export function formatImportResult(
   result: ImportCounts,
   destinationEnvironmentName: string,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
+  formatCount: (count: number) => string = (count) => count.toLocaleString(),
 ): { readonly title: string; readonly description: string; readonly skippedDomains: string } {
   const { imported, skipped, targetName } = result;
   const environment = destinationEnvironmentName;
-  const formatted = (imported || skipped).toLocaleString();
+  const formatted = formatCount(imported || skipped);
   const title =
     imported > 0
       ? resolve(
@@ -323,7 +325,7 @@ export function formatImportResult(
           ...(skipped > 0
             ? [
                 resolve(
-                  msg`${plural({ count: skipped }, { one: part`${{ formatted: skipped.toLocaleString() }} cookie skipped.`, other: part`${{ formatted: skipped.toLocaleString() }} cookies skipped.` })}`,
+                  msg`${plural({ count: skipped }, { one: part`${{ formatted: formatCount(skipped) }} cookie skipped.`, other: part`${{ formatted: formatCount(skipped) }} cookies skipped.` })}`,
                 ),
               ]
             : []),

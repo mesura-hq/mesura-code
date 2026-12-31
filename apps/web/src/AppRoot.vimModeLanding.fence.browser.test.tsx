@@ -8,7 +8,7 @@ import { act, type Screen } from "../test/render";
 
 import { flushSync } from "react-dom";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 
 // The boundaries the fixture replaces: see `test/appRootFenceMocks.tsx`.
 const fenceMocks = vi.hoisted(() => () => import("./test/appRootFenceMocks"));

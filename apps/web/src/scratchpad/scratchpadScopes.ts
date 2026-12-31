@@ -1,4 +1,4 @@
-import { type ProjectId, type ThreadId } from "@t3tools/contracts";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 /** Tab walks the scopes in this order; Shift+Tab walks it backwards. */
 const SCRATCHPAD_SCOPES = ["general", "project", "thread"] as const;

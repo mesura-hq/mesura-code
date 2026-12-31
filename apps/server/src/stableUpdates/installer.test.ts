@@ -40,7 +40,7 @@ import {
   makeDatabaseWithPath,
   makeRuntime,
   nodeLayer,
-} from "../orchestration-v2/story/StableUpdate.testkit.ts";
+} from "../../testkit/story/StableUpdate.testkit.ts";
 import { isCutAdmissionClosed } from "./admission.ts";
 import { recoverPendingVigiliaStableUpdate, runStableUpdate } from "./activation.ts";
 import {

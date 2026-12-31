@@ -4,8 +4,8 @@ import { describe, expect, it, vi } from "vite-plus/test";
 
 const sharedDayRule = vi.hoisted(() => ({ calls: [] as Array<[string, number]> }));
 
-vi.mock("@t3tools/contracts", async (original) => {
-  const contracts = await original<typeof import("@t3tools/contracts")>();
+vi.mock("@t3tools/contracts/snoozeDay", async (original) => {
+  const contracts = await original<typeof import("@t3tools/contracts/snoozeDay")>();
   return {
     ...contracts,
     snoozeDaysAhead: (...args: Parameters<typeof contracts.snoozeDaysAhead>) => {

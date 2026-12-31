@@ -3,8 +3,8 @@ import * as NodeChildProcess from "node:child_process";
 import * as NodeFS from "node:fs";
 
 import { assert, describe, it } from "@effect/vitest";
-import { ProjectId, type ProviderSessionId } from "@t3tools/contracts";
-import * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
+import { ProjectId, type ProviderSessionId } from "@t3tools/contracts/baseSchemas";
+import * as PosixProcessTree from "@t3tools/provider-acp/server/posixProcessTree";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -14,7 +14,7 @@ import * as Option from "effect/Option";
 import * as TestClock from "effect/testing/TestClock";
 
 import * as ProviderProcesses from "../process/providerProcesses.ts";
-import { Provider, Thread } from "../orchestration-v2/story/Story.ts";
+import { Provider, Thread } from "../../testkit/story/Story.ts";
 import {
   allExited,
   attempt,
@@ -26,7 +26,7 @@ import {
   previousOwner,
   previousProcess,
   projectId,
-} from "../orchestration-v2/story/StableUpdate.testkit.ts";
+} from "../../testkit/story/StableUpdate.testkit.ts";
 
 const beginInput = { ...attempt, packageId };
 
@@ -1012,8 +1012,7 @@ describe("Stable update recovery invariants", () => {
             const pid = child.pid;
             assert.isDefined(pid);
             const boot = NodeFS.readFileSync("/proc/sys/kernel/random/boot_id", "utf8").trim();
-            const expected =
-              AcpSessionRuntime.makePosixProcessTreeController("linux").identity(pid);
+            const expected = PosixProcessTree.makePosixProcessTreeController("linux").identity(pid);
             assert.isDefined(expected);
 
             assert.deepEqual(ProviderProcesses.observeLinuxProcess(pid, boot), {

@@ -13,7 +13,7 @@ import type {
   GitLineDelta,
   GitWorkingTreeChange,
   GitWorkingTreeChangesResult,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/gitChanges";
 
 import type * as GitVcsDriver from "../vcs/GitVcsDriver.ts";
 

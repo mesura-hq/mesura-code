@@ -1,6 +1,4 @@
-import { m } from "../../i18n/messages";
-import { msg } from "gt-react";
-import { useGT } from "gt-react";
+import { getMessages, msg, useGT, useMessages } from "gt-react";
 import { useRouter } from "@tanstack/react-router";
 import { parseScopedThreadKey } from "@t3tools/client-runtime/environment";
 import {
@@ -9,7 +7,8 @@ import {
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
 import { canSnooze, effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
-import { AuthOrchestrationOperateScope, type ScopedThreadRef } from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { useEffect, useRef, useState } from "react";
 
 import { getCommandPaletteReturnFocus } from "../../commandPaletteStore";
@@ -60,6 +59,7 @@ async function reportAction(
   const result = await pending;
   if (result._tag !== "Failure" || isAtomCommandInterrupted(result)) return;
   const error = squashAtomCommandFailure(result);
+  const m = await getMessages();
   toastManager.add(
     stackedThreadToast({
       type: "error",
@@ -174,7 +174,8 @@ function SnoozePopup(props: {
   readonly onPick: (row: SnoozePopupRow) => void;
 }) {
   const gt = useGT();
-  const rows = snoozePopupRows(props.request.presets, props.request.snoozed);
+  const messages = useMessages();
+  const rows = snoozePopupRows(props.request.presets, props.request.snoozed, messages);
   const [highlight, setHighlight] = useState(0);
   const buttons = useRef<Array<HTMLButtonElement | null>>([]);
   const move = (index: number) => {

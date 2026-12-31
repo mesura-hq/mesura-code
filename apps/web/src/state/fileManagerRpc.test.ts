@@ -1,4 +1,4 @@
-import type { FileManagerEvent, FileManagerStreamItem } from "@t3tools/contracts";
+import type { FileManagerEvent, FileManagerStreamItem } from "@t3tools/contracts/fileManager";
 import { describe, expect, it } from "vite-plus/test";
 
 import { createSessionSinks, followSession } from "./fileManagerRpc";

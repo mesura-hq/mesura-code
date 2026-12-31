@@ -4,15 +4,14 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 // `RpcTest` clients; each is client 0 on its own server, as every WebSocket has its own RPC
 // protocol.
 import { assert, it } from "@effect/vitest";
-import {
-  AuthOrchestrationOperateScope,
-  AuthOrchestrationReadScope,
-  ThreadId,
-  THREAD_SEARCH_WS_METHODS,
-  type ThreadSearchToolEvent,
-  type ThreadSearchToolResult,
-  WsRpcGroupMesura,
-} from "@t3tools/contracts";
+import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import { WsRpcGroupMesura } from "@t3tools/contracts/rpc";
+import { THREAD_SEARCH_WS_METHODS } from "@t3tools/contracts/threadSearchEvidence";
+import type {
+  ThreadSearchToolEvent,
+  ThreadSearchToolResult,
+} from "@t3tools/contracts/threadSearchTools";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
@@ -23,7 +22,7 @@ import * as RpcTest from "effect/rpc/RpcTest";
 
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as ThreadSearchBroker from "./mcp/ThreadSearchBroker.ts";
-import { rpcInstrumentationLayer } from "./observability/RpcInstrumentation.ts";
+import { makeRpcInstrumentationLayer } from "./observability/RpcInstrumentation.ts";
 import { layerWsRpcMesura } from "./wsMesura.ts";
 import { makeMesuraServerScope, type MesuraServerScope } from "./wsMesura.testkit.ts";
 
@@ -46,7 +45,7 @@ const connect = (serverScope: MesuraServerScope) =>
         Layer.mergeAll(
           Layer.succeedContext(handlers),
           RpcAuthorization.layer([AuthOrchestrationReadScope, AuthOrchestrationOperateScope]),
-          rpcInstrumentationLayer,
+          makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
         ),
       ),
     );

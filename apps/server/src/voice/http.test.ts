@@ -5,10 +5,12 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   type AuthEnvironmentScope,
+} from "@t3tools/contracts/auth";
+import {
   EnvironmentHttpApi,
   type EnvironmentSessionPrincipalShape,
-  VoiceConversationError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/environmentHttp";
+import { VoiceConversationError } from "@t3tools/contracts/voiceConversation";
 import { describe, expect, it, vi } from "@effect/vitest";
 import * as ConfigProvider from "effect/ConfigProvider";
 import * as Effect from "effect/Effect";

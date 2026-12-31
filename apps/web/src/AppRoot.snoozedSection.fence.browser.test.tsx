@@ -4,7 +4,7 @@ import { describe, expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 import { act, type Screen } from "../test/render";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 
 const sidebarFixture = vi.hoisted(() => ({
   threads: [] as EnvironmentThreadShell[],
@@ -35,7 +35,7 @@ vi.mock("./state/use-atom-query-runner", async () => (await fenceMocks()).mockAt
 vi.mock("./state/server", async (original) => {
   const mocks = await fenceMocks();
   const { Atom } = await import("effect/reactivity");
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const [environment] = mocks.appRootFence.environments;
   const { serverConfig } = environment!;
   // Snooze and both reorders on, so every shelf and drag the sidebar offers is live.
@@ -71,7 +71,7 @@ vi.mock("./hooks/useThreadActions", async () => {
     ...actions,
     useThreadActions: () => ({
       ...actions.useThreadActions(),
-      unsnoozeThread: async (ref: import("@t3tools/contracts").ScopedThreadRef) => {
+      unsnoozeThread: async (ref: import("@t3tools/contracts/environment").ScopedThreadRef) => {
         await sidebarFixture.wake(ref);
         return { _tag: "Success" as const, value: undefined };
       },
@@ -98,7 +98,7 @@ vi.mock("@legendapp/list/react", async () => (await fenceMocks()).mockLegendList
 
 import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
 import { snoozeWakeLabel } from "@t3tools/client-runtime/state/thread-settled";
-import { ProjectId, RunId, ThreadId } from "@t3tools/contracts";
+import { ProjectId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import * as DateTime from "effect/DateTime";
 import { WORKING_SECTION_EXPANDED_KEY } from "./components/sidebar/workingSection";
 import { THREAD_CONTEXT_DROP_EVENT } from "./components/chat/threadContextDrag";

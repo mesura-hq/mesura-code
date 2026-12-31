@@ -1,4 +1,4 @@
-import type { StableUpdateClientWorkReportInput } from "@t3tools/contracts";
+import type { StableUpdateClientWorkReportInput } from "@t3tools/contracts/stableUpdates";
 
 import type { NetworkStatus } from "../connection/model.ts";
 import { buildStableUpdateClientWorkReport } from "../connection/stableUpdateConnection.ts";

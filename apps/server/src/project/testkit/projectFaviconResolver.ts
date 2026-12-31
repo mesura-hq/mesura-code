@@ -1,4 +1,5 @@
 import * as Effect from "effect/Effect";
+import * as Layer from "effect/Layer";
 
 import * as ProjectFaviconResolver from "../ProjectFaviconResolver.ts";
 
@@ -21,3 +22,9 @@ export const projectFaviconResolverForPath = (
       );
     }),
   });
+
+/** No project has an icon. */
+export const layerNoProjectFavicons = Layer.succeed(
+  ProjectFaviconResolver.ProjectFaviconResolver,
+  projectFaviconResolverForPath(() => Effect.succeed(null)),
+);

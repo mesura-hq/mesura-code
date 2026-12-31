@@ -2,8 +2,9 @@
 import * as NodeOS from "node:os";
 import * as NodePath from "node:path";
 
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import {
-  type ProviderInstanceId,
   STABLE_UPDATE_INVESTIGATE_DEFECT_TOOL,
   STABLE_UPDATE_INSPECT_TOOL,
   STABLE_UPDATE_REPAIR_TURN_TOOL,
@@ -16,8 +17,7 @@ import {
   type StableUpdateSupervisorHostStatus,
   type StableUpdateSupervisorModelStep,
   type StableUpdateSupervisorProviderResult,
-  type ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import type * as AcpSessionRuntime from "@t3tools/provider-acp/server/AcpSessionRuntime";
 import { collectSessionConfigOptionValues } from "@t3tools/provider-acp/server/runtimeModel";
 import { expandHomePath } from "@t3tools/provider-core/server/pathExpansion";
@@ -34,7 +34,8 @@ import * as Ref from "effect/Ref";
 import * as Schema from "effect/Schema";
 import * as Scope from "effect/Scope";
 import * as Stream from "effect/Stream";
-import { ChildProcess, ChildProcessSpawner } from "effect/process";
+import * as ChildProcess from "effect/process/ChildProcess";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 import { AcpRequestError, AcpTransportError } from "effect-acp/errors";
 
 import type * as AntigravityInstallation from "../provider/AntigravityInstallation.ts";

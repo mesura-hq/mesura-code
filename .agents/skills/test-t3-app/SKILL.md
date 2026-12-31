@@ -20,6 +20,19 @@ Test with meaningful project and thread data. Read
 [references/sqlite-fixtures.md](references/sqlite-fixtures.md) only when
 inspecting or seeding SQLite. Stop the test server before direct fixture writes.
 
+## Share over the tailnet
+
+1. Run `vp run dev --share` and wait for the `pairingUrl:` line in its output.
+2. Give that full URL to the user, for a browser that is not paired yet. Never open it yourself: that consumes its one-time token.
+
+On vigilia-home `--share` fails with `permission denied`, because a `tailscale serve` without root gets `401 Unauthorized`. Publish the web port yourself instead:
+
+1. `sudo tailscale serve --bg --https=<webPort> http://localhost:<webPort>`. Use `localhost`, because Vite binds `::1`. Never use port 443.
+2. Mint a token as in [Recover a consumed or expired pairing token](#recover-a-consumed-or-expired-pairing-token), which also covers `--base-dir` and token scopes. The command prints a localhost URL. The token is not bound to an origin, so hand over `https://<tailnet name>:<webPort>/pair#token=<token>`.
+3. When you stop the server, run `sudo tailscale serve --https=<webPort> off`.
+
+A browser that holds the reusable dev cookie can use the bare origin.
+
 ## Drive agent turns for free
 
 Do not spend a paid model to see a turn render. `vp run dev` registers the

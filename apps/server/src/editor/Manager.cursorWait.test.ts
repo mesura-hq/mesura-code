@@ -1,6 +1,6 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import type { EditorSessionEvent } from "@t3tools/contracts";
+import type { EditorSessionEvent } from "@t3tools/contracts/editorSession";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
 

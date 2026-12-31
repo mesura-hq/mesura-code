@@ -35,7 +35,7 @@ Where this fork already differs from upstream is listed in `.factory/` and in th
 - **Delete the native mobile paths right after merging**, before resolving anything else: `node scripts/remove-native-mobile.ts`. About one upstream commit in five touches the native apps this fork removed, so every sync brings some back — as modify/delete conflicts, as new files that merge without any conflict, and as patch entries that break `pnpm install`. The script removes all three; the order of steps and what to do when pnpm names a new native patch are in `docs/mesura/adr-008-remove-native-mobile.md`.
 
 - **Read the conflict surface before merging**, as the intersection of what upstream touched and what we touched: `git diff --name-only <last-sha>..upstream/main` against `…<last-sha>..HEAD`, then `comm -12`. It is far smaller than either side. The first sync had 104 upstream files and 240 of ours, 11 in common, and one real conflict.
-- **Use the Node version in `.nvmrc` via nvm.** Node 26.14.0 with Electron 44.10.1 passes installation and extraction. Electron 44 downloads its binary through `node apps/desktop/node_modules/electron/install.js`; verify the extracted directory and `apps/desktop/node_modules/.bin/electron --version`. An older Node 26 install silently truncated an Electron archive, so a successful package install alone is insufficient. Skip `pnpm install` when the lockfile did not change.
+- **Use the Node version in `.nvmrc` via nvm.** Node 26.15.1 with Electron 44.13.3 passes installation and extraction. Electron 44 downloads its binary through `node apps/desktop/node_modules/electron/install.js`; verify the extracted directory and `apps/desktop/node_modules/.bin/electron --version`. An older Node 26 install silently truncated an Electron archive, so a successful package install alone is insufficient. Skip `pnpm install` when the lockfile did not change.
 - **Never run bare `pnpm test`** — it exhausts the machine's RAM. Run per package, serially, with `--max-workers`. Watch the path depth: `apps/*` and `packages/*` need `../../node_modules`, but `tests/` and `scripts/` need `../node_modules`. With the wrong depth the command prints nothing and reads as a pass.
 - **gitleaks does not scan merge commits.** Pointing it at one reports `0 commits scanned` and `no leaks found`, which reads as a pass. Scan the upstream range instead, which is where the content came from.
 
@@ -130,12 +130,13 @@ Domain terms (environment, project, thread, turn, provider, checkpoint, and this
 
 ## Hit every surface
 
-The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling frontend work done, walk this list and say which entries applied:
+The most common defect in this repo is a change that works on the path you tested and is missing everywhere else. Before calling any feature or fix done, walk this list and say which entries applied. In a pull request, that answer goes in the template's **Surfaces** section, without its two native mobile lines:
 
 - **Entry points.** A behavior reachable from the chat view is usually also reachable from Settings, the command palette, a keybinding, and the right panel's surface launcher. Fixing one is not fixing the feature.
-- **Clients.** Web, desktop (wraps web, adds Electron shell/IPC), and the web app at a phone's width. Shared logic lives in `packages/client-runtime`. There is no native mobile client: never write a native version of a feature.
+- **Clients.** Web, desktop (wraps web, adds Electron shell/IPC), and the web app at a phone's width. There is no native mobile client: never write a native version of a feature.
+- **Shared logic.** Non-rendering logic goes in `packages/client-runtime`, never a new copy in an app. Before fixing such logic in one app, search the other app and `client-runtime` for a copy, and fix every copy or replace them with the shared version.
 - **Providers.** Codex, Claude, Cursor, Grok, OpenCode, Antigravity, Kiro, Pi, Muse Code, fx, and ACP Registry each have an adapter. Provider-shaped features need a decision per adapter, even if the decision is "not supported here".
-- **Agents.** A capability a user can trigger is usually one an agent should reach through MCP tools, and scheduled tasks run the same paths. That only works when it is a service method, not handler code.
+- **Agents.** A capability a user can trigger is usually one an agent should reach through MCP tools, and scheduled tasks run the same paths. That only works when it is a service method, not handler code. A new field on a user command reaches the matching MCP tool's input too.
 - **Contracts.** Anything crossing the wire is typed in `packages/contracts`. Change the schema and the server, web, and desktop all follow.
 - **Reverse states.** If you added a way in, add the way out and the way to see it. Snooze needs unsnooze. Close needs reopen. A one-way door is a bug.
 - **Connection modes.** Local, remote/relay, and tunnel behave differently. Multi-device and multi-environment cases are real.
@@ -144,12 +145,12 @@ The most common defect in this repo is a change that works on the path you teste
 
 ## Dev servers
 
-- `vp i` installs, under Node 26.14.0 (`.nvmrc`). Worktrees get this from the t3.json setup script; if module resolution looks broken, it probably did not run. Where `vp` is not on PATH, the setup fails silently, and its later steps (the `.env` links, the dep-cache warm) never run. Install with the main checkout's copy, `main="$(git worktree list --porcelain | sed -n '1s/^worktree //p')"; "$main/node_modules/.bin/vp" i`, then run the rest of `t3.json`'s `Setup Worktree` command with this worktree's `node_modules/.bin` on PATH and `T3CODE_PROJECT_ROOT="$main"`.
-- Setup runs in the background. While `.t3/setup-running` names a live PID, wait for it and do not run `vp i`. It ends with `.t3/setup-done` or `.t3/setup-failed` (with the error tail). With no marker at all, setup never ran here, so run `vp i` yourself.
+- `vp i` installs, under the Node in `.nvmrc`. A new worktree gets it from the project's `Setup Worktree` action, in the background: while `.t3/setup-running` names a live PID, wait for it. It ends with `.t3/setup-done` or `.t3/setup-failed` (with the error tail).
+- With no marker, with `setup-failed`, or when module resolution looks broken, run `node scripts/mesura-setup-worktree.ts`. It finds the main checkout and its `vp` itself.
 - `vp run dev` starts server and web. In a worktree, state defaults to that worktree's gitignored `.t3`, which deliberately outranks an ambient `T3CODE_HOME` so you cannot land on shared state by accident. An explicit `--home-dir` still wins.
 - Ports derive from the worktree path and are stable across restarts, but read the real ones from the `[dev-runner]` line since occupied ports shift.
 - A dev server you hand over must outlive your turn: a `&`, `nohup` or harness-background child dies with the session. Start it under the host's workload runner (`mesura-agent-service` on vigilia hosts, `--memory 4G` with a copied database).
-- Sharing over the tailnet is three steps: run `vp run dev --share`, wait for the `pairingUrl:` line in its output, then give that full URL to an unpaired browser. Never open the URL yourself or consume the user's pairing link. Where `--share` fails with `permission denied` (vigilia-home: a non-root `tailscale serve` gets `401 Unauthorized`), publish the web port yourself with `sudo tailscale serve --bg --https=<webPort> http://localhost:<webPort>` — `localhost`, because Vite binds `::1`; never port 443, which Caddy owns — then mint a token with `node apps/server/src/bin.ts pair` and hand over `https://<tailnet name>:<webPort>/pair#token=<token>` (`pair` prints a localhost URL; the token is not bound to an origin, so rewriting it is safe). Remove the mapping with `sudo tailscale serve --https=<webPort> off` when you stop the server. A browser with the reusable dev cookie can use the bare origin. If a normal one-time token was consumed, mint a fresh one with `node apps/server/src/bin.ts pair`. It carries standard scopes, while the startup URL carries admin scopes needed for Connections settings.
+- To share a dev server over the tailnet, follow [Share over the tailnet](.agents/skills/test-t3-app/SKILL.md#share-over-the-tailnet). Hand over the full pairing URL, and never open it yourself: that consumes its token.
 - To reuse web dev auth across worktrees, configure one fixed `T3CODE_DEV_AUTH_TOKEN` in the main checkout's gitignored `.env`. The `t3.json` setup links that file into worktrees. Never commit or publish the token or a startup URL. See [Reusable dev credential](docs/operations/00_development.md#reusable-dev-credential).
 - Stop what you started, by the unit name or the PID you tracked. See rule 1.
 - Need a second checkout? `git worktree add` it next to this worktree, not in `/tmp`. Remove it when done.
@@ -177,40 +178,16 @@ An empty database is a bad test. Seed your worktree's `.t3` with a copy of real 
 ## Verifying
 
 - Smallest proof that the change works. `vp test run <files>` for the tests you touched, then the [Deterministic Checks](#deterministic-checks) for the change.
-- Typecheck through `scripts/mesura-checks.ts`. Upstream uses `effect-tsgo tsrs`; this box uses the Go checker to enforce its memory and worker limits. For a single package, run `flock /tmp/mesura-typecheck.lock env GOMEMLIMIT=1536MiB timeout -k 30 900 node_modules/.bin/effect-tsgo tsc --checkers 1 -p <package>/tsconfig.json --noEmit`. The lock protects every session on this box.
+- Typecheck through `scripts/mesura-checks.ts`, once, on the commit you are about to push: an edit during the run makes its result worthless. Upstream uses `effect-tsgo tsrs`; this box uses the Go checker to enforce its memory and worker limits. For a single package, run `flock /tmp/mesura-typecheck.lock env GOMEMLIMIT=1536MiB timeout -k 30 900 node_modules/.bin/effect-tsgo tsc --checkers 1 -p <package>/tsconfig.json --noEmit`. The lock protects every session on this box.
 - Run `node -e` snippets from `apps/server` or the owning package. `effect` does not resolve from the repo root.
 - Test meaningful logic or observable behavior. Do not render components to static markup to assert props or attributes, or add tests that merely assert callback wiring or mirror the implementation.
 - **Do not run repo-wide checks.** No `vp check`, no `vp run -r test`, no `vp run -r typecheck` unless I ask. CI owns the full suite. The exceptions are the gates below: `knip` in [Deterministic Checks](#deterministic-checks), and [Full-Project Checks](#full-project-checks) when `/tech-debt` or an audit runs them.
 - **`pnpm test` can take the machine down, and this is measured, not theoretical.** The root config's `test.maxWorkers` reaches only `apps/server`, because it is the one package that composes the root config; `apps/web`, `apps/desktop` and `infra/relay` each open their own default-sized pool. A full run reached load 38 with swap fully exhausted and had to be killed. If a full run is genuinely asked for, a skill's Harden step included, run it package by package with an explicit bound — `vp test run --max-workers=3` from inside each package — and never in parallel with another, `pnpm -r test` included. Tracked as issue #3.
 - Backend behavior changes ship with focused tests for that behavior.
 - Proof for a bug fix depends on the bug. Logic, data, state, and protocol bugs get a failing test first (the fewest that fail on `main` for that reason, in the module's existing test file), then the fix. Purely visual bugs (spacing, colour, alignment, a layout shift) get before/after captures as their proof and no test: do not add UI tests for nitpicks, and do not ask for one in review when a capture already shows it. A server-only fix with no visible surface ships the test plus a short runtime transcript.
-- The server is event-sourced, and side effects run after the command commits. In tests, drain the effect worker (`OrchestrationEffectWorkerV2.drain`) or await the specific persisted event or `Deferred` that marks the milestone. Never wait on sleeps or polling. A test that needs a timeout to pass is wrong. Concretely:
-  - `it.effect` runs on a `TestClock`; `Effect.sleep` only advances through `TestClock.adjust`. `it.live` is wall-clock and only for subprocess or network fixtures.
-  - No `yieldNow` or `sleep` polling loops. Await the `Deferred`, take from the `Queue`, or drain the worker.
-  - No per-test timeout argument or `retry`. The project timeout is the ceiling, and flaky tests are fixed, not retried.
-  - No `performance.now()` or `Date.now()` deltas. Assert on events and counts, not elapsed time.
-  - Browser tests assert through `expect.element` or `vi.waitFor`, never `requestAnimationFrame` or `transitionend`.
-  - `vi.mock` factories must not spread a real module that pulls in Shiki or the diff workers.
-  - `it.skip` and friends need a tracking issue on the line above: `// quarantine: #1234 <why>`.
-  - Lint enforces this: `t3code/no-test-timeout-or-unreasoned-skip`, `t3code/no-frame-waits-in-browser-tests`, `t3code/no-wall-clock-in-tests`, `t3code/no-real-time-wait-in-tests`, `t3code/no-polling-loop-in-tests`.
-- Web browser tests are `*.browser.test.tsx` or `*.browser.test.ts` and render with `await using screen = await render(...)` from `apps/web/test/render.tsx`. `t3code/require-disposable-render` errors on the old patterns.
-  - Acquire what the test drives after mounting (fake timers it advances, spies it sets up after mounting) after the render, so it disposes before the unmount. Anything the first render reads comes before it.
-  - A helper that renders and then waits or clicks puts the screen in an `AsyncDisposableStack` and `move()`s it out only on success, so a failed wait still unmounts.
-  - `rerender` needs a fresh element on every call.
-  - No lifecycle hooks and no module-level mutable state. Shared mock state that `vi.mock` factories read is reset by a `setup()` call at the top of the test.
-  - `router` is on by default. Pass `router: false` only with a one-line comment saying why.
+- A test waits for a persisted event, a `Deferred`, or `OrchestrationEffectWorkerV2.drain`, never for a sleep, a poll, or a longer timeout. Before you write one, read [Waiting for work](docs/internals/15_testing.md#waiting-for-work), or [Web browser tests](docs/internals/15_testing.md#web-browser-tests) for a `*.browser.test.tsx`. Lint enforces the mechanical part.
 
-  ```tsx
-  it("saves on Enter", async () => {
-    const onSave = vi.fn();
-    using _now = vi.spyOn(Date, "now").mockReturnValue(0);
-    await using screen = await render(<TitleEditor onSave={onSave} />, { router: "/threads/1" });
-    await userEvent.type(screen.getByRole("textbox"), "Title{Enter}");
-    expect(onSave).toHaveBeenCalledWith("Title");
-  });
-  ```
-
-- [15_testing.md](docs/internals/15_testing.md) is upstream's account of what to test, waiting for work and web browser tests, written for review bots too. For a bug a user can reproduce in the web client, `vp run scenarios:prove` shows it failing on base and passing on the fix in the real app; see [Scenarios](docs/internals/15_testing.md#scenarios).
+- [15_testing.md](docs/internals/15_testing.md) is upstream's account of what to test, where server tests live, waiting for work and web browser tests, written for review bots too. For a bug a user can reproduce in the web client, `vp run scenarios:prove` shows it failing on base and passing on the fix in the real app; see [Scenarios](docs/internals/15_testing.md#scenarios).
 - **Verify a user-visible frontend change before reporting it done**, so what reaches the developer differs on taste rather than on whether it works. Use targeted tests and the isolated instance below for this app's UI. `test-t3-app` sets the client up. Walk the flow as a user would, and check layout, visual hierarchy and ergonomics, not only that it renders. Anything a phone shows gets one more look at a phone's viewport in the headless browser (Playwright's `devices['Pixel 7']`), because the phone is a primary surface.
 - **Then leave that instance running** under the workload runner (see Dev servers), handing over the pairing URL with its token — the developer tests from a browser, so that is the default. When only the desktop shell shows the change, do every step up to the window and hand over the exact command; opening a window is theirs to run. Stop only what you started, by the unit name or the PID you captured.
 - Real agent turns cost money. To watch a turn stream through the pipeline and UI, use the free `Replay (dev)` provider that `vp run dev` registers. Use a real provider only when the change depends on that provider's behavior, and then its cheapest model, such as Haiku for Claude or Luna for Codex.
@@ -224,14 +201,15 @@ The change gate for `/seal`, `/code-review`, sf-team Checks nodes and ad-hoc rev
 node scripts/mesura-checks.ts fmt <base>
 node scripts/mesura-checks.ts lint <base>
 node scripts/mesura-checks.ts typecheck <base>
+node scripts/mesura-checks.ts reverts <base>
 node scripts/mesura-checks.ts knip
 ```
 
-Each line runs alone in a fresh shell and finds `vp` and a Node that satisfies `engines.node` itself; with none installed it exits 2. It changes no tracked file; TypeScript may refresh gitignored `.tsbuildinfo` caches. Exit 0 is clean, 1 is a finding, 2 is a tooling failure (a missing tool, a killed or timed-out check). On 1 or 2, run the remaining lines anyway, then report the gate as failed or incomplete, never as passed. Lint reports errors anywhere in a changed file and warnings only on changed lines. Typecheck covers each package that owns a changed file plus its workspace dependents, one package at a time under the host-wide `/tmp/mesura-typecheck.lock`. `knip` is repository-wide by nature and is the first step of CI's `Check` job. No rule is advisory. Tests are not part of this gate.
+Each line runs alone in a fresh shell and finds `vp` and a Node that satisfies `engines.node` itself; with none installed it exits 2. It changes no tracked file; TypeScript may refresh gitignored `.tsbuildinfo` caches. Exit 0 is clean, 1 is a finding, 2 is a tooling failure (a missing tool, a killed or timed-out check). On 1 or 2, run the remaining lines anyway, then report the gate as failed or incomplete, never as passed. Lint reports errors anywhere in a changed file and warnings only on changed lines. Typecheck covers each package that owns a changed file, one at a time under the host-wide `/tmp/mesura-typecheck.lock`. Do not check the dependents here: CI's `Lint` job type-checks the whole workspace (`vpr check`) in about a minute. Add `--dependents` only when no CI run will follow, or for an upstream sync. `reverts` fails when the change undoes a recent merge. `knip` is repository-wide by nature. No rule is advisory. Tests are not part of this gate.
 
 ## Full-Project Checks
 
-The repository gate for `/tech-debt` and audits, mirroring CI's `Check` job: like CI, `lint --all` fails on errors only, because the repository carries upstream warnings. Run every line even when one fails.
+The repository gate for `/tech-debt` and audits, mirroring CI's `Lint` job: like CI, `lint --all` fails on errors only, because the repository carries upstream warnings. Run every line even when one fails.
 
 ```bash
 node scripts/mesura-checks.ts knip
@@ -312,6 +290,7 @@ Read the matching doc before changing code in that area.
 - Tests: [15_testing.md](docs/internals/15_testing.md)
 - Wire budgets, server metrics, performance: [16_performance-regressions.md](docs/internals/16_performance-regressions.md)
 - Repository and package scripts: [17_scripts.md](docs/internals/17_scripts.md)
+- Client parity: [18_client-parity.md](docs/internals/18_client-parity.md). Its shared-logic and agent-reach rules apply here; its two native mobile clients do not exist in this fork
 - This fork's features: [dictation.md](docs/internals/dictation.md), [editor-session.md](docs/internals/editor-session.md), [file-tree.md](docs/internals/file-tree.md), [file-manager.md](docs/internals/file-manager.md), [pane-focus.md](docs/internals/pane-focus.md), [thread-link-browser.md](docs/internals/thread-link-browser.md)
 
 ## Taste

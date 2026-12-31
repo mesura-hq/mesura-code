@@ -5,14 +5,10 @@
  * shows, and which finished search the developer has not looked at yet.
  */
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import {
-  THREAD_SEARCH_PROJECT_ID,
-  type EnvironmentId,
-  type OrchestrationV2RunStatus,
-  type RunId,
-  type ScopedThreadRef,
-  type ThreadId,
-} from "@t3tools/contracts";
+import type { EnvironmentId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { OrchestrationV2RunStatus } from "@t3tools/contracts/orchestrationV2";
+import { THREAD_SEARCH_PROJECT_ID } from "@t3tools/contracts/threadSearchTools";
 
 export interface AgentSearchPopupState {
   readonly open: boolean;

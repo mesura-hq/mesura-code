@@ -1,4 +1,5 @@
-import { RunId, ThreadId, TurnItemId, type OrchestrationV2TurnItem } from "@t3tools/contracts";
+import { RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { makeFactoryPlanPayload } from "@t3tools/client-runtime/factory/testing";
 import * as DateTime from "effect/DateTime";
 import { describe, expect, it } from "vite-plus/test";

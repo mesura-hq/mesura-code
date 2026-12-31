@@ -1,4 +1,5 @@
 import { useAtomValue } from "@effect/atom-react";
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   BOARD_NAME_MAX_LENGTH,
   BOARD_TITLE_MAX_LENGTH,
@@ -7,9 +8,7 @@ import {
   type BoardVersion,
   type BoardVersionScene,
   type BoardView,
-  type EnvironmentId,
-  type ProjectId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import * as Schema from "effect/Schema";
 import { plural, part, T, useGT, useMessages } from "gt-react";
 import {

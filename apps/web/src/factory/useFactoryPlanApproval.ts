@@ -1,11 +1,11 @@
+import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { FactoryPlanActivityPayload } from "@t3tools/contracts/factory";
 import {
-  AuthOrchestrationOperateScope,
   DEFAULT_PROVIDER_INTERACTION_MODE,
-  type FactoryPlanActivityPayload,
   type ProviderInteractionMode,
-  type ScopedThreadRef,
-  type ServerProvider,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/providerPolicy";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   findPlanDecisions,
   formatPlanApprovalMessage,

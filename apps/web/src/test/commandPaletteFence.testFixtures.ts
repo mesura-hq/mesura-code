@@ -3,7 +3,8 @@
  * keyboard routing, overlay modes and navigation stay real. This module must not import application
  * modules: the factories load it while the application graph is loading.
  */
-import { EnvironmentId, ProjectId, ProviderInstanceId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { presentThreadShell } from "@t3tools/client-runtime/state/shell";
 import {
   BearerConnectionTarget,
@@ -15,7 +16,7 @@ import type {
 } from "@t3tools/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
 import * as Option from "effect/Option";
-import { AsyncResult } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
 import { useSyncExternalStore } from "react";
 
 import { appRootFence, makeFenceSession } from "./appRootFenceMocks";
@@ -253,7 +254,7 @@ export function mockUseAtomCommand() {
 }
 
 export async function mockSettings<T extends object>(actual: T): Promise<T> {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const settings = { ...DEFAULT_CLIENT_SETTINGS, ...DEFAULT_SERVER_SETTINGS };
   return {

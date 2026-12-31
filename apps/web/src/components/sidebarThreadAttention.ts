@@ -2,15 +2,15 @@ import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
 } from "@t3tools/client-runtime/state/thread-status";
-import { msg } from "gt-react";
-import { m, type MessageResolver } from "../i18n/messages";
+import { msg, mSource } from "gt-react";
+import type { MessageResolver } from "../i18n/messages";
 import { factoryRunShortLabel } from "@t3tools/client-runtime/factory/run-presentation";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import {
   agentQuestionIsOpen,
   threadRuntimeIsExecuting,
 } from "@t3tools/client-runtime/state/thread-inbox";
-import { factoryRunIsUnclosed, type FactoryRunShellSummary } from "@t3tools/contracts";
+import { factoryRunIsUnclosed, type FactoryRunShellSummary } from "@t3tools/contracts/factory";
 
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
 import { parseTimestampDate } from "../timestampFormat";
@@ -20,7 +20,7 @@ export function sidebarThreadRowState(
   thread: EnvironmentThreadShell,
   wokeAt: string | null,
   localLastVisitedAt: string | undefined,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ) {
   const lastVisitedAt = resolveThreadLastVisitedAt(thread.lastVisitedAt, localLastVisitedAt);
   const visited = { ...thread, lastVisitedAt };
@@ -118,14 +118,17 @@ const NEEDS_INPUT: SidebarThreadAttention = {
 /** Precedence follows the prototype's `statusAfter`: what needs the developer first, then busy work, then finished. */
 export function resolveSidebarThreadAttention(
   input: SidebarThreadAttentionInput,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver = mSource,
 ): SidebarThreadAttention | null {
   const { status, agentQuestionOpen, factoryRun } = input;
   if (status === "approval") return { kind: "approval", text: "Approval", emphasis: "loud" };
   // An open question yields to the executing agent's label; Preparing has none of its own.
   const executingLabelShown =
     input.agentExecuting && (status !== "preparing" || factoryRun?.status === "running");
-  if (status === "input" || (agentQuestionOpen && !executingLabelShown)) return NEEDS_INPUT;
+  // `action` is upstream's request for work outside the thread; the fork gives it the same label.
+  if (status === "input" || status === "action" || (agentQuestionOpen && !executingLabelShown)) {
+    return NEEDS_INPUT;
+  }
   if (status === "request") return { kind: "request", text: "Request", emphasis: "loud" };
   if (status === "failed") return { kind: "failed", text: "Failed", emphasis: "loud" };
   if (status === "limited") return { kind: "limited", text: "Limited", emphasis: "loud" };

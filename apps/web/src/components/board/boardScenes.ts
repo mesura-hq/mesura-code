@@ -6,7 +6,7 @@ import type {
   BoardVersion,
   BoardVersionId,
   BoardView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import { type BoardSceneChange, boardElementId } from "@t3tools/shared/boardScene";
 
 /** Marks are drawn on a light or dark canvas, so these are Excalidraw's own mid tones. */

@@ -6,16 +6,15 @@ import {
   runDictationStop,
   type DictationJobsCursor,
 } from "@t3tools/client-runtime/dictation";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DictationJobId,
   type DictationJob,
-  type DictationKeybindingCommand,
   type DictationMode,
   type DictationTarget,
   type DictationThreadTarget,
-  type EnvironmentId,
-  type KeybindingCommand,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
+import type { DictationKeybindingCommand, KeybindingCommand } from "@t3tools/contracts/keybindings";
 import {
   fillDictationSlot,
   findDictationSlots,

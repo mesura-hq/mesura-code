@@ -1,4 +1,5 @@
-import { DICTATION_LIVE_SAMPLE_RATE, EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DICTATION_LIVE_SAMPLE_RATE } from "@t3tools/contracts/dictation";
 import { expect, it, vi } from "vite-plus/test";
 
 import type { DictationPcmFrame } from "./dictationPcmWorklet";

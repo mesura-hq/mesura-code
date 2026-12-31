@@ -1,4 +1,5 @@
 import { getEnvironmentSpeechStreamUrl } from "@t3tools/client-runtime/voice-input";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import {
   DICTATION_LIVE_PATH,
   DICTATION_LIVE_SAMPLE_RATE,
@@ -6,8 +7,7 @@ import {
   DictationLiveEvent,
   type DictationReview,
   type DictationStartInput,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
 import * as Option from "effect/Option";
 import * as Schema from "effect/Schema";
 
@@ -84,7 +84,7 @@ export interface DictationReviewer {
   readonly close: () => void;
 }
 
-/** PROTOTYPE. One recording's line to the model that reads its words, on a socket of its own. */
+/** One recording's line to the model that reads its words, on a socket of its own. */
 export function openDictationReviewer(environmentId: EnvironmentId): DictationReviewer {
   const waiting = new Map<number, (review: DictationReview | null) => void>();
   let lastId = 0;

@@ -1,19 +1,17 @@
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
-import {
-  ProviderDriverKind,
-  ProviderInstanceId,
-  type ServerProviderUsageLimits,
-} from "@t3tools/contracts";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderUsageLimits } from "@t3tools/contracts/providerUsageLimits";
+import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as TestClock from "effect/testing/TestClock";
 
 import {
-  antigravityAccountEmailWithCliFallback,
   makeAntigravityAccountLimitsReader,
   normalizeAntigravityAccountLimits,
+  withAntigravityCliSignIn,
 } from "./antigravityAccountLimits.ts";
 
 // The shape `agy usage --json` produces through `antigravityUsageLimits.ts`.
@@ -23,7 +21,7 @@ const signedInLimits: ServerProviderUsageLimits = {
     {
       id: "gemini-5h",
       kind: "session",
-      label: "Gemini Models · 5-hour",
+      label: "Session",
       usedPercent: 0,
       resetsAt: "2026-12-13T03:10:58.000Z",
       windowDurationMins: 300,
@@ -31,7 +29,7 @@ const signedInLimits: ServerProviderUsageLimits = {
     {
       id: "gemini-weekly",
       kind: "weekly",
-      label: "Gemini Models · Weekly",
+      label: "Weekly",
       usedPercent: 99.85,
       resetsAt: "2026-12-13T03:32:22.000Z",
       windowDurationMins: 7 * 24 * 60,
@@ -39,11 +37,11 @@ const signedInLimits: ServerProviderUsageLimits = {
     {
       id: "3p-weekly",
       kind: "weekly",
-      label: "Claude and GPT models · Weekly",
+      label: "Claude and GPT weekly",
       usedPercent: 0,
       windowDurationMins: 7 * 24 * 60,
     },
-    { id: "gemini-quota", kind: "other", label: "Gemini Models · Daily Quota", usedPercent: 3 },
+    { id: "gemini-quota", kind: "other", label: "Gemini Daily Quota", usedPercent: 3 },
   ],
 };
 
@@ -52,7 +50,7 @@ function read(
   options: { readonly allowed?: boolean; readonly email?: string } = {},
 ) {
   return makeAntigravityAccountLimitsReader({
-    probe: Effect.succeed(limits),
+    probe: Effect.succeed({ ...limits, cliEmail: options.email }),
     usageAccess: Effect.succeed(options.allowed ?? true),
     accountEmail: Effect.succeed(options.email),
     driver: ProviderDriverKind.make("antigravity"),
@@ -73,17 +71,18 @@ it.effect("keys a signed-in reading by its Google address so machines fold into 
   }),
 );
 
-it.effect("discards a reading when the Google account changes during the probe", () =>
+it.effect("keys the first reading by an address only the probe could learn", () =>
   Effect.gen(function* () {
-    const emails = ["first@example.com", "second@example.com"];
-    const error = yield* makeAntigravityAccountLimitsReader({
-      probe: Effect.succeed(signedInLimits),
+    // The token file has no address until the CLI's own log names it.
+    const reads = yield* makeAntigravityAccountLimitsReader({
+      probe: Effect.succeed({ ...signedInLimits, cliEmail: "dev@example.com" }),
       usageAccess: Effect.succeed(true),
-      accountEmail: Effect.sync(() => emails.shift()),
+      accountEmail: Effect.undefined,
       driver: ProviderDriverKind.make("antigravity"),
       instanceId: ProviderInstanceId.make("antigravity"),
-    })().pipe(Effect.flip);
-    assert.equal(error._tag, "ProviderDriverError");
+    })();
+    assert.equal(reads[0]?.account?.key, "antigravity:dev@example.com");
+    assert.deepEqual(reads[0]?.payload, signedInLimits);
   }),
 );
 
@@ -110,6 +109,23 @@ it.effect("reports no subscription until the user grants usage access", () =>
     })();
     assert.deepEqual(reads, []);
     assert.isFalse(probed.ran);
+  }),
+);
+
+it.effect("drops a reading whose access the user withdrew while the probe ran", () =>
+  Effect.gen(function* () {
+    let allowed = true;
+    const reads = yield* makeAntigravityAccountLimitsReader({
+      probe: Effect.sync(() => {
+        allowed = false;
+        return signedInLimits;
+      }),
+      usageAccess: Effect.sync(() => allowed),
+      accountEmail: Effect.succeed("dev@example.com"),
+      driver: ProviderDriverKind.make("antigravity"),
+      instanceId: ProviderInstanceId.make("antigravity"),
+    })();
+    assert.deepEqual(reads, []);
   }),
 );
 
@@ -148,7 +164,7 @@ it.effect("probes a signed-out instance once per quiet window, sooner after a ch
               windows: [],
               unavailable: { reason: "unsupported" as const, message: "Sign in with Google." },
             }
-          : signedInLimits;
+          : { ...signedInLimits, cliEmail: state.email };
       }),
       usageAccess: Effect.sync(() => state.allowed),
       accountEmail: Effect.sync(() => state.email),
@@ -203,51 +219,205 @@ it("names probe windows by model family and the dock's short lengths", () => {
       ["gemini-weekly", "Gemini · 7d", 99.85, "2026-12-13T03:32:22.000Z", 7 * 24 * 60],
       ["3p-weekly", "Claude and GPT · 7d", 0, null, 7 * 24 * 60],
       // No window length: the probe's own label stays.
-      ["gemini-quota", "Gemini Models · Daily Quota", 3, null, null],
+      ["gemini-quota", "Gemini Daily Quota", 3, null, null],
     ],
   );
   assert.equal(normalizeAntigravityAccountLimits({ windows: "nope" }), null);
 });
 
-it.layer(NodeServices.layer)("Antigravity account address", (it) => {
-  it.effect("names a CLI-only sign-in by the agy CLI's address, so machines fold", () =>
-    Effect.gen(function* () {
-      const fileSystem = yield* FileSystem.FileSystem;
-      const path = yield* Path.Path;
-      const home = yield* fileSystem.makeTempDirectoryScoped({ prefix: "agy-home-" });
-      const profileTokenPath = path.join(home, "profile", "antigravity-oauth-token");
-      const cliDir = path.join(home, ".gemini", "antigravity-cli");
-      yield* fileSystem.makeDirectory(cliDir, { recursive: true });
-      yield* fileSystem.writeFileString(
-        path.join(cliDir, "antigravity-oauth-token"),
-        JSON.stringify({ token: "t", auth_method: "consumer", id_token_email: "dev@example.com" }),
-      );
-      const email = (
-        accountEmail: string | undefined,
-        platform: NodeJS.Platform = "linux",
-        customExecutable = false,
-      ) =>
-        antigravityAccountEmailWithCliFallback({
-          accountEmail: Effect.succeed(accountEmail),
-          fileSystem,
-          profileTokenPath,
-          home,
-          platform,
-          customExecutable,
+const CLI_USAGE_OUTPUT = JSON.stringify({
+  status: "SUCCESS",
+  command: {
+    name: "usage",
+    data: {
+      groups: [
+        {
+          name: "Gemini Models",
+          buckets: [{ id: "gemini-weekly", window: "weekly", remaining_fraction: 0.25 }],
+        },
+      ],
+    },
+  },
+});
+const LOG_CLI_ADDRESS = `echo 'I1213 18:43:30.8 1 server_oauth.go:314] applyAuthResult: email=cli@example.com, authMethod=consumer' > "$2"`;
+
+/** A machine whose only sign-in is the `agy` CLI's, with `script` as its `agy`. */
+const cliOnlyMachine = Effect.fn("cliOnlyMachine")(function* (script: string) {
+  const fs = yield* FileSystem.FileSystem;
+  const path = yield* Path.Path;
+  const root = yield* fs.makeTempDirectoryScoped({ prefix: "mesura-agy-cli-" });
+  const home = path.join(root, "home");
+  const instanceDirectory = path.join(root, "profile", "antigravity-acp");
+  const cliToken = path.join(home, ".gemini", "antigravity-cli", "antigravity-oauth-token");
+  yield* fs.makeDirectory(path.dirname(cliToken), { recursive: true });
+  yield* fs.makeDirectory(instanceDirectory, { recursive: true });
+  yield* fs.writeFileString(
+    cliToken,
+    JSON.stringify({ token: "cli-secret", id_token_email: "file@example.com" }),
+  );
+  const executablePath = path.join(root, "agy");
+  yield* fs.writeFileString(executablePath, `#!/bin/sh\n${script}\n`);
+  yield* fs.chmod(executablePath, 0o755);
+  const state = { cliRuns: 0, usageAccess: true };
+  const reader = (options: {
+    readonly platform?: NodeJS.Platform;
+    readonly authMethod?: "oauth-personal" | "oauth-business" | "gemini-api-key";
+    readonly customExecutable?: boolean;
+    readonly version?: string;
+    readonly whileResolving?: Effect.Effect<void>;
+  }) =>
+    withAntigravityCliSignIn({
+      probe: Effect.succeed({ ...signedInLimits, cliEmail: "instance@example.com" }),
+      accountEmail: Effect.succeed("instance@example.com"),
+      profileDirectory: path.join(root, "profile"),
+      authMethod: options.authMethod ?? "oauth-personal",
+      environment: { PATH: "/usr/bin:/bin", HOME: home },
+      usageAccess: Effect.sync(() => state.usageAccess),
+      customExecutable: options.customExecutable ?? false,
+      executable: Effect.suspend(() => {
+        state.cliRuns += 1;
+        return Effect.as(options.whileResolving ?? Effect.void, {
+          executablePath,
+          version: options.version ?? "1.5.30",
         });
+      }),
+    }).pipe(
+      Effect.map((usage) =>
+        makeAntigravityAccountLimitsReader({
+          ...usage,
+          usageAccess: Effect.sync(() => state.usageAccess),
+          driver: ProviderDriverKind.make("antigravity"),
+          instanceId: ProviderInstanceId.make("antigravity"),
+        }),
+      ),
+      Effect.provideService(HostProcess.Platform, options.platform ?? "linux"),
+    );
+  return { state, reader, root, cliToken, instanceDirectory };
+});
 
-      assert.equal(yield* email(undefined), "dev@example.com");
-      assert.equal(yield* email("own@example.com"), "own@example.com");
-      // Elsewhere the CLI may read the Keychain or another home, so the file proves nothing.
-      assert.equal(yield* email(undefined, "darwin"), undefined);
-      assert.equal(yield* email(undefined, "win32"), undefined);
+// The fake agy is a POSIX shell script.
+it.layer(NodeServices.layer)("Antigravity CLI-only sign-in", (it) => {
+  const posixTest = it.effect.skipIf(HostProcess.Platform.defaultValue() === "win32");
+
+  posixTest("reads the CLI's token in place and names the account that invocation used", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const machine = yield* cliOnlyMachine(
+        [
+          `[ "$1 $3 $4" = "--log-file usage --json" ] || exit 9`,
+          `[ "$AGY_CLI_FORCE_FILE_TOKEN_STORAGE" = 1 ] || exit 8`,
+          `grep -q cli-secret "$HOME/.gemini/antigravity-cli/antigravity-oauth-token" || exit 7`,
+          // A copy in the instance's profile or in the read's own directory would show here.
+          `[ -z "$(grep -rl cli-secret "$(dirname "$0")/profile" "$PWD")" ] || exit 6`,
+          LOG_CLI_ADDRESS,
+          `printf '%s' '${CLI_USAGE_OUTPUT}'`,
+        ].join("\n"),
+      );
+      const before = yield* fs.readFileString(machine.cliToken);
+      const reads = yield* (yield* machine.reader({}))();
+      assert.deepEqual(
+        reads.map((entry) => entry.account),
+        [{ key: "antigravity:cli@example.com", label: "cli@example.com" }],
+      );
+      assert.deepEqual(
+        normalizeAntigravityAccountLimits(reads[0]?.payload)?.windows.map((window) => [
+          window.label,
+          window.usedPercent,
+        ]),
+        [["Gemini · 7d", 75]],
+      );
+      assert.equal(yield* fs.readFileString(machine.cliToken), before);
+      assert.deepEqual(yield* fs.readDirectory(machine.instanceDirectory), []);
+    }).pipe(Effect.scoped),
+  );
+
+  posixTest("falls back to the token file's address only when it is the one the read used", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const answer = `printf '%s' '${CLI_USAGE_OUTPUT}'`;
+      const silent = yield* cliOnlyMachine(answer);
+      assert.equal((yield* (yield* silent.reader({}))())[0]?.account?.label, "file@example.com");
+
+      // The marker selects the CLI's unified account, which the file does not name.
+      yield* fs.writeFileString(`${silent.cliToken}-unified-session`, "");
+      const unified = yield* (yield* silent.reader({}))();
+      assert.equal(unified.length, 1);
+      assert.equal(unified[0]?.account, undefined);
+
+      const replaced = yield* cliOnlyMachine(
+        `echo '{"id_token_email":"next@example.com"}' > "$HOME/.gemini/antigravity-cli/antigravity-oauth-token"; ${answer}`,
+      );
+      const changed = yield* (yield* replaced.reader({}))();
+      assert.equal(changed.length, 1);
+      assert.equal(changed[0]?.account, undefined);
+    }).pipe(Effect.scoped),
+  );
+
+  posixTest("keeps the instance's own reading wherever the CLI's sign-in is not proven", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const machine = yield* cliOnlyMachine("exit 9");
+      const label = Effect.fnUntraced(function* (options: Parameters<typeof machine.reader>[0]) {
+        return (yield* (yield* machine.reader(options))())[0]?.account?.label;
+      });
+      // Elsewhere the CLI may read the Keychain or another home.
+      assert.equal(yield* label({ platform: "darwin" }), "instance@example.com");
+      assert.equal(yield* label({ platform: "win32" }), "instance@example.com");
       // A custom launcher may run agy under another HOME.
-      assert.equal(yield* email(undefined, "linux", true), undefined);
+      assert.equal(yield* label({ customExecutable: true }), "instance@example.com");
+      assert.equal(yield* label({ authMethod: "oauth-business" }), "instance@example.com");
+      assert.equal(yield* label({ authMethod: "gemini-api-key" }), "instance@example.com");
+      // A token of its own is what the instance's probe reads; the CLI's account is not it.
+      for (const token of ["antigravity-oauth-token", "antigravity-oauth-token-unified"]) {
+        const instanceToken = path.join(machine.instanceDirectory, token);
+        yield* fs.writeFileString(instanceToken, "{}");
+        assert.equal(yield* label({}), "instance@example.com");
+        yield* fs.remove(instanceToken);
+      }
+      assert.equal(machine.state.cliRuns, 0);
+    }).pipe(Effect.scoped),
+  );
 
-      // An instance token of its own is what the probe reads; the CLI's account is not it.
-      yield* fileSystem.makeDirectory(path.dirname(profileTokenPath), { recursive: true });
-      yield* fileSystem.writeFileString(profileTokenPath, JSON.stringify({ token: "t" }));
-      assert.equal(yield* email(undefined), undefined);
+  posixTest("does not run the CLI until the user grants usage access", () =>
+    Effect.gen(function* () {
+      const machine = yield* cliOnlyMachine(`printf '%s' '${CLI_USAGE_OUTPUT}'`);
+      const readLimits = yield* machine.reader({});
+      machine.state.usageAccess = false;
+      assert.deepEqual(yield* readLimits(), []);
+      assert.equal(machine.state.cliRuns, 0);
+      machine.state.usageAccess = true;
+      assert.equal((yield* readLimits()).length, 1);
+    }).pipe(Effect.scoped),
+  );
+
+  posixTest("does not run the CLI when the access is withdrawn while it resolves", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const machine = yield* cliOnlyMachine(
+        `touch "$(dirname "$0")/ran"; printf '%s' '${CLI_USAGE_OUTPUT}'`,
+      );
+      const ran = fs.exists(path.join(machine.root, "ran"));
+      const withdraw = Effect.sync(() => {
+        machine.state.usageAccess = false;
+      });
+      assert.deepEqual(yield* (yield* machine.reader({ whileResolving: withdraw }))(), []);
+      assert.isFalse(yield* ran);
+      machine.state.usageAccess = true;
+      assert.equal((yield* (yield* machine.reader({}))()).length, 1);
+      assert.isTrue(yield* ran);
+    }).pipe(Effect.scoped),
+  );
+
+  posixTest("reports no subscription for a signed-out or old CLI and fails a broken read", () =>
+    Effect.gen(function* () {
+      const signedOut = yield* cliOnlyMachine("echo 'Error: Please sign in.' >&2; exit 1");
+      assert.deepEqual(yield* (yield* signedOut.reader({}))(), []);
+      assert.deepEqual(yield* (yield* signedOut.reader({ version: "1.5.21" }))(), []);
+      const broken = yield* cliOnlyMachine("echo 'Error: network unreachable' >&2; exit 1");
+      const error = yield* (yield* broken.reader({}))().pipe(Effect.flip);
+      assert.equal(error._tag, "ProviderDriverError");
     }).pipe(Effect.scoped),
   );
 });

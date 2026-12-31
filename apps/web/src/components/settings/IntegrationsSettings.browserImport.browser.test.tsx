@@ -1,12 +1,12 @@
 // Entry point: `BrowserSettingsPanel`, the Settings → Browser page, with the desktop
 // preview bridge, the environment and the `preview.importCookies` command stubbed at their modules.
 import { render } from "../../../test/render";
-import {
-  PREVIEW_IMPORT_COOKIES_MAX_COUNT,
-  type BrowserCookieReadResult,
-  type BrowserImportResult,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type {
+  BrowserCookieReadResult,
+  BrowserImportResult,
+} from "@t3tools/contracts/browserImport";
+import { PREVIEW_IMPORT_COOKIES_MAX_COUNT } from "@t3tools/contracts/preview";
 import { DEFAULT_CLIENT_SETTINGS, DEFAULT_UNIFIED_SETTINGS } from "@t3tools/contracts/settings";
 import * as Cause from "effect/Cause";
 import type { ReactNode } from "react";

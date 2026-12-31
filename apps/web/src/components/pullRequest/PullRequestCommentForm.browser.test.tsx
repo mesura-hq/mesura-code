@@ -1,9 +1,5 @@
-import {
-  EnvironmentId,
-  ProjectId,
-  type PullRequestDetailView,
-  type PullRequestRef,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { PullRequestDetailView, PullRequestRef } from "@t3tools/contracts/pullRequest";
 import { createRef } from "react";
 import { expect, it, vi } from "vite-plus/test";
 

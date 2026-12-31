@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vite-plus/test";
 
-import { STATIC_KEYBINDING_COMMANDS } from "@t3tools/contracts";
+import { STATIC_KEYBINDING_COMMANDS } from "@t3tools/contracts/keybindings";
 
 import { DEFAULT_KEYBINDINGS } from "./keybindings.ts";
 

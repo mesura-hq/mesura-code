@@ -1,11 +1,10 @@
+import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import type { ClientSettings } from "@t3tools/contracts/settings";
 import type {
-  ClientSettings,
-  EnvironmentId,
-  ProjectId,
   VoiceConversationLanguage,
   VoiceConversationMode,
   VoiceConversationVoice,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voiceConversation";
 
 type VoicePreferences = ClientSettings["voiceConversation"];
 

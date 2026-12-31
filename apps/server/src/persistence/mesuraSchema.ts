@@ -1,6 +1,8 @@
 import * as Effect from "effect/Effect";
 import * as SqlClient from "effect/sql/SqlClient";
 
+import { hasMesuraLedgerRows, reconcileMesuraMigrations } from "./reconcileMesuraMigrations.ts";
+
 /**
  * Mesura: the fork's own tables, created with idempotent DDL on every boot after upstream's
  * migrations. A fork table never takes a migration id: the migrator runs only ids above the
@@ -13,6 +15,10 @@ const LEGACY_VOICE_EVENT_TYPES = [
   "thread.voice-transcript-appended",
   "thread.voice-call-ended",
 ] as const;
+
+/** SQLite uses the index below only for this exact expression. `table` is an alias with its dot. */
+export const threadSubthreadMark = (table = "") =>
+  `CASE WHEN json_valid(${table}payload_json) THEN json_extract(${table}payload_json, '$.lineage.subthread') END`;
 
 const OBSOLETE_IMAGE_INDEXES = ["idx_mesura_image_messages", "idx_mesura_image_items"];
 
@@ -41,6 +47,11 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
     ON mesura_subthread_messages(parent_id, sequence)`,
   `CREATE INDEX IF NOT EXISTS idx_mesura_subthread_child
     ON mesura_subthread_messages(child_id)`,
+  // `ProjectionStore.listActiveShellIndex` reads the mark here, since upstream's shell index does not
+  // hold it and parsing every active thread's payload is what that read avoids.
+  `CREATE INDEX IF NOT EXISTS idx_mesura_threads_subthread
+    ON orchestration_v2_projection_threads(thread_id, ${threadSubthreadMark()})
+    WHERE ${threadSubthreadMark()} IS NOT NULL`,
   // The current agent icon search for each project (`ProjectIconDiscoveryState`
   // JSON). One row per project with a search; absent means no search yet.
   `CREATE TABLE IF NOT EXISTS mesura_project_icon_discovery (
@@ -213,6 +224,31 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
     created_at TEXT NOT NULL
   )`,
   `CREATE INDEX IF NOT EXISTS idx_mesura_board_replies_board ON mesura_board_replies(board_id)`,
+  // Usage allocation (`usageAllocation/`). A ledger is one finished month as `UsageMonthLedger`
+  // JSON, a reading one change of an account-limits window, a record one user decision.
+  `CREATE TABLE IF NOT EXISTS mesura_usage_months (
+    month TEXT PRIMARY KEY NOT NULL,
+    ledger_json TEXT NOT NULL,
+    stored_at TEXT NOT NULL
+  )`,
+  `CREATE TABLE IF NOT EXISTS mesura_usage_limit_readings (
+    subscription TEXT NOT NULL,
+    label TEXT NOT NULL,
+    provider_instance_id TEXT,
+    window_key TEXT NOT NULL,
+    window_minutes INTEGER,
+    used_percent REAL NOT NULL,
+    resets_at TEXT NOT NULL,
+    observed_at TEXT NOT NULL,
+    PRIMARY KEY (subscription, window_key, observed_at)
+  )`,
+  `CREATE INDEX IF NOT EXISTS idx_mesura_usage_limit_readings_reset
+    ON mesura_usage_limit_readings(resets_at)`,
+  `CREATE TABLE IF NOT EXISTS mesura_usage_allocation_records (
+    record_key TEXT PRIMARY KEY NOT NULL,
+    record_json TEXT NOT NULL,
+    updated_at TEXT NOT NULL
+  )`,
   // Failures clients reported (`clientFailures/ClientFailureLog.ts`), kept 7 days and at most
   // 5000 rows. The session columns are copied from `auth_sessions` when the report arrives.
   `CREATE TABLE IF NOT EXISTS mesura_client_failures (
@@ -420,4 +456,10 @@ export const ensureMesuraSchema = Effect.fn("ensureMesuraSchema")(function* () {
   for (const statement of MESURA_SCHEMA_STATEMENTS) {
     yield* sql.unsafe(statement);
   }
+});
+
+/** The fork's part of `runMigrations`, for a start that skips it because the ledger is current. */
+export const ensureMesuraDatabase = Effect.fn("ensureMesuraDatabase")(function* () {
+  if (yield* hasMesuraLedgerRows()) yield* reconcileMesuraMigrations();
+  yield* ensureMesuraSchema();
 });

@@ -3,16 +3,15 @@ import {
   squashAtomCommandFailure,
   type AtomCommandResult,
 } from "@t3tools/client-runtime/state/runtime";
+import type { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
+import type { ModelSelection } from "@t3tools/contracts/modelSelection";
 import type {
-  ModelSelection,
   OrchestrationV2ThreadLaunchInput,
   OrchestrationV2ThreadLaunchWorkspaceStrategy,
-  ProjectId,
-  RuntimeMode,
-  ScopedThreadRef,
   ThreadGroup,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
+import type { RuntimeMode } from "@t3tools/contracts/providerPolicy";
 import { msg } from "gt-react";
 
 import {
@@ -21,7 +20,7 @@ import {
   type DraftId,
   type DraftSessionState,
 } from "../composerDraftStore";
-import { m, type MessageResolver } from "../i18n/messages";
+import type { MessageResolver } from "../i18n/messages";
 import { newCommandId } from "../lib/utils";
 import { DEFAULT_INTERACTION_MODE } from "../types";
 
@@ -47,7 +46,7 @@ export interface DraftCallReadiness {
 /** Why a draft cannot start a call now, or null when the call can create the thread itself. */
 export function draftCallUnavailableReason(
   readiness: DraftCallReadiness,
-  resolve: MessageResolver = m,
+  resolve: MessageResolver,
 ): string | null {
   if (!readiness.canOperate)
     return resolve(msg("This connection cannot start threads on this environment."));
@@ -105,12 +104,15 @@ export interface DraftCallThread {
  * the reply was lost; a final failure restores the draft and releases the claim. Outside React,
  * because it mutates the claim ref. Throws an Error whose message the call shows.
  */
-export async function launchThreadForDraftCall(draft: DraftCallThread): Promise<void> {
+export async function launchThreadForDraftCall(
+  draft: DraftCallThread,
+  resolve: MessageResolver,
+): Promise<void> {
   const selection = draft.readSelection();
   if (!selection?.providerAvailable)
-    throw new Error(m(msg("Select an available agent in the composer.")));
+    throw new Error(resolve(msg("Select an available agent in the composer.")));
   if (draft.sendInFlight.current)
-    throw new Error(m(msg("The thread is starting. Call once it opens.")));
+    throw new Error(resolve(msg("The thread is starting. Call once it opens.")));
   const threadId = draft.threadRef.threadId;
   markPromotedDraftThreadByRef(draft.threadRef);
   draft.sendInFlight.current = true;
@@ -134,8 +136,8 @@ export async function launchThreadForDraftCall(draft: DraftCallThread): Promise<
       restoreFailedDraftThread(draft.draftId, draft.draftSession, threadId);
     }
     throw new Error(
-      thrownErrorMessage(squashAtomCommandFailure(result), m) ??
-        m(msg("Could not start the thread for this call.")),
+      thrownErrorMessage(squashAtomCommandFailure(result), resolve) ??
+        resolve(msg("Could not start the thread for this call.")),
     );
   }
   untitledCallThreads.add(threadId);

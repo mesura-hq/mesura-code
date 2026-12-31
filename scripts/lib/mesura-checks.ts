@@ -182,6 +182,17 @@ export function owningPackage(
 const ROOT_TYPECHECK_INPUTS =
   /^(?:tsconfig[^/]*\.json|package\.json|pnpm-workspace\.yaml|pnpm-lock\.yaml)$/u;
 
+/** Each package that owns a changed file, without its dependents. */
+export function packagesOwningChanges(
+  packages: ReadonlyArray<WorkspacePackage>,
+  changedFiles: ReadonlyArray<string>,
+): WorkspacePackage[] {
+  const owners = new Set(changedFiles.map((file) => owningPackage(packages, file)?.name));
+  return packages.filter(
+    (candidate) => owners.has(candidate.name) && candidate.typecheckScript !== undefined,
+  );
+}
+
 /**
  * Each package that owns a changed file, plus its transitive dependents. `changedFiles` includes
  * deleted paths, because removing a module breaks its importers. `importingFiles` cover relative

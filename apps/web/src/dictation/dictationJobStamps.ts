@@ -1,5 +1,5 @@
 import type { DictationJobsCursor } from "@t3tools/client-runtime/dictation";
-import type { DictationJob } from "@t3tools/contracts";
+import type { DictationJob } from "@t3tools/contracts/dictation";
 
 /** Where an accepted job sits in the server's change history. */
 export interface DictationJobStamp {

@@ -2,7 +2,7 @@ import { refreshHtmlRenderBootstrap } from "@t3tools/shared/htmlRender";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Stream from "effect/Stream";
-import { HttpServerResponse } from "effect/http";
+import * as HttpServerResponse from "effect/http/HttpServerResponse";
 
 // Published renders allow 25 MiB, plus the host bootstrap added at publication.
 const MAX_STORED_RENDER_BYTES = 25 * 1024 * 1024 + 128 * 1024;

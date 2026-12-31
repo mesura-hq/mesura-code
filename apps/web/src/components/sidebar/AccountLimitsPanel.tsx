@@ -1,4 +1,4 @@
-import { accountLimitsWindowKey } from "@t3tools/contracts";
+import { accountLimitsWindowKey } from "@t3tools/contracts/accountLimits";
 // A single circular arrow, not one of the two-arrow refresh glyphs: this panel
 // already says "Refresh failed" about the reading itself, and a window resetting
 // is a different event from Mesura Code re-reading it.

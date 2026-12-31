@@ -12,7 +12,8 @@ import {
   createRouter,
 } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
-import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts";
+import { page } from "vite-plus/test/browser";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import type { AppRouter } from "./router";
 
 import { appRootFence, makeFenceSession } from "./test/appRootFenceMocks";
@@ -141,7 +142,7 @@ vi.mock("./state/entities", async (importOriginal) => {
     useProject: findProject,
     readProject: findProject,
     useThreadRefs: () => fixture.empty,
-    useThreadShells: () => fixture.empty,
+    useVisibleThreadShells: () => fixture.empty,
   };
 });
 vi.mock("./state/environments", async (importOriginal) => ({
@@ -158,7 +159,7 @@ vi.mock("./state/use-atom-query-runner", () => ({
   useAtomQueryRunner: () => () => fixture.noopCommand(),
 }));
 vi.mock("./hooks/useSettings", async (importOriginal) => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const settings = { ...DEFAULT_CLIENT_SETTINGS, ...DEFAULT_SERVER_SETTINGS };
   return {
@@ -174,6 +175,7 @@ vi.mock("./hooks/useHandleNewThread", async (importOriginal) => ({
   useNewThreadHandler: () => fixture.noopCommand,
 }));
 vi.mock("./hooks/useThreadActions", () => ({
+  useMarkThreadVisited: () => fixture.noopCommand,
   useThreadActions: () => ({
     settleThread: fixture.noopCommand,
     pinThread: fixture.noopCommand,
@@ -441,7 +443,7 @@ it("icon manual guard: a failed member names its environment and stops the palet
   await openPickerFromPalette();
   await click(option("logo.svg"));
   expect(fixture.updateRequests.map((request) => request.environmentId)).toEqual(["icon-laptop"]);
-  expect(document.body.textContent).toContain("Failed to update project icon on Laptop");
+  await expect.element(page.getByText("Failed to update project icon on Laptop")).toBeVisible();
   expect(document.body.textContent).not.toContain("Project icon saved");
 });
 

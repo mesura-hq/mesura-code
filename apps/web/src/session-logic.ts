@@ -1,22 +1,23 @@
-import { isDraftReviewDelivery } from "@t3tools/contracts";
+import { isDraftReviewDelivery } from "@t3tools/contracts/draftReview";
 import type { ThreadStructure, ThreadStructureRuntime } from "@t3tools/client-runtime/state/shell";
-import { msg, plural, part } from "gt-react";
+import { mSource, msg, plural, part } from "gt-react";
 import { resolveThreadWorkingStartedAt } from "@t3tools/client-runtime/state/models";
-import {
-  type AssetResource,
-  type OrchestrationV2Checkpoint,
-  type OrchestrationV2ExecutionNode,
-  type OrchestrationV2PlanArtifact,
-  type OrchestrationV2ProjectedTurnItem,
-  type OrchestrationV2RunAttempt,
-  type OrchestrationV2TurnItem,
-  type RunId,
-  type ToolActivitySurface,
-  type ToolActivityIcon,
-  type ToolActivitySource,
-  type ThreadId,
-  type TurnItemId,
-} from "@t3tools/contracts";
+import type { AssetResource } from "@t3tools/contracts/assets";
+import type { RunId, ThreadId, TurnItemId } from "@t3tools/contracts/baseSchemas";
+import type {
+  OrchestrationV2Checkpoint,
+  OrchestrationV2ExecutionNode,
+  OrchestrationV2PlanArtifact,
+  OrchestrationV2ProjectedTurnItem,
+  OrchestrationV2RunAttempt,
+  OrchestrationV2TurnItem,
+  OrchestrationV2RunStatus,
+} from "@t3tools/contracts/orchestrationV2";
+import type {
+  ToolActivitySurface,
+  ToolActivityIcon,
+  ToolActivitySource,
+} from "@t3tools/contracts/providerRuntime";
 import { extractToolActivityPresentation } from "@t3tools/client-runtime/work-log/tool-presentation";
 import { classifyToolActivity, collectToolFilePaths } from "@t3tools/shared/toolActivity";
 import { formatReadToolLabel, formatSearchToolLabel } from "@t3tools/shared/toolActivityCopy";
@@ -24,12 +25,14 @@ import type { HtmlRenderReference } from "@t3tools/shared/htmlRender";
 import { turnItemDetailRevision } from "@t3tools/client-runtime/work-log/item-detail";
 import type { McpAppReference } from "@t3tools/shared/mcpApp";
 import {
+  homeWidgetIdFromToolItem,
   htmlRenderFromToolItem,
   mcpAppFromToolItem,
   sentMessageFromToolItem,
 } from "@t3tools/shared/toolOutput";
 import {
   contextCompactionLabel,
+  providerErrorPresentation,
   workEntryIndicatesToolFailure,
 } from "@t3tools/client-runtime/work-log/presentation";
 import type { ThreadCheckpointSummary } from "@t3tools/client-runtime/state/thread-checkpoints";
@@ -60,7 +63,7 @@ import {
   type SessionPhase,
   type TurnDiffSummary,
 } from "./types";
-import { m, type MessageResolver } from "./i18n/messages";
+import type { MessageResolver } from "./i18n/messages";
 import * as DateTime from "effect/DateTime";
 import * as Equal from "effect/Equal";
 import { shallow } from "zustand/vanilla/shallow";
@@ -76,7 +79,7 @@ export type WorkLogToolLifecycleStatus =
   | "stopped";
 
 export interface WorkLogEntry {
-  readonly questionAnswer?: import("@t3tools/contracts").UserInputAttachmentAnswerPayload;
+  readonly questionAnswer?: import("@t3tools/contracts/providerPolicy").UserInputAttachmentAnswerPayload;
   readonly id: string;
   readonly createdAt: string;
   readonly runId?: RunId | null;
@@ -119,6 +122,7 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly message: ChatMessage;
       readonly projectedItem?: OrchestrationV2ProjectedTurnItem;
+      readonly optimistic?: true;
     }
   | {
       readonly id: string;
@@ -132,6 +136,13 @@ export type TimelineEntry = (
       readonly createdAt: string;
       readonly runId: RunId | null;
       readonly htmlRender: HtmlRenderReference;
+    }
+  | {
+      readonly id: string;
+      readonly kind: "home-widget";
+      readonly createdAt: string;
+      readonly runId: RunId | null;
+      readonly widgetId: string;
     }
   | {
       readonly id: string;
@@ -263,8 +274,21 @@ export function derivePendingUserInputs(
 
 export type TaskListPlan = Extract<OrchestrationV2PlanArtifact, { readonly kind: "todo_list" }>;
 
+const TASK_LIST_LIVE_RUN_STATUSES = new Set<OrchestrationV2RunStatus>([
+  "preparing",
+  "queued",
+  "starting",
+  "running",
+  "waiting",
+]);
+
 // Snapshots do not load plans in run order, so the run ordinal decides which list is newest.
-export function findLatestTaskList(projection: ThreadStructure | null): TaskListPlan | null {
+// The server never closes a todo list when its run ends, so a step of an ended run that was
+// still running is shown as not started. A later turn can update a list an earlier run wrote;
+// lists from older servers do not name that run, so they count as live while any run is.
+export function findLatestTaskList(
+  projection: Pick<ThreadStructure, "runs" | "plans"> | null,
+): TaskListPlan | null {
   if (projection === null) return null;
   const runOrdinals = new Map<RunId | null, number>(
     projection.runs.map((run) => [run.id, run.ordinal]),
@@ -279,7 +303,19 @@ export function findLatestTaskList(projection: ThreadStructure | null): TaskList
       latest = plan;
     }
   }
-  return latest === null || latest.steps.length === 0 ? null : latest;
+  if (latest === null || latest.steps.length === 0) return null;
+  const isLive = (run: { readonly status: OrchestrationV2RunStatus }) =>
+    TASK_LIST_LIVE_RUN_STATUSES.has(run.status);
+  const reporterId = latest.reportedByRunId ?? latest.runId;
+  const reporter = projection.runs.find((run) => run.id === reporterId);
+  if (reporter === undefined || isLive(reporter)) return latest;
+  if (latest.reportedByRunId === undefined && projection.runs.some(isLive)) return latest;
+  return {
+    ...latest,
+    steps: latest.steps.map((step) =>
+      step.status === "running" ? { ...step, status: "pending" } : step,
+    ),
+  };
 }
 
 const STANDALONE_V2_ITEM_TYPES = new Set<OrchestrationV2ProjectedTurnItem["item"]["type"]>([
@@ -355,75 +391,10 @@ function projectedWorkEntryTone(item: OrchestrationV2TurnItem): WorkLogEntry["to
   }
 }
 
-function providerErrorPresentation(
-  item: Extract<OrchestrationV2TurnItem, { readonly type: "error" }>,
-  resolve: MessageResolver = m,
-): { readonly label: string; readonly detail: string } {
-  if (item.retry === undefined) {
-    return {
-      label:
-        item.failure.class === "usage_limit"
-          ? resolve(msg("Usage limit reached"))
-          : item.title?.trim() || resolve(msg("Provider error")),
-      detail: item.failure.message,
-    };
-  }
-  const progress =
-    item.retry.maxAttempts === null
-      ? `${item.retry.attempt}`
-      : `${item.retry.attempt}/${item.retry.maxAttempts}`;
-  const counts = { progress, attempt: item.retry.attempt };
-  const label =
-    item.status === "running"
-      ? resolve(msg`Retrying provider (${{ progress }})`)
-      : item.status === "completed"
-        ? resolve(
-            msg`${plural(
-              { attempt: counts.attempt },
-              {
-                one: part`Provider recovered (${{ progress: counts.progress }} retries)`,
-                other: part`Provider recovered (${{ progress: counts.progress }} retries)`,
-              },
-            )}`,
-          )
-        : item.status === "failed"
-          ? item.failure.class === "usage_limit"
-            ? resolve(
-                msg`${plural(
-                  { attempt: counts.attempt },
-                  {
-                    one: part`Usage limit reached after ${{ progress: counts.progress }} retries`,
-                    other: part`Usage limit reached after ${{ progress: counts.progress }} retries`,
-                  },
-                )}`,
-              )
-            : resolve(
-                msg`${plural(
-                  { attempt: counts.attempt },
-                  {
-                    one: part`Provider error after ${{ progress: counts.progress }} retries`,
-                    other: part`Provider error after ${{ progress: counts.progress }} retries`,
-                  },
-                )}`,
-              )
-          : resolve(msg`Provider retry stopped (${{ progress }})`);
-  const retryDelay =
-    item.status === "running" && item.retry.retryDelayMs !== null && item.retry.retryDelayMs > 0
-      ? item.retry.retryDelayMs < 1_000
-        ? ` ${resolve(msg`Retrying in ${{ delay: item.retry.retryDelayMs }}ms.`)}`
-        : ` ${resolve(
-            msg`Retrying in ${{ delay: (item.retry.retryDelayMs / 1_000).toFixed(1).replace(/\.0$/u, "") }}s.`,
-          )}`
-      : "";
-  return {
-    label,
-    detail: `${item.failure.message}${retryDelay}`,
-  };
-}
-
 function projectedWorkEntry(
   row: OrchestrationV2ProjectedTurnItem,
   resolve: MessageResolver,
+  locale?: string,
 ): WorkLogEntry {
   const { item } = row;
   const title = item.title?.trim() || null;
@@ -462,7 +433,7 @@ function projectedWorkEntry(
           : item.summary;
       return {
         ...common,
-        label: contextCompactionLabel(item, resolve),
+        label: contextCompactionLabel(item, resolve, locale),
         sourceActivityKind: "context-compaction",
         ...(compactionDetail ? { detail: compactionDetail } : {}),
       };
@@ -535,7 +506,7 @@ function projectedWorkEntry(
         ...(item.level === "info" ? {} : { sourceActivityKind: "runtime.warning" }),
       };
     case "error": {
-      const presentation = providerErrorPresentation(item, resolve);
+      const presentation = providerErrorPresentation(item, resolve, locale);
       return {
         ...common,
         ...presentation,
@@ -620,6 +591,7 @@ export interface TimelineEntriesInput {
   readonly nodes?: ReadonlyArray<OrchestrationV2ExecutionNode>;
   readonly plans?: ReadonlyArray<OrchestrationV2PlanArtifact>;
   readonly resolve?: MessageResolver;
+  readonly locale?: string;
 }
 
 export interface TimelineEntriesProjection {
@@ -629,6 +601,7 @@ export interface TimelineEntriesProjection {
 
 export function deriveTimelineEntriesFromVisibleTurnItems(
   input: TimelineEntriesInput,
+  reusableWorkEntries?: ReadonlyMap<OrchestrationV2ProjectedTurnItem, WorkLogEntry>,
 ): TimelineEntry[] {
   const committedMessageIds = new Set<string>();
   const entries: TimelineEntry[] = [];
@@ -710,7 +683,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
         id: item.id,
         kind: "work",
         createdAt,
-        entry: {
+        entry: reusableWorkEntries?.get(row) ?? {
           id: item.id,
           createdAt,
           runId: item.runId,
@@ -737,6 +710,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
                 return previewUrl ? { ...attachment, previewUrl } : attachment;
               }),
             }
+          : {}),
+        ...(item.type === "assistant_message" && item.mediaSizes
+          ? { mediaSizes: item.mediaSizes }
           : {}),
         runId: item.runId,
         streaming: item.type === "assistant_message" && item.streaming,
@@ -806,6 +782,23 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       continue;
     }
 
+    const homeWidgetId =
+      item.type === "dynamic_tool" && item.status === "completed"
+        ? homeWidgetIdFromToolItem(item)
+        : undefined;
+    if (homeWidgetId !== undefined) {
+      entries.push({
+        id: item.id,
+        kind: "home-widget",
+        createdAt,
+        historyOrdinal: item.ordinal,
+        runId: item.runId,
+        widgetId: homeWidgetId,
+        ...attemptMetadata,
+      });
+      continue;
+    }
+
     const sentMessage =
       item.type === "dynamic_tool" && item.status === "completed"
         ? sentMessageFromToolItem(item)
@@ -838,7 +831,9 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       id: item.id,
       kind: "work",
       createdAt,
-      entry: projectedWorkEntry(row, input.resolve ?? m),
+      entry:
+        reusableWorkEntries?.get(row) ??
+        projectedWorkEntry(row, input.resolve ?? mSource, input.locale),
       ...attemptMetadata,
     });
 
@@ -888,6 +883,7 @@ export function deriveTimelineEntriesFromVisibleTurnItems(
       entries.push({
         id: message.id,
         kind: "message",
+        optimistic: true,
         createdAt: message.createdAt,
         message,
       });
@@ -1173,13 +1169,33 @@ function reuseTimelineEntries(
   return entries;
 }
 
+/** A projected work entry depends only on its exact item row, resolver and locale. */
+function reusableWorkEntries(
+  input: TimelineEntriesInput,
+  previous: TimelineEntriesProjection,
+): ReadonlyMap<OrchestrationV2ProjectedTurnItem, WorkLogEntry> | undefined {
+  if (input.resolve !== previous.input.resolve || input.locale !== previous.input.locale) {
+    return undefined;
+  }
+  const byItem = new Map<OrchestrationV2ProjectedTurnItem, WorkLogEntry>();
+  for (const entry of previous.entries) {
+    if (entry.kind === "work" && entry.entry.projectedItem !== undefined) {
+      byItem.set(entry.entry.projectedItem, entry.entry);
+    }
+  }
+  return byItem;
+}
+
 export function deriveTimelineEntriesFromVisibleTurnItemsWithState(
   input: TimelineEntriesInput,
   previous: TimelineEntriesProjection | null = null,
 ): TimelineEntriesProjection {
   const reused = previous === null ? null : reuseTimelineEntries(input, previous);
   if (reused !== null) return { input, entries: reused };
-  const entries = deriveTimelineEntriesFromVisibleTurnItems(input);
+  const entries = deriveTimelineEntriesFromVisibleTurnItems(
+    input,
+    previous === null ? undefined : reusableWorkEntries(input, previous),
+  );
   if (previous === null || !shallow(input.attachmentUrlById, previous.input.attachmentUrlById)) {
     return { input, entries };
   }

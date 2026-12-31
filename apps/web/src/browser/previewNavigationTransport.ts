@@ -1,4 +1,4 @@
-import type { DesktopPreviewBridge } from "@t3tools/contracts";
+import type { DesktopPreviewBridge } from "@t3tools/contracts/ipc";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { appAtomRegistry } from "~/rpc/atomRegistry";
 import { previewStateAtom, readThreadPreviewState } from "~/previewStateStore";

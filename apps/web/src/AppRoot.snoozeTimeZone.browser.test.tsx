@@ -1,5 +1,5 @@
 // Entry point: AppRoot, which owns client-lifetime reporters, with a real RouterProvider.
-import { EnvironmentId } from "@t3tools/contracts";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { createMemoryHistory, createRootRoute, createRouter } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 

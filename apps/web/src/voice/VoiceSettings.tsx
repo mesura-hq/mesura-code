@@ -1,12 +1,12 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import {
-  DEFAULT_CLIENT_SETTINGS,
   VOICE_CONVERSATION_VOICES,
-  type EnvironmentId,
   type VoiceConversationLanguage,
   type VoiceConversationMode,
   type VoiceConversationSettings,
   type VoiceConversationVoice,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voiceConversation";
 import {
   configureVoiceConversation,
   voiceConversationSettings,

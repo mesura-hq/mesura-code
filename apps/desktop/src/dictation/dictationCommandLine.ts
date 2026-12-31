@@ -1,4 +1,4 @@
-import type { DictationKeybindingCommand } from "@t3tools/contracts";
+import type { DictationKeybindingCommand } from "@t3tools/contracts/keybindings";
 
 /**
  * `mesura-code --dictation <action> [mode]`, run while Mesura is open, steers the dictation in

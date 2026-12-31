@@ -219,5 +219,17 @@ describe("push service worker (criterion 5: a click opens the thread)", () => {
     expect(event.notification.close).toHaveBeenCalled();
     expect(worker.clients.openWindow).toHaveBeenCalledTimes(1);
     expect(samePath(worker.clients.openWindow.mock.calls[0]![0])).toBe(THREAD_ROUTE);
+    // The app tells this window from one the user opened at the same address.
+    expect(worker.clients.openWindow).toHaveBeenCalledWith(`${THREAD_ROUTE}?open=notification`);
+  });
+
+  it("push service worker spec: a new window for an agent search keeps its own marker", async () => {
+    const worker = loadWorker({ windows: [] });
+    const event = clickEvent();
+    event.notification.data.url = `${THREAD_ROUTE}?open=agent-search`;
+
+    await worker.fire("notificationclick", event);
+
+    expect(worker.clients.openWindow).toHaveBeenCalledWith(`${THREAD_ROUTE}?open=agent-search`);
   });
 });

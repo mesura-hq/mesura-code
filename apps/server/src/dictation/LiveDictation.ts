@@ -2,7 +2,7 @@ import {
   DICTATION_LIVE_SAMPLE_RATE,
   type DictationLiveEvent,
   type DictationLiveStatus,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
 import { parseDictationWords, spellDictationWords } from "@t3tools/shared/dictationVocabulary";
 import * as Clock from "effect/Clock";
 import * as Config from "effect/Config";

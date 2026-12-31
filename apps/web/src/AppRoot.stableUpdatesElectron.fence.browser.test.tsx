@@ -2,7 +2,7 @@
 import "./index.css";
 import "./mesura.css";
 import "./components/ChatView";
-import type { DesktopUpdateState } from "@t3tools/contracts";
+import type { DesktopUpdateState } from "@t3tools/contracts/ipc";
 import { expect, it, vi } from "vite-plus/test";
 import { page, userEvent } from "vite-plus/test/browser";
 
@@ -18,7 +18,7 @@ import {
 installNativeFocus();
 
 const desktopUpdateControl = await vi.hoisted(async () => {
-  const { PRIMARY_LOCAL_ENVIRONMENT_ID } = await import("@t3tools/contracts");
+  const { PRIMARY_LOCAL_ENVIRONMENT_ID } = await import("@t3tools/contracts/ipc");
   const { installDesktopBridgeLoadStub } = await import("./test/desktopBridgeLoadStub");
   installDesktopBridgeLoadStub();
   let catalog: string | null = null;

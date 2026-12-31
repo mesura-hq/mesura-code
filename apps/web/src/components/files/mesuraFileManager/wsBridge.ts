@@ -16,7 +16,7 @@ import {
   type FileManagerWriteChannel,
   fromFileManagerWireValue,
   toFileManagerWireValue,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/fileManager";
 
 import { randomUUID } from "~/lib/utils";
 

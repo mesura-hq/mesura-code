@@ -1,7 +1,7 @@
 // oxlint-disable effecttsgo/node-builtin-import -- Dirent inspection bounds discovery without stat calls for every repository file.
 import * as NodeFSP from "node:fs/promises";
 import * as NodePath from "node:path";
-import { ProjectFaviconPath } from "@t3tools/contracts";
+import { ProjectFaviconPath } from "@t3tools/contracts/project";
 import * as Schema from "effect/Schema";
 
 /** One local image the search may choose. Structurally the provider-core input's candidate. */

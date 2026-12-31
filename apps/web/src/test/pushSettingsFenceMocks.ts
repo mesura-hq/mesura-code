@@ -1,5 +1,5 @@
 import * as Cause from "effect/Cause";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { type Mock, vi } from "vite-plus/test";
 
 import { stubGlobal } from "../../test/render";

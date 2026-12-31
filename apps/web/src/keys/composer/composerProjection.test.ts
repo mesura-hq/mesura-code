@@ -1,5 +1,5 @@
 import { describe, expect, it } from "vite-plus/test";
-import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts";
+import { EnvironmentId, MessageId, ThreadId } from "@t3tools/contracts/baseSchemas";
 
 import { formatAssistantCitationForComposer } from "~/composer-logic";
 import { offsetOf, positionOf, projectPrompt } from "./composerProjection";

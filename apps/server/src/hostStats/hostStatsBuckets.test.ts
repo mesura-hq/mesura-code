@@ -2,7 +2,7 @@
  * The pure bucket functions `HostStatsService` folds every sample through. The service-level half
  * of each case is in `HostStatsService.test.ts`.
  */
-import type { HostStatsBucket, HostStatsSample } from "@t3tools/contracts";
+import type { HostStatsBucket, HostStatsSample } from "@t3tools/contracts/hostStats";
 import { assert, describe, it } from "@effect/vitest";
 
 import {

@@ -7,7 +7,7 @@
 import * as NodeFS from "node:fs";
 import * as NodeFSP from "node:fs/promises";
 
-import type { ProjectFileWatchEvent, ProjectReadFileInput } from "@t3tools/contracts";
+import type { ProjectFileWatchEvent, ProjectReadFileInput } from "@t3tools/contracts/project";
 import * as Cause from "effect/Cause";
 import * as Context from "effect/Context";
 import * as Duration from "effect/Duration";

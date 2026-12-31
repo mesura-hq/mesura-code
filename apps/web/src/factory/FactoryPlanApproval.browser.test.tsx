@@ -15,13 +15,9 @@ import {
 } from "@tanstack/react-router";
 import { expect, it, vi } from "vite-plus/test";
 import { userEvent } from "vite-plus/test/browser";
-import {
-  EnvironmentId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-  type ServerProvider,
-} from "@t3tools/contracts";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProvider } from "@t3tools/contracts/server";
 import {
   FACTORY_DEFAULT_TEST_ROUTES,
   FACTORY_OTHER_PLAN_DIGEST,
@@ -34,7 +30,7 @@ import {
   writeFactoryApprovalMessage,
 } from "@t3tools/client-runtime/factory/testing";
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import { makeFenceThreadShell } from "../test/fenceThreadShell";
 import { appRootFence, installFenceFontEvents, makeFenceSession } from "../test/appRootFenceMocks";
 import { makeFactoryMessageItem } from "./factoryTestFixtures";
@@ -85,14 +81,11 @@ vi.mock("../state/presentation", async (importOriginal) =>
   ),
 );
 vi.mock("../state/entities", async (importOriginal) => {
-  const { factoryThreadFixtureReads } = await import("./factoryTestFixtures");
-  const threadReads = factoryThreadFixtureReads(fixture);
+  const { factoryThreadSource } = await import("./factoryTestFixtures");
   return {
-    ...(await importOriginal<typeof import("../state/entities")>()),
-    ...threadReads,
-    useQuietThreadShell: threadReads.useThreadShell,
-    useThreadRefs: () => fixture.empty,
-    useProjects: () => fixture.empty,
+    ...(await (
+      await import("../test/appRootFenceMocks")
+    ).mockEntities(importOriginal, factoryThreadSource(fixture))),
     useProject: () => ({
       id: "factory-approval-project",
       environmentId: "factory-approval-environment",
@@ -105,26 +98,21 @@ vi.mock("../state/entities", async (importOriginal) => {
   };
 });
 vi.mock("../state/environments", async (importOriginal) => ({
-  ...(await importOriginal<typeof import("../state/environments")>()),
-  useEnvironments: () => ({ environments: fixture.environments, isReady: true }),
+  ...(await (
+    await import("../test/appRootFenceMocks")
+  ).mockEnvironments(importOriginal, () => fixture.environments)),
   useEnvironment: (environmentId: EnvironmentId | null) =>
     fixture.environments.find((environment) => environment.environmentId === environmentId) ?? null,
-  useEnvironmentProviders: () =>
-    new Map(
-      fixture.environments.map((environment) => [
-        environment.environmentId,
-        environment.serverConfig.providers,
-      ]),
-    ),
-  usePrimaryEnvironment: () => null,
 }));
 vi.mock("../state/query", async (original) =>
   (await import("../test/appRootFenceMocks")).mockQuery(original),
 );
 vi.mock("../state/threads", async (importOriginal) => {
-  const actual = await importOriginal<typeof import("../state/threads")>();
-  const { EMPTY_ENVIRONMENT_THREAD_STATE } = await import("@t3tools/client-runtime/state/threads");
-  return { ...actual, useEnvironmentThread: () => EMPTY_ENVIRONMENT_THREAD_STATE };
+  const { factoryThreadSource } = await import("./factoryTestFixtures");
+  return (await import("../test/appRootFenceMocks")).mockThreads(
+    importOriginal,
+    factoryThreadSource(fixture),
+  );
 });
 vi.mock("../state/use-atom-command", () => ({
   useAtomCommand: (command: unknown) => fixture.commands.get(command) ?? fixture.noopCommand,
@@ -170,7 +158,7 @@ vi.mock("../state/factory", async () => {
   };
 });
 vi.mock("../hooks/useSettings", async (importOriginal) => {
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const { DEFAULT_CLIENT_SETTINGS } = await import("@t3tools/contracts/settings");
   const settings = { ...DEFAULT_CLIENT_SETTINGS, ...DEFAULT_SERVER_SETTINGS };
   return {
@@ -181,9 +169,12 @@ vi.mock("../hooks/useSettings", async (importOriginal) => {
     useClientSettingsHydrated: () => true,
   };
 });
-vi.mock("../hooks/useHandleNewThread", () => ({ useNewThreadHandler: () => fixture.noopCommand }));
+vi.mock("../hooks/useHandleNewThread", async () => ({
+  ...(await (await import("../test/appRootFenceMocks")).mockHandleNewThread()),
+  useNewThreadHandler: () => fixture.noopCommand,
+}));
 vi.mock("../hooks/useThreadActions", () => ({
-  useAcknowledgeThreadWoke: () => fixture.noopCommand,
+  useMarkThreadVisited: () => fixture.noopCommand,
   useThreadActions: () => ({
     settleThread: fixture.noopCommand,
     pinThread: fixture.noopCommand,
@@ -224,7 +215,7 @@ vi.mock("@legendapp/list/react", () => ({
 const { AppRoot } = await import("../AppRoot");
 const { default: ChatView } = await import("../components/ChatView");
 const { SidebarProvider } = await import("../components/ui/sidebar");
-import { threadEnvironment } from "../state/threads";
+import { startComposerTurn, threadEnvironment } from "../state/threads";
 import { useComposerDraftStore } from "../composerDraftStore";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 
@@ -305,6 +296,7 @@ async function setupBrowserFixture0() {
   appRootFence.sessions.set(environmentId, makeFenceSession());
   fixture.startTurn.mockClear();
   fixture.commands.set(threadEnvironment.startTurn, fixture.startTurn);
+  fixture.commands.set(startComposerTurn, fixture.startTurn);
   fixture.factorySnapshots = { [FACTORY_PLAN_DIGEST]: PLAN_MARKDOWN };
   fixture.factorySnapshotAtoms.clear();
   setProviders(makeFactoryRouteProviders());

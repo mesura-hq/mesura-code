@@ -1,4 +1,4 @@
-import type { KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { keyTokenOf } from "@mesura/keys/keyToken";
 import { compileKeymap, whichKeyRows, type KeyMode, type KeyNode } from "@mesura/keys/keymap";
 import { IDLE_SEQUENCE, stepSequence, type SequenceState } from "@mesura/keys/sequence";

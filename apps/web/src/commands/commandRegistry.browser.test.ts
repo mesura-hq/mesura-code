@@ -3,7 +3,7 @@ import { act, render as renderBrowser, type Screen } from "../../test/render";
 // engine's window `keydown` listener (`installKeyEngine`), driven by real `KeyboardEvent`s.
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import type { KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { DEFAULT_RESOLVED_KEYBINDINGS } from "@t3tools/shared/keybindings";
 import { parseKeySequence } from "@mesura/keys/keyToken";
 
@@ -44,6 +44,24 @@ describe("command registry", () => {
     register({ "thread.pin": run });
     expect(runRegisteredCommand("thread.pin")).toBe(true);
     expect(run).toHaveBeenCalledTimes(1);
+  });
+
+  it("runs the handler of the window that asks, not the newest one of another window", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const frame = document.createElement("iframe");
+    document.body.append(frame);
+    using _frame = { [Symbol.dispose]: () => frame.remove() };
+    const popout = frame.contentWindow!;
+
+    const inMain = vi.fn();
+    const inPopout = vi.fn();
+    register({ "rightPanel.close": inMain });
+    disposers.push(registerCommandHandlers({ "rightPanel.close": inPopout }, popout));
+
+    expect(runRegisteredCommand("rightPanel.close")).toBe(true);
+    expect([inMain.mock.calls.length, inPopout.mock.calls.length]).toEqual([1, 0]);
+    expect(runRegisteredCommand("rightPanel.close", popout)).toBe(true);
+    expect([inMain.mock.calls.length, inPopout.mock.calls.length]).toEqual([1, 1]);
   });
 
   it("reports a command with no registered handler as not run", async () => {

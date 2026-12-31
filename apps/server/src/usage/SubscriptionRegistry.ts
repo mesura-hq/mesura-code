@@ -6,7 +6,10 @@
  *
  * @module usage/SubscriptionRegistry
  */
-import { accountLimitsSubscriptionKey, AccountLimitsNamespace } from "@t3tools/contracts";
+import {
+  accountLimitsSubscriptionKey,
+  AccountLimitsNamespace,
+} from "@t3tools/contracts/accountLimits";
 import * as NodeCrypto from "node:crypto";
 import * as Context from "effect/Context";
 import * as Effect from "effect/Effect";

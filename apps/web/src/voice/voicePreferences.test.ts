@@ -1,6 +1,7 @@
 // Entry point: voicePreferences.ts, the single place a call reads ClientSettings.voiceConversation.
 // ThreadVoicePanel resolves a snapshot from it when a call starts; Settings writes through it.
-import { DEFAULT_CLIENT_SETTINGS, EnvironmentId, ProjectId } from "@t3tools/contracts";
+import { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import { describe, expect, it } from "vite-plus/test";
 
 import { resolveVoiceCallPreferences, withVoiceLearningSpace } from "./voicePreferences";

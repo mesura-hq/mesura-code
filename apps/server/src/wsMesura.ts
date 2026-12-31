@@ -4,22 +4,21 @@
  * `WsRpcGroupMesura` in `packages/contracts/src/rpc.ts`), and a separate file because `ws.ts`
  * conflicts at every upstream sync.
  */
+import type { RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_PROTOCOL_VERSION } from "@t3tools/contracts/environment";
+import { OPEN_KOSMOS_THREAD } from "@t3tools/contracts/kosmosThread";
+import { ProjectReadFileError } from "@t3tools/contracts/project";
+import { WS_METHODS, WsRpcGroupMesura } from "@t3tools/contracts/rpc";
+import { SPOKEN_OVERVIEW_WS_METHODS } from "@t3tools/contracts/spokenOverview";
 import {
-  ORCHESTRATION_PROTOCOL_VERSION,
-  OrchestrationSearchThreadsError,
-  ProjectReadFileError,
-  OPEN_KOSMOS_THREAD,
-  type RunId,
   STABLE_UPDATES_WS_METHODS,
   type StableUpdateClientWorkReportInput,
   StableUpdateCoordinatorError,
   type StableUpdateRetryLocalTurnInput,
-  type ThreadId,
-  THREAD_SEARCH_WS_METHODS,
-  VOICE_WS_METHODS,
-  WS_METHODS,
-  WsRpcGroupMesura,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
+import { OrchestrationSearchThreadsError } from "@t3tools/contracts/threadSearch";
+import { THREAD_SEARCH_WS_METHODS } from "@t3tools/contracts/threadSearchEvidence";
+import { VOICE_WS_METHODS } from "@t3tools/contracts/voiceConversation";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";
@@ -50,11 +49,13 @@ import { ProjectIconDiscovery } from "./project/ProjectIconDiscovery.ts";
 import { ClientPresence } from "./push/ClientPresence.ts";
 import { PushSubscriptions } from "./push/PushSubscriptions.ts";
 import * as ReviewService from "./review/ReviewService.ts";
+import * as SpokenOverview from "./spokenOverview/SpokenOverview.ts";
 import { StableUpdateCoordinator } from "./stableUpdates/coordinator.ts";
 import { StableUpdateWorkEvidence } from "./stableUpdates/workEvidence.ts";
 import * as StartThreadSearchChat from "./textGeneration/StartThreadSearchChat.ts";
 import { makeReasonThreadSearch } from "./textGeneration/ThreadSearchReasoning.ts";
 import { AccountLimitsService } from "./usage/AccountLimitsService.ts";
+import { UsageAllocationService } from "./usageAllocation/UsageAllocationService.ts";
 import { VoiceHistoryNotices } from "./voice/voiceHistoryNotices.ts";
 import * as WorkspaceFileWatcher from "./workspace/WorkspaceFileWatcher.ts";
 import { projectFileFailureContext } from "./ws.ts";
@@ -82,6 +83,7 @@ export const layerMesuraServerScope = Layer.mergeAll(
   ClientFailureLog.layer,
   // The instance board/http.ts uses, by layer memoization, so a guest's change reaches the owner.
   BoardStore.layer,
+  SpokenOverview.layer,
 );
 
 /** The server-scope instances, as a layer to provide to one connection's handlers. */
@@ -93,6 +95,7 @@ export const captureMesuraServerScope = Effect.gen(function* () {
   const providerRetryNow = yield* ProviderRetryNow.ProviderRetryNow;
   const clientFailureLog = yield* ClientFailureLog.ClientFailureLog;
   const boardStore = yield* BoardStore.BoardStore;
+  const spokenOverview = yield* SpokenOverview.SpokenOverview;
   // Built with the voice history in server.ts, so notices reach every connection.
   const voiceHistoryNotices = yield* VoiceHistoryNotices;
   const stableUpdateCoordinator = yield* Effect.serviceOption(StableUpdateCoordinator);
@@ -110,6 +113,7 @@ export const captureMesuraServerScope = Effect.gen(function* () {
     Layer.succeed(VoiceHistoryNotices, voiceHistoryNotices),
     Layer.succeed(ClientFailureLog.ClientFailureLog, clientFailureLog),
     Layer.succeed(BoardStore.BoardStore, boardStore),
+    Layer.succeed(SpokenOverview.SpokenOverview, spokenOverview),
   );
   const withCoordinator = Option.isSome(stableUpdateCoordinator)
     ? Layer.merge(baseScope, Layer.succeed(StableUpdateCoordinator, stableUpdateCoordinator.value))
@@ -165,11 +169,13 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
     const clientPresence = yield* ClientPresence;
     const hostStats = yield* HostStatsService;
     const accountLimits = yield* AccountLimitsService;
+    const usageAllocation = yield* UsageAllocationService;
     const review = yield* ReviewService.ReviewService;
     const providerRetryNow = yield* ProviderRetryNow.ProviderRetryNow;
     const voiceHistoryNotices = yield* VoiceHistoryNotices;
     const clientFailureLog = yield* ClientFailureLog.ClientFailureLog;
     const boards = yield* BoardStore.BoardStore;
+    const spokenOverview = yield* SpokenOverview.SpokenOverview;
     const stableUpdateCoordinator = yield* Effect.serviceOption(StableUpdateCoordinator);
     const stableUpdateWorkEvidence = yield* Effect.serviceOption(StableUpdateWorkEvidence);
     const serverEnvironment = yield* Effect.serviceOption(ServerEnvironment.ServerEnvironment);
@@ -398,6 +404,11 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
           Effect.andThen(providerRetryNow.retry(input)),
         ),
 
+      [SPOKEN_OVERVIEW_WS_METHODS.write]: (input) =>
+        Effect.annotateCurrentSpan({ "orchestration_v2.thread_id": input.threadId }).pipe(
+          Effect.andThen(spokenOverview.write(input)),
+        ),
+
       // Change notices for an open voice history viewer. A notice names the changed call; the
       // viewer reads it through the authenticated history routes.
       [VOICE_WS_METHODS.subscribeVoiceHistory]: (input) =>
@@ -443,6 +454,8 @@ export const layerWsRpcMesura = ServerWsRpcGroupMesura.toLayer(
       [WS_METHODS.boardsShare]: (input) => boards.share(input),
       [WS_METHODS.subscribeBoard]: (input) =>
         Stream.unwrap(boards.changesFor(BoardStore.asOwner(input.boardId))),
+      [WS_METHODS.usageAllocationRead]: usageAllocation.read,
+      [WS_METHODS.usageAllocationSave]: usageAllocation.save,
 
       // The Symmetria file manager's bridge. A session belongs to the
       // connection that opened it, so every call carries the RPC client id

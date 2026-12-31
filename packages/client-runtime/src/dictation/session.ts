@@ -1,4 +1,4 @@
-import type { DictationJobId, DictationMode } from "@t3tools/contracts";
+import type { DictationJobId, DictationMode } from "@t3tools/contracts/dictation";
 import { countPendingDictationSlots, withVoicedPrefix } from "@t3tools/shared/dictationSlots";
 
 /**

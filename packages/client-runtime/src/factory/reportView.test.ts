@@ -4,7 +4,7 @@
  * changed order, and synthetic event lines for a run with two stops.
  */
 /// <reference types="vite-plus/client" />
-import type { FactoryRunState } from "@t3tools/contracts";
+import type { FactoryRunState } from "@t3tools/contracts/factory";
 import { splitFactoryDocument } from "@t3tools/shared/factoryDocument";
 import { describe, expect, it } from "vite-plus/test";
 

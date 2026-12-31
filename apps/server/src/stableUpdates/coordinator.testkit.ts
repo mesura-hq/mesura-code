@@ -2,13 +2,11 @@ import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import {
   AuthEnvironmentMaintainScope,
   AuthOrchestrationReadScope,
-  AuthSessionId,
-  RunId,
-  ThreadId,
-  WsRpcGroupMesura,
   type AuthEnvironmentScope,
-  type StableUpdatePullRequest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { AuthSessionId, RunId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { WsRpcGroupMesura } from "@t3tools/contracts/rpc";
+import type { StableUpdatePullRequest } from "@t3tools/contracts/stableUpdates";
 import {
   verifyStablePackage,
   type StableUpdateWorkState,
@@ -29,7 +27,7 @@ import {
   writePackage,
 } from "../../../../scripts/mesura-channel/stable/activation.fixture.ts";
 import * as RpcAuthorization from "../auth/RpcAuthorization.ts";
-import { rpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
+import { makeRpcInstrumentationLayer } from "../observability/RpcInstrumentation.ts";
 import { layerWsRpcMesura, MesuraRpcSession } from "../wsMesura.ts";
 import { makeMesuraServerScope } from "../wsMesura.testkit.ts";
 import {
@@ -240,7 +238,9 @@ export const makeStableFixture = Effect.fn("StableUpdateFence.makeFixture")(func
       const rpcLayer = layerWsRpcMesura.pipe(
         Layer.provide(Layer.succeedContext(Context.add(context, MesuraRpcSession, connection))),
         Layer.provideMerge(RpcAuthorization.layer(scopes)),
-        Layer.provideMerge(rpcInstrumentationLayer),
+        Layer.provideMerge(
+          makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
+        ),
         Layer.provide(NodeCrypto.layer),
       );
       return yield* RpcTest.makeClient(WsRpcGroupMesura).pipe(Effect.provide(rpcLayer));

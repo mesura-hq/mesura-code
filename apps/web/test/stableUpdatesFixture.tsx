@@ -13,16 +13,13 @@ import {
   isAttemptFullyTerminal,
   STABLE_UPDATE_OPERATION_STORAGE_KEY,
 } from "@t3tools/client-runtime/stable-updates";
+import { AuthEnvironmentMaintainScope, AuthStandardClientScopes } from "@t3tools/contracts/auth";
+import { CommandId, EnvironmentId, RunId } from "@t3tools/contracts/baseSchemas";
+import { ORCHESTRATION_V2_WS_METHODS } from "@t3tools/contracts/orchestrationV2";
+import type { ServerConfig } from "@t3tools/contracts/server";
 import {
-  AuthEnvironmentMaintainScope,
-  AuthStandardClientScopes,
-  CommandId,
-  EnvironmentId,
   makeStableUpdateAuditThreadId,
-  ORCHESTRATION_V2_WS_METHODS,
-  RunId,
   STABLE_UPDATES_WS_METHODS as methods,
-  type ServerConfig,
   StableUpdateCoordinatorError,
   type StableUpdateAttempt,
   type StableUpdateClientWorkReportInput,
@@ -34,7 +31,7 @@ import {
   type StableUpdateStatusInput,
   type StableUpdateStatusSnapshot,
   type StableUpdateStopSupervisorInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/stableUpdates";
 import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";

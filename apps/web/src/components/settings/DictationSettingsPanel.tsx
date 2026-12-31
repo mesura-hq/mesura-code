@@ -1,4 +1,5 @@
-import { type EnvironmentId, SECRET_SETTING_REDACTION_MARKER } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { SECRET_SETTING_REDACTION_MARKER } from "@t3tools/contracts/settings";
 import { useNavigate } from "@tanstack/react-router";
 import { useGT } from "gt-react";
 import { useState } from "react";
@@ -120,7 +121,8 @@ export function DictationSettingsPanel({
             <div className="grid gap-2 pt-2">
               <Textarea
                 aria-label="Vocabulary hints"
-                placeholder={"Hyprland\nKosmos: the agent that runs on the home server"}
+                placeholder={gt`Hyprland
+Kosmos: the agent that runs on the home server`}
                 value={hintsText}
                 onChange={(event) => setHintsDraft(event.target.value)}
               />

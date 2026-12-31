@@ -36,7 +36,7 @@ The composer renders Markdown live as you type and reveals raw markers when your
 Attach up to **100 files** per message:
 
 - **Images**: Up to 10 MiB each, 80 MiB total per message. HEIC/HEIF photos are converted to JPEG, and oversized photos are resized automatically.
-- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). On web and desktop, an environment on this computer or one you reach directly over Tailscale takes files up to 2 GiB each. Video attachments pass a file path; only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
+- **Other files (including videos)**: Up to 50 MiB each (subject to environment limits). On web and desktop, you can attach files up to 2 GiB each on this computer or over a direct LAN or Tailscale connection. Video attachments pass a file path. Only [Antigravity](./providers-antigravity.md#skills-and-attachments) sends supported videos natively to Gemini models.
 
 Files upload to the environment's machine as soon as you attach them, and all uploads must finish before sending. Provider and model limits still apply.
 
@@ -173,11 +173,11 @@ On web and desktop, press `ArrowUp` in an empty composer to recall earlier promp
 
 ## Suggested next prompt
 
-After a Claude or Codex turn completes, the empty composer shows a predicted next message (tab complete). This is on by default. Turn it off in **Settings → Threads → Suggest next prompt** (web and desktop). Each environment keeps its own setting.
+After a turn completes, the empty composer shows a predicted next message (tab complete) for providers that support it. It is on by default. Turn it off in **Settings → Threads → Suggest next prompt** (web and desktop). Each environment keeps its own setting.
 
-- Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss.
-- Each suggestion uses one cached request against your plan's usage. Claude skips suggestions on the first turn and near usage limits.
-- Codex requires CLI version 0.165+ (update in **Settings → Providers**). Open Claude threads pick up the setting after restarting.
+- Press `Tab` or `Right Arrow` to accept or `Escape` to dismiss. On mobile, type a space in the empty composer to accept.
+- Each suggestion uses one cached request against your plan's usage. Predictions never run tools.
+- Open threads may need a restart to pick up a change to the setting. Codex needs CLI version 0.165+ (update in **Settings → Providers**).
 
 ## Edit an earlier prompt
 
@@ -213,17 +213,37 @@ On web and desktop, press `Cmd+S` (macOS) or `Ctrl+S` (Windows/Linux) to stash t
 ## Voice dictation
 
 Mesura Code transcribes on its server with your OpenAI key. Set the key once in **Settings →
-Dictation**; every device connected to that server uses it. The same page takes vocabulary hints,
-one name or term per line, for words the transcription should spell correctly.
+Dictation**; every device connected to that server uses it.
 
 Press `mod+shift+d` to start or stop recording outside the terminal. You can also select the microphone beside Send. The strip above the composer shows the
 elapsed time, a live waveform, and pause, restart, cancel and stop. Stop and transcribe ends the
 recording; the composer stays editable the whole time.
 
-Your words appear in the message box as you speak, where the cursor is. Gray words may still change.
-You can correct dictated text once you stop. If the connection drops, the recording continues and
+Your words appear in the message box as you speak, where the cursor was when you started. Gray words
+may still change. You can correct any word, or write elsewhere in the message, while you keep
+talking: dictation never changes a word you edited. If the connection drops, the recording continues and
 the text catches up later. Live text costs about three times as much as transcribing after you stop.
 Turn **Live text** off in **Settings → Dictation** to transcribe only when you stop.
+
+While live text is on and Codex is signed in on the server, a small ChatGPT model on your
+subscription reads the words too:
+
+- A red underline marks a word that was probably misheard, and a yellow one marks a name to check.
+  Tap or click the word to replace it or to confirm it.
+- To correct yourself aloud, say for example "perdón, quise decir el jueves". The earlier word
+  changes and the phrase goes away. Undo brings both back.
+
+With Vim keys on, `]d` and `[d` go to the next and previous marked word and Enter accepts it. `S`
+puts a label on every word, to pick where a selection starts and ends.
+
+### Teach dictation your words
+
+Choose **Add word to dictation** in the command palette for a name or term that dictation gets wrong.
+Write it as it should be spelled and, if other words sound the same, say what it is. In the message,
+use the book button on a yellow word, or `zg` on any word with Vim keys. The full list is in
+**Settings → Dictation → Vocabulary hints**, one per line, such as `Hyprland` or
+`Kosmos: the agent that runs on the home server`. Dictation then writes the word your way every time,
+capitals included.
 
 Dictation records from the first connected microphone in **Settings → Voice → Microphone**, then
 the next one, then the system default. Before transcribing, the server cuts the silence out of the
@@ -306,10 +326,20 @@ workspace, without focus or a frame, so your Hyprland config needs none.
 
 ## Read replies aloud
 
-Choose a speech provider in **Settings → Voice → Read aloud**, then use **Read aloud**
-beside a completed assistant reply. Select it again to stop playback. Leaving the
-thread stops it; on mobile, screens opened over the thread, such as a file preview, keep it
-reading. Code blocks are skipped by default.
+Use **Read an overview aloud** beside a completed assistant reply to hear a short spoken version
+of it, in the language of the reply. The overview leaves out code, commands and file paths, says
+what the reply's images and HTML pages show, and ends with the agent's question if it asked one.
+Select the button again to stop. Leaving the thread stops it too. A headset, the lock screen or a
+car's controls can pause and resume the reading.
+
+It works without setup if the environment that owns the thread has an OpenAI API key, either the
+one for voice calls in **Settings → Voice** or the one for dictation. OpenAI writes the overview
+from the reply; a local voice on that environment reads it, and the first reading on an environment
+downloads that voice (about 200 MB).
+
+**Settings → Voice → Read aloud** changes the voice, the speed and the environment, or turns read
+aloud off. Turn off **Read an overview** there to read whole replies as they are written, with code
+blocks skipped by default. The rest of this section is about reading whole replies.
 
 The paragraph and the word being read are highlighted, and the thread scrolls along until
 you scroll away. ElevenLabs reports when each word is spoken. For Grok TTS, OpenRouter and local
@@ -331,8 +361,9 @@ your environment isn't reachable over HTTPS or on this computer, OpenRouter show
 back into T3 Code instead.
 
 **Local model** reads replies on your selected environment, so the text never leaves it.
-Download a model once from the same settings page, where you can search models and filter them by
-language. The list starts filtered to your language, so clear the filter to see every model.
+Download a model once from the same settings page. After a T3 Code update, the first playback
+may need an internet connection to update the speech engine. It reuses your downloaded models.
+The list starts filtered to your language, so clear the filter to see every model.
 Kokoro (about 220 MB) is the default, with natural English voices plus Spanish, French, Hindi,
 Italian, and Portuguese. Qwen3-TTS 1.7B (about 2.8 GB) sounds the most natural and reads numbers
 and units best in ten languages, but needs a GPU and about 7 GB of memory; Qwen3-TTS 0.6B (about
@@ -364,8 +395,11 @@ If you stop the agent or the server restarts, queued messages pause in order. Cl
 
 Type `/` for commands or `$` for skills from the selected environment and provider, including in the browser on a phone.
 
+Type `:skill-name` to use the same skill picker as a text expander on web, desktop, or mobile. Choosing a local skill inserts its instructions into your draft, without the YAML metadata. Edit or remove the text before sending; the skill file stays available for reuse. Unreadable or truncated files leave your draft unchanged. Remote-only skills still use `$` invocation.
+
 - Skills also appear in the `/` menu unless you disable **Settings → Chat → Show skills in slash menu** (under Advanced).
-- Provider commands must start the message; Mesura Code commands (like `/model`) and `$` skills work on any line.
+- Provider commands must start the message. `/model` and `$` skills work on any line.
+- `/fork` opens a new thread with the conversation through the last completed agent reply.
 - `/compact` reduces context usage when supported by the provider.
 - `/clear` starts a fresh provider session in the same thread (earlier messages and diffs stay visible above a **New session** divider).
 - After adding or changing skills, plugins, or MCP servers, run **Restart agent session** from the command palette so your next message picks up the new config.
@@ -405,6 +439,7 @@ When a preview asks for a file password, enter it and select **Unlock**. Mesura 
 Select an image or video attachment or link to preview it.
 
 - **With a mouse**: Right-click media to save it or copy its path/URL.
+- **Desktop**: Right-click media or any file link and choose **Copy file** to paste the file itself into Finder, Explorer, or another app. A file on a remote environment is downloaded first. On Linux with Wayland, return to Mesura Code if you switched away during the download; the copy finishes then.
 - **On a phone**: Touch and hold the media to open the same menu when your browser supports it. The save action downloads to your device.
 
 File links point to the file on the environment's machine, so moving or deleting the original breaks the preview—save a copy if you need to keep it.

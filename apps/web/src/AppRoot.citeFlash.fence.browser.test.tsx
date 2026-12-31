@@ -6,7 +6,8 @@ import { act, render as renderBrowser, type Screen, fakeTimers } from "../test/r
 // the tests that remove a flash by time move it (to 1100 ms).
 import { useLayoutEffect } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
-import { ASSISTANT_CITATION_MAX_TEXT_LENGTH, type ThreadId } from "@t3tools/contracts";
+import { ASSISTANT_CITATION_MAX_TEXT_LENGTH } from "@t3tools/contracts/assistantCitations";
+import type { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { collectAssistantCitations } from "@t3tools/shared/assistantCitations";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 

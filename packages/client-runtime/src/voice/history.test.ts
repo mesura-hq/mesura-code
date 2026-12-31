@@ -1,11 +1,11 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
-import {
-  ThreadId,
-  type VoiceCallSummary,
-  type VoiceTranscriptAppendInput,
-  type VoiceTranscriptFragment,
-} from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type {
+  VoiceCallSummary,
+  VoiceTranscriptAppendInput,
+  VoiceTranscriptFragment,
+} from "@t3tools/contracts/voiceConversation";
 import { appendVoiceCaption, type VoiceCaption } from "./captions.ts";
 import {
   createVoiceHistoryRecorder,

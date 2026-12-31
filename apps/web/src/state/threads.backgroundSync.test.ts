@@ -13,11 +13,11 @@ import {
   type NetworkStatus,
   type PreparedConnection,
 } from "@t3tools/client-runtime/connection";
-import { Persistence } from "@t3tools/client-runtime/platform";
 import type { RpcSession, WsRpcProtocolClient } from "@t3tools/client-runtime/rpc";
 import {
   createEnvironmentThreadDetailAtoms,
   createEnvironmentThreadStateAtoms,
+  EnvironmentThreads,
   ThreadSnapshotLoader,
   type EnvironmentThreadState,
 } from "@t3tools/client-runtime/state/threads";
@@ -25,13 +25,15 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
-  ORCHESTRATION_V2_WS_METHODS,
   ThreadId,
   TurnItemId,
+} from "@t3tools/contracts/baseSchemas";
+import {
+  ORCHESTRATION_V2_WS_METHODS,
   type OrchestrationV2ThreadShell,
   type OrchestrationV2ThreadStreamItem,
   type OrchestrationV2TurnItem,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/orchestrationV2";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
 import * as Effect from "effect/Effect";
@@ -40,9 +42,12 @@ import * as Option from "effect/Option";
 import * as Queue from "effect/Queue";
 import * as Stream from "effect/Stream";
 import * as SubscriptionRef from "effect/SubscriptionRef";
-import { AsyncResult, Atom, AtomRegistry } from "effect/reactivity";
+import * as AsyncResult from "effect/reactivity/AsyncResult";
+import * as Atom from "effect/reactivity/Atom";
+import * as AtomRegistry from "effect/reactivity/AtomRegistry";
 import { describe, expect, it } from "@effect/vitest";
 
+import { makeInMemoryStorage } from "../../../../packages/client-runtime/testkit/FakePlatform.ts";
 import { makeThreadProjectionFixture } from "../test-fixtures";
 import { createRunningThreadKeepAliveAtom } from "./threads";
 
@@ -193,41 +198,24 @@ const makeHarness = Effect.fn("BackgroundSyncTest.makeHarness")(function* () {
     followStream: (_environmentId, stream) =>
       Stream.provideService(stream, EnvironmentSupervisor.EnvironmentSupervisor, supervisor),
   });
-  const runtime = Atom.runtime(
-    Layer.mergeAll(
-      Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
-      Layer.succeed(
-        Persistence.EnvironmentCacheStore,
-        Persistence.EnvironmentCacheStore.of({
-          loadShell: () => Effect.succeedNone,
-          saveShell: () => Effect.void,
-          loadThread: () => Effect.succeedNone,
-          saveThread: () => Effect.void,
-          removeThread: () => Effect.void,
-          loadServerConfig: () => Effect.succeedNone,
-          saveServerConfig: () => Effect.void,
-          loadVcsRefs: () => Effect.succeedNone,
-          saveVcsRefs: () => Effect.void,
-          removeVcsRefs: () => Effect.void,
-          clearVcsRefs: () => Effect.void,
-          clear: () => Effect.void,
-        }),
-      ),
-      Layer.succeed(
-        ThreadSnapshotLoader,
-        ThreadSnapshotLoader.of({
-          load: (_prepared, threadId) =>
-            Effect.sync(() => {
-              count(snapshotLoads, threadId);
-              return {
-                _tag: "present" as const,
-                snapshot: { snapshotSequence: 1, projection: projectionFor(threadId) },
-              };
-            }),
-        }),
-      ),
+  const services = Layer.mergeAll(
+    Layer.succeed(EnvironmentRegistry.EnvironmentRegistry, environmentRegistry),
+    makeInMemoryStorage().makeLayer(),
+    Layer.succeed(
+      ThreadSnapshotLoader,
+      ThreadSnapshotLoader.of({
+        load: (_prepared, threadId) =>
+          Effect.sync(() => {
+            count(snapshotLoads, threadId);
+            return {
+              _tag: "present" as const,
+              snapshot: { snapshotSequence: 1, projection: projectionFor(threadId) },
+            };
+          }),
+      }),
     ),
   );
+  const runtime = Atom.runtime(EnvironmentThreads.layer.pipe(Layer.provide(services)));
 
   const threadStates = createEnvironmentThreadStateAtoms(runtime);
   const details = createEnvironmentThreadDetailAtoms(threadStates.stateAtom);

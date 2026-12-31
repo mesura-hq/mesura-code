@@ -1,16 +1,14 @@
 import {
   ACCOUNT_LIMITS_CONTRACT_VERSION,
-  EnvironmentId,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type AccountLimitsNamespace,
   type AccountLimitsSnapshot,
   type AccountLimitsSummary,
   type AccountLimitsWindow,
-  type ServerProvider,
-  type ServerProviderResetCredits,
-  type ServerProviderState,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountLimits";
+import { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import type { ServerProviderResetCredits } from "@t3tools/contracts/providerUsageLimits";
+import type { ServerProvider, ServerProviderState } from "@t3tools/contracts/server";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

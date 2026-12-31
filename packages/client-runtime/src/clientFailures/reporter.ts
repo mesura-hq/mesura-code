@@ -4,11 +4,8 @@
  * kept, else waits, retrying less often while it keeps being refused. Never reports its own
  * sends and never throws.
  */
-import {
-  CLIENT_FAILURE_LIMITS,
-  type ClientFailureReport,
-  type EnvironmentId,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { CLIENT_FAILURE_LIMITS, type ClientFailureReport } from "@t3tools/contracts/clientFailures";
 import * as DateTime from "effect/DateTime";
 
 export type ClientFailureReportInput = Omit<

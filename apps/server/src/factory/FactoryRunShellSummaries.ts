@@ -4,7 +4,7 @@
  * tracker and every store share one map without wiring and without pulling the tracker below
  * the store. `layer` gives a test a fresh map.
  */
-import type { FactoryRunShellSummary } from "@t3tools/contracts";
+import type { FactoryRunShellSummary } from "@t3tools/contracts/factory";
 import * as Context from "effect/Context";
 import * as Layer from "effect/Layer";
 

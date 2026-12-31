@@ -1,4 +1,4 @@
-import { PreviewReportProfilesInput } from "@t3tools/contracts";
+import { PreviewReportProfilesInput } from "@t3tools/contracts/preview";
 import { writeFileStringAtomically } from "@t3tools/shared/atomicWrite";
 import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";

@@ -3,7 +3,8 @@ import {
   type AtomCommandResult,
   squashAtomCommandFailure,
 } from "@t3tools/client-runtime/state/runtime";
-import { DEFAULT_PUSH_PREFERENCES, type EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import { DEFAULT_PUSH_PREFERENCES } from "@t3tools/contracts/pushNotifications";
 import { useEffect, useEffectEvent, useState } from "react";
 
 import { usePrimaryEnvironment, usePrimaryEnvironmentId } from "../state/environments";

@@ -1,5 +1,5 @@
 import type { ResolveLinkTargetInput } from "./browserLinkTarget";
-import type { ScopedThreadRef } from "@t3tools/contracts";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import {
   isAtomCommandInterrupted,
   squashAtomCommandFailure,

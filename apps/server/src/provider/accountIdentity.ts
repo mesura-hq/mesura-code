@@ -8,7 +8,7 @@ import {
   accountLimitsSubscriptionKey,
   type AccountLimitsAccount,
   type AccountLimitsNamespace,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountLimits";
 
 /**
  * Build the identity for a subscription the provider named by email address.

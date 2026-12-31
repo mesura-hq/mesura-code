@@ -6,11 +6,11 @@ import {
   type BoardVersionId,
   type BoardVersionScene,
   type BoardView,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/board";
 import * as Schema from "effect/Schema";
-import { msg } from "gt-react";
+import { msg, mSource } from "gt-react";
 
-import { m, type MessageResolver } from "~/i18n/messages";
+import type { MessageResolver } from "~/i18n/messages";
 
 /**
  * Mesura: a board as its screen uses it. The owner's runs over the environment connection and a
@@ -45,7 +45,7 @@ export class BoardClientError extends Schema.TaggedError<BoardClientError>()("Bo
   cause: Schema.optional(Schema.Defect()),
 }) {
   override get message(): string {
-    return m(FAILURE_TEXT[this.reason]);
+    return mSource(FAILURE_TEXT[this.reason]);
   }
 }
 
@@ -57,5 +57,5 @@ export const isBoardFailure = (reason: unknown): reason is BoardFailure =>
 export const boardFailureOf = (error: unknown): BoardFailure =>
   isBoardClientError(error) ? error.reason : "unreachable";
 
-export const boardFailureText = (error: unknown, resolve: MessageResolver = m): string =>
+export const boardFailureText = (error: unknown, resolve: MessageResolver): string =>
   resolve(FAILURE_TEXT[boardFailureOf(error)]);

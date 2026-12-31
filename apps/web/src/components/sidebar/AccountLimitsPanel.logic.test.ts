@@ -1,4 +1,4 @@
-import type { KeybindingShortcut, ResolvedKeybindingsConfig } from "@t3tools/contracts";
+import type { KeybindingShortcut, ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

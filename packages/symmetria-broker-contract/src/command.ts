@@ -4,13 +4,8 @@
  * receipt). The key is upstream's `CommandId`, which is also the correlation id, because upstream's
  * `DispatchResult` is only `{ sequence }` and cannot tell a replay from a fresh command.
  */
-import {
-  ClientActivityClientId,
-  CommandId,
-  IsoDateTime,
-  ThreadId,
-  TurnId,
-} from "@t3tools/contracts";
+import { ClientActivityClientId } from "@t3tools/contracts/background";
+import { CommandId, IsoDateTime, ThreadId, TurnId } from "@t3tools/contracts/baseSchemas";
 import * as Schema from "effect/Schema";
 
 import { NonEmptyText, NonNegativeInteger, SymmetriaDraftVersion } from "./primitives.ts";

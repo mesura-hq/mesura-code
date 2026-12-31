@@ -1,4 +1,4 @@
-import type { BoardElement } from "@t3tools/contracts";
+import type { BoardElement } from "@t3tools/contracts/board";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

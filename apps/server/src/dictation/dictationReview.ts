@@ -12,12 +12,12 @@ import {
   isHeardAlike,
   parseDictationWords,
 } from "@t3tools/shared/dictationVocabulary";
-import type { DictationReview } from "@t3tools/contracts";
+import type { DictationReview } from "@t3tools/contracts/dictation";
 import { ServerSettingsService } from "../serverSettings.ts";
 import { withCodexAppServerClient } from "../provider/CodexProvider.ts";
 
 /**
- * PROTOTYPE. Reads a live transcript with a small model on the user's ChatGPT subscription: which
+ * Reads a live transcript with a small model on the user's ChatGPT subscription: which
  * new words were probably misheard, and whether they correct something said before. One Codex
  * thread serves one recording: every request carries the user's global Codex instructions (about
  * 9,000 tokens), which only a thread that stays open gets from the cache.

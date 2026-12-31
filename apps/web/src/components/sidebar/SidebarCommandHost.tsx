@@ -1,8 +1,7 @@
 import { useOpenKosmosThread } from "../KosmosThread";
-import { m } from "../../i18n/messages";
-import { msg } from "gt-react";
+import { msg, useMessages } from "gt-react";
 import { useAtomValue } from "@effect/atom-react";
-import type { KeybindingCommand } from "@t3tools/contracts";
+import type { KeybindingCommand } from "@t3tools/contracts/keybindings";
 import { type RefObject, useEffect } from "react";
 import { create } from "zustand";
 
@@ -87,6 +86,20 @@ export function onSidebarRequestClosesPalette(listener: () => void): () => void 
   return () => window.removeEventListener(CLOSE_PALETTE_EVENT, listener);
 }
 
+let releaseObserver: MutationObserver | null = null;
+
+/** The palette's final focus can run before React clears `inert`, and nothing else asks again. */
+function serveOnceReleased(blocker: Element): void {
+  releaseObserver?.disconnect();
+  const observer = new MutationObserver(() => {
+    if (blocker.hasAttribute("inert")) return;
+    observer.disconnect();
+    if (!isCommandPaletteOpen()) serveSidebarFocusRequest();
+  });
+  releaseObserver = observer;
+  observer.observe(blocker, { attributes: true, attributeFilter: ["inert"] });
+}
+
 /**
  * Serves a pending focus request, when the sidebar is mounted to take it.
  * Returns true while one is pending, so a closing overlay does not hand focus
@@ -97,8 +110,13 @@ export function serveSidebarFocusRequest(): boolean {
   if (target === null) return false;
   if (mountedTarget === null) return true;
   // The phone drawer stays mounted while closed. Keep the request until it leaves inert state.
-  if (mountedTarget.searchInput()?.closest('[inert], [data-mobile="true"][data-closed]'))
+  const blocker = mountedTarget
+    .searchInput()
+    ?.closest('[inert], [data-mobile="true"][data-closed]');
+  if (blocker) {
+    if (!blocker.matches('[data-mobile="true"]')) serveOnceReleased(blocker);
     return true;
+  }
   useSidebarFocusRequestStore.setState({ target: null });
   mountedTarget.serve(target);
   return true;
@@ -350,6 +368,7 @@ export function useSidebarCommandTarget(input: {
   readonly projectScopeItems: ReadonlyArray<{ readonly value: string; readonly label: string }>;
 }): void {
   const { searchInputRef, openProjectFilter, projectScopeItems } = input;
+  const messages = useMessages();
   const target = useSidebarFocusRequestStore((store) => store.target);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: publishes the mounted sidebar's project names to the module map the toast reads
@@ -366,7 +385,7 @@ export function useSidebarCommandTarget(input: {
         else if (focusTarget === "snoozed") {
           const header = document.querySelector<HTMLElement>('[data-sidebar-row="shelf:snoozed"]');
           if (header) header.focus();
-          else toastManager.add({ title: m(msg("No snoozed threads")) });
+          else toastManager.add({ title: messages(msg("No snoozed threads")) });
         } else if (focusTarget === "stableUpdate") {
           const button =
             document.querySelector<HTMLElement>(
@@ -385,6 +404,9 @@ export function useSidebarCommandTarget(input: {
       if (mountedTarget === target) mountedTarget = null;
     };
   });
+
+  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: a sidebar that unmounts while inert never releases the observer of its wrapper
+  useEffect(() => () => releaseObserver?.disconnect(), []);
 
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- fork: serves a focus request from the external store once the sidebar can take focus
   useEffect(() => {

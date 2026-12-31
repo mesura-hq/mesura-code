@@ -1,4 +1,4 @@
-import type { EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { parseDictationWord, parseDictationWords } from "@t3tools/shared/dictationVocabulary";
 import { T, useGT } from "gt-react";
 import { useId, useState } from "react";
@@ -26,7 +26,7 @@ import { Input } from "../ui/input";
 import { Label } from "../ui/label";
 import { toastManager } from "../ui/toast";
 
-/** PROTOTYPE. Teaches dictation one word, from the command palette or from a word in a draft. */
+/** Teaches dictation one word, from the command palette or from a word in a draft. */
 export function AddDictationWordDialogHost() {
   const request = useAddWordRequest((state) => state.request);
   return request === null ? null : <AddDictationWordDialog request={request} />;
@@ -121,7 +121,7 @@ function AddWordForm(props: {
               id={`${id}-term`}
               autoFocus
               autoComplete="off"
-              placeholder="Kosmos"
+              placeholder={gt`Kosmos`}
               value={term}
               onChange={(event) => setTerm(event.target.value)}
             />

@@ -1,6 +1,5 @@
 import * as NodeOS from "node:os";
 import {
-  DEFAULT_SERVER_SETTINGS,
   type EditorHighlightDefinition,
   type EditorSessionEndReason,
   EditorSessionInputLostError,
@@ -19,7 +18,8 @@ import {
   type EditorSessionSetCursorInput,
   type EditorSessionSnapshot,
   type EditorSessionViewportInput,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/editorSession";
+import { DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { isNetworkPath } from "@t3tools/shared/path";
 import type * as Cause from "effect/Cause";
 import * as Config from "effect/Config";

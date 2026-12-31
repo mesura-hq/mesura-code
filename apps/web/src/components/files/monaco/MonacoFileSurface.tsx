@@ -1,4 +1,5 @@
-import type { EnvironmentId, ScopedThreadRef } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import * as monaco from "monaco-editor";
 import { useEffect, useLayoutEffect, useMemo, useRef, useState, type RefObject } from "react";
 
@@ -12,7 +13,7 @@ import { useNvimFileEditor } from "./nvim/useNvimFileEditor";
 import { installFileEditorDismissal } from "../fileEditorDismissal";
 import { getProjectFileContents, setProjectFileQueryData } from "../projectFilesQueryState";
 import { useFileSaveCoordinator } from "../useFileSaveCoordinator";
-import { minimalTextEdit, type MinimalTextEdit } from "./monacoFileEdit";
+import { minimalTextEdit, replacedFileText, type MinimalTextEdit } from "./monacoFileEdit";
 import { ensureMonacoEnvironment } from "./monacoEnvironment";
 import { useMonacoFileComments } from "./monacoFileComments";
 import { languageIdForPath } from "./monacoFileLanguage";
@@ -263,12 +264,15 @@ export function MonacoFileSurface({
       if (viewState !== null) editor.restoreViewState(viewState);
     }
 
+    let shown = model.getValue();
     const subscription = model.onDidChangeContent(() => {
+      const previous = shown;
+      shown = model.getValue();
       if (applyingExternalEditRef.current) return;
-      const next = model.getValue();
-      retention.noteEditorFile(relativePath, { contents: next });
-      setProjectFileQueryData(environmentId, cwd, relativePath, next);
-      saveRef.current.change(next);
+      retention.noteEditorFile(relativePath, { contents: shown });
+      const replaced = replacedFileText(previous, contentsRef.current);
+      setProjectFileQueryData(environmentId, cwd, relativePath, shown, replaced);
+      saveRef.current.change(shown);
     });
     return () => subscription.dispose();
     // `contents` is deliberately absent: a same-path change is an external edit applied by the

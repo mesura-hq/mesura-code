@@ -1,4 +1,4 @@
-import type { OrchestrationV2TurnItem } from "@t3tools/contracts";
+import type { OrchestrationV2TurnItem } from "@t3tools/contracts/orchestrationV2";
 import {
   CODEX_CAPACITY_FAILURE_CODE,
   CODEX_CAPACITY_RETRY_DELAYS_MS,

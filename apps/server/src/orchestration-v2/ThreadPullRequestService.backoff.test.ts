@@ -7,9 +7,8 @@
 import {
   SourceControlProviderKind,
   SourceControlProviderError,
-  VcsProcessExitError,
-  VcsProcessTimeoutError,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sourceControl";
+import { VcsProcessExitError, VcsProcessTimeoutError } from "@t3tools/contracts/vcs";
 import { describe, expect, it } from "@effect/vitest";
 import * as GitHubRequestPolicy from "../../../../packages/source-control-github/src/server/GitHubRequestPolicy.ts";
 import * as GitHubCredentials from "../../../../packages/source-control-github/src/server/GitHubCredentials.ts";
@@ -335,7 +334,7 @@ describe("PR sweep backoff for lookups a retry cannot change", () => {
   );
 
   const TRIGGERS: ReadonlyArray<readonly [SweepTriggerEvent, string]> = [
-    ["checkpoint.captured", "a checkpoint is captured"],
+    ["checkpoint.captured", "a rollback marks a checkpoint stale"],
     ["run.completed", "a run completes"],
     ["thread.unarchived", "the thread is unarchived"],
     ["thread.metadata-updated", "the thread's branch changes"],

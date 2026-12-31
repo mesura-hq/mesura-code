@@ -2,11 +2,10 @@ import * as NodeServices from "@effect/platform-node/NodeServices";
 import { assert, it } from "@effect/vitest";
 import {
   isFoldableSubscriptionKey,
-  ProviderDriverKind,
-  ProviderInstanceId,
   type AccountLimitsAccount,
   type AccountLimitsNamespace,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/accountLimits";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import * as Clock from "effect/Clock";
 import * as DateTime from "effect/DateTime";
 import * as Deferred from "effect/Deferred";
@@ -14,7 +13,8 @@ import * as Effect from "effect/Effect";
 import * as Fiber from "effect/Fiber";
 import * as FileSystem from "effect/FileSystem";
 import * as Option from "effect/Option";
-import { HttpClient, HttpClientResponse } from "effect/http";
+import * as HttpClient from "effect/http/HttpClient";
+import * as HttpClientResponse from "effect/http/HttpClientResponse";
 import * as Path from "effect/Path";
 import * as PubSub from "effect/PubSub";
 import * as Ref from "effect/Ref";
@@ -622,6 +622,46 @@ it.layer(NodeServices.layer)("AccountLimitsService", (it) => {
       assert.equal((yield* service.readSummary()).snapshots.length, 0);
       yield* service.refreshStale;
       assert.equal((yield* service.readSummary()).snapshots.length, 0);
+    }).pipe(Effect.scoped),
+  );
+
+  it.effect("hides a fresh reading while the user withholds usage access", () =>
+    Effect.gen(function* () {
+      const fs = yield* FileSystem.FileSystem;
+      const path = yield* Path.Path;
+      const tempDir = yield* fs.makeTempDirectoryScoped({ prefix: "account-limits-access-" });
+      const allowed = yield* Ref.make(true);
+      const reads = yield* Ref.make(0);
+      const account = { key: "shared", label: "Shared" };
+      const read = () =>
+        Effect.as(
+          Ref.update(reads, (count) => count + 1),
+          claudePayload(12),
+        );
+      const withheld: ProviderInstance = {
+        ...providerInstance({ id: "withheld", driver: "claudeAgent", account, read }),
+        accountLimitsAllowed: Ref.get(allowed),
+      };
+      const instances = yield* Ref.make<ReadonlyArray<ProviderInstance>>([withheld]);
+      const service = yield* makeTestService(instances, path.join(tempDir, "cache.json"));
+      const shown = service
+        .readSummary()
+        .pipe(Effect.map((summary) => summary.snapshots.map((entry) => entry.subscription.key)));
+      yield* service.refreshStale;
+      assert.deepEqual(yield* shown, ["shared"]);
+
+      yield* Ref.set(allowed, false);
+      assert.deepEqual(yield* shown, []);
+      yield* service.refreshStale;
+      assert.equal(yield* Ref.get(reads), 1);
+
+      // Another instance that may read the same subscription keeps showing it.
+      yield* Ref.set(instances, [
+        withheld,
+        providerInstance({ id: "open", driver: "claudeAgent", account, read }),
+      ]);
+      yield* service.refreshStale;
+      assert.deepEqual(yield* shown, ["shared"]);
     }).pipe(Effect.scoped),
   );
 

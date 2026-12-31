@@ -6,18 +6,15 @@ import { fakeTimers, render } from "../../test/render";
  * ownership records are real.
  */
 import { scopedProjectKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   DictationJobId,
-  EnvironmentId,
-  ProjectId,
-  ProviderDriverKind,
-  ProviderInstanceId,
-  ThreadId,
   type DictationJob,
   type DictationMode,
-} from "@t3tools/contracts";
-import { findDictationSlots } from "@t3tools/shared/dictationSlots";
-import { Atom } from "effect/reactivity";
+} from "@t3tools/contracts/dictation";
+import { ProviderDriverKind, ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { findDictationSlots, formatDictationSlot } from "@t3tools/shared/dictationSlots";
+import * as Atom from "effect/reactivity/Atom";
 import { createElement } from "react";
 import { describe, expect, it, vi } from "vite-plus/test";
 import { page } from "vite-plus/test/browser";
@@ -488,6 +485,26 @@ describe("dictation mode changes after the recording stopped", () => {
 });
 
 describe("dictation across reloads and tabs", () => {
+  it("adds only the missing words to a draft that kept the live ones", async () => {
+    await using _browserFixture0 = await setupBrowserFixture0();
+    const jobId = DictationJobId.make("job-with-live-words");
+    useComposerDraftStore
+      .getState()
+      .setPrompt(draftTarget, `Notas: revisen la agenda ${formatDictationSlot(jobId)}`);
+    recordOwnDictationJob(jobId, {
+      environmentId,
+      target: { kind: "thread", environmentId, threadId },
+      mode: "inject",
+      createdAt: JOB_CREATED_AT,
+      wordsInDraft: "revisen la ajenda",
+    });
+    deliverDictationJobs(environmentId, [
+      completed(jobId, "inject", "Revisen la agenda, de mañana."),
+    ]);
+    await settle();
+    expect(prompt()).toBe("Notas: revisen la agenda de mañana.");
+  });
+
   it("dictation phase 4 regression: two tabs recording at once keep both records", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 

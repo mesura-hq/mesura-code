@@ -10,20 +10,21 @@ To drive the app with Vim-style modes and a Space leader instead of chords, see 
 
 ## Common composer shortcuts
 
-| Action                      | Default           | Notes                                                                                                                                                 |
-| --------------------------- | ----------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------- |
-| Toggle Mesura dictation     | `mod+shift+d`     | Outside the terminal.                                                                                                                                 |
-| Start / finish voice input  | `mod+alt+shift+d` | `Esc` discards. See [Voice input](./voice-input.md). The composer microphone starts [Mesura dictation](./composer.md#voice-dictation).                |
-| Opposite queue/steer action | `mod+Enter`       | Uses the non-default follow-up behavior while a turn runs.                                                                                            |
-| Start thread in background  | `mod+Alt+Enter`   | Also `mod+Enter` in a new thread; opens a fresh draft immediately.                                                                                    |
-| Send first queued message   | `mod+Shift+Enter` | Steers if running, or starts a turn if stopped.                                                                                                       |
-| Pick model and effort       | `mod+shift+m`     | Also `alt+m`. `mod+shift+up/down` switches providers inside the picker.                                                                               |
-| Next host                   | `mod+shift+h`     | Moves the draft to the next machine without a menu. `alt+w` opens the [run context](#run-context) drawer.                                             |
-| More options                | `alt+e`           | Opens the model picker's **More options**: other model settings and the access mode. Bind **Increase/Decrease Effort** to step effort without a menu. |
-| Pick permissions            | `mod+shift+a`     | Opens the model picker; the access mode is under **More options**.                                                                                    |
-| Pick workspace mode         | `mod+shift+x`     | Opens the run context drawer on **Workspace**. `mod+shift+l` reuses the previous worktree directly.                                                   |
-| Pick Git branch             | `mod+shift+g`     | Opens the run context drawer on **Branch** (also `alt+b`).                                                                                            |
-| Attach files                | `mod+alt+a`       | `alt+a` does the same where your desktop does not keep `Alt+A` for itself.                                                                            |
+| Action                      | Default           | Notes                                                                                                                                                                                  |
+| --------------------------- | ----------------- | -------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| Toggle Mesura dictation     | `mod+shift+d`     | Outside the terminal.                                                                                                                                                                  |
+| Start / finish voice input  | `mod+alt+shift+d` | `Esc` discards. See [Voice input](./voice-input.md). The composer microphone starts [Mesura dictation](./composer.md#voice-dictation).                                                 |
+| Opposite queue/steer action | `mod+Enter`       | Uses the non-default follow-up behavior while a turn runs.                                                                                                                             |
+| Start thread in background  | `mod+Alt+Enter`   | Also `mod+Enter` in a new thread; opens a fresh draft immediately.                                                                                                                     |
+| Send and go to next thread  | `mod+Enter`       | In an idle thread; stays for a draft begun during a turn, queued messages, or background work. Add `Shift` if sending needs `mod+Enter`.                                               |
+| Send first queued message   | `mod+Shift+Enter` | Steers if running, or starts a turn if stopped.                                                                                                                                        |
+| Pick model and effort       | `mod+shift+m`     | Also `alt+m`. `mod+shift+up/down` switches providers inside the picker.                                                                                                                |
+| Next host                   | `mod+shift+h`     | Moves the draft to the next machine without a menu. `alt+w` opens the [run context](#run-context) drawer.                                                                              |
+| More options                | `alt+e`           | Opens the model picker's **More options**: other model settings and the access mode. `ctrl+shift+,` and `ctrl+shift+.` lower and raise the effort without a menu (Control on Mac too). |
+| Pick permissions            | `mod+shift+a`     | Opens the model picker; the access mode is under **More options**.                                                                                                                     |
+| Pick workspace mode         | `mod+shift+x`     | Opens the run context drawer on **Workspace**. `mod+shift+l` reuses the previous worktree directly.                                                                                    |
+| Pick Git branch             | `mod+shift+g`     | Opens the run context drawer on **Branch** (also `alt+b`).                                                                                                                             |
+| Attach files                | `mod+alt+a`       | `alt+a` does the same where your desktop does not keep `Alt+A` for itself.                                                                                                             |
 
 Configure whether `Enter` sends or requires `mod+Enter` in **Settings → Chat → Send shortcut** (`Shift+Enter` always inserts a newline).
 
@@ -45,8 +46,8 @@ Remap under **Copy Link or Thread** and **Copy Number** in **Settings → Keybin
 
 ## Hardware keyboards on iPad and Android
 
-- **iPad**: `Cmd+1`–`Cmd+9` open the first nine visible threads; `Cmd+K` opens the command palette (prefix with `>` for actions only); `Cmd+Shift+H` cycles host on a new thread. `Return` sends (`Shift+Return` for newline; `Cmd+Return` for opposite follow-up). Change Return behavior in **Settings → Keyboard**.
-- **Android**: Same composer Return behavior using `Ctrl` instead of `Cmd`. The on-screen keyboard's Return always inserts a newline.
+- **iPad**: `Cmd+1`–`Cmd+9` open the first nine visible threads. Hold `Cmd` to see each thread's number; the numbers stay put until you let go, even if new activity reorders the list. `Cmd+K` opens the command palette (prefix with `>` for actions only); `Cmd+Shift+H` cycles host on a new thread. `Return` sends (`Shift+Return` for newline; `Cmd+Return` for opposite follow-up). Change Return behavior in **Settings → Keyboard**.
+- **Android**: `Ctrl+1`–`Ctrl+9` open threads the same way, and holding `Ctrl` shows their numbers. Same composer Return behavior using `Ctrl` instead of `Cmd`. The on-screen keyboard's Return always inserts a newline.
 
 ## Edit the configuration file
 
@@ -123,10 +124,15 @@ The last matching rule in `keybindings.json` wins, even across different command
 ## Commands with special behavior
 
 - `thread.stop`: Interrupts the running turn. Mesura Code binds it to `alt+esc` outside a focused terminal; Escape alone keeps closing menus and leaving Vim insert mode.
+- `thread.popout` (desktop only) opens the thread in its own window or returns it to the main window. Enable **Settings → Labs → Thread pop-out windows** and assign a shortcut to use it.
 - `thread.regenerateTitle`: Regenerates the focused thread's title (unbound by default).
+- `thread.previousTurn` / `thread.nextTurn` (unbound by default): Jumps to the previous or next prompt in the open thread, like the minimap arrows.
+- `thread.toggleRead` (unbound by default): Marks the focused thread's latest result read or unread.
 - `chat.citeSelection`: Cites the text selected in an assistant message, like clicking **Cite** (unbound by default).
 - `thread.undo` (`mod+z`): Undoes recent sidebar actions (unpin, settle, snooze, archive, discard draft) within 5 seconds, including consecutive actions of the same kind.
 - `navigation.back` (`mod+[`) / `navigation.forward` (`mod+]`): Moves through visited pages.
+- On desktop, `Ctrl+Tab` (`thread.next`) and `Ctrl+Shift+Tab` (`thread.previous`) cycle through the sidebar in the same order as `mod+1` through `mod+9`. Browsers reserve these shortcuts for tabs.
+- To switch by visit history, assign shortcuts to `thread.recent.next` and `thread.recent.previous` in **Settings → Keybindings**. With a Ctrl shortcut, hold Ctrl to see the list, press Tab to move, then release Ctrl to open the selected thread. Press Escape to cancel.
 - `chat.new` / `chat.newLocal` / `chat.newWithoutProject` (`mod+alt+n`): Start new threads using your [new-thread defaults](./thread-sidebar.md#start-a-thread) or [without a project](./thread-sidebar.md#start-without-a-project).
 
 ## Reserved and platform shortcuts

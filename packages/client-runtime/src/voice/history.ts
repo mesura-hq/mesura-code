@@ -3,7 +3,7 @@ import type {
   VoiceTranscriptAppendInput,
   VoiceTranscriptFragment,
   VoiceTranscriptSpeaker,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voiceConversation";
 import type { LiveVoiceEvent } from "./protocol.ts";
 
 export const VOICE_HISTORY_FLUSH_INTERVAL_MS = 500;

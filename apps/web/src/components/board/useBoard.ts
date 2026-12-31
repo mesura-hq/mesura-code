@@ -1,4 +1,4 @@
-import type { BoardVersionId, BoardVersionScene, BoardView } from "@t3tools/contracts";
+import type { BoardVersionId, BoardVersionScene, BoardView } from "@t3tools/contracts/board";
 import { useEffect, useRef, useState } from "react";
 
 import { useStableCallback } from "~/hooks/useStableCallback";

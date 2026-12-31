@@ -85,6 +85,7 @@ it("chat link menu policy: a pending desktop app selection uses system after a v
   );
   const href = "https://example.com/docs";
   const selecting = showExternalLinkContextMenu({ href, position: { x: 1, y: 2 }, ...harness });
+  await vi.waitFor(() => expect(harness.showContextMenu).toHaveBeenCalledOnce());
   expect(
     harness.showContextMenu.mock.calls[0]?.[0].map((item: { id: string }) => item.id),
   ).toContain("open-in-preview");

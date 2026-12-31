@@ -1,4 +1,4 @@
-import { layerNoTaskFolders } from "./orchestration-v2/ProviderTurnStartService.testkit.ts";
+import { layerNoTaskFolders } from "../testkit/ProviderTurnStartFixtures.ts";
 import * as ProjectSetupScriptRunner from "./project/ProjectSetupScriptRunner.ts";
 import * as ModelManifest from "./provider/ModelManifest.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
@@ -9,12 +9,10 @@ import {
   AuthOrchestrationOperateScope,
   AuthOrchestrationReadScope,
   AuthSettingsWriteScope,
-  WsRpcGroupMesura,
-  CommandId,
-  ProjectId,
-  ProviderInstanceId,
-  ThreadId,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/auth";
+import { CommandId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
+import { WsRpcGroupMesura } from "@t3tools/contracts/rpc";
 import * as Effect from "effect/Effect";
 import * as Context from "effect/Context";
 import * as FileSystem from "effect/FileSystem";
@@ -25,7 +23,7 @@ import * as RpcTest from "effect/rpc/RpcTest";
 
 import * as RpcAuthorization from "./auth/RpcAuthorization.ts";
 import * as ClientTimeZone from "./orchestration-v2/ClientTimeZone.ts";
-import { rpcInstrumentationLayer } from "./observability/RpcInstrumentation.ts";
+import { makeRpcInstrumentationLayer } from "./observability/RpcInstrumentation.ts";
 import { layerMesuraServerScope, layerWsRpcMesura } from "./wsMesura.ts";
 import * as RuntimeLayer from "./orchestration-v2/runtimeLayer.ts";
 import * as ThreadManagementService from "./orchestration-v2/ThreadManagementService.ts";
@@ -54,7 +52,7 @@ it.effect(
                 AuthOrchestrationOperateScope,
                 AuthSettingsWriteScope,
               ]),
-              rpcInstrumentationLayer,
+              makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
             ),
           ),
         );
@@ -88,7 +86,7 @@ it.effect("snooze-zone rework P3-5: read-only RPC cannot change the device zone"
         Layer.mergeAll(
           layerWsRpcMesura.pipe(Layer.provide(Layer.succeedContext(server.context))),
           RpcAuthorization.layer([AuthOrchestrationReadScope]),
-          rpcInstrumentationLayer,
+          makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
         ),
       ),
     );
@@ -145,7 +143,7 @@ it.effect("snooze-zone closure P2-1: production runtime reads the persisted RPC 
             Layer.provide(Layer.succeedContext(Context.merge(server.context, context))),
           ),
           RpcAuthorization.layer([AuthOrchestrationOperateScope]),
-          rpcInstrumentationLayer,
+          makeRpcInstrumentationLayer({ userAgent: undefined, surface: undefined }),
         ),
       ),
     );

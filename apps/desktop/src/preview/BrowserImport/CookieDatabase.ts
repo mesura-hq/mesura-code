@@ -3,7 +3,7 @@ import * as FileSystem from "effect/FileSystem";
 import * as Path from "effect/Path";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import type { ImportedCookie } from "@t3tools/contracts";
+import type { ImportedCookie } from "@t3tools/contracts/browserImport";
 import * as NodeSqliteClient from "@t3tools/shared/nodeSqliteClient";
 
 export type { ImportedCookie };

@@ -13,7 +13,7 @@ vi.mock("~/connection/runtime", async () => (await harness()).mockConnectionRunt
 vi.mock("~/state/server", async () => (await harness()).mockServerState());
 vi.mock("monaco-editor", async () => (await harness()).mockMonacoEditor());
 
-import type { EditorSessionEvent } from "@t3tools/contracts";
+import type { EditorSessionEvent } from "@t3tools/contracts/editorSession";
 
 import {
   HARNESS_ENVIRONMENT_ID,

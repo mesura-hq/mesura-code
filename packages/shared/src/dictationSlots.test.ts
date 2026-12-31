@@ -1,6 +1,6 @@
 // Entry point under test: the `@t3tools/shared/dictationSlots` subpath export, which web and
 // mobile import. Criterion 1 also goes through the existing context-reference parser.
-import { DictationJobId } from "@t3tools/contracts";
+import { DictationJobId } from "@t3tools/contracts/dictation";
 import { describe, expect, it } from "vite-plus/test";
 
 import { collectComposerContextReferences } from "@t3tools/shared/composerContextReferences";

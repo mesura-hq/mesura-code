@@ -2,7 +2,7 @@
  * Fed provider model lists shaped as the server sends them (`ServerProvider[]`). Any harness and
  * model can fill any role; the defaults are sf-team's `ROUTES.md`.
  */
-import { ProviderInstanceId } from "@t3tools/contracts";
+import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
 import { describe, expect, it } from "vite-plus/test";
 
 import {

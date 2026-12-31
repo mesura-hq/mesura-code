@@ -19,7 +19,7 @@ import * as Layer from "effect/Layer";
 import * as Option from "effect/Option";
 import type * as Electron from "electron";
 
-import type { DictationKeybindingCommand } from "@t3tools/contracts";
+import type { DictationKeybindingCommand } from "@t3tools/contracts/keybindings";
 
 import * as ElectronWindow from "../electron/ElectronWindow.ts";
 import { DICTATION_COMMAND_LINE_CHANNEL } from "../ipc/channels.ts";

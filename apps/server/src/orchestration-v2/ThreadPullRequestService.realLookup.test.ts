@@ -5,12 +5,12 @@
  * repointed remote makes the next sweep apply the new repository's pull request.
  */
 import { describe, expect, it } from "@effect/vitest";
+import { ProjectId } from "@t3tools/contracts/baseSchemas";
 import {
   SourceControlProviderKind,
-  ProjectId,
   SourceControlProviderError,
   type ChangeRequest,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/sourceControl";
 import * as GitHubRequestPolicy from "../../../../packages/source-control-github/src/server/GitHubRequestPolicy.ts";
 import * as Clock from "effect/Clock";
 import * as Effect from "effect/Effect";

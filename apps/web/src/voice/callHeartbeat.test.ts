@@ -1,6 +1,6 @@
 // Entry point: startCallHeartbeat, which keeps a call's server session alive and decides when it
 // is lost.
-import { VoiceConversationError } from "@t3tools/contracts";
+import { VoiceConversationError } from "@t3tools/contracts/voiceConversation";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vite-plus/test";
 
 import { HEARTBEAT_GIVE_UP_MS, startCallHeartbeat } from "./callHeartbeat";

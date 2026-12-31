@@ -3,8 +3,8 @@ import type {
   DictationJobEvent,
   DictationMode,
   DictationStartInput,
-} from "@t3tools/contracts";
-import { DictationError, DictationJobId } from "@t3tools/contracts";
+} from "@t3tools/contracts/dictation";
+import { DictationError, DictationJobId } from "@t3tools/contracts/dictation";
 import { parseDictationWords, spellDictationWords } from "@t3tools/shared/dictationVocabulary";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";

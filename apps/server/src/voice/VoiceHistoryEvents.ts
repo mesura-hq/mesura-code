@@ -3,13 +3,13 @@
  * aggregate kind 'voice' that upstream reads, replay and compaction never select, and their
  * projection behind a cursor. One transaction commits an event, its projection and the cursor.
  */
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2StoredEvent } from "@t3tools/contracts/orchestrationV2";
 import {
-  type OrchestrationV2StoredEvent,
-  ThreadId,
   VOICE_HISTORY_CALL_CHANGES,
   VOICE_HISTORY_EVENT_TYPES,
   VoiceHistoryEvent,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/voiceConversation";
 import * as Context from "effect/Context";
 import * as SecureRandom from "effect/crypto/SecureRandom";
 import * as Effect from "effect/Effect";

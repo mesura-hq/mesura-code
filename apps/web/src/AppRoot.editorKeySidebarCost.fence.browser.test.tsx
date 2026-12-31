@@ -60,13 +60,11 @@ const sidebarLists = vi.hoisted(() => ({
 vi.mock("./state/entities", async (original) => {
   const mocks = await fenceMocks();
   const { Atom } = await import("effect/reactivity");
-  const { useAtomValue } = await import("@effect/atom-react");
   const { createEnvironmentThreadShellAtoms } =
     await import("@t3tools/client-runtime/state/threads");
   const { PrimaryConnectionTarget } = await import("@t3tools/client-runtime/connection");
-  const { EnvironmentId } = await import("@t3tools/contracts");
+  const { EnvironmentId } = await import("@t3tools/contracts/baseSchemas");
   const Option = await import("effect/Option");
-  const { environmentServerConfigsAtom } = await import("./state/server");
   const environmentId = EnvironmentId.make(mocks.FENCE_ENVIRONMENT_ID);
   const catalogValueAtom = Atom.make({
     isReady: true,
@@ -88,15 +86,16 @@ vi.mock("./state/entities", async (original) => {
   });
   const snapshotAtom = Atom.family((id: typeof environmentId) =>
     Atom.make((get) => {
-      const read = (): import("@t3tools/contracts").OrchestrationV2ShellSnapshot => ({
-        schemaVersion: 1,
-        snapshotSequence: 0,
-        threads: sidebarLists.threads
-          .filter((thread) => thread.environmentId === id)
-          .map((thread) => thread.source),
-        archivedThreads: [],
-        projects: [],
-      });
+      const read =
+        (): import("@t3tools/contracts/orchestrationV2").OrchestrationV2ShellSnapshot => ({
+          schemaVersion: 1,
+          snapshotSequence: 0,
+          threads: sidebarLists.threads
+            .filter((thread) => thread.environmentId === id)
+            .map((thread) => thread.source),
+          archivedThreads: [],
+          projects: [],
+        });
       const listener = () => get.setSelf(read());
       sidebarLists.listeners.add(listener);
       get.addFinalizer(() => sidebarLists.listeners.delete(listener));
@@ -104,25 +103,14 @@ vi.mock("./state/entities", async (original) => {
     }).pipe(Atom.setIdleTTL(0)),
   );
   // Keep the production quiet/live derivations in this render-cost fence.
-  // One atom, as the production family keeps one per environment.
-  const connectedPhaseAtom = Atom.make("connected" as const);
   const shells = createEnvironmentThreadShellAtoms({
     catalogValueAtom,
-    connectionPhaseAtom: () => connectedPhaseAtom,
     snapshotAtom,
-    threadGroupsEnabledAtom: () => Atom.make(false),
-    hiddenThreadTagsAtom: () => Atom.make(null),
+    ...(await mocks.connectedShellInputs()),
   });
-  const emptyShell = Atom.make(null);
   return {
     ...(await mocks.mockEntities(original)),
-    useThreadShells: () => useAtomValue(shells.threadShellsAtom),
-    useQuietThreadShells: () => useAtomValue(shells.quietThreadShellsAtom),
-    useThreadShell: (ref: import("@t3tools/contracts").ScopedThreadRef | null) =>
-      useAtomValue(ref === null ? emptyShell : shells.threadShellAtom(ref)),
-    useQuietThreadShell: (ref: import("@t3tools/contracts").ScopedThreadRef | null) =>
-      useAtomValue(ref === null ? emptyShell : shells.quietThreadShellAtom(ref)),
-    useServerConfigs: () => useAtomValue(environmentServerConfigsAtom),
+    ...(await mocks.shellEntityHooks(shells)),
     useProjects: () => sidebarLists.projects,
   };
 });
@@ -163,7 +151,7 @@ vi.mock("./state/use-atom-query-runner", async () => (await fenceMocks()).mockAt
 vi.mock("./state/server", async (original) => {
   const mocks = await fenceMocks();
   const { Atom } = await import("effect/reactivity");
-  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts");
+  const { DEFAULT_SERVER_SETTINGS } = await import("@t3tools/contracts/settings");
   const [environment] = mocks.appRootFence.environments;
   const configs = new Map([
     [
@@ -199,7 +187,7 @@ vi.mock("./state/server", async (original) => {
 const fenceKeybindings = vi.hoisted(() => async () => {
   const { compileResolvedKeybindingsConfig, DEFAULT_KEYBINDINGS } =
     await import("@t3tools/shared/keybindings");
-  const { THREAD_JUMP_KEYBINDING_COMMANDS } = await import("@t3tools/contracts");
+  const { THREAD_JUMP_KEYBINDING_COMMANDS } = await import("@t3tools/contracts/keybindings");
   return compileResolvedKeybindingsConfig([
     ...DEFAULT_KEYBINDINGS,
     ...THREAD_JUMP_KEYBINDING_COMMANDS.map((command, index) => ({
@@ -271,7 +259,7 @@ vi.mock("./components/DiffWorkerPoolProvider", () => ({
   DiffWorkerPoolProvider: ({ children }: { children?: ReactNode }) => children,
 }));
 
-import { MessageId, RunId, type ThreadId } from "@t3tools/contracts";
+import { MessageId, RunId, type ThreadId } from "@t3tools/contracts/baseSchemas";
 import { presentThreadShell } from "@t3tools/client-runtime/state/models";
 import * as DateTime from "effect/DateTime";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -547,7 +535,7 @@ describe("editor keys and the sidebar (phase 4, criterion 2)", () => {
     expect(countByName(rendered, "SortableThreadRow"), "row drag wrappers re-rendered").toBe(1);
   });
 
-  it("background sync spec: a streaming tick updates its row without re-rendering Sidebar", async () => {
+  it("background sync spec: a streaming tick re-renders neither Sidebar nor its row", async () => {
     await using _browserFixture0 = await setupBrowserFixture0();
 
     await mountWithEditorFocused({ backgroundStreaming: true });
@@ -590,9 +578,9 @@ describe("editor keys and the sidebar (phase 4, criterion 2)", () => {
       "renders for one background streaming tick",
     ).toEqual({
       Sidebar: 0,
-      rowWrapper: 1,
-      UnsortableThreadRow: 1,
-      SidebarThreadRow: 1,
+      rowWrapper: 0,
+      UnsortableThreadRow: 0,
+      SidebarThreadRow: 0,
     });
     expect(editorHasFocus(), `focus is on ${describeFocus()}`).toBe(true);
   });

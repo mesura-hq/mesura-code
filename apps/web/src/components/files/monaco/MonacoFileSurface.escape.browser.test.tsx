@@ -5,7 +5,7 @@ import { act } from "../../../../test/render";
  * the dismissal capture listener sees each before the editor's `onKeyDown`. The S4 spec replays
  * one recorded try of the bench race (`bench/bench.sh`, METHOD.md S4) on the client.
  */
-import type { EditorSessionEvent } from "@t3tools/contracts";
+import type { EditorSessionEvent } from "@t3tools/contracts/editorSession";
 import { describe, expect, it, vi } from "vite-plus/test";
 
 const harness = vi.hoisted(() => () => import("~/test/nvimEditorHarness"));

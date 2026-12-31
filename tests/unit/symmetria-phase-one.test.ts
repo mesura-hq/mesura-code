@@ -258,7 +258,7 @@ describe("Symmetria broker contract phase-one regression guards", () => {
     const script = [
       'import * as Schema from "effect/Schema";',
       'import * as BrokerContract from "@symmetria/broker-contract";',
-      'import * as UpstreamContract from "@t3tools/contracts";',
+      'import * as UpstreamContract from "@t3tools/contracts/baseSchemas";',
       "const sharedSchemas = ['CommandId', 'EnvironmentId', 'ProjectId', 'ThreadId', 'TurnId'];",
       "for (const name of sharedSchemas) {",
       "  if (BrokerContract[name] !== UpstreamContract[name]) {",

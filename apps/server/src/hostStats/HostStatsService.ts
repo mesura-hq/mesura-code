@@ -3,7 +3,7 @@ import type {
   HostStatsMessage,
   HostStatsMesuraServers,
   HostStatsSample,
-} from "@t3tools/contracts";
+} from "@t3tools/contracts/hostStats";
 import * as Cause from "effect/Cause";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";

@@ -14,7 +14,8 @@ type ActivitySortInput = Pick<
 
 /**
  * Orders the active thread list by the sidebar's thread sort setting: "Last activity" sorts by
- * the time each row shows, "Created at" keeps upstream's static anchor (`sortThreadsForSidebar`).
+ * the time each row shows, "Created at" keeps upstream's static anchor (`sortThreadsForSidebar`),
+ * which reads a group's settled threads from `context`.
  * Fork-owned on purpose: `Sidebar.logic.ts` and `Sidebar.tsx` are hot upstream files.
  */
 export function sortActiveThreadsForSidebar<
@@ -23,10 +24,10 @@ export function sortActiveThreadsForSidebar<
     readonly createdAt: string;
     readonly unsettledAt?: string | null | undefined;
   } & ActivitySortInput,
->(threads: readonly T[], sortOrder: SidebarThreadSortOrder): T[] {
+>(threads: readonly T[], sortOrder: SidebarThreadSortOrder, context: readonly T[] = threads): T[] {
   return sortOrder === "updated_at"
     ? sortThreadsByActivity(threads)
-    : sortThreadsForSidebar(threads);
+    : sortThreadsForSidebar(threads, undefined, context);
 }
 
 // The key must be the row's own time label (`resolveThreadActivityTimestamp`), so a finished

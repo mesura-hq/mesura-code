@@ -11,7 +11,7 @@ import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
 import * as SqlClient from "effect/sql/SqlClient";
 
-import { makeSqlStatementCounter } from "../../integration/SqlStatementCounter.integration.ts";
+import { makeSqlStatementCounter } from "../../benchmarks/SqlStatementCounter.integration.ts";
 import * as SqlitePersistence from "../persistence/Sqlite.ts";
 import * as HostAgentCounts from "./HostAgentCounts.ts";
 

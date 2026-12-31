@@ -1,11 +1,12 @@
 import * as ProviderRegistry from "../../../provider/ProviderRegistry.ts";
 import * as NodeCrypto from "@effect/platform-node/NodeCrypto";
 import * as NodeServices from "@effect/platform-node/NodeServices";
-import { EnvironmentId, ThreadId, type OrchestrationV2ServerCommand } from "@t3tools/contracts";
+import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
+import type { OrchestrationV2ServerCommand } from "@t3tools/contracts/orchestrationV2";
 import * as Effect from "effect/Effect";
 import * as Layer from "effect/Layer";
-import { McpSchema } from "effect/ai";
-import type { McpServer } from "effect/ai";
+import * as McpSchema from "effect/ai/McpSchema";
+import type * as McpServer from "effect/ai/McpServer";
 
 import * as ServerConfig from "../../../config.ts";
 import * as ClientTimeZone from "../../../orchestration-v2/ClientTimeZone.ts";
@@ -75,9 +76,9 @@ export const makeOrganizeServer = Effect.fn("SnoozeZoneFence.makeOrganizeServer"
         getProjectThreadRecords: () => Effect.succeed(idleThreadProjection(shell)),
         dispatch,
         snoozeThread: makeSnoozeThread(dispatch, { serverSettings, clientTimeZone }),
-        settleThread: (input) =>
+        closeThread: ({ threadId, byOwnAgent }) =>
           Effect.sync(() => {
-            settles.push(input);
+            settles.push({ threadId, byOwnAgent });
             return { settlesWhenTurnEnds: true as const };
           }),
       });

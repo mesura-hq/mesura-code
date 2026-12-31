@@ -9,7 +9,7 @@ import indexStylesheet from "./index.css?raw";
 import mesuraStylesheet from "./mesura.css?raw";
 
 import { describe, expect, it, vi } from "vite-plus/test";
-import { ThreadId } from "@t3tools/contracts";
+import { ThreadId } from "@t3tools/contracts/baseSchemas";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
 
 // The boundaries the fixture replaces: see `test/appRootFenceMocks.tsx`.

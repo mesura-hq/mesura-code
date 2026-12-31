@@ -1,6 +1,7 @@
-import type { DictationJob, EnvironmentId } from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { DictationJob } from "@t3tools/contracts/dictation";
 import { useAtomValue } from "@effect/atom-react";
-import { Atom } from "effect/reactivity";
+import * as Atom from "effect/reactivity/Atom";
 import { useMemo, useState } from "react";
 
 import { useCopyToClipboard } from "~/hooks/useCopyToClipboard";
@@ -10,7 +11,8 @@ import { useEnvironments, usePrimaryEnvironmentId } from "~/state/environments";
 import { useAtomCommand } from "~/state/use-atom-command";
 import { MaterialDictationModeIcon } from "~/dictation/MaterialDictationModeIcon";
 import { TRANSCRIPTION_CLIPBOARD_TARGET } from "~/dictation/dictationPresentation";
-import { formatRelativeTimeLabel } from "~/timestampFormat";
+import { formatRelativeTimeLabel } from "@t3tools/client-runtime/relative-time";
+import { useMessages } from "gt-react";
 import { Button } from "../ui/button";
 import {
   Dialog,
@@ -92,6 +94,7 @@ function TranscriptionRow({
   readonly job: DictationJob;
   readonly onRetry: (job: DictationJob) => void;
 }) {
+  const messages = useMessages();
   const { copyToClipboard, isCopied } = useCopyToClipboard({
     target: TRANSCRIPTION_CLIPBOARD_TARGET,
   });
@@ -108,7 +111,9 @@ function TranscriptionRow({
             ? `Failed: ${job.failure ?? "the transcription did not finish"}`
             : firstLine(text)}
         </p>
-        <p className="text-xs text-muted-foreground">{formatRelativeTimeLabel(job.createdAt)}</p>
+        <p className="text-xs text-muted-foreground">
+          {formatRelativeTimeLabel(job.createdAt, messages)}
+        </p>
       </div>
       {text.length > 0 ? (
         <Button size="xs" variant="outline" onClick={() => copyToClipboard(text)}>

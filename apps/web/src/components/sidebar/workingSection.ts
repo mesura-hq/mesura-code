@@ -5,7 +5,7 @@
  */
 import type { EnvironmentThreadShell } from "@t3tools/client-runtime/state/models";
 import { toSortableTimestamp } from "@t3tools/client-runtime/state/thread-sort";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 
 import { getLocalStorageItem, writeLocalStorageValue } from "../../hooks/useLocalStorage";
 

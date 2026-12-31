@@ -1,7 +1,7 @@
 import * as PlatformError from "effect/PlatformError";
 // oxlint-disable effecttsgo/node-builtin-import -- Effect has no free-space query; `statfs` fills that gap.
 import * as NodeFSP from "node:fs/promises";
-import type { HostStatsGpu, HostStatsSample } from "@t3tools/contracts";
+import type { HostStatsGpu, HostStatsSample } from "@t3tools/contracts/hostStats";
 import * as HostProcess from "@t3tools/shared/HostProcess";
 import * as Clock from "effect/Clock";
 import * as Context from "effect/Context";
@@ -9,7 +9,7 @@ import * as Effect from "effect/Effect";
 import * as FileSystem from "effect/FileSystem";
 import * as Layer from "effect/Layer";
 import * as Ref from "effect/Ref";
-import { ChildProcessSpawner } from "effect/process";
+import * as ChildProcessSpawner from "effect/process/ChildProcessSpawner";
 
 import { ServerConfig } from "../config.ts";
 import {
