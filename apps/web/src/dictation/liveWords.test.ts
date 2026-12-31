@@ -13,6 +13,7 @@ import {
   markLiveDoubts,
   readLiveDoubts,
   readLiveWords,
+  recoverLiveWords,
   removeLiveWords,
   resumeLiveWords,
 } from "./liveWords";
@@ -234,6 +235,134 @@ describe("live words in a draft", () => {
     }
   });
 
+  it("put an undone spoken correction back where it was said", () => {
+    for (const [said, wrong, before] of [
+      [
+        "Nos vemos el martes a las diez. Perdón, el jueves.",
+        "martes",
+        "Nos vemos el jueves a las diez.",
+      ],
+      ["Nos vemos el martes, perdón, el jueves", "martes", "Nos vemos el jueves"],
+    ] as const) {
+      const d = draft();
+      d.hear(said);
+      const correction = { wrong, right: "jueves", spoken: "el jueves" };
+      d.apply(applySpokenCorrection(d.state, "a", correction));
+      expect(d.text).toBe(before);
+      d.hear(`${said} Llevá los contratos.`);
+      expect(d.text).toBe(`${before} Llevá los contratos.`);
+      undo(d.state, d.apply);
+      expect(d.text).toBe(`${said} Llevá los contratos.`);
+    }
+  });
+
+  it("remember a deleted word while a transcript leaves it out", () => {
+    const d = draft();
+    d.hear("", "uno eh");
+    d.replace(" eh", "");
+    d.hear("", "uno");
+    d.hear("", "uno eh dos");
+    expect(d.text).toBe("uno dos");
+    d.replace("dos", "2");
+    d.hear("", "uno eh");
+    d.hear("Uno eh dos tres.");
+    expect(d.text).toBe("Uno 2 tres.");
+  });
+
+  it("write a new word heard where the user deleted another", () => {
+    const d = draft();
+    d.hear("", "uno eh");
+    d.replace(" eh", "");
+    d.hear("uno martes");
+    expect(d.text).toBe("uno martes");
+  });
+
+  it("never go inside a word when the draft lost their last one", () => {
+    const d = draft();
+    d.hear("", "Nimbus está");
+    const whole = schema.node("paragraph", null, [schema.text("Nimbus")]);
+    d.apply(d.state.tr.replaceWith(0, d.state.doc.content.size, whole));
+    d.hear("", "Nimbus está listo");
+    expect(d.text).toBe("Nimbus listo");
+  });
+
+  it("of two recordings that meet stay in order", () => {
+    const d = draft();
+    d.hear("", "uno dos");
+    d.apply(beginLiveWords(d.state, "b", readLiveWords(d.state, "a")!.end));
+    d.apply(hearTranscript(d.state, "b", { confirmed: "", provisional: "cuatro" }));
+    d.hear("uno dos tres");
+    d.apply(hearTranscript(d.state, "b", { confirmed: "cuatro cinco", provisional: "" }));
+    expect(d.text).toBe("uno dos tres cuatro cinco");
+  });
+
+  it("are followed by their text after a reload", () => {
+    const before = draft("Uno: uno deploy de la agen y algo");
+    const doc = before.state.doc;
+    const end = doc.textContent.indexOf(" y algo") + 1;
+    const region = recoverLiveWords(doc, end, ["uno", "diploy", "la", "agen"]);
+    before.apply(resumeLiveWords(before.state, "a", { region, doc }));
+    before.hear("Uno, diploy la agenda completa.");
+    expect(before.text).toBe("Uno: Uno, deploy de la agenda completa. y algo");
+  });
+
+  it("refuse a spoken correction of what the user already changed", () => {
+    const d = draft();
+    d.hear("Nos vemos el martes o el martes. Perdón, quise decir el jueves.");
+    d.apply(d.state.tr.insertText("lunes", 26, 32));
+    const text = d.text;
+    d.apply(
+      applySpokenCorrection(d.state, "a", {
+        wrong: "martes",
+        right: "jueves",
+        spoken: "Perdón, quise decir el jueves",
+      }),
+    );
+    expect(d.text).toBe(text);
+  });
+
+  it("refuse a correction that would take part of the message with it", () => {
+    for (const [said, spoken] of [
+      [
+        "El martes. Perdón, quise decir el jueves. Luego llamá.",
+        "Perdón, quise decir el jueves. Luego llamá",
+      ],
+      ["El martes. El jueves.", "El jueves"],
+    ] as const) {
+      const d = draft();
+      d.hear(said);
+      d.apply(applySpokenCorrection(d.state, "a", { wrong: "martes", right: "jueves", spoken }));
+      expect(d.text).toBe(said);
+    }
+  });
+
+  it("keep an apology that belongs to the message", () => {
+    const d = draft();
+    d.hear("Le pedí perdón. Quise decir pedimos.");
+    d.apply(
+      applySpokenCorrection(d.state, "a", {
+        wrong: "pedí",
+        right: "pedimos",
+        spoken: "Quise decir pedimos",
+      }),
+    );
+    expect(d.text).toBe("Le pedimos perdón.");
+  });
+
+  it("take a second correction of the same word", () => {
+    const d = draft();
+    const first = "Nos vemos el martes. Perdón, quise decir el jueves.";
+    d.hear(first);
+    const correct = (wrong: string, right: string) =>
+      d.apply(
+        applySpokenCorrection(d.state, "a", { wrong, right, spoken: `quise decir el ${right}` }),
+      );
+    correct("martes", "jueves");
+    d.hear(`${first} Perdón, quise decir el viernes.`);
+    correct("jueves", "viernes");
+    expect(d.text).toBe("Nos vemos el viernes.");
+  });
+
   it("find their place again in a rebuilt document", () => {
     const d = draft();
     d.hear("uno diploy tres");
@@ -293,6 +422,18 @@ describe("doubted words", () => {
       ]),
     );
     expect(words(d)).toEqual([]);
+  });
+
+  it("stay on their own word when the composer writes the whole draft again", () => {
+    const d = draft("Nimbus ya");
+    d.hear("", "Nimbus luego");
+    d.apply(markLiveDoubts(d.state, "a", 0, 2, [{ word: "Nimbus", likely: null }]));
+    const text = `Revisá ${d.text}`;
+    const whole = schema.node("paragraph", null, [schema.text(text)]);
+    d.apply(d.state.tr.replaceWith(0, d.state.doc.content.size, whole));
+    expect(readLiveDoubts(d.state).map(({ from }) => from - 1)).toEqual([
+      text.lastIndexOf("Nimbus"),
+    ]);
   });
 
   it("mark a name everywhere, until the user says it is right", () => {

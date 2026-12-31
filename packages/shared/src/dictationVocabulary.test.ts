@@ -47,6 +47,15 @@ describe("dictation words", () => {
     ).toBe("el net, c y sf-team");
   });
 
+  it("never join words that only sound like one together, or change part of another name", () => {
+    const words = parseDictationWords(["Ana Paz", "Vigilia", "Nimbus", "ArchLinux"]);
+    const text = "Vi a Na Paz. No vi gilia en nimbus-api ni en src/nimbus.ts, ar chlinux.";
+    expect(spellDictationWords(text, words)).toBe(text);
+    expect(spellDictationWords("Es de anapaz, y de nimbus.", words)).toBe(
+      "Es de Ana Paz, y de Nimbus.",
+    );
+  });
+
   it("add a word once, and keep its meaning when only the spelling changes", () => {
     const words = addDictationWord(["Vigilia"], { term: "nimbus", meaning: "agente central" });
     expect(addDictationWord(words, { term: "Nimbus", meaning: "" })).toEqual([

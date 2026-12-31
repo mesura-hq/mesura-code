@@ -84,6 +84,9 @@ export interface DictationReviewer {
   readonly close: () => void;
 }
 
+/** Longer than the server's own limits, for one that no longer answers. */
+const REVIEW_DEADLINE_MS = 30_000;
+
 /** One recording's line to the model that reads its words, on a socket of its own. */
 export function openDictationReviewer(environmentId: EnvironmentId): DictationReviewer {
   const waiting = new Map<number, (review: DictationReview | null) => void>();
@@ -115,7 +118,14 @@ export function openDictationReviewer(environmentId: EnvironmentId): DictationRe
     const id = (lastId += 1);
     const command: DictationLiveCommand = { type: "review", id, before, text };
     return await new Promise<DictationReview | null>((resolve) => {
-      waiting.set(id, resolve);
+      const giveUp = setTimeout(() => {
+        waiting.delete(id);
+        resolve(null);
+      }, REVIEW_DEADLINE_MS);
+      waiting.set(id, (answer) => {
+        clearTimeout(giveUp);
+        resolve(answer);
+      });
       socket.send(JSON.stringify(command));
     });
   };

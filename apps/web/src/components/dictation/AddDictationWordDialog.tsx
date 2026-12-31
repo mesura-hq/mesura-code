@@ -34,7 +34,8 @@ export function AddDictationWordDialogHost() {
 
 function AddDictationWordDialog({ request }: { readonly request: AddWordRequest }) {
   const primary = usePrimaryEnvironment()?.environmentId ?? null;
-  const environmentId = request.environmentId ?? currentDictationEnvironmentId() ?? primary;
+  const [dictationEnvironment] = useState(currentDictationEnvironmentId);
+  const environmentId = request.environmentId ?? dictationEnvironment ?? primary;
   if (environmentId === null) return null;
   return (
     <Dialog
@@ -44,11 +45,7 @@ function AddDictationWordDialog({ request }: { readonly request: AddWordRequest 
       }}
     >
       <DialogPopup className="sm:max-w-md">
-        <AddWordForm
-          environmentId={environmentId}
-          initialTerm={request.term}
-          onAdded={request.onAdded}
-        />
+        <AddWordForm environmentId={environmentId} request={request} />
       </DialogPopup>
     </Dialog>
   );
@@ -56,8 +53,7 @@ function AddDictationWordDialog({ request }: { readonly request: AddWordRequest 
 
 function AddWordForm(props: {
   readonly environmentId: EnvironmentId;
-  readonly initialTerm: string;
-  readonly onAdded: ((term: string) => void) | undefined;
+  readonly request: AddWordRequest;
 }) {
   const gt = useGT();
   const id = useId();
@@ -66,8 +62,9 @@ function AddWordForm(props: {
     (settings) => settings.dictation.vocabularyHints,
   );
   const updateSettings = useUpdateEnvironmentSettings(props.environmentId);
-  const [term, setTerm] = useState(props.initialTerm);
+  const [term, setTerm] = useState(props.request.term);
   const [meaning, setMeaning] = useState("");
+  const [isSaving, setIsSaving] = useState(false);
   const trimmed = parseDictationWord(term).term;
   const known = parseDictationWords(lines).find(
     (word) => word.term.toLocaleLowerCase() === trimmed.toLocaleLowerCase(),
@@ -78,20 +75,25 @@ function AddWordForm(props: {
       className="flex min-h-0 flex-col"
       onSubmit={(event) => {
         event.preventDefault();
-        if (trimmed === "") return;
+        if (trimmed === "" || isSaving) return;
+        setIsSaving(true);
         const save = saveDictationWord(props.environmentId, lines, { term: trimmed, meaning });
         updateSettings(
           { dictation: { vocabularyHints: save.lines } },
           {
-            onFailed: save.onFailed,
+            // The dialog stays open with the word in it, to try again.
+            onFailed: () => {
+              save.onFailed();
+              setIsSaving(false);
+            },
             onSaved: () => {
               save.onSaved();
               toastManager.add({ type: "success", title: gt`Dictation knows “${trimmed}”` });
+              props.request.onAdded?.(trimmed);
+              if (useAddWordRequest.getState().request === props.request) closeAddDictationWord();
             },
           },
         );
-        closeAddDictationWord();
-        props.onAdded?.(trimmed);
       }}
     >
       <DialogHeader>
@@ -149,7 +151,7 @@ function AddWordForm(props: {
         <Button type="button" variant="outline" onClick={closeAddDictationWord}>
           <T>Cancel</T>
         </Button>
-        <Button type="submit" disabled={trimmed === ""}>
+        <Button type="submit" disabled={trimmed === "" || isSaving}>
           <T>Add</T>
         </Button>
       </DialogFooter>

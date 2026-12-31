@@ -14,7 +14,10 @@ import {
 } from "@t3tools/shared/dictationVocabulary";
 import type { DictationReview } from "@t3tools/contracts/dictation";
 import { ServerSettingsService } from "../serverSettings.ts";
-import { withCodexAppServerClient } from "../provider/CodexProvider.ts";
+import {
+  codexRoutesSpendNativeQuota,
+  withCodexAppServerClient,
+} from "../provider/CodexProvider.ts";
 
 /**
  * Reads a live transcript with a small model on the user's ChatGPT subscription: which
@@ -102,10 +105,13 @@ const decodeAnswer = Schema.decodeUnknownEffect(
   ),
 );
 
-class DictationReviewError extends Schema.TaggedError<DictationReviewError>()(
+export class DictationReviewError extends Schema.TaggedError<DictationReviewError>()(
   "DictationReviewError",
   { reason: Schema.String },
 ) {}
+
+/** What was said cannot close the tags it is quoted in. */
+const asData = (text: string) => text.replace(/[<>]/g, " ");
 
 /** A reviewer for one recording; closing the scope ends its Codex process. */
 export const openDictationReviewer = Effect.fn("DictationReview.open")(function* () {
@@ -122,7 +128,12 @@ export const openDictationReviewer = Effect.fn("DictationReview.open")(function*
     ].join(" "),
     ...(Option.isSome(codexHome) ? { homePath: codexHome.value } : {}),
   });
+  const account = yield* client.request("account/read", {});
   const { config } = yield* client.request("config/read", { includeLayers: false });
+  // An API key or another endpoint would be charged for, or shown, what the user says.
+  if (account.account?.type !== "chatgpt" || !codexRoutesSpendNativeQuota(account, config)) {
+    return yield* new DictationReviewError({ reason: "Codex does not use a ChatGPT account." });
+  }
   // The transcript must not reach the user's own MCP servers.
   const servers = Object.keys(
     (config as { readonly mcp_servers?: Readonly<Record<string, unknown>> }).mcp_servers ?? {},
@@ -144,23 +155,56 @@ export const openDictationReviewer = Effect.fn("DictationReview.open")(function*
     },
   });
 
-  let answer = "";
-  let finished: Deferred.Deferred<string, DictationReviewError> | null = null;
-  yield* client.handleServerNotification("item/completed", ({ threadId, item }) =>
+  // By turn: one that took too long may still answer while the next one runs.
+  const answers = new Map<string, string>();
+  const turns = new Map<string, Deferred.Deferred<string, DictationReviewError>>();
+  const turnOf = (turnId: string) => {
+    const known = turns.get(turnId);
+    if (known) return known;
+    const turn = Deferred.makeUnsafe<string, DictationReviewError>();
+    turns.set(turnId, turn);
+    return turn;
+  };
+  yield* client.handleServerNotification("item/completed", ({ threadId, turnId, item }) =>
     Effect.sync(() => {
-      if (threadId === thread.id && item.type === "agentMessage") answer = item.text;
+      if (threadId === thread.id && item.type === "agentMessage") answers.set(turnId, item.text);
     }),
   );
   yield* client.handleServerNotification("turn/completed", ({ threadId, turn }) => {
-    if (threadId !== thread.id || finished === null) return Effect.void;
+    if (threadId !== thread.id) return Effect.void;
+    // It may end before the request that started it returns.
     return (
       turn.status === "completed"
-        ? Deferred.succeed(finished, answer)
+        ? Deferred.succeed(turnOf(turn.id), answers.get(turn.id) ?? "")
         : Deferred.fail(
-            finished,
+            turnOf(turn.id),
             new DictationReviewError({ reason: turn.error?.message ?? turn.status }),
           )
     ).pipe(Effect.asVoid);
+  });
+  const askTurn = Effect.fn("DictationReview.askTurn")(function* (text: string) {
+    const { turn } = yield* client
+      .request("turn/start", {
+        threadId: thread.id,
+        input: [{ type: "text", text }],
+        effort: "none",
+        outputSchema: OUTPUT_SCHEMA,
+      })
+      .pipe(Effect.timeout(REVIEW_TIMEOUT));
+    return yield* Deferred.await(turnOf(turn.id)).pipe(
+      Effect.timeout(REVIEW_TIMEOUT),
+      Effect.tapErrorTag("TimeoutError", () =>
+        client
+          .request("turn/interrupt", { threadId: thread.id, turnId: turn.id })
+          .pipe(Effect.ignore),
+      ),
+      Effect.ensuring(
+        Effect.sync(() => {
+          turns.delete(turn.id);
+          answers.delete(turn.id);
+        }),
+      ),
+    );
   });
 
   const settings = yield* ServerSettingsService;
@@ -179,20 +223,10 @@ export const openDictationReviewer = Effect.fn("DictationReview.open")(function*
   const oneAtATime = yield* Semaphore.make(1);
   const review = Effect.fn("DictationReview.review")(
     function* (before: string, text: string) {
-      const turn = yield* Deferred.make<string, DictationReviewError>();
       const { words, block } = yield* newVocabulary;
-      finished = turn;
-      answer = "";
-      const read = Effect.gen(function* () {
-        yield* client.request("turn/start", {
-          threadId: thread.id,
-          input: [{ type: "text", text: `${block}<before>${before}</before>\n<new>${text}</new>` }],
-          effort: "none",
-          outputSchema: OUTPUT_SCHEMA,
-        });
-        return yield* Deferred.await(turn);
-      });
-      const [elapsed, reply] = yield* read.pipe(Effect.timeout(REVIEW_TIMEOUT), Effect.timed);
+      const [elapsed, reply] = yield* askTurn(
+        `${block}<before>${asData(before)}</before>\n<new>${asData(text)}</new>`,
+      ).pipe(Effect.timed);
       const { doubts, names, correction } = yield* decodeAnswer(reply);
       yield* Effect.logInfo("dictation reviewed", {
         elapsed: String(elapsed),

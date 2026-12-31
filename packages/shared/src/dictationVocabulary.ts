@@ -77,6 +77,25 @@ const WORD = /[\p{L}\p{M}\p{N}]+/gu;
 /** Not "C++" or ".NET": without the signs they are other words. */
 const ONLY_WORDS = /^[\p{L}\p{M}\p{N} -]+$/u;
 
+/** How many letters precede each place where `separator` parts `text`. */
+function breaksOf(text: string, separator: RegExp): number[] {
+  let letters = 0;
+  return text.split(separator).map((part) => (letters += soundKey(part).length));
+}
+/** Between words, and inside "ArchLinux" or "GPT4". */
+const TERM_BREAK = /[\s-]+|(?<=\p{Ll})(?=\p{Lu})|(?<=\p{L})(?=\p{N})|(?<=\p{N})(?=\p{L})/u;
+
+/** Whether words said apart are the term's own parts: "a Na Paz" is not "Ana Paz". */
+function isSaidInParts(said: string, term: string): boolean {
+  const parts = breaksOf(term, TERM_BREAK);
+  return breaksOf(said, /[\s-]+/).every((letters) => parts.includes(letters));
+}
+
+/** Joined to more by a sign, as in "nimbus-api" or "nimbus.ts": part of another name. */
+const isPartOfName = (text: string, start: number, end: number) =>
+  /[\p{L}\p{N}][-_./@\\]$/u.test(text.slice(0, start)) ||
+  /^[-_./@\\][\p{L}\p{N}]/u.test(text.slice(end));
+
 /** Writes the user's words their way where `text` has them with other capitals, accents or spaces. */
 export function spellDictationWords(text: string, words: ReadonlyArray<DictationWord>): string {
   const terms = words.map(({ term }) => term).filter((term) => ONLY_WORDS.test(term));
@@ -95,7 +114,9 @@ export function spellDictationWords(text: string, words: ReadonlyArray<Dictation
       const { end } = heard[last]!;
       const said = text.slice(start, end);
       const term = ONLY_WORDS.test(said) ? spelling.get(soundKey(said)) : undefined;
-      if (term === undefined) continue;
+      if (term === undefined || !isSaidInParts(said, term) || isPartOfName(text, start, end)) {
+        continue;
+      }
       spelled += text.slice(copied, start) + term;
       copied = end;
       first = last;

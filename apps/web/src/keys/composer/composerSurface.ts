@@ -568,6 +568,7 @@ function handleNormalKey(token: string): boolean {
     forgetUndoneInserts(editor, depthBefore);
     const previousPrompt = promptOf(current.snapshot);
     recordUndoState(previousPrompt, collapsedCursorOf(current.snapshot, beforeOffset));
+    startHistoryStep(editor);
     applyingEdit = true;
     let snapshot: ComposerDocSnapshot;
     try {
@@ -609,6 +610,7 @@ function handleNormalKey(token: string): boolean {
     paintHighlight("mesura-composer-visual", []);
     markComposerVimMode(null);
     const snapshot = session!.snapshot;
+    if (!changed) startHistoryStep(editor);
     placeCaret(editor, pmPositionAt(snapshot, offset));
     if (!changed) insertStartOffset = collapsedCursorOf(snapshot, offset);
     session = null;
@@ -630,12 +632,27 @@ function visualSelectionStart(text: string): number | null {
 
 /** The editor's history as it was before `cw`, `o` or `i`, whose typing is one step with it. */
 let insertDepth: number | null = null;
-const insertSteps = new WeakMap<Editor, { readonly from: number; readonly to: number }[]>();
+interface InsertSteps {
+  /** One editor shows many drafts, each with a history of its own. */
+  readonly draftKey: string;
+  readonly steps: ReadonlyArray<{ readonly from: number; readonly to: number }>;
+}
+const insertSteps = new WeakMap<Editor, InsertSteps>();
+
+function insertStepsOf(editor: Editor): InsertSteps["steps"] {
+  const known = insertSteps.get(editor);
+  return known?.draftKey === undoDraftKey() ? known.steps : [];
+}
 
 /** A new edit after an undo replaces the steps that were undone. */
 function forgetUndoneInserts(editor: Editor, depth: number): void {
-  const steps = insertSteps.get(editor)?.filter((step) => step.to <= depth);
-  if (steps) insertSteps.set(editor, steps);
+  const steps = insertStepsOf(editor).filter((step) => step.to <= depth);
+  insertSteps.set(editor, { draftKey: undoDraftKey(), steps });
+}
+
+/** What a command writes is not one step with an edit made right before it. */
+function startHistoryStep(editor: Editor): void {
+  if (draftHasLiveWords(editor.state)) editor.view.dispatch(closeHistory(editor.state.tr));
 }
 
 function noteInsertStep(editor: Editor): void {
@@ -644,15 +661,18 @@ function noteInsertStep(editor: Editor): void {
   if (from === null || !draftHasLiveWords(editor.state)) return;
   const to = undoDepth(editor.state);
   if (to > from) forgetUndoneInserts(editor, from);
-  if (to - from > 1) insertSteps.set(editor, [...(insertSteps.get(editor) ?? []), { from, to }]);
+  if (to - from > 1) {
+    const steps = [...insertStepsOf(editor), { from, to }];
+    insertSteps.set(editor, { draftKey: undoDraftKey(), steps });
+  }
   // What follows starts a step of its own.
-  editor.view.dispatch(closeHistory(editor.state.tr));
+  startHistoryStep(editor);
 }
 
 /** One Vim step through the editor's own history. False when there is none. */
 function stepEditorHistory(editor: Editor, isUndo: boolean): boolean {
   const depth = undoDepth(editor.state);
-  const insert = insertSteps.get(editor)?.find((step) => (isUndo ? step.to : step.from) === depth);
+  const insert = insertStepsOf(editor).find((step) => (isUndo ? step.to : step.from) === depth);
   const target = isUndo ? (insert?.from ?? depth - 1) : (insert?.to ?? depth + 1);
   let hasMoved = false;
   while (undoDepth(editor.state) !== target) {
@@ -787,16 +807,28 @@ function acceptDoubtAtCursor(current: Session): boolean {
   return true;
 }
 
-/** The selected words, or the one under the cursor, as Vim's own `zg` takes them. */
 /** Teaches dictation a word of the draft, and comes back from the dialog in the mode it left. */
 export function teachWord(editor: Editor, range?: { from: number; to: number }): void {
-  const normalOffset = composerNormalOffset();
+  const draftKey = undoDraftKey();
+  const current = composerNormalOffset() === null ? null : session;
+  // Words may land before the cursor while the dialog is open.
+  let position = current ? pmPositionAt(current.snapshot, currentOffset()) : null;
+  const follow = ({ transaction }: { readonly transaction: Transaction }) => {
+    if (position !== null) position = transaction.mapping.map(position);
+  };
+  editor.on("transaction", follow);
   // Asked for as the dialog closes: a key typed in it would cancel an earlier resume.
-  teachWordInDraft(editor, range, () => {
-    if (normalOffset !== null) resumeComposerNormalOnFocus(normalOffset);
+  teachWordInDraft(editor, { draftKey, range }, () => {
+    editor.off("transaction", follow);
+    if (position === null || editor.isDestroyed || undoDraftKey() !== draftKey) return;
+    const snapshot = snapshotComposerDoc(editor.state.doc);
+    resumeComposerNormalOnFocus(
+      collapsedCursorOf(snapshot, offsetAtPmPosition(snapshot, position)),
+    );
   });
 }
 
+/** The selected words, or the one under the cursor, as Vim's own `zg` takes them. */
 function teachWordAtCursor(): void {
   const current = currentSession();
   if (!current) return;

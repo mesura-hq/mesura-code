@@ -131,6 +131,18 @@ describe("composer Vim over rich text", () => {
     expect(vimText(fixture)).toBe(changed);
   });
 
+  it("u takes back one command at a time beside dictated words, however fast they came", async () => {
+    await using fixture = await mountVimComposer("alpha beta");
+    const { state, view } = fixture.editor();
+    view.dispatch(beginLiveWords(state, "recording", null));
+    await fixture.keys("<Esc>", "g", "g", "0", "x", "x");
+    expect(vimText(fixture)).toBe("pha beta");
+    await fixture.keys("u");
+    expect(vimText(fixture)).toBe("lpha beta");
+    await fixture.keys("u");
+    expect(vimText(fixture)).toBe("alpha beta");
+  });
+
   it("a task list reads as its tasks' text, without the checkbox labels", async () => {
     await using fixture = await mountVimComposer("- [ ] first task\n- [ ] second task");
     expect(vimText(fixture)).toBe("first task\nsecond task");

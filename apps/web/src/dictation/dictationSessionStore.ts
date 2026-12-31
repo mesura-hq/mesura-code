@@ -104,7 +104,7 @@ export interface OwnDictationJob {
    * stays, shown as failed, until Retry starts it from the audio this tab kept, or Discard.
    */
   readonly notStarted?: string | undefined;
-  /** The live words already in the draft before the marker: the final text adds only the rest. */
+  /** The words heard so far that the draft holds before the marker, for a page that reloads. */
   readonly wordsInDraft?: string;
   /** Set when the recording stopped in a question card: the marker is in that answer. */
   readonly question?: DictationQuestionAnswer;

@@ -3,6 +3,8 @@ import { addDictationWord, type DictationWord } from "@t3tools/shared/dictationV
 import type { Editor } from "@tiptap/core";
 import { create } from "zustand";
 
+import { useComposerDraftStore } from "~/composerDraftStore";
+
 import {
   dismissLiveDoubt,
   doubtAtCaret,
@@ -10,13 +12,14 @@ import {
   markWordToCheck,
   readLiveDoubts,
 } from "./liveWords";
+import { draftTargetOfKey } from "./storedDraft";
 
 /** The open "Add word to dictation" dialog, asked for from the palette or a draft. */
 export interface AddWordRequest {
   /** `null`: the server that dictation writes into, else the first one. */
   readonly environmentId: EnvironmentId | null;
   readonly term: string;
-  /** Gets the word as it was saved. */
+  /** Gets the word once the server saved it. */
   readonly onAdded?: (term: string) => void;
   readonly onClose?: () => void;
 }
@@ -67,13 +70,27 @@ export function closeAddDictationWord(): void {
   request?.onClose?.();
 }
 
+/** The server that a draft's messages go to. */
+function environmentOfDraft(draftKey: string): EnvironmentId | null {
+  const target = draftTargetOfKey(draftKey);
+  return typeof target === "string"
+    ? (useComposerDraftStore.getState().draftThreadsByThreadKey[target]?.environmentId ?? null)
+    : target.environmentId;
+}
+
 /**
  * Teaches dictation a word of the draft: `range`, or the marked word at the caret. The mark follows
  * the word while the dialog is open and more words arrive, so the new spelling lands on it.
  */
 export function teachWordInDraft(
   editor: Editor,
-  range: { readonly from: number; readonly to: number } | undefined,
+  {
+    draftKey,
+    range,
+  }: {
+    readonly draftKey: string;
+    readonly range: { readonly from: number; readonly to: number } | undefined;
+  },
   onClose: () => void,
 ): void {
   let word: LiveDoubt | null = range ? null : doubtAtCaret(editor.state);
@@ -87,7 +104,7 @@ export function teachWordInDraft(
   }
   const taught = word;
   openAddDictationWord({
-    environmentId: null,
+    environmentId: environmentOfDraft(draftKey),
     onClose,
     term: taught?.likely ?? taught?.word ?? "",
     onAdded: (term) => {

@@ -9,6 +9,7 @@ import {
 } from "@tiptap/pm/state";
 import type { Mappable } from "@tiptap/pm/transform";
 
+import { isHeardAlike } from "@t3tools/shared/dictationVocabulary";
 import { splitWords, wordChanges } from "./wordChanges";
 
 /**
@@ -25,10 +26,15 @@ export interface LiveWord {
   readonly to: number;
   /** The user changed or deleted it; no transcript writes it again. */
   readonly owned: boolean;
+  /** A correction the user said aloud changed it, not their hands. */
+  readonly corrected?: boolean;
 }
 
 export interface LiveWords {
+  /** One for each word of the last transcript. */
   readonly words: ReadonlyArray<LiveWord>;
+  /** Words the user changed or deleted that the last transcript lacks: a later one may bring them. */
+  readonly omitted: ReadonlyArray<LiveWord>;
   readonly start: number;
   /** Where the next word goes. */
   readonly end: number;
@@ -88,11 +94,12 @@ export function liveWordsPlugin(): Plugin<LiveWordsPluginState> {
             ? previous.settled
             : new Set([...previous.settled, settledWord]);
         const isRewrite = rewritesDocument(tr);
+        const isCorrection = tr.getMeta(SPOKEN_CORRECTION) === true;
         const doubts =
           (tr.getMeta(DOUBTS) as ReadonlyArray<LiveDoubt> | undefined) ??
           (tr.docChanged && previous.doubts.length > 0
             ? isRewrite
-              ? findDoubts(previous.doubts, tr.doc)
+              ? findDoubts(previous.doubts, tr.before, tr.doc)
               : carryDoubts(previous.doubts, tr.mapping, tr.doc)
             : previous.doubts);
         const written = tr.getMeta(liveWordsKey) as LiveWordsById | undefined;
@@ -101,8 +108,7 @@ export function liveWordsPlugin(): Plugin<LiveWordsPluginState> {
           return { regions: written, touched, landed: true, doubts, settled };
         }
         const moved = tr.selectionSet && !tr.selection.eq(before.selection);
-        const touched =
-          previous.touched || (!tr.getMeta(SPOKEN_CORRECTION) && (tr.docChanged || moved));
+        const touched = previous.touched || (!isCorrection && (tr.docChanged || moved));
         if (!tr.docChanged) {
           return touched === previous.touched &&
             doubts === previous.doubts &&
@@ -120,7 +126,7 @@ export function liveWordsPlugin(): Plugin<LiveWordsPluginState> {
               id,
               isRewrite
                 ? findRegion(region, tr.before, tr.doc)
-                : carryThroughEdit(region, tr.mapping, tr.doc),
+                : carryThroughEdit(region, tr.mapping, tr.doc, isCorrection),
             ]),
           ),
         };
@@ -139,11 +145,15 @@ export function draftHasLiveWords(state: EditorState): boolean {
 }
 
 function writeRegion(tr: Transaction, state: EditorState, id: string, region: LiveWords | null) {
-  const { [id]: _previous, ...others } = liveWordsKey.getState(state)?.regions ?? {};
-  // Another recording's words may sit after these ones.
+  const { [id]: previous, ...others } = liveWordsKey.getState(state)?.regions ?? {};
   const regions: Record<string, LiveWords> = {};
   for (const [otherId, other] of Object.entries(others)) {
-    regions[otherId] = moveRegion(other, tr.mapping);
+    const moved = moveRegion(other, tr.mapping);
+    // Two recordings may meet at one position: what one writes there is not the other's.
+    const isBefore = previous !== undefined && other.end <= previous.start;
+    regions[otherId] = isBefore
+      ? { ...moved, end: tr.mapping.map(other.end, -1) }
+      : { ...moved, start: tr.mapping.map(other.start, 1) };
   }
   if (region) regions[id] = region;
   return tr.setMeta(liveWordsKey, regions).setMeta("addToHistory", false);
@@ -158,6 +168,7 @@ const moveWord = (word: LiveWord, mapping: Mappable): LiveWord => {
 const moveRegion = (region: LiveWords, mapping: Mappable): LiveWords => ({
   ...region,
   words: region.words.map((word) => moveWord(word, mapping)),
+  omitted: region.omitted.map((word) => moveWord(word, mapping)),
   // Before the first word there are no spaces yet: what is typed there goes ahead of the place.
   start: mapping.map(region.start, region.words.length === 0 ? 1 : -1),
   end: mapping.map(region.end, 1),
@@ -211,13 +222,22 @@ function isAsHeard(doc: ProseMirrorNode, word: LiveWord): boolean {
   );
 }
 
-function carryThroughEdit(region: LiveWords, mapping: Mappable, doc: ProseMirrorNode): LiveWords {
+function carryThroughEdit(
+  region: LiveWords,
+  mapping: Mappable,
+  doc: ProseMirrorNode,
+  isCorrection: boolean,
+): LiveWords {
   const moved = moveRegion(region, mapping);
   return {
     ...moved,
-    words: moved.words.map((word) =>
-      word.owned || isAsHeard(doc, word) ? word : { ...word, owned: true },
-    ),
+    words: moved.words.map((word, index) => {
+      if (word.owned || isAsHeard(doc, word)) return word;
+      if (!isCorrection) return { ...word, owned: true };
+      // A correction writes the character before its phrase again: that word did not change.
+      const whole = { ...word, to: mapping.map(region.words[index]!.to, 1) };
+      return isAsHeard(doc, whole) ? whole : { ...word, owned: true, corrected: true };
+    }),
   };
 }
 
@@ -228,6 +248,7 @@ export function beginLiveWords(state: EditorState, id: string, at: number | null
   const place = at ?? tr.selection.to;
   return writeRegion(tr, state, id, {
     words: [],
+    omitted: [],
     start: place,
     end: place,
     spaceBefore: false,
@@ -299,6 +320,31 @@ export function hasTouchedDraft(state: EditorState): boolean {
   return liveWordsKey.getState(state)?.touched ?? false;
 }
 
+/** The last transcript's words and the ones it left out, in the order they were heard. */
+const everyWord = ({ words, omitted }: LiveWords) =>
+  [
+    ...omitted.map((word) => ({ word, isOmitted: true })),
+    ...words.map((word) => ({ word, isOmitted: false })),
+  ].toSorted(({ word: left }, { word: right }) => left.from - right.from || left.to - right.to);
+
+/**
+ * Which new word each old one became, by index; `null` for one that is gone. A word the user
+ * deleted stands only for one that sounds like it: another word heard there is a new one.
+ */
+function pairWords(old: ReadonlyArray<LiveWord>, next: ReadonlyArray<string>) {
+  let taken = 0;
+  const pairs = old.map((word) => {
+    const text = next[taken];
+    const isDeleted = word.owned && word.to <= word.from;
+    if (text === undefined || (isDeleted && !isHeardAlike(word.heard, text))) {
+      return { word, index: null };
+    }
+    taken += 1;
+    return { word, index: taken - 1 };
+  });
+  return { pairs, taken };
+}
+
 /**
  * Brings the draft to a newer transcript. Works from the last change to the first, so positions
  * before each change stay valid while it is made.
@@ -312,12 +358,18 @@ export function hearTranscript(
   if (!region) return null;
   const confirmed = splitWords(heard.confirmed);
   const next = [...confirmed, ...splitWords(heard.provisional)];
-  const old = region.words;
+  const old = everyWord(region);
   const changes = wordChanges(
-    old.map((word) => word.heard),
+    old.map(({ word }) => word.heard),
     next,
   );
-  if (changes.length === 0 && confirmed.length === region.confirmedCount) return null;
+  if (
+    changes.length === 0 &&
+    confirmed.length === region.confirmedCount &&
+    region.omitted.length === 0
+  ) {
+    return null;
+  }
 
   const { tr } = state;
   const caret = state.selection.empty ? state.selection.from : null;
@@ -325,14 +377,20 @@ export function hearTranscript(
   const written = new Map<number, { word: LiveWord; steps: number }>();
   const write = (index: number, word: LiveWord) =>
     written.set(index, { word, steps: tr.mapping.maps.length });
+  const omitted: LiveWord[] = [];
   let end: { at: number; steps: number } | null = null;
   let { start, spaceBefore, spaceAfter } = region;
 
   for (const change of changes.toReversed()) {
-    const paired = Math.min(change.oldTo - change.oldFrom, change.newTo - change.newFrom);
-    const extra = next.slice(change.newFrom + paired, change.newTo);
+    const replaced = old.slice(change.oldFrom, change.oldTo);
+    omitted.push(...replaced.flatMap(({ word, isOmitted }) => (isOmitted ? [word] : [])));
+    const { pairs, taken } = pairWords(
+      replaced.flatMap(({ word, isOmitted }) => (isOmitted ? [] : [word])),
+      next.slice(change.newFrom, change.newTo),
+    );
+    const extra = next.slice(change.newFrom + taken, change.newTo);
     if (extra.length > 0) {
-      const following = old[change.oldTo];
+      const following = old[change.oldTo]?.word;
       const at = following ? following.from : region.end;
       const isFirst = old.length === 0;
       const before = isInk(characterAt(tr.doc, at - 1)) || (isFirst && caret === at) ? " " : "";
@@ -344,7 +402,7 @@ export function hearTranscript(
       tr.insertText(`${before}${extra.join(" ")}${after}`, at);
       let from = at + before.length;
       extra.forEach((text, offset) => {
-        write(change.newFrom + paired + offset, {
+        write(change.newFrom + taken + offset, {
           heard: text,
           from,
           to: from + text.length,
@@ -355,11 +413,18 @@ export function hearTranscript(
       if (!following) end = { at: from - 1, steps: tr.mapping.maps.length };
       if (isFirst) start = at + before.length;
     }
-    for (let index = change.oldTo - 1; index >= change.oldFrom + paired; index -= 1) {
-      const word = old[index]!;
-      if (word.owned) continue;
+    for (const { word, index } of pairs.toReversed()) {
+      if (index !== null) {
+        const text = next[change.newFrom + index]!;
+        if (!word.owned) replaceWord(tr, word, text);
+        write(change.newFrom + index, {
+          ...word,
+          heard: text,
+          to: word.owned ? word.to : word.from + text.length,
+        });
+      } else if (word.owned) omitted.push(word);
       // The first word leaves with the space after it: the one before is the place's edge.
-      if (word.from > region.start) {
+      else if (word.from > region.start) {
         const from = characterAt(tr.doc, word.from - 1) === " " ? word.from - 1 : word.from;
         tr.delete(from, word.to);
       } else {
@@ -367,16 +432,6 @@ export function hearTranscript(
         const to = !isAlone && characterAt(tr.doc, word.to) === " " ? word.to + 1 : word.to;
         tr.delete(word.from, to);
       }
-    }
-    for (let offset = paired - 1; offset >= 0; offset -= 1) {
-      const word = old[change.oldFrom + offset]!;
-      const text = next[change.newFrom + offset]!;
-      if (!word.owned) replaceWord(tr, word, text);
-      write(change.newFrom + offset, {
-        ...word,
-        heard: text,
-        to: word.owned ? word.to : word.from + text.length,
-      });
     }
   }
 
@@ -392,7 +447,7 @@ export function hearTranscript(
     if (entry) {
       words.push(moveWord(entry.word, tr.mapping.slice(entry.steps)));
     } else {
-      words.push(moveWord(old[oldIndex]!, tr.mapping));
+      words.push(moveWord(old[oldIndex]!.word, tr.mapping));
       oldIndex += 1;
     }
   }
@@ -403,6 +458,7 @@ export function hearTranscript(
   }
   return writeRegion(tr, state, id, {
     words,
+    omitted: omitted.map((word) => moveWord(word, tr.mapping)),
     start,
     end: nextEnd,
     spaceBefore,
@@ -566,12 +622,59 @@ function lastSaid(text: string, phrase: string): { from: number; to: number } | 
   return said ? { from: said.index, to: said.index + said[0].length } : null;
 }
 
-/** An apology heard in an earlier group of words than the correction it opens. */
-const APOLOGY = /(?<!\p{L})(?:perd[oó]n|correcci[oó]n|mejor dicho|sorry)[\s,.;:]*$/iu;
+const APOLOGIES = "(?:perd[oó]n|correcci[oó]n|mejor dicho|sorry)";
+/** An apology in a clause of its own, heard in an earlier group of words than the correction. */
+const APOLOGY = new RegExp(`(?<=(?:^|[.,;:?!\\n])\\s*)${APOLOGIES}[\\s,.;:]*$`, "iu");
+const OPENING_APOLOGY = new RegExp(`^${APOLOGIES}(?!\\p{L})[\\s,.;:]*`, "iu");
+
+/** Phrases that may open a spoken correction: without one the model's correction is not taken. */
+export const CORRECTION_CUE =
+  /(?<!\p{L})(?:perd[oó]n|sorry|quise decir|quiero decir|mejor dicho|correcci[oó]n|corrijo|correg[ií]|me equivoqu[eé]|i meant?|correction|no,? \S+ no)(?!\p{L})/iu;
+
+/**
+ * Where `text` says the correction, with an apology the model left out. `null` when it holds more
+ * than a correction: another sentence of the message, which would be deleted with it.
+ */
+function findSpokenPhrase(text: string, spoken: string): { from: number; to: number } | null {
+  const said = lastSaid(text, spoken);
+  if (!said) return null;
+  const from = APOLOGY.exec(text.slice(0, said.from))?.index ?? said.from;
+  const phrase = text.slice(from, said.to);
+  const [, ...later] = phrase.replace(OPENING_APOLOGY, "").split(/(?<=[.?!])\s+/);
+  const isOnlyCorrection = later.every((sentence) => /^no(?!\p{L})/iu.test(sentence));
+  return CORRECTION_CUE.test(phrase) && isOnlyCorrection ? { from, to: said.to } : null;
+}
+
+/** Whether the user has finished saying it: a sentence end follows the phrase, not more of it. */
+export function isCorrectionWhole(state: EditorState, id: string, spoken: string): boolean {
+  const text = liveWordsText(state, id);
+  const phrase = findSpokenPhrase(text, spoken);
+  return phrase !== null && /^[)"»\s]*(?:[.?!…\n]|$)/u.test(text.slice(phrase.to));
+}
+
+/** Whether dictation wrote every character between two positions, and nobody changed any. */
+function isAsDictated(state: EditorState, region: LiveWords, from: number, to: number): boolean {
+  const words = region.words.filter((word) => !word.owned && word.from < to && from < word.to);
+  for (let position = from; position < to; position += 1) {
+    if (!isInk(characterAt(state.doc, position))) continue;
+    if (!words.some((word) => word.from <= position && position < word.to)) return false;
+  }
+  return true;
+}
+
+/** Where the last of the words heard before `end` that say `phrase` starts now. */
+function lastHeardAt(region: LiveWords, phrase: string, end: number): number | null {
+  const words = region.words.filter((word) => !word.corrected && word.from < end);
+  const said = lastSaid(words.map((word) => word.heard).join(" "), phrase);
+  if (!said) return null;
+  let offset = 0;
+  return words.find((word) => (offset += word.heard.length + 1) > said.from)?.from ?? null;
+}
 
 /**
  * Applies a correction the user said aloud as if they had typed it: the words become theirs, and
- * undo brings back what was heard. `null` when the words are no longer there.
+ * undo brings back what was heard. `null` when the words are no longer there, or the user already
+ * changed them by hand.
  */
 export function applySpokenCorrection(
   state: EditorState,
@@ -581,18 +684,24 @@ export function applySpokenCorrection(
   const region = readLiveWords(state, id);
   if (!region) return null;
   const { text, positions } = shownWords(state, region);
-  const spoken = lastSaid(text, correction.spoken);
-  if (!spoken) return null;
-  const from = APOLOGY.exec(text.slice(0, spoken.from))?.index ?? spoken.from;
-  const message = text.slice(0, from);
+  const phrase = findSpokenPhrase(text, correction.spoken);
+  if (!phrase) return null;
+  const phraseStart = positions[phrase.from]!;
+  if (!isAsDictated(state, region, phraseStart, positions[phrase.to - 1]! + 1)) return null;
+  const message = text.slice(0, phrase.from);
   const wrong = lastSaid(message, correction.wrong);
   if (!wrong) return null;
+  const heardAt = lastHeardAt(region, correction.wrong, phraseStart);
+  if (heardAt !== null && positions[wrong.from]! < heardAt) return null;
   const { tr } = state;
-  const lead = /[\s,]*$/.exec(message)![0].length;
+  const kept = phrase.from - /[\s,]*$/.exec(message)![0].length - 1;
   // "jueves. Perdón, quise decir X." leaves one full stop, not two.
   const endsSentence = /[.?!]\s*$/.test(message);
-  const punctuation = endsSentence ? /^[.,;]*/.exec(text.slice(spoken.to))![0].length : 0;
-  tr.delete(positions[from - lead]!, positions[spoken.to + punctuation - 1]! + 1);
+  const punctuation = endsSentence ? /^[.,;]*/.exec(text.slice(phrase.to))![0].length : 0;
+  const end = positions[phrase.to + punctuation - 1]! + 1;
+  // The character before the phrase is written again: undo then has a place to put the phrase
+  // back that is not the edge where later words land.
+  tr.insertText(text[kept]!, positions[kept]!, end);
   tr.insertText(correction.right, positions[wrong.from]!, positions[wrong.to - 1]! + 1);
   return tr.setMeta(SPOKEN_CORRECTION, true);
 }
@@ -627,11 +736,10 @@ const wordsOf = (doc: ProseMirrorNode) => {
   return words;
 };
 
-/** The place's words in a document that was written anew, by their text and order. */
-function findRegion(region: LiveWords, before: ProseMirrorNode, doc: ProseMirrorNode): LiveWords {
-  const shown = wordsOf(doc);
+/** Where each word of `before` went in `doc`, by the position it had; without the ones that left. */
+function alignWords(before: ProseMirrorNode, doc: ProseMirrorNode): Map<number, number> {
   const earlier = wordsOf(before);
-  // Aligns the whole drafts: a word typed outside the place may read the same as one inside.
+  const shown = wordsOf(doc);
   const found = new Map<number, number>();
   let oldIndex = 0;
   let newIndex = 0;
@@ -645,33 +753,103 @@ function findRegion(region: LiveWords, before: ProseMirrorNode, doc: ProseMirror
     oldIndex = change.oldTo;
     newIndex = change.newTo;
   }
-  const resolved = doc.resolve(Math.max(0, doc.content.size - (before.content.size - region.end)));
-  const fallback = Selection.near(resolved, -1).to;
-  const lastWord = region.words.at(-1);
-  const lastFrom = lastWord && found.get(lastWord.from);
-  const end = lastFrom === undefined ? fallback : lastFrom + (region.end - lastWord!.from);
-  let position = end;
-  const words = region.words.toReversed().map((word): LiveWord => {
-    const from = found.get(word.from);
-    if (from === undefined) return { ...word, from: position, to: position, owned: true };
-    position = from;
-    return { ...word, from, to: from + (word.to - word.from) };
-  });
-  return { ...region, words: words.toReversed(), start: position, end };
+  return found;
 }
 
-/** The doubts in a document that was written anew: each word's first place not taken yet. */
-function findDoubts(doubts: ReadonlyArray<LiveDoubt>, doc: ProseMirrorNode): LiveDoubt[] {
-  const found: LiveDoubt[] = [];
-  doc.descendants((node, position) => {
-    if (!node.isText) return;
-    for (const doubt of doubts) {
-      for (const at of wholeWordsIn(node.text!, doubt.word)) {
-        const from = position + at;
-        if (found.some((other) => other.from === from)) continue;
-        found.push({ ...doubt, from, to: from + doubt.word.length });
+/** The place's words in a document that was written anew, by their text and order. */
+function findRegion(region: LiveWords, before: ProseMirrorNode, doc: ProseMirrorNode): LiveWords {
+  // Aligns the whole drafts: a word typed outside the place may read the same as one inside.
+  const found = alignWords(before, doc);
+  const earlier = wordsOf(before);
+  // The place ends after the last word before its end that is still there, never inside a word.
+  const lastLeft = earlier.findLast(({ from }) => from < region.end && found.has(from));
+  const following = earlier.find(({ from }) => from >= region.end && found.has(from));
+  const end = lastLeft
+    ? found.get(lastLeft.from)! + lastLeft.text.length
+    : following
+      ? found.get(following.from)!
+      : Selection.atEnd(doc).to;
+  let position = end;
+  const placed = everyWord(region)
+    .toReversed()
+    .map(({ word, isOmitted }) => {
+      const from = found.get(word.from);
+      if (from === undefined) {
+        return { word: { ...word, from: position, to: position, owned: true }, isOmitted };
       }
+      position = from;
+      return { word: { ...word, from, to: from + (word.to - word.from) }, isOmitted };
+    })
+    .toReversed();
+  return {
+    ...region,
+    words: placed.flatMap(({ word, isOmitted }) => (isOmitted ? [] : [word])),
+    omitted: placed.flatMap(({ word, isOmitted }) => (isOmitted ? [word] : [])),
+    start: position,
+    end,
+  };
+}
+
+/**
+ * The place of a recording whose words were followed in another page: `heard`, as they were
+ * written, are the last ones before `end`. One that reads otherwise now is the user's.
+ */
+export function recoverLiveWords(
+  doc: ProseMirrorNode,
+  end: number,
+  heard: ReadonlyArray<string>,
+): LiveWords {
+  const shown = wordsOf(doc).filter(({ from, text }) => from + text.length <= end);
+  const lastEnd = shown.at(-1);
+  const place = lastEnd ? lastEnd.from + lastEnd.text.length : end;
+  // Aligned from the end, where they are: the user's own words before them may read the same.
+  const changes = wordChanges(heard.toReversed(), shown.map(({ text }) => text).toReversed());
+  const words: LiveWord[] = [];
+  let position = place;
+  let change = 0;
+  let shownIndex = 0;
+  heard.toReversed().forEach((text, index) => {
+    while (changes[change] && index >= changes[change]!.oldTo) {
+      shownIndex = changes[change]!.newTo + (index - changes[change]!.oldTo);
+      change += 1;
     }
+    const current = changes[change];
+    const isChanged = current !== undefined && index >= current.oldFrom;
+    const at = isChanged ? current.newFrom + (index - current.oldFrom) : shownIndex++;
+    // Of the words before the place, only as many as were changed here can stand for them.
+    const isThere = !isChanged || (at < current.newTo && current.oldTo < heard.length);
+    const from = isThere ? shown.at(-1 - at)!.from : position;
+    const to = isThere ? from + shown.at(-1 - at)!.text.length : position;
+    position = from;
+    words.unshift({ heard: text, from, to, owned: isChanged });
   });
-  return found.toSorted((left, right) => left.from - right.from);
+  return {
+    words,
+    omitted: [],
+    start: position,
+    end: place,
+    spaceBefore: false,
+    spaceAfter: false,
+    confirmedCount: heard.length,
+  };
+}
+
+/** The doubts in a document that was written anew, each where its own word went. */
+function findDoubts(
+  doubts: ReadonlyArray<LiveDoubt>,
+  before: ProseMirrorNode,
+  doc: ProseMirrorNode,
+): LiveDoubt[] {
+  const found = alignWords(before, doc);
+  const earlier = wordsOf(before);
+  return doubts.flatMap((doubt) => {
+    const token = earlier.findLast(({ from }) => from <= doubt.from);
+    const start = token && found.get(token.from);
+    if (start === undefined) return [];
+    const from = start + (doubt.from - token!.from);
+    const to = from + doubt.word.length;
+    const isSame =
+      to <= doc.content.size && doc.textBetween(from, to, "\n", "\uFFFC") === doubt.word;
+    return isSame ? [{ ...doubt, from, to }] : [];
+  });
 }

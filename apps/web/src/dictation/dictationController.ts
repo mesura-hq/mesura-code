@@ -66,11 +66,11 @@ import {
   deliverLiveDraft,
   forgetLiveDraft,
   isRecordingInto,
-  missingLiveWords,
   placeLiveDraftMarker,
   prepareLiveDraft,
   settleLiveDraft,
   stopLiveDraft,
+  withdrawLiveDraft,
 } from "./liveDraft";
 import {
   forgetStoppedTranscript,
@@ -284,9 +284,17 @@ function bindRecordingThread() {
   return thread;
 }
 
+/**
+ * The new-thread draft that holds the words of an unbound recording: once they are there, the
+ * recording ends there too, wherever the user goes.
+ */
+let composerWithWords: DictationComposer | null = null;
+/** What the last publication named, to know it once the user has left it. */
+let publishedComposer: DictationComposer | null = null;
+
 /** The composer a recording stopped now drops its marker into. */
 function recordingComposer(): DictationComposer | null {
-  if (!recordingThread) return selected;
+  if (!recordingThread) return composerWithWords ?? selected;
   const { composer, thread, environmentId } = recordingThread;
   return (
     composer ?? {
@@ -300,7 +308,12 @@ function recordingComposer(): DictationComposer | null {
 
 /** Tells the composers which of them shows the live words: the one the marker would go into. */
 function publishLiveTranscriptDraft() {
+  const held = composerWithWords ?? (recordingThread ? null : publishedComposer);
+  if (held && isRecordingInto(composerTargetKey(held.draftTarget))) {
+    composerWithWords = chatOfDraft(held.draftTarget) ?? leftTheScreen(held);
+  }
   const composer = recordingComposer();
+  publishedComposer = composer;
   const onScreen = composer?.insertSlot && !composer.question;
   const draftKey = onScreen ? composerTargetKey(composer.draftTarget) : null;
   if (useLiveTranscriptStore.getState().draftKey !== draftKey) {
@@ -659,6 +672,7 @@ function endRecording() {
   activeRecording = null;
   liveTranscription = null;
   recordingThread = null;
+  composerWithWords = null;
   publishLiveTranscriptDraft();
   useDictationSessionStore.setState({ session: null });
 }
@@ -959,6 +973,7 @@ export function selectDictationMode(mode: DictationMode): void {
       lastJob.jobId,
     );
   } else if (mode === "clipboard") {
+    withdrawLiveDraft(lastJob.jobId);
     host.remove(lastJob.jobId);
   }
   if (mode === "submit") host.armSend();
@@ -1149,18 +1164,13 @@ function draftHoldsMarker(own: OwnDictationJob, jobId: string): boolean {
 }
 
 /** The words already in the draft are brought to the final text; without any, it fills the marker. */
-function fillJobText(jobId: string, text: string, host: DictationSlotHost) {
-  if (findDictationSlots(host.read()).some((slot) => slot.jobId === jobId)) {
+function fillJobText(jobId: string, text: string, own: OwnDictationJob) {
+  if (draftHoldsMarker(own, jobId)) {
     noteDictationMarkerTakenOut(jobId);
     if (deliverLiveDraft(jobId, text)) return persistComposerDrafts() ? "filled" : "unsaved";
   }
-  const missing = missingLiveWords(jobId, text);
   forgetLiveDraft(jobId);
-  if (missing === "") {
-    host.remove(jobId);
-    return "filled";
-  }
-  return host.fill(jobId, missing ?? text);
+  return slotHostFor(own).fill(jobId, text);
 }
 
 /** One completed job, in this tab. See `OwnDictationJob` for the cross-tab rule. */
@@ -1182,6 +1192,7 @@ async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Pro
   };
   if (own.mode === "clipboard") {
     host.remove(job.id);
+    forgetLiveDraft(job.id);
     forgetStoppedTranscript(job.id);
     if (!own.handled && (await copyTranscript(own.environmentId, job.text ?? ""))) {
       announceDelivered();
@@ -1193,9 +1204,10 @@ async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Pro
     if (persistComposerDrafts()) settle();
     return;
   }
-  const settling = settleLiveDraft(job.id, job.text ?? "");
+  // Without its marker the text goes nowhere: the user deleted it.
+  const settling = draftHoldsMarker(own, job.id) ? settleLiveDraft(job.id, job.text ?? "") : null;
   if (settling) await settling;
-  const outcome = fillJobText(job.id, job.text ?? "", host);
+  const outcome = fillJobText(job.id, job.text ?? "", own);
   forgetStoppedTranscript(job.id);
   // The text is in the draft from here on, written through or not.
   if (outcome !== "missing") {

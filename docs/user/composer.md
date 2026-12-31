@@ -254,8 +254,8 @@ speech fails as "No speech detected"; **Retry** sends the whole recording.
 A recording belongs to the chat you started it in. If you open another chat while you speak, the
 text still goes to the first chat, and Send mode sends it there. While it records, that chat's row in
 the sidebar shows a sound wave: select the wave to stop and deliver the recording in its current
-mode. The wave stays, in grey, until the text arrives. A recording started in a new thread goes to
-the chat where you stop it.
+mode. The wave stays, in grey, until the text arrives. A recording started in a new thread stays
+there once its words appear; without live text it goes to the chat where you stop it.
 
 The mode button cycles through three modes:
 

@@ -77,9 +77,15 @@ elsewhere, without stopping. Four rules hold it together:
 - **Undo steps over them.** Their transactions stay out of the editor's history. Vim's `u` therefore
   uses that history, not `composerUndo.ts`, in a draft that got dictated words.
 
-A provisional word is in the draft, so Send while recording stops the recording first. A job's record
-carries the words its draft already has (`wordsInDraft`): a reloaded page, or another tab, holds the
-draft without the word tracking, and then adds only the missing words instead of repeating all.
+A provisional word is in the draft, so Send while recording stops the recording first, and an armed
+draft does not send while another recording writes into it.
+
+One set of rules changes the draft, whether an editor shows it or not. Without an editor
+([`storedDraft.ts`](../../apps/web/src/dictation/storedDraft.ts)) the stored text is read as a plain
+document, the words are found in it again, and the same transactions run on it. A reloaded page starts
+from the words the job's record noted (`wordsInDraft`) and the marker, which stands at their end. Do
+not add a second, text-only way to finish a draft: one that only appended the missing end lost every
+change inside the transcript.
 
 The strip shows the words only when no composer on screen would take them: another thread is open, or
 a question card has focus. An answer is not a composer draft, so question cards get the final text only.
@@ -93,17 +99,23 @@ nothing cheaper to read it from. It runs through `codex app-server` on the ChatG
 thread per recording: every request carries the user's global Codex instructions, which only an open
 thread reads from the cache. Without a Codex sign-in there are no marks, and dictation works as before.
 
-- A mark never changes text by itself. A spoken correction does, only after a phrase that opens one,
-  and undo brings the words back.
+- The model gets only what was heard, never what the user typed among the words.
+- A mark never changes text by itself. A spoken correction does, and undo brings the words back.
+  Because it deletes text on a model's word, the client checks it first: the phrase must open with a
+  correction, hold no other sentence, be exactly as dictated and be finished, and the user must not
+  have changed the word by hand. Anything else leaves the text alone.
+- It runs only on a ChatGPT sign-in with OpenAI's own endpoint. An API key or another endpoint would be
+  charged for, or shown, what the user says.
 - The model's answer is matched by words, not characters: it drops commas often.
 
 ### The user's own words
 
 `dictation.vocabularyHints` holds one word per line, or `word: what it is`
 ([`dictationVocabulary.ts`](../../packages/shared/src/dictationVocabulary.ts)). The words go to the
-transcription as keywords and the meanings as context. The server then writes a taught word its way
-wherever only capitals, accents or spaces differ; words with signs ("C++", ".NET") are left out of
-that, because without the signs they are other words.
+live transcription as keywords and the meanings as context; an uploaded recording gets only the words.
+The server then writes a taught word its way wherever only capitals, accents or spaces differ. Spaces
+count only where the word has parts ("Arch Linux" is "ArchLinux", "vi gilia" is not "Vigilia"), and
+words with signs ("C++", ".NET") are left out, because without the signs they are other words.
 
 OpenAI bills each segment rounded up to a whole second, so shorter segments cost more. To run it
 without a key, use the stand-in in
@@ -111,7 +123,8 @@ without a key, use the stand-in in
 
 ## The marker token
 
-When a recording stops, the client drops a marker into the draft at the caret. The marker is an
+When a recording stops, the client drops a marker into the draft: after the live words, or at the
+caret when the draft has none. The marker is an
 ordinary context link, `[Transcribing](t3-context://v1/dictation/<jobId>)`, defined in
 [`dictationSlots.ts`](../../packages/shared/src/dictationSlots.ts). It is text in the prompt, not an
 editor node, so a draft that is not mounted can still be filled: another thread, a reloaded tab, or
