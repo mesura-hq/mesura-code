@@ -293,6 +293,20 @@ describe("a spoken correction", () => {
     expect(d.prompt).toBe("Nos vemos el jueves.");
   });
 
+  it("waits for the draft to be back when more was said off screen", async () => {
+    await using d = await setup();
+    await d.hear(`${said}.`);
+    await vi.waitFor(() => expect(d.asked).toHaveLength(1));
+    await d.show(false);
+    await d.hear(`${said}. No el martes. Llevá los contratos.`);
+    d.asked[0]!.answer(correction("Perdón, quise decir el jueves"));
+    await d.show(true);
+    await vi.waitFor(() => expect(d.asked).toHaveLength(2));
+    expect(d.asked[1]!.text).toBe(`${said}. No el martes. Llevá los contratos.`);
+    d.asked[1]!.answer(correction("Perdón, quise decir el jueves. No el martes"));
+    await vi.waitFor(() => expect(d.prompt).toBe("Nos vemos el jueves. Llevá los contratos."));
+  });
+
   it("is asked about again when the next sentence goes on with it", async () => {
     await using d = await setup();
     await d.hear(`${said}.`);

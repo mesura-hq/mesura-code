@@ -321,9 +321,20 @@ describe("live words in a draft", () => {
     const d = draft("Notas:");
     d.hear("", "uno diploy dos");
     d.replace("diploy", "deploy");
-    d.replace("uno ", "uno mi nota ");
+    d.moveTo(d.raw.indexOf("deploy"));
+    d.type("mi nota ");
     d.apply(removeLiveWords(d.state, "a"));
     expect(d.text).toBe("Notas: mi nota");
+  });
+
+  it("leave a word of the user's beside one they deleted", () => {
+    const d = draft();
+    d.hear("", "uno dos");
+    d.moveTo(d.raw.indexOf("dos"));
+    d.type("mi nota ");
+    d.replace(" dos", "");
+    d.apply(removeLiveWords(d.state, "a"));
+    expect(d.text).toBe("mi nota");
   });
 
   it("refuse a spoken correction of what the user already changed", () => {
@@ -343,6 +354,15 @@ describe("live words in a draft", () => {
     }
   });
 
+  it("refuse a spoken correction inside what the user wrote over a word", () => {
+    const d = draft();
+    d.hear("Nos vemos el martes. Perdón, quise decir el jueves.");
+    d.replace("martes", "lunes, no martes");
+    const spoken = "Perdón, quise decir el jueves";
+    d.apply(applySpokenCorrection(d.state, "a", { wrong: "martes", right: "jueves", spoken }));
+    expect(d.text).toContain("el lunes, no martes. Perdón");
+  });
+
   it("refuse a correction that would take part of the message with it", () => {
     for (const [said, spoken] of [
       [
@@ -353,6 +373,10 @@ describe("live words in a draft", () => {
       [
         "El martes. Perdón, quise decir el jueves. No te olvides del informe.",
         "Perdón, quise decir el jueves. No te olvides del informe",
+      ],
+      [
+        "El martes. Perdón, quise decir el jueves. No te olvides de avisar si el martes no podés.",
+        "Perdón, quise decir el jueves. No te olvides de avisar si el martes no podés",
       ],
     ] as const) {
       const d = draft();

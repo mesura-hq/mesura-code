@@ -26,8 +26,8 @@ export interface LiveWord {
   readonly to: number;
   /** The user changed or deleted it; no transcript writes it again. */
   readonly owned: boolean;
-  /** A correction the user said aloud changed it, not their hands. */
-  readonly corrected?: boolean;
+  /** What a correction the user said aloud wrote here, while it reads so. */
+  readonly corrected?: string | undefined;
 }
 
 export interface LiveWords {
@@ -42,6 +42,16 @@ export interface LiveWords {
   readonly spaceBefore: boolean;
   readonly spaceAfter: boolean;
   readonly confirmedCount: number;
+}
+
+interface Span {
+  readonly from: number;
+  readonly to: number;
+}
+
+/** Where a correction wrote, in the document before it. */
+interface AppliedCorrection extends Span {
+  readonly phraseStart: number;
 }
 
 /** A word for the user to check, until they settle it or it changes. */
@@ -94,7 +104,7 @@ export function liveWordsPlugin(): Plugin<LiveWordsPluginState> {
             ? previous.settled
             : new Set([...previous.settled, settledWord]);
         const isRewrite = rewritesDocument(tr);
-        const isCorrection = tr.getMeta(SPOKEN_CORRECTION) === true;
+        const correction = tr.getMeta(SPOKEN_CORRECTION) as AppliedCorrection | undefined;
         const doubts =
           (tr.getMeta(DOUBTS) as ReadonlyArray<LiveDoubt> | undefined) ??
           (tr.docChanged && previous.doubts.length > 0
@@ -108,7 +118,7 @@ export function liveWordsPlugin(): Plugin<LiveWordsPluginState> {
           return { regions: written, touched, landed: true, doubts, settled };
         }
         const moved = tr.selectionSet && !tr.selection.eq(before.selection);
-        const touched = previous.touched || (!isCorrection && (tr.docChanged || moved));
+        const touched = previous.touched || (!correction && (tr.docChanged || moved));
         if (!tr.docChanged) {
           return touched === previous.touched &&
             doubts === previous.doubts &&
@@ -126,7 +136,7 @@ export function liveWordsPlugin(): Plugin<LiveWordsPluginState> {
               id,
               isRewrite
                 ? findRegion(region, tr.before, tr.doc)
-                : carryThroughEdit(region, tr.mapping, tr.doc, isCorrection),
+                : carryThroughEdit(region, tr.mapping, tr.doc, correction),
             ]),
           ),
         };
@@ -226,17 +236,34 @@ function carryThroughEdit(
   region: LiveWords,
   mapping: Mappable,
   doc: ProseMirrorNode,
-  isCorrection: boolean,
+  correction: AppliedCorrection | undefined,
 ): LiveWords {
   const moved = moveRegion(region, mapping);
+  const textOf = ({ from, to }: Span) => doc.textBetween(from, to, "\n", "\uFFFC");
   return {
     ...moved,
     words: moved.words.map((word, index) => {
-      if (word.owned || isAsHeard(doc, word)) return word;
-      if (!isCorrection) return { ...word, owned: true };
-      // A correction writes the character before its phrase again: that word did not change.
-      const whole = { ...word, to: mapping.map(region.words[index]!.to, 1) };
-      return isAsHeard(doc, whole) ? whole : { ...word, owned: true, corrected: true };
+      const before = region.words[index]!;
+      if (correction) {
+        // A correction writes the character before its phrase again: that word did not change.
+        const whole = { ...word, to: mapping.map(before.to, 1) };
+        const isBefore = before.from < correction.phraseStart;
+        if (isBefore && !word.owned && isAsHeard(doc, whole)) return whole;
+        if (before.from < correction.to && correction.from < before.to) {
+          const written = { from: mapping.map(before.from, -1), to: mapping.map(before.to, 1) };
+          return { ...word, ...written, owned: true, corrected: textOf(written) };
+        }
+        if (!word.owned) {
+          // The phrase's own words leave behind what they followed.
+          const at = mapping.map(before.from, 1);
+          return { ...word, from: at, to: at, owned: true, corrected: "" };
+        }
+      }
+      if (word.owned) {
+        const isStillCorrected = word.corrected === undefined || word.corrected === textOf(word);
+        return isStillCorrected ? word : { ...word, corrected: undefined };
+      }
+      return isAsHeard(doc, word) ? word : { ...word, owned: true };
     }),
   };
 }
@@ -321,11 +348,19 @@ export function hasTouchedDraft(state: EditorState): boolean {
 }
 
 /** The last transcript's words and the ones it left out, in the order they were heard. */
-const everyWord = ({ words, omitted }: LiveWords) =>
-  [
-    ...omitted.map((word) => ({ word, isOmitted: true })),
-    ...words.map((word) => ({ word, isOmitted: false })),
-  ].toSorted(({ word: left }, { word: right }) => left.from - right.from || left.to - right.to);
+function everyWord({ words, omitted }: LiveWords) {
+  const all: { word: LiveWord; isOmitted: boolean }[] = [];
+  let next = 0;
+  for (const word of words) {
+    for (let left = omitted[next]; left; left = omitted[next]) {
+      if (left.from > word.from || (left.from === word.from && left.to >= word.to)) break;
+      all.push({ word: left, isOmitted: true });
+      next += 1;
+    }
+    all.push({ word, isOmitted: false });
+  }
+  return [...all, ...omitted.slice(next).map((word) => ({ word, isOmitted: true }))];
+}
 
 type HeardWord = ReturnType<typeof everyWord>[number];
 
@@ -489,7 +524,9 @@ export function hearTranscript(
   }
   return writeRegion(tr, state, id, {
     words,
-    omitted: omitted.map((word) => moveWord(word, tr.mapping)),
+    omitted: omitted
+      .map((word) => moveWord(word, tr.mapping))
+      .toSorted((left, right) => left.from - right.from || left.to - right.to),
     start,
     end: nextEnd,
     spaceBefore,
@@ -511,10 +548,7 @@ function replaceWord(tr: Transaction, word: LiveWord, text: string) {
   tr.insertText(text.slice(shared), word.from + shared, word.to);
 }
 
-/**
- * Takes the recording's words out of the draft, the user's edits to them included. What the user
- * wrote between them stays.
- */
+/** Takes the recording's words out of the draft. What the user wrote among them stays. */
 export function removeLiveWords(state: EditorState, id: string): Transaction | null {
   const region = readLiveWords(state, id);
   if (!region) return null;
@@ -525,7 +559,7 @@ export function removeLiveWords(state: EditorState, id: string): Transaction | n
     .map(({ from, text }) => ({ from, to: from + text.length }))
     .filter(({ from, to }) => from < region.end && to > region.start);
   const dictated = shown.filter(({ from, to }) =>
-    heard.some((word) => word.from <= to && from <= word.to),
+    heard.some((word) => word.from < to && from < word.to),
   );
   let hasChip = false;
   tr.doc.nodesBetween(region.start, region.end, (node) => {
@@ -704,9 +738,12 @@ function findSpokenPhrase(
   const from = APOLOGY.exec(text.slice(0, said.from))?.index ?? said.from;
   const phrase = text.slice(from, said.to);
   const [, ...later] = phrase.replace(OPENING_APOLOGY, "").split(/(?<=[.?!])\s+/);
-  // "No el martes." goes with the correction; "No te olvides." is the message.
+  // "No el martes." goes with the correction; "No te olvides del martes." is the message.
   const isOnlyCorrection = later.every(
-    (sentence) => SAYS_NO.test(sentence) && lastSaid(sentence, wrong) !== null,
+    (sentence) =>
+      SAYS_NO.test(sentence) &&
+      lastSaid(sentence, wrong) !== null &&
+      splitWords(sentence).length <= splitWords(wrong).length + 2,
   );
   return CORRECTION_CUE.test(phrase) && isOnlyCorrection ? { from, to: said.to } : null;
 }
@@ -724,9 +761,11 @@ export function isCorrectionWhole(
   return after === "" || (/[.?!…\n]/.test(end!) && !SAYS_NO.test(after!));
 }
 
-/** Whether dictation wrote every character between two positions, and nobody changed any. */
+/** Whether dictation, or a correction said aloud, wrote every character between two positions. */
 function isAsDictated(state: EditorState, region: LiveWords, from: number, to: number): boolean {
-  const words = region.words.filter((word) => !word.owned && word.from < to && from < word.to);
+  const words = region.words.filter(
+    (word) => (!word.owned || word.corrected !== undefined) && word.from < to && from < word.to,
+  );
   for (let position = from; position < to; position += 1) {
     if (!isInk(characterAt(state.doc, position))) continue;
     if (!words.some((word) => word.from <= position && position < word.to)) return false;
@@ -736,7 +775,7 @@ function isAsDictated(state: EditorState, region: LiveWords, from: number, to: n
 
 /** Where the last of the words heard before `end` that say `phrase` starts now. */
 function lastHeardAt(region: LiveWords, phrase: string, end: number): number | null {
-  const words = region.words.filter((word) => !word.corrected && word.from < end);
+  const words = region.words.filter((word) => word.corrected === undefined && word.from < end);
   const said = lastSaid(words.map((word) => word.heard).join(" "), phrase);
   if (!said) return null;
   let offset = 0;
@@ -764,12 +803,10 @@ export function applySpokenCorrection(
   const wrong = lastSaid(message, correction.wrong);
   if (!wrong) return null;
   const heardAt = lastHeardAt(region, correction.wrong, phraseStart);
-  // Never heard, it is the user's own word, unless an earlier correction wrote it.
-  const isTheirs =
-    heardAt === null
-      ? !region.words.some((word) => word.corrected)
-      : positions[wrong.from]! < heardAt;
-  if (isTheirs) return null;
+  const target = { from: positions[wrong.from]!, to: positions[wrong.to - 1]! + 1 };
+  // What the user wrote by hand is theirs, and so is a word they already changed.
+  const isTheirs = heardAt !== null && target.from < heardAt;
+  if (isTheirs || !isAsDictated(state, region, target.from, target.to)) return null;
   const { tr } = state;
   const kept = phrase.from - /[\s,]*$/.exec(message)![0].length - 1;
   // "jueves. Perdón, quise decir X." leaves one full stop, not two.
@@ -779,8 +816,8 @@ export function applySpokenCorrection(
   // The character before the phrase is written again: undo then has a place to put the phrase
   // back that is not the edge where later words land.
   tr.insertText(text[kept]!, positions[kept]!, end);
-  tr.insertText(correction.right, positions[wrong.from]!, positions[wrong.to - 1]! + 1);
-  return tr.setMeta(SPOKEN_CORRECTION, true);
+  tr.insertText(correction.right, target.from, target.to);
+  return tr.setMeta(SPOKEN_CORRECTION, { ...target, phraseStart } satisfies AppliedCorrection);
 }
 
 /** What a draft keeps of a recording's words while no editor shows it. */

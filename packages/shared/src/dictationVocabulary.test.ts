@@ -50,7 +50,7 @@ describe("dictation words", () => {
   it("never join words that only sound like one together, or change part of another name", () => {
     const words = parseDictationWords(["Ana Paz", "Vigilia", "Nimbus", "ArchLinux", "Peña"]);
     const text =
-      "Vi a Na Paz. No vi gilia en nimbus-api, @nimbus, ./nimbus ni src/nimbus.ts, ar chlinux. Qué pena.";
+      "Vi a Na Paz. No vi gilia en nimbus-api, @nimbus, .nimbus, ./nimbus ni src/nimbus.ts, ar chlinux. Qué pena.";
     expect(spellDictationWords(text, words)).toBe(text);
     expect(spellDictationWords("Es de anapaz, y de nimbus.", words)).toBe(
       "Es de Ana Paz, y de Nimbus.",

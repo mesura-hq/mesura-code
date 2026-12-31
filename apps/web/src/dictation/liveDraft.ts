@@ -148,11 +148,11 @@ function isWanted(draft: LiveDraft): boolean {
 function hear(draft: LiveDraft) {
   const editor = editorOf(draft);
   // Off screen the words wait for the final text, or for the draft to be back.
-  if (!editor && !draft.isFinal) return;
+  if ((!editor && !draft.isFinal) || !isWanted(draft)) return;
   if (editor && isAiming(editor)) {
     heldTimer ??= setTimeout(() => {
       heldTimer = null;
-      for (const waiting of allDrafts()) if (isWanted(waiting)) hear(waiting);
+      for (const waiting of allDrafts()) hear(waiting);
     }, HELD_RETRY_MS);
     return;
   }
@@ -190,6 +190,9 @@ const stopReviewTimer = (draft: LiveDraft) => {
   draft.reviewTimer = null;
 };
 
+/** Off screen, the draft lacks what was heard since, until the final text. */
+const isUpToDate = (draft: LiveDraft): boolean => editorOf(draft) !== null || draft.isFinal;
+
 /** Whether the words without an answer yet may correct others. */
 function maySayCorrection(draft: LiveDraft, heard: ReadonlyArray<string>): boolean {
   const first = Math.max(0, (draft.asking?.first ?? draft.reviewed) - UNSETTLED_WORDS);
@@ -198,7 +201,7 @@ function maySayCorrection(draft: LiveDraft, heard: ReadonlyArray<string>): boole
 
 function scheduleReview(draft: LiveDraft) {
   stopReviewTimer(draft);
-  if (draft.reviewer === null || draft.asking || draft.isOver) return;
+  if (draft.reviewer === null || draft.asking || draft.isOver || !isUpToDate(draft)) return;
   const heard = heardWords(draft);
   const waiting = heard.length - draft.reviewed;
   if (waiting <= 0) return;
@@ -218,7 +221,9 @@ function review(draft: LiveDraft, last: number) {
   const first = Math.min(draft.reviewed, last);
   if (draft.reviewer === null || first === last) return;
   const heard = heardWords(draft);
-  const before = heard.slice(Math.max(0, first - CONTEXT_WORDS), first).join(" ");
+  const readContext = (words: ReadonlyArray<string>) =>
+    words.slice(Math.max(0, first - CONTEXT_WORDS), first).join(" ");
+  const before = readContext(heard);
   const text = heard.slice(first, last).join(" ");
   draft.reviewed = last;
   const done = draft.reviewer
@@ -233,6 +238,8 @@ function review(draft: LiveDraft, last: number) {
         const now = heardWords(draft);
         // Said on, maybe the rest of the phrase ("…, no el martes"), or heard otherwise since.
         const isLate =
+          !isUpToDate(draft) ||
+          readContext(now) !== before ||
           now.slice(first, last).join(" ") !== text ||
           (now.length > last && !isCorrectionWhole(state, draft.id, correction));
         if (isLate) {
@@ -408,7 +415,7 @@ function stoppedDraft(jobId: string): LiveDraft | null {
     (word, index) => word.to > word.from || noted.region.words[index]!.owned,
   );
   const words = region.words.slice(0, inDraft + 1);
-  if (words.length === 0) return null;
+  if (words.length + region.omitted.length === 0) return null;
   const transcript: LiveTranscript = {
     confirmed: words.map((word) => word.heard).join(" "),
     provisional: "",
@@ -547,6 +554,11 @@ export function deliverLiveDraft(jobId: string, text: string): boolean {
     if (editorOf(draft) === editor) dispatch(editor, endLiveWords(editor.state, draft.id));
   });
   return true;
+}
+
+/** The job failed: its reviewer, a process on the server, does not wait for a retry. */
+export function closeStoppedReviewer(jobId: string): void {
+  stopped.get(jobId)?.reviewer?.close();
 }
 
 /** The job is over without its text: the words stay as they are, as plain draft text. */

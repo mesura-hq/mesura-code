@@ -94,7 +94,7 @@ function isSaidInParts(said: string, term: string): boolean {
 
 /** Joined to more by a sign, as in "nimbus-api", "@nimbus" or "./nimbus": another name. */
 const isPartOfName = (text: string, start: number, end: number) =>
-  /(?:[\p{L}\p{N}][-.]|[_/@#$~\\])$/u.test(text.slice(0, start)) ||
+  /(?:(?:^|[\s\p{L}\p{N}])[-.]|[_/@#$~\\])$/u.test(text.slice(0, start)) ||
   /^[-_./@\\][\p{L}\p{N}]/u.test(text.slice(end));
 
 /** Writes the user's words their way where `text` has them with other capitals, accents or spaces. */

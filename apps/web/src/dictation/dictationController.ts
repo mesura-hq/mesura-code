@@ -63,6 +63,7 @@ import {
   startLiveTranscription,
 } from "./liveTranscription";
 import {
+  closeStoppedReviewer,
   deliverLiveDraft,
   forgetLiveDraft,
   isRecordingInto,
@@ -785,6 +786,7 @@ function failToStart(jobId: DictationJobId, host: DictationSlotHost, cause: unkn
   const own = useOwnDictationJobsStore.getState().jobs[jobId];
   if (own) setDictationJobUnlisted(own.environmentId, jobId, false);
   if (own) announceFailed(jobId, own);
+  closeStoppedReviewer(jobId);
   reportError("Dictation could not be sent for transcription", cause);
   if (useOwnDictationJobsStore.getState().jobs[jobId]?.mode === "clipboard") {
     forgetOwnDictationJob(jobId);
@@ -1208,6 +1210,9 @@ async function deliverCompletedJob(job: DictationJob, own: OwnDictationJob): Pro
   // Without its marker the text goes nowhere: the user deleted it.
   const settling = draftHoldsMarker(own, job.id) ? settleLiveDraft(job.id, job.text ?? "") : null;
   if (settling) await settling;
+  // Another tab may have turned it to Save meanwhile.
+  const latest = useOwnDictationJobsStore.getState().jobs[job.id];
+  if (settling && latest?.mode === "clipboard") return await deliverCompletedJob(job, latest);
   const outcome = fillJobText(job.id, job.text ?? "", own);
   forgetStoppedTranscript(job.id);
   // The text is in the draft from here on, written through or not.
@@ -1346,6 +1351,7 @@ export function deliverDictationJobs(
     // Transcribing again after a failure: a retry from here, another tab or the list.
     if (job.status === "transcribing") clearFailureNotice(job.id);
     if (job.status === "failed") {
+      closeStoppedReviewer(job.id);
       const attempt = job.completedAt ?? job.createdAt;
       const previous = seenFailedAttempts.get(job.id);
       const newAttempt = previous !== attempt;
