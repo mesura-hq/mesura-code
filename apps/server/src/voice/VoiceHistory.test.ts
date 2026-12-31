@@ -5,6 +5,7 @@ import * as NodeSqlite from "node:sqlite";
 
 import * as NodeServices from "@effect/platform-node/NodeServices";
 import { AuthOrchestrationOperateScope, AuthOrchestrationReadScope } from "@t3tools/contracts/auth";
+import { VOICE_DIAGNOSTIC_LIMIT } from "@t3tools/contracts/voiceConversation";
 import { ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import {
   EnvironmentHttpApi,
@@ -555,6 +556,61 @@ const headSequence = (server: RunningServer) =>
 it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestServices: true })(
   "persisted voice history phase 2 fence",
   (it) => {
+    it.effect("keeps the latest dropped count when recovery has no final client snapshot", () =>
+      Effect.gen(function* () {
+        const { server, harness } = yield* bootWithThread;
+        const sessionId = "voice-diagnostics-capped";
+        yield* expectStatus(voice(server).start("owner", sessionId), 200);
+        const events = Array.from({ length: VOICE_DIAGNOSTIC_LIMIT }, (_, atMs) => ({
+          kind: "playing",
+          atMs,
+        }));
+        for (const dropped of [0, 12, 4]) {
+          yield* expectStatus(
+            server.request(
+              jsonRequest("POST", "/api/voice/sessions/heartbeat", "owner", {
+                sessionId,
+                diagnostics: { events, dropped },
+              }),
+            ),
+            200,
+          );
+        }
+        yield* expectStatus(voice(server).end("owner", sessionId), 200);
+        using database = new NodeSqlite.DatabaseSync(harness.databasePath, { readOnly: true });
+        expect(readVoiceReport(database, { limit: 1 })[0]?.client).toMatchObject({
+          dropped: 12,
+          finalized: false,
+        });
+      }),
+    );
+
+    it.effect(
+      "distinguishes overlapping fragments from interruptions and uses the last speech end",
+      () =>
+        Effect.gen(function* () {
+          const { server, harness } = yield* bootWithThread;
+          const sessionId = "voice-diagnostics-overlaps";
+          yield* expectStatus(voice(server).start("owner", sessionId), 200);
+          using database = new NodeSqlite.DatabaseSync(harness.databasePath, { readOnly: true });
+          const speech = () => readVoiceReport(database, { limit: 1 })[0]?.speech;
+          yield* expectStatus(
+            voice(server).append("owner", sessionId, "overlap-1", [
+              { ...fragment(1, "one"), startOffsetMs: 0, endOffsetMs: 1000 },
+              { ...fragment(2, "two"), startOffsetMs: 200, endOffsetMs: 250 },
+            ]),
+            200,
+          );
+          expect(speech()?.endsWithUserSpeech).toBe(true);
+          yield* expectStatus(
+            voice(server).append("owner", sessionId, "overlap-2", [
+              { ...fragment(3, "three"), startOffsetMs: 500, endOffsetMs: 750 },
+            ]),
+            200,
+          );
+          expect(speech()?.userOverlaps).toBe(0);
+        }),
+    );
     it.effect("an unsupported diagnostic event cannot prevent hangup", () =>
       Effect.gen(function* () {
         const { server } = yield* bootWithThread;
@@ -634,6 +690,7 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestService
           const restarted = yield* harness.restart(server);
           const last = (yield* read(restarted))[0]!;
           expect(last.finalized).toBe(1);
+          expect(JSON.parse(last.setup_json)).toEqual(JSON.parse(first.setup_json));
           expect(JSON.parse(last.snapshot_json).events).toHaveLength(4);
           using database = new NodeSqlite.DatabaseSync(harness.databasePath, { readOnly: true });
           const report = readVoiceReport(database, { limit: 1 });
@@ -641,6 +698,14 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestService
             {
               callId: sessionId,
               missingFragments: 0,
+              config: {
+                model: "gpt-live-1.1",
+                serverVersion: expect.any(String),
+                voice: "cedar",
+                providerMs: expect.any(Number),
+                historyMs: expect.any(Number),
+              },
+              cleanupMs: expect.any(Number),
               speech: { medianReplyGapMs: 200, replySamples: 1 },
               client: {
                 connectionMs: 20,
@@ -1344,7 +1409,8 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestService
       "VH-H17 a failed provider hangup does not replace the rejected boundary response",
       () =>
         Effect.gen(function* () {
-          const { server } = yield* bootWithThread;
+          const { server, harness } = yield* bootWithThread;
+          using database = new NodeSqlite.DatabaseSync(harness.databasePath, { readOnly: true });
           const callId = "voice-call-low-end-0003";
           yield* expectStatus(voice(server).start("owner", callId), 200);
           yield* expectStatus(
@@ -1362,10 +1428,18 @@ it.layer(Layer.merge(NodeServices.layer, NodeCrypto.layer), { excludeTestService
           expect(ended.call.endReason).toBe("hangup");
           expect(ended.call.finalSequence).toBeNull();
 
+          expect(readVoiceReport(database, { limit: 1 })[0]).toMatchObject({
+            cleanupAttempts: 1,
+            cleanupConfirmed: false,
+          });
           // A later valid end retries the bounded provider cleanup and records the boundary.
           const hangupsBefore = providerHangupCount;
           yield* expectStatus(voice(server).end("owner", callId, 2), 200);
           expect(providerHangupCount).toBe(hangupsBefore + 1);
+          expect(readVoiceReport(database, { limit: 1 })[0]).toMatchObject({
+            cleanupAttempts: 2,
+            cleanupConfirmed: true,
+          });
           yield* expectStatus(voice(server).heartbeat("owner", callId), 404);
           const bounded = yield* readAllFragments(server, "viewer", callId);
           expect(bounded.call.finalSequence).toBe(2);

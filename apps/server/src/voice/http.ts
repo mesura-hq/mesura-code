@@ -91,6 +91,8 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
               ),
             ),
         ),
+      onCleanup: (attempt) =>
+        Effect.runPromiseWith(historyServices)(history.recordDiagnostics(attempt)),
       onSweep: () => Effect.runPromiseWith(historyServices)(history.retryPendingServerEnds),
     });
     yield* Effect.addFinalizer(() => Effect.promise(() => sessions.close()));
@@ -207,6 +209,7 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
               callId: payload.sessionId,
               ownerId,
               snapshot: payload.diagnostics,
+              final: false,
             });
           return { ok: true };
         }),
@@ -220,7 +223,6 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
           // before any hangup or history write. The owner's audio closes even when the history
           // then rejects the final boundary or cannot be written; that history error is the
           // response, and a failed cleanup is reported only when the history succeeded.
-          const beforeCleanup = yield* Clock.currentTimeMillis;
           const cleanupFailure = yield* Effect.tryPromise({
             try: () => sessions.end(payload.sessionId, ownerId),
             catch: safeError,
@@ -231,18 +233,18 @@ export const voiceConversationHttpApiLayer = HttpApiBuilder.group(
               (error) => Effect.succeedSome(error),
             ),
           );
-          const cleanupMs = (yield* Clock.currentTimeMillis) - beforeCleanup;
           yield* history.end({
             callId: payload.sessionId,
             ownerId,
             lastSequence: payload.lastSequence,
           });
-          yield* history.recordDiagnostics({
-            callId: payload.sessionId,
-            ownerId,
-            snapshot: payload.diagnostics,
-            cleanupMs,
-          });
+          if (payload.diagnostics)
+            yield* history.recordDiagnostics({
+              callId: payload.sessionId,
+              ownerId,
+              snapshot: payload.diagnostics,
+              final: true,
+            });
           if (Option.isSome(cleanupFailure)) return yield* cleanupFailure.value;
           return { ok: true };
         }),

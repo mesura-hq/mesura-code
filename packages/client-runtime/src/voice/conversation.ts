@@ -19,6 +19,7 @@ interface PendingRequest extends VoiceAgentRequest {
   readonly inputBytes: number;
   readonly transcriptOffset: number;
   observedTurnId: string | null;
+  outcomeRecorded?: boolean;
   /** Turns the thread showed before dispatch. A stale snapshot can report one as latest again. */
   precedingTurnIds: ReadonlySet<string>;
 }
@@ -483,6 +484,12 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
     );
   };
 
+  const recordOutcome = (request: PendingRequest, kind: "failed" | "completed" | "interrupted") => {
+    if (request.outcomeRecorded) return;
+    request.outcomeRecorded = true;
+    options.record?.(kind, request.delegationId);
+  };
+
   const pump = async () => {
     if (closed || requestsBlocked || dispatching || active || !snapshot) return;
     if (isInteractionBlocked()) {
@@ -518,7 +525,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       }
     } catch (error) {
       if (!closed && active === next) {
-        options.record?.("failed", next.delegationId);
+        recordOutcome(next, "failed");
         active = null;
         const message =
           error instanceof Error ? error.message : "The request could not reach the agent.";
@@ -674,7 +681,7 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
         activityRequestId(activity.payload) === active!.messageId,
     );
     if (startFailure) {
-      options.record?.("failed", active.delegationId);
+      recordOutcome(active, "failed");
       const failedRequest = active;
       active = null;
       const detail =
@@ -715,8 +722,8 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       return;
     if (ownedTurnId !== null && turn.turnId !== ownedTurnId) {
       const delegationId = active.delegationId;
+      recordOutcome(active, "interrupted");
       active = null;
-      options.record?.("interrupted", delegationId);
       options.onError("A newer thread turn replaced this voice request before it completed.");
       append(
         "commentary",
@@ -743,6 +750,8 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       reportProgress(turn, active.delegationId);
       return;
     }
+    // A hangup during final message delivery must not erase a known outcome.
+    recordOutcome(active, turn.state === "error" ? "failed" : turn.state);
     if (turn.turnId === processedTurn) return;
     const finalAssistantMessage = turn.assistantMessageId
       ? snapshot.messages.find(
@@ -751,7 +760,6 @@ export function createVoiceConversation(options: VoiceConversationOptions) {
       : undefined;
     if (turn.assistantMessageId && (!finalAssistantMessage || finalAssistantMessage.streaming))
       return;
-    options.record?.(turn.state === "error" ? "failed" : turn.state, active.delegationId);
     processedTurn = turn.turnId;
     reportedBackgroundResults.add(turn.turnId);
     const delegationId = active.delegationId;

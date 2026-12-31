@@ -43,7 +43,8 @@ type DiagnosticUpdate = {
   readonly ownerId: string;
 } & (
   | { readonly setup: Omit<typeof VoiceDiagnosticSetup.Type, "serverVersion"> }
-  | { readonly snapshot: VoiceDiagnostics | undefined; readonly cleanupMs?: number }
+  | { readonly snapshot: VoiceDiagnostics; readonly final: boolean }
+  | { readonly attempts: number; readonly confirmed: boolean; readonly durationMs: number }
 );
 
 export interface VoiceHistoryShape {
@@ -176,18 +177,24 @@ const makeVoiceHistory = Effect.gen(function* () {
         `;
         return;
       }
-      const snapshot = input.snapshot ? yield* encodeSnapshot(input.snapshot) : null;
-      const count = input.snapshot?.events.length ?? 0;
-      // Overlapping heartbeats can arrive out of order. A recovery end has no snapshot.
+      const owned = sql`EXISTS (SELECT 1 FROM projection_voice_calls WHERE call_id = ${input.callId} AND owner_key = ${owner})`;
+      if ("attempts" in input) {
+        yield* sql`
+          UPDATE mesura_voice_diagnostics SET cleanup_ms = ${input.durationMs},
+            cleanup_attempts = ${input.attempts}, cleanup_confirmed = ${input.confirmed ? 1 : 0}
+          WHERE call_id = ${input.callId} AND ${owned}
+            AND COALESCE(cleanup_attempts, 0) < ${input.attempts}
+        `;
+        return;
+      }
+      const snapshot = yield* encodeSnapshot(input.snapshot);
+      // Overlapping heartbeats can arrive out of order, even after the buffer fills.
+      const count = input.snapshot.events.length + input.snapshot.dropped;
       yield* sql`
         UPDATE mesura_voice_diagnostics SET
-          snapshot_json = CASE WHEN ${count} >= event_count THEN COALESCE(${snapshot}, snapshot_json) ELSE snapshot_json END,
-          event_count = MAX(event_count, ${count}),
-          finalized = ${input.cleanupMs === undefined ? 0 : 1},
-          cleanup_ms = ${input.cleanupMs ?? null}
-        WHERE call_id = ${input.callId} AND finalized = 0
-          AND (${count} > event_count OR ${input.cleanupMs ?? null} IS NOT NULL)
-          AND EXISTS (SELECT 1 FROM projection_voice_calls WHERE call_id = ${input.callId} AND owner_key = ${owner})
+          snapshot_json = ${snapshot}, event_count = ${count}, finalized = ${input.final ? 1 : 0}
+        WHERE call_id = ${input.callId} AND finalized = 0 AND ${owned}
+          AND (${count} > event_count OR (${input.final ? 1 : 0} = 1 AND ${count} = event_count))
       `;
     },
     Effect.catch(() => Effect.logWarning("Could not save voice diagnostics")),

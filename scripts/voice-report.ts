@@ -28,6 +28,8 @@ interface Call {
   snapshot: string | null;
   finalized: number | null;
   cleanupMs: number | null;
+  cleanupAttempts: number | null;
+  cleanupConfirmed: number | null;
 }
 
 const median = (values: number[]) => {
@@ -47,15 +49,17 @@ function speechMetrics(fragments: Fragment[]) {
     .sort((a, b) => a.startMs - b.startMs);
   const gaps: number[] = [];
   let last: Fragment["speaker"] | undefined;
-  let end = 0;
+  const ends = { user: -1, assistant: -1 };
   let silenceMs = 0;
   let userOverlaps = 0;
   for (const fragment of timed) {
-    const gap = fragment.startMs - end;
+    const gap = fragment.startMs - Math.max(ends.user, ends.assistant);
     if (last) silenceMs += Math.max(0, gap);
-    if (last === "user" && fragment.speaker === "assistant") gaps.push(Math.max(0, gap));
-    if (last === "assistant" && fragment.speaker === "user" && gap < 0) userOverlaps++;
-    end = Math.max(end, fragment.endMs);
+    if (last === "user" && fragment.speaker === "assistant")
+      gaps.push(Math.max(0, fragment.startMs - ends.user));
+    if (last === "assistant" && fragment.speaker === "user" && fragment.startMs < ends.assistant)
+      userOverlaps++;
+    ends[fragment.speaker] = Math.max(ends[fragment.speaker], fragment.endMs);
     last = fragment.speaker;
   }
   return {
@@ -64,7 +68,7 @@ function speechMetrics(fragments: Fragment[]) {
     replySamples: gaps.length,
     silenceBetweenSpeechMs: timed.length ? silenceMs : null,
     userOverlaps: timed.length ? userOverlaps : null,
-    endsWithUserSpeech: last ? last === "user" : null,
+    endsWithUserSpeech: ends.user === ends.assistant ? null : ends.user > ends.assistant,
   };
 }
 
@@ -117,7 +121,14 @@ export function readVoiceReport(
     SELECT c.call_id AS callId, c.thread_id AS threadId, c.started_at AS startedAt,
       c.end_reason AS endReason, c.final_sequence AS finalSequence,
       ROUND((julianday(c.ended_at) - julianday(c.started_at)) * 86400000) AS durationMs,
-      ${hasDiagnostics ? "d.setup_json AS setup, d.snapshot_json AS snapshot, d.finalized, d.cleanup_ms AS cleanupMs" : "NULL AS setup, NULL AS snapshot, NULL AS finalized, NULL AS cleanupMs"}
+      ${
+        hasDiagnostics
+          ? `d.setup_json AS setup, d.snapshot_json AS snapshot, d.finalized,
+           d.cleanup_ms AS cleanupMs, d.cleanup_attempts AS cleanupAttempts,
+           d.cleanup_confirmed AS cleanupConfirmed`
+          : `NULL AS setup, NULL AS snapshot, NULL AS finalized,
+           NULL AS cleanupMs, NULL AS cleanupAttempts, NULL AS cleanupConfirmed`
+      }
     FROM projection_voice_calls c
     JOIN orchestration_v2_projection_threads t ON t.thread_id = c.thread_id AND t.deleted_at IS NULL
     ${hasDiagnostics ? "LEFT JOIN mesura_voice_diagnostics d ON d.call_id = c.call_id" : ""}
@@ -135,7 +146,7 @@ export function readVoiceReport(
     SELECT speaker, start_offset_ms AS startMs, end_offset_ms AS endMs ${options.transcript ? ", text" : ""}
     FROM projection_voice_fragments WHERE call_id = ? ORDER BY sequence
   `);
-  return calls.map(({ setup, snapshot, finalized, ...call }) => {
+  return calls.map(({ setup, snapshot, finalized, cleanupConfirmed, ...call }) => {
     const config = setup ? decodeSetup(setup) : null;
     const diagnostics = snapshot ? decodeSnapshot(snapshot) : null;
     const fragments = readFragments.all(call.callId) as unknown as Fragment[];
@@ -146,6 +157,7 @@ export function readVoiceReport(
         : null;
     return {
       ...call,
+      cleanupConfirmed: cleanupConfirmed === null ? null : cleanupConfirmed === 1,
       config,
       estimatedVoiceUsd,
       fragments: fragments.length,

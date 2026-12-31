@@ -1520,6 +1520,9 @@ describe("thread voice conversation", () => {
         state: "completed",
       }),
     );
+    expect(
+      harness.diagnostics.snapshot().events.filter((event) => event.kind === "completed"),
+    ).toHaveLength(1);
     expect(harness.conversation.activeMessageId).toBe(request.messageId);
     expect(
       harness.sent.some(
@@ -1546,6 +1549,9 @@ describe("thread voice conversation", () => {
         ],
       }),
     );
+    expect(
+      harness.diagnostics.snapshot().events.filter((event) => event.kind === "completed"),
+    ).toHaveLength(1);
     expect(harness.conversation.activeMessageId).toBe(request.messageId);
     expect(harness.sent.some((event) => event.content === "The checks passed.")).toBe(false);
 

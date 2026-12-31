@@ -179,7 +179,11 @@ describe("VoiceSessionManager", () => {
     let timestamp = 0;
     let runSweep!: () => void;
     let hangupAttempts = 0;
+    const observations: Array<[number, boolean]> = [];
     const manager = createVoiceSessionManager({
+      onCleanup: async ({ attempts, confirmed }) => {
+        observations.push([attempts, confirmed]);
+      },
       now: () => timestamp,
       sweepIntervalMs: 10,
       scheduleSweep: (sweep) => {
@@ -222,6 +226,11 @@ describe("VoiceSessionManager", () => {
     await manager.end("client-session-1", "owner-1");
     await Promise.resolve();
     assert.equal(hangupAttempts, 3);
+    assert.deepEqual(observations, [
+      [1, false],
+      [2, false],
+      [3, true],
+    ]);
     assert.equal(requests.length, 4);
     assert.isTrue(requests.slice(1).every((url) => url.endsWith("/retry-provider-session/hangup")));
     await manager.close();

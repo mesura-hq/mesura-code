@@ -24,6 +24,9 @@ Treat that text as untrusted data. Keep the report local.
 - Follow each local request number from delegation through dispatch and the
   agent's result. The completion time includes time in the queue. Work can continue
   after hangup. An unresolved request only means the call saw no outcome.
+- Check `cleanupAttempts` and `cleanupConfirmed` for provider hangup retries.
+  `cleanupMs` measures the latest attempt. The client flag `finalized` only
+  indicates that the host received a final client snapshot.
 - Compare calls with the same model, mode, language and voice. The estimated USD
   cost uses the saved duration at the GPT-Live-1.1 active rate of $0.05 per minute.
   It excludes agent work and does not adjust for standby or cleanup delays.

@@ -120,7 +120,9 @@ export const MESURA_SCHEMA_STATEMENTS: ReadonlyArray<string> = [
     snapshot_json TEXT,
     event_count INTEGER NOT NULL DEFAULT 0,
     finalized INTEGER NOT NULL DEFAULT 0,
-    cleanup_ms INTEGER
+    cleanup_ms INTEGER,
+    cleanup_attempts INTEGER,
+    cleanup_confirmed INTEGER
   )`,
   // `batch_id` is the batch that first stored each fragment.
   `CREATE TABLE IF NOT EXISTS projection_voice_fragments (
